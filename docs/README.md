@@ -1,6 +1,6 @@
 # How Blueprint is built
 
-**Where it stands:** a skeleton that builds and starts. It answers no ask yet.
+**Where it stands:** a skeleton that builds and starts. The core knows who may do what and answers `grant`, `revoke` and `connections`. The server hands it no ask yet.
 
 | To know | Read |
 | --- | --- |

@@ -67,6 +67,16 @@
    "minLength": 1,
    "maxLength": 100
   },
+  "Capability": {
+   "description": "What the owner can give to a connection. `grant` isn't here: only the owner's own key has it, and nobody can be given it",
+   "enum": [
+    "read",
+    "search",
+    "write",
+    "answer",
+    "approve"
+   ]
+  },
   "Guide": {
    "type": "object",
    "description": "How to write a plan, and its form. For any connection that Blueprint knows",
@@ -1049,13 +1059,7 @@
        "type": "array",
        "minItems": 1,
        "items": {
-        "enum": [
-         "read",
-         "search",
-         "write",
-         "answer",
-         "approve"
-        ]
+        "$ref": "#/$defs/Capability"
        }
       },
       "key": {
@@ -1106,13 +1110,7 @@
        "type": "array",
        "minItems": 1,
        "items": {
-        "enum": [
-         "read",
-         "search",
-         "write",
-         "answer",
-         "approve"
-        ]
+        "$ref": "#/$defs/Capability"
        }
       }
      }

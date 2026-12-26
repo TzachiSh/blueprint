@@ -8,3 +8,4 @@
 
 pub mod passes;
 pub mod store;
+pub mod way_in;

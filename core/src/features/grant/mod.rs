@@ -1,13 +1,25 @@
 //! The owner gives capabilities and takes them back.
 //! Its in, its out and the capability that it needs are in contract/asks.schema.json.
-//! Check: checks/src/lib.rs
+//! Check: checks/tests/way_in.rs
 
 mod run;
 
-use super::{Asks, Load};
+use super::{Ask, Asks, Load};
 
 pub const ASKS: Asks = &[
-    ("grant", &[Load::ChangeAccess]),
-    ("revoke", &[Load::ChangeAccess]),
-    ("connections", &[Load::Access]),
+    Ask {
+        name: "grant",
+        loads: &[Load::ChangeAccess],
+        run: run::grant,
+    },
+    Ask {
+        name: "revoke",
+        loads: &[Load::ChangeAccess],
+        run: run::revoke,
+    },
+    Ask {
+        name: "connections",
+        loads: &[Load::Access],
+        run: run::connections,
+    },
 ];
