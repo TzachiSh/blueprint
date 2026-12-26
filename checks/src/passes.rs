@@ -11,9 +11,11 @@ pub trait Harness: Sync {
     type Store: Store;
     /// The store on the same data, as after a restart. The first time nothing is in it.
     /// The one that was open before is dropped by then.
-    fn open(&self) -> impl Future<Output = Self::Store> + Send;
+    /// When it can't, it says why and doesn't panic, so that the rule is named.
+    fn open(&self) -> impl Future<Output = Result<Self::Store, String>> + Send;
     /// Behind the store's back, while none is open: the newest version of this record can't be read any more.
-    fn spoil(&self, place: &Place) -> impl Future<Output = ()> + Send;
+    /// When the record isn't where a save should have put it, it says so and doesn't panic.
+    fn spoil(&self, place: &Place) -> impl Future<Output = Result<(), String>> + Send;
 }
 
 /// Each rule plays in a project of its own, so one that breaks hides no other. All that broke is named.
@@ -84,6 +86,11 @@ fn short(value: &impl std::fmt::Debug) -> String {
     }
 }
 
+async fn open<H: Harness>(h: &H) -> Result<H::Store, String> {
+    let failed = |e| format!("the store didn't open: {e}");
+    h.open().await.map_err(failed)
+}
+
 /// A save that has to get in.
 async fn save<S: Store>(s: &S, done: Done, records: Vec<(Place, u64, Value)>) -> Says {
     let id = done.id.clone();
@@ -119,7 +126,7 @@ async fn is<S: Store>(s: &S, place: &Place, n: u64, value: &Value, when: &str) -
 
 async fn all_or_none<H: Harness>(h: &H) -> Says {
     const P: &str = "all-or-none";
-    let s = h.open().await;
+    let s = open(h).await?;
     // A plan and what is known about the project are saved together.
     let (a, b) = (
         plan(P, "a"),
@@ -157,14 +164,14 @@ async fn all_or_none<H: Harness>(h: &H) -> Says {
         }
     }
     drop(s);
-    let s = h.open().await;
+    let s = open(h).await?;
     is(&s, &a, 1, &json!("a 1"), "after a restart").await?;
     is(&s, &b, 1, &json!("b 1"), "after a restart").await
 }
 
 async fn only_one<H: Harness>(h: &H) -> Says {
     const P: &str = "only-one";
-    let s = Arc::new(h.open().await);
+    let s = Arc::new(open(h).await?);
     let a = plan(P, "a");
     save(
         &*s,
@@ -247,7 +254,7 @@ async fn only_one<H: Harness>(h: &H) -> Says {
 async fn same_id<H: Harness>(h: &H) -> Says {
     const P: &str = "same-id";
     const ID: &str = "an id, \"quoted\" and with ü";
-    let s = h.open().await;
+    let s = open(h).await?;
     let a = plan(P, "a");
     let first = done("window-1", ID, json!({"id": ID, "ok": true, "rev": 1}));
     let is_first = |got: &Done, when: &str| {
@@ -313,7 +320,7 @@ async fn same_id<H: Harness>(h: &H) -> Says {
     save(&s, theirs, vec![(a.clone(), 1, json!("second"))]).await?;
 
     drop(s);
-    let s = h.open().await;
+    let s = open(h).await?;
     match find(&s, "window-1", ID).await? {
         Some(got) => is_first(&got, "find after a restart")?,
         None => return Err("after a restart, find doesn't know the id".into()),
@@ -369,7 +376,7 @@ async fn exactly<H: Harness>(h: &H) -> Says {
         "others": [null, true, false, [], {}],
         "depth": deep,
     });
-    let s = h.open().await;
+    let mut s = open(h).await?;
     let a = plan(P, "a");
     save(
         &s,
@@ -377,7 +384,7 @@ async fn exactly<H: Harness>(h: &H) -> Says {
         vec![(a.clone(), 0, sent.clone())],
     )
     .await?;
-    for (s, when) in [(s, "before a restart"), (h.open().await, "after a restart")] {
+    for when in ["before a restart", "after a restart"] {
         let record = get(&s, &a, None).await?.and_then(|v| v.value);
         let answer = find(&s, "w", "exactly").await?.map(|d| d.answer);
         for (got, of) in [(record, "the record"), (answer, "the answer")] {
@@ -389,6 +396,7 @@ async fn exactly<H: Harness>(h: &H) -> Says {
             }
         }
         drop(s);
+        s = open(h).await?;
     }
     Ok(())
 }
@@ -396,7 +404,7 @@ async fn exactly<H: Harness>(h: &H) -> Says {
 async fn every_version<H: Harness>(h: &H) -> Says {
     const P: &str = "every-version";
     let a = plan(P, "a");
-    let mut s = h.open().await;
+    let mut s = open(h).await?;
     if let Some(got) = get(&s, &a, None).await? {
         return Err(format!("before any save, {} is {got:?}", name(&a)));
     }
@@ -405,7 +413,7 @@ async fn every_version<H: Harness>(h: &H) -> Says {
         let ask = done("w", &format!("v{n}"), json!(n));
         save(&s, ask, vec![(a.clone(), n - 1, json!({ "version": n }))]).await?;
         drop(s);
-        s = h.open().await;
+        s = open(h).await?;
         for old in 1..=n {
             let got = get(&s, &a, Some(old)).await?;
             let right = got
@@ -433,7 +441,8 @@ async fn every_version<H: Harness>(h: &H) -> Says {
 async fn one_project<H: Harness>(h: &H) -> Says {
     const P: &str = "one-project";
     const OTHER: &str = "one-project-2";
-    let s = h.open().await;
+    const CAPITALS: &str = "ONE-PROJECT";
+    let s = open(h).await?;
     let about = |project: &str| Place {
         kind: "project",
         project: project.into(),
@@ -446,6 +455,7 @@ async fn one_project<H: Harness>(h: &H) -> Says {
         (about(P), 0, json!("known")),
         (plan(OTHER, "a"), 0, json!("theirs")),
         (plan(OTHER, "c"), 0, json!("theirs")),
+        (plan(CAPITALS, "a"), 0, json!("capitals")),
     ];
     for (i, record) in saves.into_iter().enumerate() {
         save(&s, done("w", &format!("list-{i}"), json!(i)), vec![record]).await?;
@@ -462,6 +472,7 @@ async fn one_project<H: Harness>(h: &H) -> Says {
             OTHER,
             vec![("a", 1, json!("theirs")), ("c", 1, json!("theirs"))],
         ),
+        ("plan", CAPITALS, vec![("a", 1, json!("capitals"))]),
         ("plan", "one-project-3", vec![]),
         ("access", P, vec![]),
     ];
@@ -488,7 +499,7 @@ async fn one_project<H: Harness>(h: &H) -> Says {
 
 async fn unreadable<H: Harness>(h: &H) -> Says {
     const P: &str = "unreadable";
-    let s = h.open().await;
+    let s = open(h).await?;
     let (a, b, c) = (plan(P, "a"), plan(P, "b"), plan(P, "c"));
     let saves = [
         (a.clone(), 0, json!("a 1")),
@@ -500,8 +511,14 @@ async fn unreadable<H: Harness>(h: &H) -> Says {
         save(&s, done("w", &format!("bad-{i}"), json!(i)), vec![record]).await?;
     }
     drop(s);
-    h.spoil(&b).await;
-    let s = h.open().await;
+    let failed = |e| {
+        format!(
+            "version 2 of {} was saved, and it couldn't be spoiled: {e}",
+            name(&b)
+        )
+    };
+    h.spoil(&b).await.map_err(failed)?;
+    let s = open(h).await?;
 
     let when = "after version 2 of plan unreadable/b was spoiled";
     let refused = |r| format!("{when}, list was refused: {r:?}");
