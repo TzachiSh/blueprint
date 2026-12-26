@@ -1,17 +1,51 @@
 # Blueprint
 
-Turns an agent's plan into one that a person can decide on, and back, until the plan is full and approved. Then it tells whoever listens. It starts no agent and calls no model.
+Blueprint is a shared place where you and your coding agents plan, build and keep track of a project.
 
-One small brain holds the plan, the answers and the approvals. Everything around it speaks one contract and can be replaced: the way in (a CLI first, MCP later), the store (Dolt), the bell (NATS) and the page (React). The brain and the CLI are in Rust.
+<p>
+  <img src="images/decision.png" width="640" alt="A question in Blueprint: when a user is deleted, do their orders stay, stop the delete, or go too? Each answer shows what happens, its pros and cons, and what it affects.">
+</p>
 
-**Where it stands:** no code yet. The contract is a draft that ran in a trial.
+> [!NOTE]
+> Blueprint is in early development and can't be installed yet. The pictures show the design. Claude Code is the first agent it will work with.
 
-| To know | Read |
-| --- | --- |
-| What each side can say, and the rules | [contract/messages.md](contract/messages.md), with [examples](contract/examples.json) and [the plan's schema](contract/plan.schema.json) |
-| Why it is built this way, the order, and what is open | [docs/plan.md](docs/plan.md) |
-| How the page looks and behaves | [docs/ui/index.html](docs/ui/index.html), opened in a browser |
-| What comes after the first loop | [docs/architecture-rules.md](docs/architecture-rules.md) |
-| What holds, and what comes later | [docs/decisions.md](docs/decisions.md) |
+## Features
 
-**First to show:** one sentence to Claude Code, a plan in the browser, answers, an approval, and Claude Code goes on by itself.
+- **It knows the project.** You and your agents see what exists, what depends on what, and what is only planned.
+- **You decide before anything is built.** The agent writes a short plan and asks you about the things it can't know. It starts building when you approve.
+- **The result is checked against the plan.** A second agent reviews every step and sends it back if it isn't what you approved.
+- **It remembers why.** Every feature keeps the decisions behind it and the bugs that were fixed.
+- **Anyone can continue.** Another agent or a teammate can pick up the work at the next open step.
+- **It stays on your computer.** Blueprint works with the agent you already use, and the data is kept locally.
+
+## Example
+
+> **You:** Let an admin delete a user.
+>
+> **Agent:** Four features use *User*, and orders and sessions point at it. The plan has six steps, and I have one question: when a user is deleted, what happens to their orders?
+>
+> **You:** Keep the orders, without the person. The rest looks good, go ahead.
+>
+> **Agent:** All six steps are built and reviewed. The feature is done, and your decision about the orders is saved with it.
+
+## How it works
+
+You and your agents both work through Blueprint, so you don't have to sit and watch them.
+
+<p>
+  <img src="images/two-loops.svg" width="560" alt="You: ask for something, read a short plan, decide and approve, see what was done and why. Your agents: learn the project, write the plan, build a step, and another agent reviews it. Blueprint is in the middle.">
+</p>
+
+Planning, building and fixing a bug are separate loops. Each one starts from what Blueprint knows about the project, and updates it when it's done.
+
+<p>
+  <img src="images/loops.svg" width="560" alt="Planning: learn what is there, write the plan, you decide. Building: next open step, build, review. A bug: find the cause, fix, review. Each starts in the blueprint and goes back into it.">
+</p>
+
+A small, clear fix doesn't need a plan, but anything that changes what a feature does goes through planning first.
+
+## Documentation
+
+- [How Blueprint is built](docs/)
+- [What an agent can send to Blueprint](contract/messages.md)
+- [Guide for agents that work on this repository](AGENTS.md)
