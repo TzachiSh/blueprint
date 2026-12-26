@@ -15,7 +15,7 @@ use std::{collections::BTreeMap, fmt};
 pub const OWNER: &str = "owner";
 
 /// What an ask needs, as `x-needs` in the contract names it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Need {
     /// Only the owner's own key has it, and nobody can be given it.
     #[serde(rename = "grant")]
@@ -39,6 +39,11 @@ impl Need {
     /// Whoever has `write` also names its window.
     pub fn names_window(self) -> bool {
         self == Self::Can(Capability::Write)
+    }
+
+    /// The same, for what a connection has.
+    pub fn any_names_window(can: &[Capability]) -> bool {
+        can.iter().any(|one| Self::Can(*one).names_window())
     }
 }
 
@@ -116,6 +121,26 @@ impl Table {
                 "the owner adds it, or list without a project",
             ),
         }
+    }
+
+    /// What a connection may do in a project, and nothing where it isn't there.
+    pub fn can(&self, name: &str, project: Option<&str>) -> &[Capability] {
+        self.there(name, project).unwrap_or_default()
+    }
+
+    /// The projects that this name sees, with what it may do in each. The owner's key sees all of them.
+    pub fn projects(&self, name: &str) -> BTreeMap<&str, Vec<Need>> {
+        let all = self.connections.iter();
+        let seen = all.filter(|(connection, _)| name == OWNER || *connection == name);
+        let seen = seen.flat_map(|(_, known)| &known.can);
+        seen.map(|(project, can)| match name {
+            OWNER => (project.as_str(), vec![Need::Grant]),
+            _ => (
+                project.as_str(),
+                can.iter().map(|c| Need::Can(*c)).collect(),
+            ),
+        })
+        .collect()
     }
 
     /// Whether this name may do in the project what an ask needs. The owner's key only grants, in every project.

@@ -1,8 +1,8 @@
 //! What an ask has to look like: the limits, and the part of the schema that its `do` names.
 //! It knows the asks only from contract/asks.schema.json.
 
-use crate::{No, entities::access::Need, no};
-use jsonschema::{ValidationError, Validator, error::ValidationErrorKind};
+use crate::{No, entities::access::Need, fault::fault, no};
+use jsonschema::{ValidationError, Validator};
 use serde_json::{Map, Value, json};
 use std::collections::BTreeMap;
 
@@ -13,6 +13,8 @@ pub struct Shapes {
     asks: BTreeMap<String, Shape>,
     /// How many characters an `id` may have.
     pub longest_id: usize,
+    /// And the name of a window.
+    pub longest_window: usize,
     defs: Value,
 }
 
@@ -21,6 +23,8 @@ pub struct Shape {
     pub needs: Option<Need>,
     /// Whether the ask is about one project.
     pub in_project: bool,
+    /// Whether it may leave the project out, and then is about all that the connection sees.
+    pub or_all: bool,
     /// Only `v`, `id` and `do` have to be there, and the args are any object. For before it is known who asks.
     envelope: Validator,
     whole: Value,
@@ -32,8 +36,11 @@ impl Shapes {
         let schema: Value =
             serde_json::from_str(blueprint_contract::ASKS).map_err(|e| bad(&e.to_string()))?;
         let defs = schema["$defs"].clone();
-        let longest_id = defs["Id"]["maxLength"].as_u64();
-        let longest_id = longest_id.ok_or_else(|| bad("an `Id` without a `maxLength`"))?;
+        let longest = |name: &str| match defs[name]["maxLength"].as_u64() {
+            Some(n) => Ok(n as usize),
+            None => Err(bad(&format!("`{name}` has no `maxLength`"))),
+        };
+        let (longest_id, longest_window) = (longest("Id")?, longest("Window")?);
         let mut asks = BTreeMap::new();
         for one in schema["oneOf"].as_array().into_iter().flatten() {
             let name = one["$ref"]
@@ -72,6 +79,8 @@ impl Shapes {
             let shape = Shape {
                 needs,
                 in_project: required.contains(&"project"),
+                or_all: !required.contains(&"project")
+                    && whole["properties"].get("project").is_some(),
                 envelope: validator(&envelope, &defs).map_err(|e| bad(&e))?,
                 whole: whole.clone(),
             };
@@ -79,7 +88,8 @@ impl Shapes {
         }
         Ok(Self {
             asks,
-            longest_id: longest_id as usize,
+            longest_id,
+            longest_window,
             defs,
         })
     }
@@ -205,30 +215,14 @@ fn first(validator: &Validator, ask: &Value) -> Result<(), No> {
 fn refusal(error: &ValidationError) -> No {
     let path = error.instance_path().as_str().trim_start_matches('/');
     let mut field: String = path.chars().take(200).collect();
-    let mut under = |name: &str| {
+    let (name, says) = fault(error);
+    if let Some(name) = name {
         let name: String = name.chars().take(64).collect();
         field = match field.is_empty() {
             true => name,
             false => format!("{field}/{name}"),
         };
-    };
-    // `masked()` hides values, and not the names of fields. So where a name would stand in the text, the text is ours.
-    let says = match error.kind() {
-        ValidationErrorKind::Required { property } => {
-            under(property.as_str().unwrap_or_default());
-            "it is missing".to_string()
-        }
-        ValidationErrorKind::AdditionalProperties { unexpected }
-        | ValidationErrorKind::UnevaluatedProperties { unexpected } => {
-            under(unexpected.first().map_or("", String::as_str));
-            "nobody knows this field".to_string()
-        }
-        ValidationErrorKind::PropertyNames { .. } => {
-            "one of its keys isn't written as a key has to be".to_string()
-        }
-        ValidationErrorKind::BacktrackLimitExceeded { .. } => "it can't be checked".to_string(),
-        _ => error.masked().to_string().chars().take(120).collect(),
-    };
+    }
     if field.is_empty() {
         field = "ask".into();
     }

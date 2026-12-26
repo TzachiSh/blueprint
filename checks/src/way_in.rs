@@ -14,17 +14,17 @@ use std::sync::{
     atomic::{AtomicU64, Ordering},
 };
 
-const PAGE: &str = "key of page";
-const CLI: &str = "key of cli";
+pub(crate) const PAGE: &str = "key of page";
+pub(crate) const CLI: &str = "key of cli";
 
 /// Nobody listens.
-struct Quiet;
+pub(crate) struct Quiet;
 impl Events for Quiet {
     async fn tell(&self, _: &str, _: Option<&str>) {}
 }
 
 /// What a client sends in place of a key.
-fn seal(key: &str) -> String {
+pub(crate) fn seal(key: &str) -> String {
     let hex: String = Sha256::digest(key.as_bytes())
         .iter()
         .map(|byte| format!("{byte:02x}"))
@@ -33,14 +33,14 @@ fn seal(key: &str) -> String {
 }
 
 /// One Blueprint with its owner, as it is after the first start.
-struct World<S: Store> {
-    core: Core<S, Quiet>,
-    owner: String,
+pub(crate) struct World<S: Store> {
+    pub core: Core<S, Quiet>,
+    pub owner: String,
     n: AtomicU64,
 }
 
 /// The store on the harness's data.
-async fn open<H: Harness>(h: &H) -> H::Store {
+pub(crate) async fn open<H: Harness>(h: &H) -> H::Store {
     let store = h.open().await;
     store.unwrap_or_else(|said| panic!("the store doesn't open: {said}"))
 }
@@ -62,7 +62,7 @@ impl<S: Store> World<S> {
     }
 
     /// The first two connections, in project `p`.
-    async fn with_both<H: Harness<Store = S>>(h: &H) -> Self {
+    pub async fn with_both<H: Harness<Store = S>>(h: &H) -> Self {
         let world = Self::new(h).await;
         let page = json!({ "to": "page", "can": ["read", "search", "answer", "approve"], "key": seal(PAGE) });
         let cli = json!({ "to": "cli", "can": ["read", "search", "write"], "key": seal(CLI) });
@@ -81,7 +81,7 @@ impl<S: Store> World<S> {
     }
 
     /// The owner asks, and it is done.
-    async fn own(&self, name: &str, project: Option<&str>, args: Value) -> Value {
+    pub async fn own(&self, name: &str, project: Option<&str>, args: Value) -> Value {
         let answer = self.ask(&self.owner, name, project, args).await;
         assert_eq!(answer["ok"], true, "{name}: {answer}");
         answer

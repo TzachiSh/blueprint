@@ -110,7 +110,7 @@ impl Store for Dolt {
         // When this returns before the commit, the transaction is dropped, and that rolls it back.
         let mut all = self.pool.begin().await.map_err(busy)?;
         if let Some(first) = known(&mut *all, &done.who, &done.id).await? {
-            return Err(Refused::Known(first));
+            return Err(Refused::Known(Box::new(first)));
         }
         for (place, on, value) in &records {
             let newest = sqlx::query_scalar::<_, u64>(

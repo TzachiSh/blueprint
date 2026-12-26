@@ -434,10 +434,9 @@ async fn longest<H: Harness>(h: &H) -> Says {
         limit.ok_or_else(|| format!("the contract has no longest {of}"))
     };
     let long = |n: u64, end: &str| "🙂".repeat(n as usize - 1) + end;
-    let (id, project) = (limit("Id")?, limit("Project")?);
-    // Not in the schema: a window name of 200 and a plan's key of 64 are in contract/messages.md and
-    // plan.schema.json, and a connection's name has 41.
-    let who = |end: &str| format!("{}/{}", "c".repeat(41), long(200, end));
+    let (id, project, window) = (limit("Id")?, limit("Project")?, limit("Window")?);
+    // Not under `$defs`: a plan's key of 64 is in plan.schema.json, and a connection's name has 41.
+    let who = |end: &str| format!("{}/{}", "c".repeat(41), long(window, end));
     let place = |end: &str| plan(&long(project, end), &"k".repeat(64));
     let ends = ["🙂", "🙃"];
 

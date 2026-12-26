@@ -33,7 +33,7 @@ pub enum Refused {
     /// Somebody saved before you. Load again.
     First,
     /// This id was done. Here it is.
-    Known(Done),
+    Known(Box<Done>),
     /// Busy, full or away. Nothing was saved.
     Busy(String),
     /// It broke, and may have been saved. The same id tells.

@@ -22,8 +22,11 @@ pub mod plan {
 pub const ASKS: &str = include_str!("../asks.schema.json");
 pub const PLAN: &str = include_str!("../plan.schema.json");
 
-/// How to write a plan, for the agent. The form under it is made from `PLAN`.
+/// How to write a plan, for the agent.
 pub const GUIDE: &str = include_str!("../guide.md");
+
+/// What stands under it, above the form itself, which is made from `PLAN`.
+pub const FORM: &str = include_str!("../form.md");
 
 /// The one sentence that sends an agent to the guide.
 pub const HELLO: &str = include_str!("../hello.txt");

@@ -1,17 +1,25 @@
 //! What the core can do. One folder each, and one line here turns it on.
 
 mod grant;
-// answer, approve, read, report, search, things and write come with their tasks: each adds its `mod` here,
+mod read;
+mod write;
+// answer, approve, report, search and things come with their tasks: each adds its `mod` here,
 // a function for each of its asks, and its line in `ON`. Until then the gateway refuses their asks.
 
-use crate::{No, entities::access::Table};
+use crate::{
+    No, Parts,
+    entities::{
+        access::Table,
+        plan::{Form, Plan},
+    },
+    no,
+};
+use blueprint_contract::asks::Capability;
+use serde::Serialize;
 use serde_json::{Map, Value};
 
 /// What an ask loads. The gateway reads this and knows no ask by name.
-#[expect(
-    dead_code,
-    reason = "the features that load a plan or a project name them"
-)]
+#[expect(dead_code, reason = "the features that load a project name them")]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Load {
     /// This plan, to read.
@@ -31,14 +39,44 @@ pub enum Load {
 }
 
 /// What the gateway loaded for one ask. The function changes a record here, and the gateway saves it.
-pub struct Loaded {
+pub struct Loaded<'a> {
+    pub form: &'a Form,
+    pub parts: &'a Parts,
     /// The table of connections, when the ask loads it.
     pub access: Option<Table>,
+    /// The plan that the ask names, when the ask loads it.
+    pub plan: Option<Plan>,
+    /// All plans of the project, when the ask loads them.
+    pub plans: Plans,
 }
 
-/// Who asks: the connection, the project, and the time of this ask.
+/// The plans of a project, by their id.
+#[derive(Default)]
+pub struct Plans {
+    pub all: Vec<Plan>,
+    /// Those that are there and can't be read.
+    pub unreadable: Vec<String>,
+    /// Another one after every change of any of them.
+    pub mark: String,
+}
+
+impl Loaded<'_> {
+    /// The gateway loads the table for an ask that names it.
+    pub fn table(&mut self) -> Result<&mut Table, No> {
+        self.access.as_mut().map_or_else(broken, Ok)
+    }
+
+    /// The gateway loads the plan for an ask that names it.
+    pub fn plan(&mut self) -> Result<&mut Plan, No> {
+        self.plan.as_mut().map_or_else(broken, Ok)
+    }
+}
+
+/// Who asks: the connection, its window, the project, what it may do there, and the time of this ask.
 pub struct Who<'a> {
     pub name: &'a str,
+    pub window: &'a str,
+    pub can: &'a [Capability],
     pub project: Option<&'a str>,
     pub at: u64,
 }
@@ -55,4 +93,16 @@ pub struct Ask {
 
 pub type Asks = &'static [Ask];
 
-pub const ON: &[Asks] = &[grant::ASKS];
+pub const ON: &[Asks] = &[grant::ASKS, read::ASKS, write::ASKS];
+
+/// An answer by its type in the contract.
+fn gives(answer: impl Serialize) -> Result<Map<String, Value>, No> {
+    match serde_json::to_value(answer) {
+        Ok(Value::Object(answer)) => Ok(answer),
+        _ => broken(),
+    }
+}
+
+fn broken<T>() -> Result<T, No> {
+    no("blueprint", "it broke here", "tell whoever runs Blueprint")
+}
