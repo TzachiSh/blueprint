@@ -1,5 +1,5 @@
 // What the owner sees. It speaks only through the sdk.
-// In: answers. Out: asks. The look is in docs/ui/index.html.
+// In: answers. Out: asks. What it shows is in docs/spec.md, "The page".
 // Check: scripts/up.sh
 import { Client, type Health, listen } from "blueprint-sdk";
 import { useEffect, useState } from "react";

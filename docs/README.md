@@ -8,7 +8,7 @@
 | The folders, the rules of the code, and what a change touches | [architecture.md](architecture.md) |
 | What an agent and the page can ask, and the rules | [../contract/messages.md](../contract/messages.md), with [examples](../contract/examples.json) |
 | How an agent writes a plan | [../contract/guide.md](../contract/guide.md) |
-| How the page looks | [ui/index.html](ui/index.html), opened in a browser |
+| What the page shows | [spec.md](spec.md), "The page" |
 
 ## Start it
 You need Docker, a C compiler, [rustup](https://rustup.rs), Node 22 or newer and pnpm (`corepack enable` brings it). In the folder of the repository:

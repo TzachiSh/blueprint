@@ -5,13 +5,12 @@ import core
 from owner import Core,Sql,VER,NEEDS,seal
 P=lambda *c:{"p":list(c)}
 O={"name":"page","can":P("read","search","answer","approve")}; A={"name":"cli","can":P("read","search","write"),"session":"w1"}; B={**A,"session":"w2"}
-ans=lambda n:{"name":n,"happens":n,"pros":"","cons":"","affects":"","improves":""}
-def dec(q="q",pick="a"): return {"about":"d","today":"t","why":"w","question":q,"answers":[ans("a"),ans("b")],"pick":pick,"settles":["new-one/p"]}
+def dec(decided="a",*ways): return {"about":"d","decided":decided,"why":"w","today":"t","instead":[{"says":w,"means":"-"} for w in ways or ("b",)],"weight":"large","settles":["new-one/p"]}
 def step(d=[],t="s"): return {"title":t,"depends_on":d}
 def L(says="p",step="s2",**k): return {"says":says,"step":step,"check":{"does":"d","gives":"g"},**k}
 def thing(state,uses=(),name="n"): return {"name":name,"label":"feature","about":"a","state":state,"uses":list(uses)}
 C="contract/new-one/"; P1=C+"p"; M1=C+"m"
-FULL={"title":"t","about":"a","why":"w","today":"t","build":"b","things/new-one":thing("new"),P1:L(),M1:L("m",step="s1",small=True),"steps/s1":step(),"steps/s2":step(["s1"]),"decisions/d":dec()}
+FULL={"title":"t","about":"a","why":"w","today":"t","build":"b","things/new-one":thing("new"),P1:L(),M1:L("m",step="s1"),"steps/s1":step(),"steps/s2":step(["s1"]),"decisions/d":dec()}
 def first(f): b=Core(Sql(f)); assert b.handle(A,{"v":VER,"id":"1","do":"write","project":"p","plan":"x","args":{"rev":0,"set":FULL}})["ok"]; return b
 class T:
     def __init__(s): s.f=tempfile.mkdtemp()+"/x.db"; s.b=Core(Sql(s.f)); s.i=0
@@ -21,28 +20,31 @@ class T:
     def see(s): return s.ok(O,"read")["result"]
     def what(s,who): r=s(who,"todo")["result"]; return r[0]["what"] if r else []
     def start(s): s.ok(A,"write",rev=0,set=FULL); s.ok(A,"send",rev=1); return s
-    def choose(s,c,saw=None): return s.ok(O,"say",on="decisions/d",choose=c,saw=saw or s.see()["marks"]["decisions/d"])
-    def small(s): s.ok(O,"say",on="small",taken=True,saw=s.see()["marks"]["small"])
+    def seen(s): s.ok(O,"say",on="decisions/d",seen=True,saw=s.see()["marks"]["decisions/d"])
+    def choose(s,c="b"): return s.ok(O,"say",on="decisions/d",choose=c,saw=s.see()["marks"]["decisions/d"])["n"]
     def approve(s): s.ok(O,"approve",saw=s.see()["view"])
     def cant(s): s.no(O,"approve",saw=s.see()["view"])
-    def approved(s): s.start(); s.choose("a"); s.small(); s.approve(); return s
+    def approved(s): s.start(); s.seen(); s.approve(); return s
     def built(s):
         for k in("s1","s2"): s.step(k); s.step(k,"accepted")
     def step(s,k,st="built",f="ok",**a): return getattr(s,f)(A,"report",rev=s.see()["rev"],step=k,state=st,text="x",**a)
     def kept(s): s.ok(A,"report",rev=s.see()["rev"],tried={"new-one/p":{"state":"kept","text":"x"},"new-one/m":{"state":"kept","text":"x"}}); s.ok(A,"report",rev=s.see()["rev"],noticed={})
 def story():
     t=T(); assert "missing" in (t.ok(A,"write",rev=0,set={"title":"t","about":"a"}) and t.no(A,"send",rev=1))["says"]
-    t=T().start(); assert t.what(O)==[{"choose":"d"},{"take":"small"}] and t.what(A)==[]
-    t.choose("b"); t.ok(O,"say",on="steps/s1",words="smaller"); w=t.what(A); assert w[0]["words"]=="smaller" and w[1]["write it for"]=="b"
-    t.no(A,"send",rev=1,handled=[{"n":1,"did":"done","how":"x"}]); t.ok(A,"write",rev=1,set={"steps/s1":step(t="small"),"decisions/d":dec(pick="b"),P1:L("for b")}); t.no(A,"send",rev=2)
-    t.ok(A,"send",rev=2,handled=[{"n":1,"did":"done","how":"cut"}]); assert t.what(O)==[{"take":"small"}]; t.cant(); t.small(); assert t.what(O)==[{"approve":2,"handled":[1]}] and t.see()["lines"][0]["how"]=="cut"; t.approve()
-    assert t.what(A)==[{"rev":3,"build":["s1"]}]; t.built(); assert "have another agent try" in t.what(A)[0]; t.kept(); assert t.see()["stage"]=="done" and t.what(A)==t.what(O)==[]
-def choice_on_text_written_for_another():
-    t=T(); t.ok(A,"write",rev=0,set=FULL); t.ok(A,"write",rev=1,set={"decisions/d":dec(pick="b")}); t.ok(A,"send",rev=2); t.choose("a"); t.small(); assert t.what(A)==[{"write it for":"a","decision":"d","now":"b","in":["new-one/p"]}]; t.cant()
-def question_written_anew_or_put_back_is_asked_again():
-    t=T().start(); t.choose("a"); t.ok(A,"write",rev=1,set={"decisions/d":dec("delete all?")}); t.ok(A,"send",rev=2); assert {"choose":"d"} in t.what(O); t.choose("a")
-    t.ok(A,"write",rev=2,remove=["decisions/d"]); t.ok(A,"write",rev=3,set={"decisions/d":dec("delete all?")}); t.ok(A,"send",rev=4); assert {"choose":"d"} in t.what(O); assert t.see()["gone"][0]["you said"]=="a"
-def old_screen_choice(): t=T().start(); s=t.see()["marks"]["decisions/d"]; t.ok(A,"write",rev=1,set={"decisions/d":dec("other")}); t.no(O,"say",on="decisions/d",choose="a",saw=s)
+    t=T().start(); assert t.what(O)==[{"approve":1,"handled":[],"not looked at":["d"]}] and t.what(A)==[]      # whole from the start. What wasn't looked at stops nothing, and is told
+    n=t.choose("b"); m=t.ok(O,"say",on="steps/s1",words="smaller")["n"]; assert t.what(A)==[{"line":n,"on":"decisions/d","words":"b","chosen":True},{"line":m,"on":"steps/s1","words":"smaller"}] and t.what(O)==[]; t.cant(); h=lambda: [{"n":n,"did":"done","how":"for b"},{"n":m,"did":"done","how":"cut"}]
+    t.no(A,"send",rev=1,handled=h()[1:]); t.ok(A,"write",rev=1,set={"steps/s1":step(t="small"),"decisions/d":dec("b","a")}); assert "says the same as before" in t.no(A,"send",rev=2,handled=h())["says"]; t.ok(A,"write",rev=2,set={P1:L("for b")})
+    t.ok(A,"send",rev=3,handled=h()); assert t.what(O)==[{"approve":3,"handled":[n,m],"not looked at":["d"]}] and t.see()["lines"][1]["how"]=="cut"; t.seen(); t.approve(); assert t.see()["approved"]["not_looked_at"]==[]
+    assert t.what(A)==[{"rev":4,"build":["s1"]}]; t.built(); assert "have another agent try" in t.what(A)[0]; t.kept(); assert t.see()["stage"]=="done" and t.what(A)==t.what(O)==[]
+def one_press_approves_the_whole(): t=T().start(); t.approve(); assert t.see()["approved"]["not_looked_at"]==["d"] and "build" in t.what(A)[0]
+def another_way_and_back():
+    t=T().start(); t.ok(A,"write",rev=1,set={"decisions/d":dec("a","b","c")}); t.ok(A,"send",rev=2); t.choose("b"); n=t.choose("c"); assert [x["line"] for x in t.what(A)]==[n]; t.seen(); assert t.what(A)==[]; t.approve()      # the last press counts, and leaving it as it was too
+    t=T().start(); t.no(O,"say",on="decisions/d",choose="z",saw=t.see()["marks"]["decisions/d"]); n=t.choose(); t.ok(A,"send",rev=1,handled=[{"n":n,"did":"not","how":"it breaks the orders"}]); assert "Not done, your line 1" in t.what(O)[0]["words"]; t.cant()
+def a_decision_written_anew_wasnt_looked_at():
+    t=T().start(); t.seen(); assert t.what(O)==[{"approve":1,"handled":[]}]; t.ok(A,"write",rev=1,set={"decisions/d":dec("delete all")}); t.ok(A,"send",rev=2); assert t.what(O)[0]["not looked at"]==["d"]
+    t.ok(A,"write",rev=2,remove=["decisions/d"]); assert t.see()["gone"]==[{"decision":"d","was":"delete all"}]
+    d=dec(); d["settles"]=[]; t.no(A,"write",rev=3,set={"decisions/d":d}); d=dec(); d["weight"]="huge"; t.no(A,"write",rev=3,set={"decisions/d":d})
+def old_screen_choice(): t=T().start(); s=t.see()["marks"]["decisions/d"]; t.ok(A,"write",rev=1,set={"decisions/d":dec("other")}); t.no(O,"say",on="decisions/d",choose="b",saw=s); t.no(O,"say",on="decisions/d",seen=True,saw=s)
 def words_on_what_was_taken_out(): t=T().start(); t.ok(A,"write",rev=1,set={P1:L(step="s1")},remove=["steps/s2"]); t.ok(O,"say",on="steps/s2",words="never delete the log"); assert t.what(A)[0]["words"]=="never delete the log"
 def accepted_stays_and_a_changed_step_is_built_again():
     t=T().approved(); t.built(); t.kept(); assert t.see()["stage"]=="done"; t.ok(A,"write",rev=2,set={"steps/s2":step(["s1"],"other")}); t.no(A,"report",rev=2,step="s1",state="back",text="x"); t.ok(A,"send",rev=3); t.approve(); assert t.what(A)==[{"rev":4,"build":["s2"],"accepted":["s1"]}]; t.step("s2"); t.step("s2","accepted"); assert "have another agent try" in t.what(A)[0]
@@ -57,17 +59,19 @@ def accepted_and_then_found_wrong(): t=T().approved(); t.built(); t.kept(); t.st
 def another_window_goes_on(): t=T().approved(); t.step("s1"); t.step("s1","accepted"); t.ok(B,"take"); assert t.what(B)==[{"rev":2,"build":["s2"],"accepted":["s1"]}]; t.no(A,"report",rev=2,step="s2",state="built",text="x"); t.ok(B,"report",rev=2,step="s2",state="built",text="x")
 def bug_is_kept():
     g={"seen":"Two users with one email","cause":"Capital letters","fix":"Compared in small letters"}; t=T().start(); t.no(A,"report",bug=g); t=T().approved(); t.built(); t.kept(); t.no(O,"report",bug=g); t.no(A,"report",bug={"seen":"x"}); t.ok(B,"report",bug=g,change="abc123"); r=t.see(); assert r["stage"]=="done" and r["told"][-1]["bug"]==g and r["told"][-1]["by"].endswith("w2") and t.what(O)==[]
+def another_bug_is_found_on_the_way():      # an open one, with its issue. It stops nothing, and is gone when it is fixed
+    t=T().approved(); g={"seen":"Two mails go out","harm":"Every buyer gets two","issue":"issue 7"}; t.ok(B,"report",bug=g); r=t.see(); assert r["bugs"]==[g] and r["stage"]=="approved" and t.what(O)==[] and "build" in t.what(A)[0]; t.no(B,"report",bug={"seen":"x","harm":"y"}); t.ok(B,"report",bug={"seen":"Two mails go out","cause":"Sent twice","fix":"Once","issue":"issue 7"}); assert t.see()["bugs"]==[]
 def bug_is_found():
     t=T().approved(); t.built(); t.kept(); t.ok(B,"report",bug={"seen":"Two users with one email","cause":"Capital letters","fix":"Compared in small letters"}); x=t.ok(A,"search",words="capital letters")["result"]; assert [y["at"] for y in x]==["told/6"],x
 def new_window_hears_and_takes(): t=T().approved(); assert t.what(B)==[{"with another window":"w1"}]; t.no(B,"report",rev=2,step="s1",state="built",text="x"); t.ok(B,"take"); assert t.what(A)==[{"with another window":"w2"}] and "build" in t.what(B)[0]
-def answer_names():
+def too_much_or_no_text():
     assert not T()(O,"todo",wait=10**400)["ok"] and not T()(A,"write",rev=0,set={"title":"t"*2_000_000,"about":"a"})["ok"]
-    for n in(1,"",None,{}): d=dec(); d["answers"][0]["name"]=n; assert not T()(A,"write",rev=0,set={"title":"t","about":"a","decisions/d":d})["ok"]
+    for n in(1,"",None,{}): assert not T()(A,"write",rev=0,set={"title":"t","about":"a","decisions/d":dec(n)})["ok"] and not T()(A,"write",rev=0,set={"title":"t","about":"a","decisions/d":dec("a",n)})["ok"]
 def stuck_and_an_answer(): t=T().approved(); t.ok(A,"report",rev=2,step="s1",state="stuck",text="which key?"); assert t.what(O)[0]["words"]=="stuck: which key?" and t.what(A)==[{"rev":2,"waits for the owner":["s1"]}]; t.step("s1",f="no"); t.ok(O,"say",on="line/1",words="the old one"); assert t.what(A)[0]["words"]=="the old one" and t.what(A)[0]["about"]=="steps/s1"; t.ok(A,"send",rev=2,handled=[{"n":2,"did":"done","how":"used"}]); t.approve(); assert "s1" in t.what(A)[0]["build"]
 def refusal_after_approval_is_told(): t=T().approved(); t.ok(O,"say",on="plan",words="also X"); t.no(A,"report",rev=2,step="s1",state="built",text="x"); t.ok(A,"send",rev=2,handled=[{"n":1,"did":"not","how":"no time"}]); assert "Not done, your line 1" in t.what(O)[0]["words"]; t.cant()
 def old_check_falls(): t=T().approved(); t.built(); t.kept(); t.step("s1"); assert t.see()["stage"]=="approved" and t.what(A)==[{"rev":2,"have another agent review":["s1"],"accepted":["s2"]}]; t.step("s1","accepted"); assert "have another agent try" in t.what(A)[0]
 def line_not_kept(): t=T().approved(); t.built(); t.ok(A,"report",rev=2,tried={"new-one/p":{"state":"not","text":"missing"}}); assert t.what(A)==[{"rev":2,"build":["s2"],"accepted":["s1"]}] and t.what(O)==[]
-def same_choice_twice(): t=T().approved(); t.choose("a"); assert t.see()["stage"]=="approved"
+def looking_doesnt_open_it_again(): t=T().approved(); t.seen(); assert t.see()["stage"]=="approved"
 def drop_is_final(): t=T().approved(); m=t(A,"todo")["mark"]; t.ok(O,"drop"); r=t(A,"todo",wait=2,mark=m); assert r["stages"]=={"x":"dropped"} and r["result"]==[]; assert "dropped" in t.no(A,"report",rev=2,step="s1",state="built",text="x")["says"]
 def capabilities():
     t=T().start(); R={"name":"look","can":P("read")}; S={"name":"new","can":P("read","search")}; W={"name":"team","can":P("read","answer")}; K={"name":"boss","can":P("read","approve")}
@@ -75,16 +79,14 @@ def capabilities():
     for who,do,a in((R,"search",{"words":"x"}),(S,"write",{"rev":1,"set":{"why":"x"}}),(S,"say",{"on":"plan","words":"x"}),(W,"approve",{"saw":"x"}),(W,"drop",{}),(A,"say",{"on":"plan","words":"x"}),(A,"approve",{"saw":"x"}),(A,"drop",{}),(O,"write",{"rev":1,"set":{"why":"x"}}),(O,"take",{}),(K,"say",{"on":"plan","words":"x"})): assert "may not" in t.no(who,do,**a)["says"]
     for can in(["read","write","approve"],["read","write","answer"],["read","all"]): assert t.no({"name":"z","can":{"p":can},"session":"w"},"read")["field"] in("can","args/can/1")
     for do in("take","todo"): assert t.no({"name":"z","can":P("read","write")},do)["field"]=="connection"
-    assert t.what(W)==[{"choose":"d"},{"take":"small"}] and t.what(K)==[]; m=t.see()["marks"]; t.ok(W,"say",on="decisions/d",choose="a",saw=m["decisions/d"]); t.ok(W,"say",on="small",taken=True,saw=m["small"])
-    assert t.what(W)==[] and t.what(K)==[{"approve":1,"handled":[]}]; assert t.see()["chosen"]["d"]["by"]=="team"; t.ok(K,"approve",saw=t.see()["view"]); a=t.see()["approved"]; assert a["by"]=="boss" and a["at"]>1.7e9 and t.see()["chosen"]["d"]["at"]>1.7e9 and "build" in t.what(A)[0]
+    assert t.what(W)==[] and t.what(K)==[{"approve":1,"handled":[],"not looked at":["d"]}]; t.ok(W,"say",on="decisions/d",seen=True,saw=t.see()["marks"]["decisions/d"])
+    assert t.what(W)==[] and t.what(K)==[{"approve":1,"handled":[]}]; assert t.see()["seen"]["d"]["by"]=="team"; t.ok(K,"approve",saw=t.see()["view"]); a=t.see()["approved"]; assert a["by"]=="boss" and a["at"]>1.7e9 and t.see()["seen"]["d"]["at"]>1.7e9 and "build" in t.what(A)[0]
 class World(T):      # several plans in one project
     def ask(s,who,do,pl=None,**a): s.i+=1; return s.b.handle(who,{"v":VER,"id":str(s.i),"do":do,"project":"p",**({"plan":pl} if pl else {}),"args":a})
     def sure(s,*x,**k): r=s.ask(*x,**k); assert r["ok"],(x,k,r["why"]); return r
     def of(s,pl): return s.sure(O,"read",pl)["result"]
     def approves(s,pl):
-        v=s.of(pl)
-        if v["plan"].get("decisions"): s.sure(O,"say",pl,on="decisions/d",choose="a",saw=v["marks"]["decisions/d"])
-        s.sure(O,"say",pl,on="small",taken=True,saw=v["marks"]["small"]); s.sure(O,"approve",pl,saw=s.of(pl)["view"]); return s.of(pl)["rev"]
+        s.sure(O,"approve",pl,saw=s.of(pl)["view"]); return s.of(pl)["rev"]
     def text(s,**x): return {"title":"t","about":"a","why":"w","today":"t","build":"b","steps/s1":{**step(),"checks":[{"does":"d","gives":"g"}]},"things/base":thing("there"),"contract/base/b":L("b","s1",already=True),**{k.replace("_","/").replace("~","-"):v for k,v in x.items()}}
     def plan(s,pl,**x): s.sure(A,"write",pl,rev=0,set=s.text(**x)); s.sure(A,"send",pl,rev=1); return s.approves(pl)
     def build(s,pl):
@@ -103,11 +105,11 @@ def things():
     w.plan("z",things_late=thing("new"),contract_project_all=L("all",step="s1")); assert w.know()["late"]["state"]=="planned" and w.sure(A,"things")["project"]["all"]["open"]==["z"]; w.sure(O,"drop","z"); assert "late" not in w.know() and w.sure(A,"things")["project"]=={}; w.sure(O,"drop","y"); assert "mail" not in w.know() and w.line("user/u")["state"]=="there"      # dropped: what was only planned is gone, what is built stays
     assert not w.ask(A,"things",thing="nope")["ok"] and w.ask({"name":"look","can":P("read")},"things")["ok"]
 def the_answer_goes_into_the_contract():
-    w=World(); D={**dec(),"question":"How long is a book kept?","answers":[{**ans("a"),"happens":"Seven days"},{**ans("b"),"happens":"Until they come"}],"settles":["reserve/kept"]}; K=lambda t,**k: L(t,"s1",**k); Q="contract/reserve/kept"
+    w=World(); D={**dec("Seven days","Until they come"),"settles":["reserve/kept"]}; K=lambda t,**k: L(t,"s1",**k); Q="contract/reserve/kept"
     q=lambda pl: w.sure(O,"approve",pl,saw=w.of(pl)["view"])
-    w.sure(A,"write","r",rev=0,set=w.text(things_reserve=thing("new"),contract_reserve_kept=K("A book is kept for seven days"),decisions_d=D)); assert w.sure(A,"send","r",rev=1)["new"]==["base/b","reserve/kept"]; m=w.of("r")["marks"]["decisions/d"]; w.sure(O,"say","r",on="decisions/d",choose="b",saw=m); assert not w.ask(O,"approve","r",saw=w.of("r")["view"])["ok"]
-    w.sure(A,"write","r",rev=1,set={"decisions/d":{**D,"pick":"b"}}); x=w.ask(A,"send","r",rev=2); assert "reserve/kept says the same as before" in x["why"]["says"] and w.sure(A,"todo")["result"][0]["what"][0]=={"write it for":"b","decision":"d","now":"a","in":["reserve/kept"]}      # the answer has to be in the contract
-    w.sure(A,"write","r",rev=2,set={Q:K("A book is kept until they come")}); w.sure(A,"send","r",rev=3); q("r"); w.build("r"); assert w.line("reserve/kept")["says"]=="A book is kept until they come"
+    w.sure(A,"write","r",rev=0,set=w.text(things_reserve=thing("new"),contract_reserve_kept=K("A book is kept for seven days"),decisions_d=D)); assert w.sure(A,"send","r",rev=1)["new"]==["base/b","reserve/kept"]; m=w.of("r")["marks"]["decisions/d"]; n=w.sure(O,"say","r",on="decisions/d",choose="Until they come",saw=m)["n"]; h=[{"n":n,"did":"done","how":"so it is"}]; assert not w.ask(O,"approve","r",saw=w.of("r")["view"])["ok"]
+    w.sure(A,"write","r",rev=1,set={"decisions/d":{**D,"decided":"Until they come"}}); x=w.ask(A,"send","r",rev=2,handled=h); assert "reserve/kept says the same as before" in x["why"]["says"] and w.sure(A,"todo")["result"][0]["what"][0]=={"line":n,"on":"decisions/d","words":"Until they come","chosen":True}      # the answer has to be in the contract
+    w.sure(A,"write","r",rev=2,set={Q:K("A book is kept until they come")}); w.sure(A,"send","r",rev=3,handled=h); q("r"); w.build("r"); assert w.line("reserve/kept")["says"]=="A book is kept until they come"
 def nothing_changes_quietly():
     w=World(); K=lambda t,**k: L(t,"s1",**k); Q="contract/reserve/kept"; w.plan("r",things_reserve=thing("new"),contract_reserve_kept=K("until they come"),contract_project_all=K("nobody sees a phone number")); w.build("r")
     c=w.text(things_reserve=thing("there"),contract_reserve_kept=K("a month",already=True)); w.sure(A,"write","s",rev=0,set=c); r=w.sure(A,"send","s",rev=1); assert r["changes"]==["reserve/kept"] and w.of("s")["today"]["reserve/kept"]["says"]=="until they come" and w.of("s")["holds"]["project/all"]["says"]=="nobody sees a phone number"; v=w.of("s")["view"]      # whatever the agent says, the owner sees both
@@ -115,7 +117,7 @@ def nothing_changes_quietly():
     S=lambda d: K("How long",setting={"name":"DAYS","type":"n","default":d}); w.plan("t",contract_reserve_days=S("7"),things_reserve=thing("there")); w.build("t"); assert w.know()["reserve"]["plans"]==["r","q","t"]; w.sure(A,"write","u",rev=0,set=w.text(contract_reserve_days=S("0"),things_reserve=thing("there"))); assert w.sure(A,"send","u",rev=1)["changes"]==["reserve/days"] and w.of("u")["today"]["reserve/days"]["setting"]["default"]=="7"      # a setting too
     w.sure(O,"drop","u"); w.sure(A,"write","v",rev=0,set=w.text(contract_reserve_kep=K("-",ends=True),things_reserve=thing("there"))); assert "isn't in the contract" in w.ask(A,"send","v",rev=1)["why"]["says"]
     w.sure(A,"write","v",rev=1,set={"things/reserve":thing("goes")},remove=["contract/reserve/kep"]); x=w.ask(A,"send","v",rev=2)["why"]["says"]; assert "reserve/kept is in its contract" in x and "reserve/days" in x; w.sure(A,"write","v",rev=2,set={Q:K("-",ends=True),"contract/reserve/days":K("-",ends=True)}); assert w.sure(A,"send","v",rev=3)["ends"]==["reserve/kept","reserve/days"]; w.approves("v"); w.build("v"); assert "reserve" not in w.know() and not w.b.s.get("project","p","")[1]["contract"].get("reserve/kept")
-    r=w.of("r")["rev"]; w.sure(A,"write","r",rev=r,remove=["contract/project/all"]); assert w.of("r")["gone"]==[{"line":"project/all","was":"nobody sees a phone number"}] and w.of("r")["holds"]["project/all"]["says"]=="nobody sees a phone number"; w.sure(A,"send","r",rev=r+1); assert {"take":"small"} in [x for q in w.sure(O,"todo")["result"] if q["plan"]=="r" for x in q["what"]]; w.sure(O,"drop","r"); assert w.line("project/all")      # left out, and still agreed
+    r=w.of("r")["rev"]; w.sure(A,"write","r",rev=r,remove=["contract/project/all"]); assert w.of("r")["gone"]==[{"line":"project/all","was":"nobody sees a phone number"}] and w.of("r")["holds"]["project/all"]["says"]=="nobody sees a phone number"; w.sure(A,"send","r",rev=r+1); w.sure(O,"drop","r"); assert w.line("project/all")      # left out, and still agreed
 def two_plans_on_one_line():
     w=World(); X=lambda t: dict(things_k=thing("new"),contract_k_l=L(t,"s1"))
     w.plan("a",**X("one")); w.plan("b",**X("two")); assert w.line("k/l")["open"]==["a","b"]; w.sure(A,"write","c",rev=0,set=w.text(**X("three"))); w.sure(A,"send","c",rev=1); v=w.of("c"); w.build("a"); assert not w.ask(O,"approve","c",saw=v["view"])["ok"] and w.of("c")["today"]["k/l"]["says"]=="one"; w.approves("c")      # they see it now
@@ -136,7 +138,7 @@ def what_was_ended_stays_ended():
     w=World(); w.plan("old",things_base=thing("there")); w.build("old"); w.plan("e",contract_base_b=L("b","s1",already=True)); w.plan("f",contract_base_b=L("-","s1",ends=True)); w.build("f"); assert w.of("e")["outdated"]==["base/b isn't in the contract any more"] and w.of("e")["stage"]=="writing"
     w.plan("a",things_m=thing("new"),contract_base_b=L("x","s1")); w.build("a"); w.plan("g",contract_base_b=L("-","s1",ends=True)); w.build("g"); w.sure(A,"report","a",rev=w.of("a")["rev"],step="s1",state="back",text="x"); assert w.of("a")["stage"]=="writing"
     w.plan("h",contract_base_c=L("c","s1")); w.build("h"); c={**L("c","s1"),"check":{"does":"other","gives":"g"}}; w.sure(A,"write","i",rev=0,set=w.text(contract_base_c=c,contract_base_b=L("b","s1"))); assert w.sure(A,"send","i",rev=1)["changes"]==["base/c"]      # another example is a change too
-    w.sure(A,"write","j",rev=0,set=w.text(contract_base_b=L("b","s1"))); w.sure(A,"send","j",rev=1); w.sure(O,"say","j",on="small",taken=True,saw=w.of("j")["marks"]["small"]) if 0 else None; v=w.of("j")["view"]; w.approves("i"); w.build("i"); assert not w.ask(O,"approve","j",saw=v)["ok"]      # what else holds is on the screen too
+    w.sure(A,"write","j",rev=0,set=w.text(contract_base_b=L("b","s1"))); w.sure(A,"send","j",rev=1); v=w.of("j")["view"]; w.approves("i"); w.build("i"); assert not w.ask(O,"approve","j",saw=v)["ok"]      # what else holds is on the screen too
     for q in({"things/project":thing("new")},{"contract/base/z":L("z","s1",already=True,ends=True)}): w.sure(A,"write","k"+str(len(q)) ,rev=w.of("k1")["rev"] if w.ask(O,"read","k1")["ok"] else 0,set=w.text(**{}) | q); assert not w.ask(A,"send","k1",rev=w.of("k1")["rev"])["ok"]; w.sure(A,"write","k1",rev=w.of("k1")["rev"],remove=list(q))
 def found_in_the_code():
     w=World(); w.sure(A,"write","x",rev=0,set=w.text(things_order=thing("new"),contract_order_a=L("a",step="s1"))); w.sure(A,"send","x",rev=1); f=lambda st="there",**k: {"found":{"mail":{**thing(st,["user"]),**k}}}; assert not w.ask(A,"report","x",**f())["ok"]; w.approves("x")
@@ -160,8 +162,7 @@ def the_plan_hangs_together():
         t.ok(A,"write",rev=r,set=q); assert w in t.no(A,"send",rev=r+1)["says"],w; t.ok(A,"write",rev=r+1,set={P1:L(),"decisions/d":dec()},remove=[k for k in q if k not in FULL] or ["assumes"] if not all(k in FULL for k in q) else ["build"]) if 0 else None
         back={k:FULL[k] for k in q if k in FULL}; gone=[k for k in q if k not in FULL]; t.ok(A,"write",rev=r+1,**({"set":back} if back else {}),**({"remove":gone} if gone else {})); r+=2
     t.ok(A,"write",rev=r,set={"steps/s3":{**step(),"checks":[{"does":"d","gives":"g"}]}}); t.ok(A,"send",rev=r+1)
-def nothing_alone_nothing_to_take():
-    t=T(); t.ok(A,"write",rev=0,set={**FULL,M1:L("m",step="s1")}); t.ok(A,"send",rev=1); assert t.what(O)==[{"choose":"d"}]; t.choose("a"); assert t.what(O)==[{"approve":1,"handled":[]}]; t.approve()
+
 def finds():
     t=T().start(); t.ok(O,"say",on="steps/s1",words="Keep the Photos"); q=lambda w:[x["at"] for x in t.ok(O,"search",words=w)["result"]]; assert q("photos keep")==["line/1"] and q("nothing-like-it")==[] and "title" in q("t") and not t(O,"search",words=" ")["ok"]
     for k in range(60): t.ok(O,"say",on="plan",words=f"many {k}")
@@ -183,22 +184,21 @@ def wait():
     threading.Timer(.2,lambda:Core(Sql(t.f)).handle(O,{"v":VER,"id":"z","do":"say","project":"p","plan":"x","args":{"on":"plan","words":"hi"}})).start(); s=time.time(); assert t(A,"todo",wait=5,mark=m)["result"] and time.time()-s<1
     t=T().approved(); t.built(); m=t(O,"todo")["mark"]; t.kept(); assert t(O,"todo",wait=2,mark=m)["stages"]=={"x":"done"}
 def taken_out_line_shows():
-    t=T().approved(); t.ok(A,"write",rev=2,set={C+"q":L("easy",step="s2"),"steps/s2":step(t="delete all"),"decisions/d":{**dec(),"settles":["new-one/q"]}},remove=[P1]); t.ok(A,"send",rev=3); r=t.see(); assert r["gone"]==[{"line":"new-one/p","was":"p"}] and {"take":"small"} in t.what(O) and r["changed"]==["contract/new-one/p","contract/new-one/q","decisions/d","steps/s2"]; t.cant()
-def taken_out_small_and_rewritten_question_show():
-    t=T().start(); t.choose("b"); t.ok(A,"write",rev=1,set={"decisions/d":dec("new")}); t.ok(A,"write",rev=2,remove=["decisions/d",M1],set={P1:L(step="s2"),"steps/s1":{**step(),"checks":[{"does":"d","gives":"g"}]}}); assert t.see()["gone"]==[{"was":"q","you said":"b"},{"line":"new-one/m","was":"m"}]; t.ok(A,"send",rev=3); t.small(); assert t.see()["gone"]==[]; t.approve()
+    t=T().approved(); t.ok(A,"write",rev=2,set={C+"q":L("easy",step="s2"),"steps/s2":step(t="delete all"),"decisions/d":{**dec(),"settles":["new-one/q"]}},remove=[P1]); t.ok(A,"send",rev=3); r=t.see(); assert r["gone"]==[{"line":"new-one/p","was":"p"}] and r["changed"]==["contract/new-one/p","contract/new-one/q","decisions/d","steps/s2"]; t.approve(); assert t.see()["gone"]==[]
+def what_was_taken_out_shows_until_the_approval():
+    t=T().start(); t.ok(A,"write",rev=1,remove=["decisions/d",M1],set={"steps/s1":{**step(),"checks":[{"does":"d","gives":"g"}]}}); t.ok(A,"send",rev=2); assert t.see()["gone"]==[{"decision":"d","was":"a"},{"line":"new-one/m","was":"m"}]; t.approve(); assert t.see()["gone"]==[]
 def answer_of_the_agent_is_announced():
-    t=T().start(); t.choose("a"); t.small(); t.ok(O,"say",on="plan",words="does it delete files?"); t.ok(A,"send",rev=1,handled=[{"n":1,"did":"done","how":"yes, all"}]); assert t.what(O)==[{"approve":1,"handled":[1]}]; t.approve(); t.ok(O,"say",on="plan",words="ok"); t.ok(A,"send",rev=2,handled=[{"n":2,"did":"done","how":"-"}]); assert t.what(O)==[{"approve":2,"handled":[2]}]
+    t=T().start(); t.seen(); t.ok(O,"say",on="plan",words="does it delete files?"); t.ok(A,"send",rev=1,handled=[{"n":1,"did":"done","how":"yes, all"}]); assert t.what(O)==[{"approve":1,"handled":[1]}]; t.approve(); t.ok(O,"say",on="plan",words="ok"); t.ok(A,"send",rev=2,handled=[{"n":2,"did":"done","how":"-"}]); assert t.what(O)==[{"approve":2,"handled":[2]}]
 def answer_that_came_after_the_screen():
-    t=T().start(); t.choose("a"); t.small(); t.ok(O,"say",on="plan",words="deletes files?"); v=t.see()["view"]; t.ok(A,"send",rev=1,handled=[{"n":1,"did":"done","how":"yes, all"}]); t.no(O,"approve",saw=v); t.approve()
+    t=T().start(); t.seen(); t.ok(O,"say",on="plan",words="deletes files?"); v=t.see()["view"]; t.ok(A,"send",rev=1,handled=[{"n":1,"did":"done","how":"yes, all"}]); t.no(O,"approve",saw=v); t.approve()
 def wait_hears_a_quick_change():
     t=T().start(); m=t(O,"todo")["mark"]; t.ok(A,"write",rev=1,set={"decisions/d":dec("new")}); t.ok(A,"send",rev=2); s=time.time(); t(O,"todo",wait=3,mark=m); assert time.time()-s<1
-def new_reason_doesnt_ask_again():
-    t=T().start(); t.choose("b"); t.ok(A,"write",rev=1,set={"decisions/d":{**dec(pick="b"),"because":"you said","unless":"x"},P1:L("for b")}); t.ok(A,"send",rev=2); assert t.what(O)==[{"take":"small"}]
+
 def late_report_is_refused():
-    t=T().approved(); t.ok(O,"say",on="plan",words="new key"); t.ok(A,"send",rev=2,handled=[{"n":1,"did":"done","how":"ok"}]); t.approve(); t.no(A,"report",rev=2,step="s1",state="built",text="old key"); assert t.see()["approved"]["answers"]=={"d":"a"}
+    t=T().approved(); t.ok(O,"say",on="plan",words="new key"); t.ok(A,"send",rev=2,handled=[{"n":1,"did":"done","how":"ok"}]); t.approve(); t.no(A,"report",rev=2,step="s1",state="built",text="old key"); assert t.see()["approved"]["rev"]==3
 def extensions():
-    t=T().start(); v=t.see()["view"]; e={"when_offline":"continue","deep":{"n":[1]}}; t.ok(A,"write",rev=1,set={"extensions/claude-plugin":e,"extensions/other":{"x":1}}); t.ok(A,"send",rev=2); assert t.see()["plan"]["extensions"]["claude-plugin"]==e; t.choose("a"); t.small(); t.ok(A,"write",rev=2,set={"extensions/other":{"x":1,"y":0}}); t.ok(A,"send",rev=3); assert t.what(O)==[{"take":"small"}]; t.ok(A,"write",rev=3,set={"extensions/other":{"x":1}}); t.ok(A,"send",rev=4)
-    t.choose("a"); t.small(); t.no(O,"approve",saw=v); t.approve(); assert t.see()["approved"]["plan"]["extensions"]["other"]=={"x":1}
+    t=T().start(); v=t.see()["view"]; e={"when_offline":"continue","deep":{"n":[1]}}; t.ok(A,"write",rev=1,set={"extensions/claude-plugin":e,"extensions/other":{"x":1}}); t.ok(A,"send",rev=2); assert t.see()["plan"]["extensions"]["claude-plugin"]==e; t.seen(); t.ok(A,"write",rev=2,set={"extensions/other":{"x":1,"y":0}}); t.ok(A,"send",rev=3); assert t.what(O)==[{"approve":3,"handled":[]}]; t.ok(A,"write",rev=3,set={"extensions/other":{"x":1}}); t.ok(A,"send",rev=4)
+    t.no(O,"approve",saw=v); t.approve(); assert t.see()["approved"]["plan"]["extensions"]["other"]=={"x":1}
     t.ok(A,"write",rev=5,set={"extensions/other":{"x":2}}); r=t.see(); assert r["stage"]=="writing" and r["changed"]==["extensions/other"] and r["approved"]["plan"]["extensions"]["other"]=={"x":1}
     t.ok(A,"write",rev=6,remove=["extensions/other"]); assert list(t.see()["plan"]["extensions"])==["claude-plugin"]; t.ok(A,"write",rev=7,remove=["extensions/claude-plugin"]); assert "extensions" not in t.see()["plan"]
     for k,v in(("extensions",{"a":{"x":1}}),("extensions/Not OK",{"x":1}),("extensions/a",{}),("extensions/a",3),("extensions/a",{"x":"y"*5000}),("extensions/a/b",{"x":1})): t.no(A,"write",rev=8,set={k:v})
@@ -225,7 +225,7 @@ def one_plan_that_cant_be_read():
     t=T().start(); t.b.s.c.execute("insert into r select kind,project,'bad',1,'{broken',at from r where plan='x' and n=1"); r=t.ok(O,"list"); assert r["unreadable"]==["bad"] and r["result"][0]["plan"]=="x" and t.what(O) and t.b.handle(O,{"v":VER,"id":"b","do":"read","project":"p","plan":"bad"})["why"]["says"]=="it can't be read"
 def one_of_a_wrong_shape():
     t=T().start()
-    for i,x in enumerate(('{}','[]','{"plan":{"v":"0.9","id":"b"}}','{"plan":{"v":"0.9","id":"b"},"rev":0,"state":"writing","lines":[],"gone":[],"chosen":{},"small_taken":null,"approved":null,"reports":{},"told":[]}','{"plan":{"v":"9.9","id":"b"},"chosen":{},"approved":null}','"x"')): t.b.s.c.execute("insert into r select kind,project,?,1,?,at from r where plan='x' and n=1",("bad%d"%i,x))
+    for i,x in enumerate(('{}','[]','{"plan":{"v":"0.9","id":"b"}}','{"plan":{"v":"0.9","id":"b"},"rev":0,"state":"writing","lines":[],"gone":[],"seen":{},"approved":null,"reports":{},"told":[]}','{"plan":{"v":"9.9","id":"b"},"seen":{},"approved":null}','"x"')): t.b.s.c.execute("insert into r select kind,project,?,1,?,at from r where plan='x' and n=1",("bad%d"%i,x))
     assert len(t.ok(O,"list")["unreadable"])==6 and t.what(O) and t.ok(O,"search",words="t")["result"]
 def table_that_cant_be_read():
     f=tempfile.mkdtemp()+"/x.db"; first(f).s.c.execute("update r set rec='{' where kind='access'")
@@ -243,17 +243,17 @@ def saved_and_then_it_broke():
 def no_text_in_the_trace():
     L=[]; c=Core(Sql(tempfile.mkdtemp()+"/x.db"),trace=lambda *a,**k:L.append(str((a,k)))); c.handle(A,{"v":VER,"id":"1","do":"write","project":"p","plan":"x","args":{"rev":0,"set":{"title":"t","about":"a","Secret words/x":1}}}); assert L and "Secret" not in str(L)
 def settings():
-    S=lambda z,**k: L("How long somebody stays signed in",setting=z,**k); K=C+"hours"; t=T().start(); s={"name":"SESSION_HOURS","type":"a number of hours","default":"24"}; t.choose("a"); t.small(); t.ok(A,"write",rev=1,set={K:S(s)}); t.ok(A,"send",rev=2); assert t.what(O)==[{"take":"small"}]; t.cant(); t.small(); t.approve(); assert t.see()["approved"]["plan"]["contract"][-1]["setting"]["default"]=="24"
+    S=lambda z,**k: L("How long somebody stays signed in",setting=z,**k); K=C+"hours"; t=T().start(); s={"name":"SESSION_HOURS","type":"a number of hours","default":"24"}; t.seen(); t.ok(A,"write",rev=1,set={K:S(s)}); t.ok(A,"send",rev=2); t.approve(); assert t.see()["approved"]["plan"]["contract"][-1]["setting"]["default"]=="24"
     t.ok(A,"write",rev=3,remove=[K]); assert t.see()["gone"]==[{"line":"new-one/hours","was":S(s)["says"]}]; t.ok(A,"write",rev=4,set={C+"db":S({"name":"DB_PASSWORD","type":"text","secret":True})})
     for x in({"name":"DB_PASSWORD","default":"hunter2"},{"name":"PAY","secret":True,"default":"hunter2"},{"name":"stripe_api_key","default":"hunter2"},{"name":"STRIPE_KEY","value":"hunter2"},{"name":"SMTP_PASS","default":"hunter2"},{"name":"X","secret":True,"value":"hunter2"},{"name":"DB_PASSWORD","default":"1234"},{"name":"STORE","default":"mysql://root:hunter2@host/db"},{"name":"MAILBOX","password":"hunter2"},{"name":"STORE","value":"mysql://root:hunter2@h/db"},{"name":"SMTP_PW","default":"hunter2"},{"name":"DOOR_PIN","default":"1234"},{"name":"AI","default":"sk-proj-hunter2"},{"name":"X","default":["hunter2"]},{"name":"X","type":["hunter2"]}): r=t.no(A,"write",rev=5,set={C+"x":S({"type":"text",**x})}); assert "hunter2" not in str(r) and r["field"].startswith(C+"x"),r
     t.ok(A,"write",rev=5,set={C+"limit":S({"name":"MAX_TOKENS","type":"a number","default":"unlimited","secret":False}),C+"show":S({"name":"SHOW_PASSWORD","type":"yes or no","default":"no","secret":False})})
 def order_of_fields_doesnt_matter():
-    t=T().start(); t.choose("a"); t.small(); m=t.see()["marks"]; t.ok(A,"write",rev=1,set={"decisions/d":dict(reversed(dec().items())),M1:dict(reversed(L("m",step="s1",small=True).items()))}); assert t.see()["marks"]==m; t.ok(A,"send",rev=2); assert t.what(O)==[{"approve":2,"handled":[]}],t.what(O)
+    t=T().start(); t.seen(); m=t.see()["marks"]; t.ok(A,"write",rev=1,set={"decisions/d":dict(reversed(dec().items())),M1:dict(reversed(L("m",step="s1").items()))}); assert t.see()["marks"]==m; t.ok(A,"send",rev=2); assert t.what(O)==[{"approve":2,"handled":[]}],t.what(O)
 def guide():
     t=T(); g=t.b.handle({**A,"session":""},{"v":VER,"id":"1","do":"guide"}); assert g["ok"] and all(f'"{k}' in g["text"] for k in("title","decisions/<key>","contract/<thing>/<line>","build")) and '"extensions' not in g["text"]
     assert t.b.handle(t.b.owner,{"v":VER,"id":"1","do":"guide"})["ok"] and not Core.handle(t.b,{"key":"nobody"},{"v":VER,"id":"1","do":"guide"})["ok"]
-    r=t.no(A,"write",rev=0,set={"title":5,"about":"a","steps/s1":{"depends_on":[]},"decisions/d":{**dec(),"answers":[]}}); assert all(x in r["says"] for x in("title:","steps/s1:","decisions/d/answers:")),r
-    w=t.ok(A,"write",rev=0,set=FULL)["words"]; assert w==23,w; assert t.ok(A,"send",rev=1)["stage"]=="with the owner"
+    r=t.no(A,"write",rev=0,set={"title":5,"about":"a","steps/s1":{"depends_on":[]},"decisions/d":{**dec(),"weight":"x"}}); assert all(x in r["says"] for x in("title:","steps/s1:","decisions/d/weight:")),r
+    w=t.ok(A,"write",rev=0,set=FULL)["words"]; assert w==21,w; assert t.ok(A,"send",rev=1)["stage"]=="with the owner"
 def depth_and_numbers():
     d=x={}
     for _ in range(40): x["a"]={}; x=x["a"]
@@ -263,7 +263,7 @@ def bell_and_trace_that_break():
     def boom(*a,**k): raise OSError
     c=Core(Sql(tempfile.mkdtemp()+"/x.db"),boom,boom); assert c.handle(A,{"v":VER,"id":"1","do":"write","project":"p","plan":"x","args":{"rev":0,"set":{"title":"t","about":"a"}}})["ok"]
 def misclick():
-    t=T().approved(); t.choose("b"); t.choose("a"); assert t.what(A)==[] and "approve" in t.what(O)[0]; t.approve()
+    t=T().approved(); t.choose(); t.seen(); assert t.what(A)==[] and "approve" in t.what(O)[0]; t.approve()
 def approved_one_is_kept_and_no_early_compare():
     t=T().approved(); t.no(A,"report",rev=2,tried={"new-one/p":{"state":"kept","text":"x"}}); t.ok(A,"write",rev=2,set={"why":"z"}); r=t.see(); assert r["approved"]["plan"]["why"]=="w" and r["changed"]==["why"]
 def plans_that_dont_hold_together():
@@ -273,7 +273,7 @@ def malformed():
     for _ in range(5000): x["a"]={}; x=x["a"]
     bad.append({**q,"do":"write","plan":"y","args":{"rev":0,"set":{"title":"t","about":"a","deep":deep}}})
     for do in NEEDS:
-        for a in({"rev":"1"},{"set":3},{"zz":1},{"on":"decisions/zz","choose":"a","saw":"x"},{"on":"line/99","taken":True},{"on":"small","taken":True},{"rev":1,"handled":[{"n":99,"did":"done","how":"x"}]},{"rev":1},{"rev":1,"set":{"steps":[]}},{"rev":1,"set":{"steps/s1":None}},{"rev":1,"set":{"":1}},{"rev":1,"set":{"steps/A b":step()}},{"rev":1,"set":{"decisions/e":{}}},{"rev":1,"remove":["title"]},{"on":"","words":"x"},{"on":"//","words":"x"}): bad.append({**q,"id":"b%d"%len(bad),"do":do,"plan":"x","args":a})
+        for a in({"rev":"1"},{"set":3},{"zz":1},{"on":"decisions/zz","choose":"a","saw":"x"},{"on":"decisions/d","seen":True,"saw":"x"},{"on":"decisions/d"},{"on":"line/99","taken":True},{"on":"small","taken":True},{"rev":1,"handled":[{"n":99,"did":"done","how":"x"}]},{"rev":1},{"rev":1,"set":{"steps":[]}},{"rev":1,"set":{"steps/s1":None}},{"rev":1,"set":{"":1}},{"rev":1,"set":{"steps/A b":step()}},{"rev":1,"set":{"decisions/e":{}}},{"rev":1,"remove":["title"]},{"on":"","words":"x"},{"on":"//","words":"x"}): bad.append({**q,"id":"b%d"%len(bad),"do":do,"plan":"x","args":a})
     for a in bad:
         for w in(O,A): r=t.b.handle(w,a); json.dumps(r).encode(); assert r["ok"] or set(r["why"])=={"field","says","instead"}
 def many(f,k):

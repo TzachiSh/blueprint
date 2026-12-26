@@ -42,7 +42,7 @@ Below, **the agent** is whoever has `write`, and **the owner** whoever has `answ
 | --- | --- | --- |
 | `guide` | | Without `project`. How to write a plan, as `text`: [guide.md](guide.md), and under it the form of a plan, made from the schema |
 | `things` | `{ thing? }` | What is known about the project, or one thing with its contract. See "The blueprint" |
-| `list` | | A line for each plan: its stage, and which window has it. And `can`, what this connection may do here. Without `project`: the projects that it sees, with `can` for each |
+| `list` | | A line for each plan: its stage, which window has it, how many `steps` it has and how many are `accepted`, and how many `bugs` are open on it. `can`, what this connection may do here. And `parts`, how the parts to try are set. Without `project`: the projects that it sees, with `can` for each |
 | `read` | | All there is on a plan. See "What `read` gives" |
 | `todo` | `{ wait?, mark? }` | What this connection can do now, the `stages` of the plans, and a `mark` that is another one after every change. With `wait`, in seconds, it comes back when any plan of the project changed since `mark`, or when the seconds are over. If nothing in `result` is new to you, wait again |
 | `search` | `{ words }` | The places in this project whose texts hold all the words, in the newest plans, the lines and the bugs: `plan`, `title`, `stage`, `at` (the place in the plan) and the start of the `text`. 50 at most, and `more` says that there are others |
@@ -50,7 +50,7 @@ Below, **the agent** is whoever has `write`, and **the owner** whoever has `answ
 | `send` | `{ rev, handled: [{ n, did: done or not, how }] }` | To the owner. What a plan needs for it is `x-to-send` in the schema. What is missing is refused with a list. Gives the `stage`, and which lines are `new`, `changes` and `ends` |
 | `take` | | This window has the plan now |
 | `report` | One of the forms under "Reports" | What was done on the approved plan |
-| `say` | One of: `{ on, choose, saw }`, `{ on: small, taken, saw }`, `{ on, words }`, `{ on: line/<n>, taken }` | The owner's answer. `saw` is the mark of that place in `read`. Words get a number `n` |
+| `say` | One of: `{ on: decisions/<key>, seen, saw }`, `{ on: decisions/<key>, choose, saw }`, `{ on, words }`, `{ on: line/<n>, taken }` | They looked at a decision and leave it (`seen`), or take another way: `choose` is the `says` of one of its `instead`. `saw` is the mark of that place in `read`. Words go on any place. A choice and words get a number `n` |
 | `approve` | `{ saw }` | Of exactly what is on the screen: `saw` is the `view` in `read`. Gives a new `rev`, the approved one |
 | `drop` | | The plan is over, for good |
 | `grant` | `{ to, can, key? }` | Adds these capabilities to a connection in this project, and gives back all that it has here. A new connection needs `key`, the hash of its key. For one that is there, `key` replaces the old one |
@@ -67,10 +67,11 @@ A plan is in one stage at a time: **writing, with the owner, approved, done, dro
 | `{ rev, step, state, text, change? }`, with `state` built, stuck, accepted or back | How a step stands. `rev` is the approved one. `change` says where the change can be found, in the project's own words, such as an address or a commit. Blueprint doesn't open it |
 | `{ rev, tried: { <line>: { state: kept or not, text } } }` | Which lines of the contract are kept, once all steps are accepted. A line without an example is tried by reading the code, and `text` says so |
 | `{ rev, noticed: { <thing>/<line>: { says, check or no_check } } }` | What somebody would notice and nobody agreed on, looked for once all steps are accepted. The owner takes each one, and then it is a line of the contract, or answers. `{}` says that there is nothing |
-| `{ bug: { seen, cause, fix }, change? }` | A bug that was fixed. It stays with the plan of its feature |
+| `{ bug: { seen, cause, fix, issue? }, change? }` | A bug that was fixed. It stays with the plan of its feature |
+| `{ bug: { seen, harm, issue } }` | A bug that an agent saw on the way and that is still open. `issue` says where the project keeps it. It is open until one with the same `issue` and a `fix` comes |
 | `{ found: { <key>: { name, label, about, state, uses } } }`, with `state` there or goes | What an agent saw in the code and `things` has wrong or misses |
 
-Any window may report the last two once the plan was approved at some time, also after it was opened again, but not after it was dropped. They change nothing else on it.
+Any window may report a bug and what it found once the plan was approved at some time, also after it was opened again, but not after it was dropped. They change nothing else on it.
 
 ## The contract of a feature
 What the owner approves is the contract: how a feature will work, line by line. It is built from, reviewed against, and stays afterwards.
@@ -79,13 +80,13 @@ What the owner approves is the contract: how a feature will work, line by line. 
     things    { <line>: { says, check, plan, state: there or planned, open: [id] } }
 
 - **A line** is one sentence that somebody can see from outside, with one example. Its key is the thing it is about and a name. `project/<line>` holds for the whole project.
-- **The answers go into it.** The plan is written for one answer to each question, `pick`, and `settles` names the lines that say it. When the owner chooses another one, one of these lines has to change before the plan can be sent. Questions, answers and reasons stay in the plan, for whoever wants to know why.
+- **The decisions go into it.** `settles` names the lines that say what was decided. When the owner takes another way, one of these lines has to change before the agent can say `done`. The decisions, with the reasons and the other ways, stay in the plan, for whoever wants to know why.
+- **`says` is what a person notices.** `detail` has what other code relies on: the API, the event, the stored data. A change in either changes the contract. How it is built inside, with the names of files and functions, is only a guess in a step.
 - **Each thing has one contract,** and a line has one key for good. A plan that has a line with other words changes it, once the plan is done. `ends: true` takes a line out. Leaving a line out of a plan changes nothing: it holds as before.
 - **Blueprint compares, and not the agent.** `read` gives under `today` what each line of the plan says today, or nothing when it is new, and under `holds` what else is agreed on the things that the plan touches. The owner sees the old text beside the new one before they can approve. `send` tells the agent the same: which lines are `new`, which are `changes`, and which are `ends`.
 - **`already: true`** is for what is so today and nobody wrote down. It counts from the approval. Everything else counts once the plan is done.
 - **An approval holds only while the contract it was given on is the same.** When another plan changed one of its lines or took one of its things out, the plan is in writing again, and `todo` says `because`. Nobody builds until the owner has seen it and approved again. A plan that is done stays done.
 - **A thing goes** only in a plan that also ends each line of its contract.
-- **`small`** marks a line that the agent settled alone. The owner takes all of these with one press, with the settings, the extensions and what was taken out.
 
 ## The blueprint
 `things` gives what is known about the project: its features, entities and infrastructure by key, and what holds for the whole of it. With `thing` it gives one, with its contract.
@@ -107,16 +108,17 @@ What the owner approves is the contract: how a feature will work, line by line. 
 | --- | --- |
 | `plan` | The agent's part |
 | `rev`, `has`, `stage` | The newest version, the window that has it, and where the plan stands |
-| `view`, `marks` | The mark of the whole screen, and one for each question and for `small`. A mark is a short hash: another one means that something changed. The order of fields changes no mark |
+| `view`, `marks` | The mark of the whole screen, and one for each decision. A mark is a short hash: another one means that something changed. The order of fields changes no mark |
 | `lines` | The words of both sides, with who and when, and with `did`, `how` and `handled_rev` once the agent handled them |
-| `chosen`, `small_taken`, `dropped` | The owner's choices, that they took the small ones, and that they dropped the plan, each with who and when |
-| `gone` | What the agent took out |
+| `seen`, `dropped` | Which decisions the owner looked at, and that they dropped the plan, each with who and when |
+| `gone` | What the agent took out since the last approval |
 | `today` | What each line of the plan says in the contract today, or nothing when it isn't there |
 | `holds` | What else is agreed on the things that this plan touches, and for the whole project |
 | `outdated` | Only when another plan changed the contract since: what |
-| `approved` | `rev`, `by`, `at`, the plan and the answers as they were approved |
+| `approved` | `rev`, `by`, `at`, the plan as it was approved, and `not_looked_at`: the decisions that the owner approved without looking at them |
 | `changed` | The places that aren't as in the last approved one |
 | `reports`, `told` | Where each step and line stands, and every report and bug, with who and when |
+| `bugs` | The open ones |
 
 ## How an agent learns to write a plan
 Only [guide.md](guide.md) says it, and `guide` hands it out, so every client gives the same text. One sentence in each session sends the agent there: [hello.txt](hello.txt). The plugin puts it at the start of a session, and an MCP server later puts it into its instructions. An agent that nobody tells just writes code. A project without either has the sentence in its AGENTS.md.
@@ -125,24 +127,24 @@ Only [guide.md](guide.md) says it, and `guide` hands it out, so every client giv
 A client, such as a plugin, may put its own settings into a plan: `extensions/<client>`, an object of up to 4000 characters with whatever fields it needs. For example `extensions/claude-plugin: { when_offline: continue }`.
 
 - **Blueprint keeps them and never acts on them,** so an extension changes no rule.
-- **The owner sees them** as plain text, takes them with the small ones, and the approval covers them. A change after it opens the plan again.
+- **The owner sees them** as plain text, and the approval covers them. A change after it opens the plan again.
 - **A client goes by the approved ones,** in `approved.plan`, and only while the plan is approved.
 
 ## Settings of the project
-A setting that a plan adds or changes is a line of the contract with `setting`: the `name` as the project writes it, the `type` and the `default`. `says` tells what it does for whoever uses it.
+A setting that a plan adds or changes is a line of the contract with `setting`, and the page always shows it: the `name` as the project writes it, the `type` and the `default`. `says` tells what it does for whoever uses it.
 
 **A password or a key has `secret: true`, and then only `name` and `type` beside it.** The plan names it and never holds it. If something in the setting sounds like a secret (`x-sounds-like-a-secret` in the schema), `secret` has to be said, `true` or `false`. So `MAX_TOKENS` says `false`. This catches a mistake, and can't know every secret in a text. No refusal repeats what somebody wrote.
 
 ## Rules
 **Planning**
 1. **One window has a plan,** from the first `write`. Another one gets it only with `take`, when the owner asks for that. `todo` tells every other window that the plan is taken.
-2. **`pick` says which answer the plan is written for.** If the owner chose another one, the agent writes the lines for it and sets `pick`, or asks anew. Until then `send` and `approve` are refused.
-3. **A choice counts only for the question and answers that the owner saw.** If the text changed, or the question was taken out and came back, it is asked again. A new `pick`, `because`, `unless` or `settles` doesn't ask again. The same choice twice changes nothing.
-4. **Words are numbered lines** of both sides, and never change. A line of the owner is open until the agent handled exactly that number in `send`. `how` is the agent's answer: it is shown at the line, and `todo` names the new ones beside `approve`. A line of the agent, because it didn't do what was asked or is stuck, is open until the owner took it or answered on it.
+2. **The agent decides, and no question stays open.** The plan that it sends is whole. The owner leaves a decision, takes another way, or says in words what is wrong. Then only that is changed, and everything else stays as it is.
+3. **What the owner pressed counts only for the text that they saw.** Whatever they press last on a decision counts: leaving it takes back a choice that the agent didn't handle yet. A decision that was written anew wasn't looked at.
+4. **Words are numbered lines** of both sides, and never change. A line of the owner, or another way that they took, is open until the agent handled exactly that number in `send`. `how` is the agent's answer: it is shown at the line, and `todo` names the new ones beside `approve`. A line of the agent, because it didn't do what was asked or is stuck, is open until the owner took it or answered on it.
 5. **The owner's words are never refused** because a place was changed or taken out.
-6. **An approval needs** a choice for every decision, with the contract written for it, the small ones taken if there are any, no open line on either side, nothing missing, and the contract as it was on the screen.
-7. **A choice, words or `write` on an approved or done plan opens it again.** Then nobody builds until it is approved again, so the owner stops a build with words alone. The approved one is kept.
-8. **What the agent takes out,** a question or a line, is shown with the small ones until these are taken again. A line that is in the contract stays there: `holds` has it.
+6. **One approval, at the end, for the whole.** It needs no open line on either side, nothing missing, and the contract as it was on the screen. Going through the decisions approves nothing, and one that the owner didn't look at doesn't stop them: `todo` names it beside `approve`, and the approval keeps it.
+7. **Another way, words or `write` on an approved or done plan opens it again.** Then nobody builds until it is approved again, so the owner stops a build with words alone. The approved one is kept.
+8. **What the agent takes out,** a decision or a line, is shown until the plan is approved. A line that is in the contract stays there: `holds` has it.
 
 **Building**
 
@@ -158,12 +160,9 @@ Each item is one act. A connection gets only the items that its capabilities all
 
 | Needs | Item | The act |
 | --- | --- | --- |
-| `answer` | `{ choose: key }` | `say` with `choose` |
-| `answer` | `{ take: small }` | `say` with `taken` |
 | `answer` | `{ line, on, words }`, from the agent | `say { on: line/<n>, taken }`, or words on it |
-| `approve` | `{ approve: rev, handled: [n] }` | Read how the agent handled these lines, and `approve` |
-| `write` | `{ line, on, words, about? }`, from the owner. `about` is the place, when they answered on a line | Name it in `send` |
-| `write` | `{ write it for, decision, now, in: [line] }` | `write` these lines for that answer, with `pick` |
+| `approve` | `{ approve: rev, handled: [n], not looked at: [key] }` | Go through these decisions, read how the agent handled these lines, and `approve` |
+| `write` | `{ line, on, words, about?, chosen? }`, from the owner. `about` is the place, when they answered on a line. With `chosen` the words are the way that they took | `write` what it changes, and name it in `send` |
 | `write` | `{ write and send: rev, because? }`. `because` is there when another plan changed the contract | `write`, `send` |
 | `write` | `{ rev, have another agent review, build, waits for the owner, accepted }`, each a list of steps, and only those that have one | Review what is built, build what can be built now, and `report` with this `rev`. `accepted` is there to know |
 | `write` | `{ rev, have another agent try: [line], and look for what nobody agreed on }`, only what is left of it | `report` what was `tried` and what was `noticed`, with this `rev` |

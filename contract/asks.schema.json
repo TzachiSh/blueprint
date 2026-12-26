@@ -449,7 +449,7 @@
   },
   "Say": {
    "type": "object",
-   "description": "The owner's answer or words",
+   "description": "The owner looked at a decision, takes another way, writes words, or takes a line of the agent",
    "x-needs": "answer",
    "additionalProperties": false,
    "required": [
@@ -484,13 +484,35 @@
        "additionalProperties": false,
        "required": [
         "on",
+        "seen",
+        "saw"
+       ],
+       "properties": {
+        "on": {
+         "type": "string",
+         "pattern": "^decisions/"
+        },
+        "seen": {
+         "const": true
+        },
+        "saw": {
+         "type": "string",
+         "minLength": 1
+        }
+       }
+      },
+      {
+       "type": "object",
+       "additionalProperties": false,
+       "required": [
+        "on",
         "choose",
         "saw"
        ],
        "properties": {
         "on": {
          "type": "string",
-         "minLength": 1
+         "pattern": "^decisions/"
         },
         "choose": {
          "type": "string",
@@ -515,27 +537,6 @@
          "minLength": 1
         },
         "words": {
-         "type": "string",
-         "minLength": 1
-        }
-       }
-      },
-      {
-       "type": "object",
-       "additionalProperties": false,
-       "required": [
-        "on",
-        "taken",
-        "saw"
-       ],
-       "properties": {
-        "on": {
-         "const": "small"
-        },
-        "taken": {
-         "const": true
-        },
-        "saw": {
          "type": "string",
          "minLength": 1
         }
@@ -759,27 +760,58 @@
        ],
        "properties": {
         "bug": {
-         "type": "object",
-         "additionalProperties": false,
-         "required": [
-          "seen",
-          "cause",
-          "fix"
-         ],
-         "properties": {
-          "seen": {
-           "type": "string",
-           "minLength": 1
+         "oneOf": [
+          {
+           "type": "object",
+           "additionalProperties": false,
+           "required": [
+            "seen",
+            "cause",
+            "fix"
+           ],
+           "properties": {
+            "seen": {
+             "type": "string",
+             "minLength": 1
+            },
+            "cause": {
+             "type": "string",
+             "minLength": 1
+            },
+            "fix": {
+             "type": "string",
+             "minLength": 1
+            },
+            "issue": {
+             "type": "string",
+             "minLength": 1
+            }
+           }
           },
-          "cause": {
-           "type": "string",
-           "minLength": 1
-          },
-          "fix": {
-           "type": "string",
-           "minLength": 1
+          {
+           "type": "object",
+           "additionalProperties": false,
+           "required": [
+            "seen",
+            "harm",
+            "issue"
+           ],
+           "properties": {
+            "seen": {
+             "type": "string",
+             "minLength": 1
+            },
+            "harm": {
+             "type": "string",
+             "minLength": 1
+            },
+            "issue": {
+             "type": "string",
+             "minLength": 1
+            }
+           }
           }
-         }
+         ]
         },
         "change": {
          "type": "string",

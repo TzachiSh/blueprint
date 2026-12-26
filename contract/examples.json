@@ -184,31 +184,38 @@
      "build": "Small. One agent",
      "decisions/orders": {
       "about": "The orders of a deleted user",
+      "decided": "They stay, without the name",
+      "why": "The sums in the reports stay right. Nobody sees any more whose they were",
       "today": "Every order shows a name",
-      "why": "The sums need the orders",
-      "question": "What happens to the orders?",
-      "answers": [
+      "instead": [
        {
-        "name": "stay",
-        "happens": "They stay, without the name",
-        "pros": "The sums stay right",
-        "cons": "Nobody sees whose they were",
-        "affects": "Reports",
-        "improves": "Privacy"
+        "says": "They are deleted too",
+        "means": "Nothing of the person is left. The sums in the reports change"
        },
        {
-        "name": "go",
-        "happens": "They go too",
-        "pros": "Nothing is left",
-        "cons": "The sums change",
-        "affects": "Reports",
-        "improves": "Order"
+        "says": "A user who has orders can't be deleted",
+        "means": "No order changes. Somebody who asks to be deleted stays"
        }
       ],
-      "pick": "stay",
-      "because": "The sums stay right",
+      "weight": "large",
+      "lasting": true,
       "settles": [
        "delete-user/orders"
+      ]
+     },
+     "decisions/ask": {
+      "about": "Before a user is deleted",
+      "decided": "It asks once",
+      "why": "One press too many would delete somebody for good",
+      "instead": [
+       {
+        "says": "The admin types the name",
+        "means": "Safer, and slower"
+       }
+      ],
+      "weight": "small",
+      "settles": [
+       "delete-user/ask"
       ]
      },
      "contract/delete-user/gone": {
@@ -217,7 +224,8 @@
       "check": {
        "does": "Delete Dana, then sign in as Dana",
        "gives": "It says that there is no such user"
-      }
+      },
+      "detail": "DELETE /users/{id} gives 204, and 404 when there is none. The event user.deleted has the id only"
      },
      "contract/delete-user/admin": {
       "says": "Only an admin sees Delete",
@@ -241,8 +249,7 @@
       "check": {
        "does": "Press Delete",
        "gives": "It asks: Delete Dana for good?"
-      },
-      "small": true
+      }
      },
      "contract/delete-user/undo": {
       "says": "A deleted user can be brought back for some days, and by default not at all",
@@ -296,7 +303,7 @@
    "id": "r8",
    "ok": true,
    "rev": 2,
-   "words": 214
+   "words": 266
   }
  },
  {
@@ -342,10 +349,12 @@
      "plan": "delete-user",
      "what": [
       {
-       "choose": "orders"
-      },
-      {
-       "take": "small"
+       "approve": 2,
+       "handled": [],
+       "not looked at": [
+        "orders",
+        "ask"
+       ]
       }
      ]
     }
@@ -381,33 +390,41 @@
      "decisions": [
       {
        "about": "The orders of a deleted user",
+       "decided": "They stay, without the name",
+       "why": "The sums in the reports stay right. Nobody sees any more whose they were",
        "today": "Every order shows a name",
-       "why": "The sums need the orders",
-       "question": "What happens to the orders?",
-       "answers": [
+       "instead": [
         {
-         "name": "stay",
-         "happens": "They stay, without the name",
-         "pros": "The sums stay right",
-         "cons": "Nobody sees whose they were",
-         "affects": "Reports",
-         "improves": "Privacy"
+         "says": "They are deleted too",
+         "means": "Nothing of the person is left. The sums in the reports change"
         },
         {
-         "name": "go",
-         "happens": "They go too",
-         "pros": "Nothing is left",
-         "cons": "The sums change",
-         "affects": "Reports",
-         "improves": "Order"
+         "says": "A user who has orders can't be deleted",
+         "means": "No order changes. Somebody who asks to be deleted stays"
         }
        ],
-       "pick": "stay",
-       "because": "The sums stay right",
+       "weight": "large",
+       "lasting": true,
        "settles": [
         "delete-user/orders"
        ],
        "key": "orders"
+      },
+      {
+       "about": "Before a user is deleted",
+       "decided": "It asks once",
+       "why": "One press too many would delete somebody for good",
+       "instead": [
+        {
+         "says": "The admin types the name",
+         "means": "Safer, and slower"
+        }
+       ],
+       "weight": "small",
+       "settles": [
+        "delete-user/ask"
+       ],
+       "key": "ask"
       }
      ],
      "contract": [
@@ -418,6 +435,7 @@
         "does": "Delete Dana, then sign in as Dana",
         "gives": "It says that there is no such user"
        },
+       "detail": "DELETE /users/{id} gives 204, and 404 when there is none. The event user.deleted has the id only",
        "key": "delete-user/gone"
       },
       {
@@ -445,7 +463,6 @@
         "does": "Press Delete",
         "gives": "It asks: Delete Dana for good?"
        },
-       "small": true,
        "key": "delete-user/ask"
       },
       {
@@ -510,19 +527,19 @@
     "has": "w1",
     "lines": [],
     "gone": [],
-    "chosen": {},
-    "small_taken": null,
+    "seen": {},
     "approved": null,
     "reports": {},
     "told": [],
     "dropped": null,
-    "view": "7c3c78f5b1",
+    "view": "0226cc85c1",
     "marks": {
-     "small": "f036f85333",
-     "decisions/orders": "bb2fa80281"
+     "decisions/orders": "2a4da673d5",
+     "decisions/ask": "d80c102402"
     },
     "stage": "with the owner",
     "changed": [],
+    "bugs": [],
     "today": {
      "delete-user/gone": null,
      "delete-user/admin": null,
@@ -536,7 +553,7 @@
  },
  {
   "who": "page",
-  "what": "Another answer than the one it is written for",
+  "what": "Next: they looked at it and leave it",
   "ask": {
    "v": "0.9",
    "id": "r12",
@@ -544,9 +561,9 @@
    "project": "shop",
    "plan": "delete-user",
    "args": {
-    "on": "decisions/orders",
-    "choose": "go",
-    "saw": "bb2fa80281"
+    "on": "decisions/ask",
+    "seen": true,
+    "saw": "d80c102402"
    }
   },
   "answer": {
@@ -556,7 +573,7 @@
  },
  {
   "who": "page",
-  "what": "What the agent settled alone is taken",
+  "what": "They take another way",
   "ask": {
    "v": "0.9",
    "id": "r13",
@@ -564,14 +581,15 @@
    "project": "shop",
    "plan": "delete-user",
    "args": {
-    "on": "small",
-    "taken": true,
-    "saw": "f036f85333"
+    "on": "decisions/orders",
+    "choose": "They are deleted too",
+    "saw": "2a4da673d5"
    }
   },
   "answer": {
    "id": "r13",
-   "ok": true
+   "ok": true,
+   "n": 1
   }
  },
  {
@@ -591,7 +609,7 @@
   "answer": {
    "id": "r14",
    "ok": true,
-   "n": 1
+   "n": 2
   }
  },
  {
@@ -616,16 +634,14 @@
      "what": [
       {
        "line": 1,
-       "on": "steps/list",
-       "words": "Does it also delete the photos?"
+       "on": "decisions/orders",
+       "words": "They are deleted too",
+       "chosen": true
       },
       {
-       "write it for": "go",
-       "decision": "orders",
-       "now": "stay",
-       "in": [
-        "delete-user/orders"
-       ]
+       "line": 2,
+       "on": "steps/list",
+       "words": "Does it also delete the photos?"
       }
      ]
     }
@@ -638,7 +654,7 @@
  },
  {
   "who": "cli",
-  "what": "The contract is written for the other answer",
+  "what": "The decision and its line are written for that way",
   "ask": {
    "v": "0.9",
    "id": "r16",
@@ -650,29 +666,17 @@
     "set": {
      "decisions/orders": {
       "about": "The orders of a deleted user",
+      "decided": "They are deleted too",
+      "why": "You want nothing of the person to be left. The sums in the reports change",
       "today": "Every order shows a name",
-      "why": "The sums need the orders",
-      "question": "What happens to the orders?",
-      "answers": [
+      "instead": [
        {
-        "name": "stay",
-        "happens": "They stay, without the name",
-        "pros": "The sums stay right",
-        "cons": "Nobody sees whose they were",
-        "affects": "Reports",
-        "improves": "Privacy"
-       },
-       {
-        "name": "go",
-        "happens": "They go too",
-        "pros": "Nothing is left",
-        "cons": "The sums change",
-        "affects": "Reports",
-        "improves": "Order"
+        "says": "They stay, without the name",
+        "means": "The sums stay right"
        }
       ],
-      "pick": "go",
-      "because": "You chose it",
+      "weight": "large",
+      "lasting": true,
       "settles": [
        "delete-user/orders"
       ]
@@ -692,7 +696,7 @@
    "id": "r16",
    "ok": true,
    "rev": 3,
-   "words": 210
+   "words": 238
   }
  },
  {
@@ -709,6 +713,11 @@
     "handled": [
      {
       "n": 1,
+      "did": "done",
+      "how": "The orders are deleted now"
+     },
+     {
+      "n": 2,
       "did": "done",
       "how": "Yes, the photos go too"
      }
@@ -730,7 +739,7 @@
  },
  {
   "who": "page",
-  "what": "The answer to the owner's words is named",
+  "what": "What the agent handled, and the decision that was written anew",
   "ask": {
    "v": "0.9",
    "id": "r18",
@@ -747,7 +756,11 @@
       {
        "approve": 3,
        "handled": [
-        1
+        1,
+        2
+       ],
+       "not looked at": [
+        "orders"
        ]
       }
      ]
@@ -769,7 +782,7 @@
    "project": "shop",
    "plan": "delete-user",
    "args": {
-    "saw": "bc07e5bcfd"
+    "saw": "28f23d7ed7"
    }
   },
   "answer": {
@@ -1135,7 +1148,7 @@
      "plan": "delete-user",
      "what": [
       {
-       "line": 2,
+       "line": 3,
        "on": "contract/delete-user/order",
        "words": "Nobody agreed on this: The list is sorted by name now"
       }
@@ -1158,7 +1171,7 @@
    "project": "shop",
    "plan": "delete-user",
    "args": {
-    "on": "line/2",
+    "on": "line/3",
     "taken": true
    }
   },
@@ -1274,6 +1287,7 @@
     "contract": {
      "gone": {
       "says": "A deleted user can't sign in",
+      "detail": "DELETE /users/{id} gives 204, and 404 when there is none. The event user.deleted has the id only",
       "check": {
        "does": "Delete Dana, then sign in as Dana",
        "gives": "It says that there is no such user"
@@ -1344,7 +1358,7 @@
  },
  {
   "who": "cli",
-  "what": "A bug of the feature was fixed, from any window",
+  "what": "Another agent, in the background: a bug that somebody saw on the way",
   "ask": {
    "v": "0.9",
    "id": "r35",
@@ -1354,10 +1368,9 @@
    "args": {
     "bug": {
      "seen": "Dana was deleted and still got the newsletter",
-     "cause": "The newsletter keeps a list of its own",
-     "fix": "It reads the list of users"
-    },
-    "change": "commit 9b1c07e"
+     "harm": "People who asked to be deleted still get mail",
+     "issue": "issue 41"
+    }
    }
   },
   "answer": {
@@ -1367,15 +1380,12 @@
  },
  {
   "who": "page",
-  "what": "Words, anywhere in the project",
+  "what": "The feature is done, with one open bug",
   "ask": {
    "v": "0.9",
    "id": "r36",
-   "do": "search",
-   "project": "shop",
-   "args": {
-    "words": "photos"
-   }
+   "do": "list",
+   "project": "shop"
   },
   "answer": {
    "id": "r36",
@@ -1385,7 +1395,70 @@
      "plan": "delete-user",
      "title": "An admin can delete a user",
      "stage": "done",
-     "at": "line/1",
+     "has": "w2",
+     "steps": 1,
+     "accepted": 1,
+     "bugs": 1
+    }
+   ],
+   "can": [
+    "answer",
+    "approve",
+    "read",
+    "search"
+   ],
+   "parts": {
+    "review": true,
+    "noticed": true,
+    "small_decisions": false
+   }
+  }
+ },
+ {
+  "who": "cli",
+  "what": "It was fixed, from any window",
+  "ask": {
+   "v": "0.9",
+   "id": "r37",
+   "do": "report",
+   "project": "shop",
+   "plan": "delete-user",
+   "args": {
+    "bug": {
+     "seen": "Dana was deleted and still got the newsletter",
+     "issue": "issue 41",
+     "cause": "The newsletter keeps a list of its own",
+     "fix": "It reads the list of users"
+    },
+    "change": "commit 9b1c07e"
+   }
+  },
+  "answer": {
+   "id": "r37",
+   "ok": true
+  }
+ },
+ {
+  "who": "page",
+  "what": "Words, anywhere in the project",
+  "ask": {
+   "v": "0.9",
+   "id": "r38",
+   "do": "search",
+   "project": "shop",
+   "args": {
+    "words": "photos"
+   }
+  },
+  "answer": {
+   "id": "r38",
+   "ok": true,
+   "result": [
+    {
+     "plan": "delete-user",
+     "title": "An admin can delete a user",
+     "stage": "done",
+     "at": "line/2",
      "text": "Does it also delete the photos? Yes, the photos go too"
     }
    ],
@@ -1397,19 +1470,22 @@
   "what": "Done, and what this connection may do",
   "ask": {
    "v": "0.9",
-   "id": "r37",
+   "id": "r39",
    "do": "list",
    "project": "shop"
   },
   "answer": {
-   "id": "r37",
+   "id": "r39",
    "ok": true,
    "result": [
     {
      "plan": "delete-user",
      "title": "An admin can delete a user",
      "stage": "done",
-     "has": "w2"
+     "has": "w2",
+     "steps": 1,
+     "accepted": 1,
+     "bugs": 0
     }
    ],
    "can": [
@@ -1417,7 +1493,12 @@
     "approve",
     "read",
     "search"
-   ]
+   ],
+   "parts": {
+    "review": true,
+    "noticed": true,
+    "small_decisions": false
+   }
   }
  },
  {
@@ -1425,7 +1506,7 @@
   "what": "Refused: this connection may not",
   "ask": {
    "v": "0.9",
-   "id": "r38",
+   "id": "r40",
    "do": "approve",
    "project": "shop",
    "plan": "delete-user",
@@ -1434,7 +1515,7 @@
    }
   },
   "answer": {
-   "id": "r38",
+   "id": "r40",
    "ok": false,
    "why": {
     "field": "do",
@@ -1448,13 +1529,13 @@
   "what": "Refused too",
   "ask": {
    "v": "0.9",
-   "id": "r39",
+   "id": "r41",
    "do": "drop",
    "project": "shop",
    "plan": "delete-user"
   },
   "answer": {
-   "id": "r39",
+   "id": "r41",
    "ok": false,
    "why": {
     "field": "do",
@@ -1468,12 +1549,12 @@
   "what": "Who is connected",
   "ask": {
    "v": "0.9",
-   "id": "r40",
+   "id": "r42",
    "do": "connections",
    "args": {}
   },
   "answer": {
-   "id": "r40",
+   "id": "r42",
    "ok": true,
    "result": [
     {
@@ -1516,13 +1597,13 @@
   "what": "Over, for good",
   "ask": {
    "v": "0.9",
-   "id": "r41",
+   "id": "r43",
    "do": "drop",
    "project": "shop",
    "plan": "delete-user"
   },
   "answer": {
-   "id": "r41",
+   "id": "r43",
    "ok": true
   }
  },
@@ -1531,7 +1612,7 @@
   "what": "The CLI has nothing here any more",
   "ask": {
    "v": "0.9",
-   "id": "r42",
+   "id": "r44",
    "do": "revoke",
    "project": "shop",
    "args": {
@@ -1539,7 +1620,7 @@
    }
   },
   "answer": {
-   "id": "r42",
+   "id": "r44",
    "ok": true,
    "can": []
   }

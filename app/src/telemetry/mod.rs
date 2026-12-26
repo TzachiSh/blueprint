@@ -22,7 +22,7 @@ pub fn start(path: &Path, parts: &Parts) -> anyhow::Result<()> {
         contract = VERSION,
         review = parts.review,
         noticed = parts.noticed,
-        small = parts.small,
+        small_decisions = parts.small_decisions,
         guide = format!("{:x}", guide.finish()),
         "start"
     );

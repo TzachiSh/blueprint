@@ -4,7 +4,7 @@ This describes the first version. What is there today is much less: [see here](R
 
 Blueprint is where the owner of a project and their coding agents meet. **The blueprint** is what is known about the project: its features and what they use, the contract of each, what is only planned, what was decided and why, and which bugs were fixed. Agents read it before they start, and every piece of work goes back into it.
 
-**The contract of a feature** says how it works, line by line, in sentences that the owner can check. A plan proposes its lines, and the owner's answers change them. What the owner approves is what gets built and reviewed, and it stays the contract until a later plan changes it.
+**The contract of a feature** says how it works, line by line, in sentences that the owner can check. In a plan the agent decides everything and writes the lines for it. The owner goes through the decisions, and what they want otherwise changes the lines. What the owner approves is what gets built and reviewed, and it stays the contract until a later plan changes it.
 
 [The messages](../contract/messages.md) are what each side can ask, with the rules. [The architecture](architecture.md) has how it is built.
 
@@ -19,8 +19,8 @@ Each one starts from the blueprint and goes back into it. The owner and the agen
 
 | Loop | What happens | What the blueprint gets | It ends early when |
 | --- | --- | --- | --- |
-| **Planning,** for something new and for a change | The agent learns what is there and writes a plan. The owner decides. This goes on until the plan is right | An approved plan, with the contract | The owner drops it |
-| **Building,** only from an approved plan, in any session and by any agent | The agent builds the next open step. Another agent, which didn't write it, reviews it against the contract. If it isn't as agreed, it goes back | One more accepted step. After the last one another agent tries each line of the contract, and looks for what nobody agreed on. Then the feature is done, and this is how it works | The plan has to change. Then it goes back to planning, and what is accepted stays |
+| **Planning,** for something new and for a change | The agent learns what is there, decides, and writes a plan with the whole contract. The owner goes through its decisions, takes another way where they want one, and approves the whole once | An approved plan, with the contract | The owner drops it |
+| **Building,** only from an approved plan, in any session and by any agent | The agent goes on alone to the end, and stops for the owner only when something can't be as agreed. It builds the next open step. Another agent, which didn't write it, reviews it against the contract. If it isn't as agreed, it goes back | One more accepted step. After the last one another agent tries each line of the contract, and looks for what nobody agreed on. Then the feature is done, and this is how it works | The plan has to change. Then it goes back to planning, and what is accepted stays |
 | **A bug** | The agent finds the cause, fixes it, and another agent reviews the fix | The bug, its cause and the fix | The fix changes the contract. Then it goes to planning |
 
 A small, clear fix needs no plan. [The guide](../contract/guide.md) says when that is.
@@ -40,22 +40,23 @@ A small, clear fix needs no plan. [The guide](../contract/guide.md) says when th
 | 2 | **Owner:** use it in a project | `blueprint add` in the folder of the project | The page and the CLI can work in it | The name is taken: it asks for another. An agent runs it: refused |
 | 3 | **Agent:** know the project | `things`, `list`, `read`, `search` | What is there, what uses what, what is planned, the contract of each, what was decided and why, and the bugs | Nobody planned there yet: it is empty, and the agent reads the code |
 | 4 | **Agent:** write a plan | `guide`, `write`, `send` | The plan is with the owner | Something is missing: refused, with a list |
-| 5 | **Owner:** see what waits | Opens the page | The questions, the contract, and what the agent settled alone | A plan can't be read: it is named, and the others show |
-| 6 | **Owner:** decide | Chooses an answer, or writes their own words | The agent hears at once, and writes the contract for that answer | The question was changed meanwhile: it is asked again |
+| 5 | **Owner:** see what waits | Opens the page | What waits, and the plan: one decision on a screen, and the contract | A plan can't be read: it is named, and the others show |
+| 6 | **Owner:** go through it | On each decision: what the agent decided, why, and the other way. Next leaves it. Or they take the other way, or write what is wrong | Only that comes back changed, and the rest stays | The decision was written anew meanwhile: the press is refused, and they see the new one |
 | 7 | **Agent:** follow the owner | `todo` with `wait`, `write`, `send` | The plan is with the owner again | A line of the owner isn't handled: refused |
-| 8 | **Owner:** approve | Presses Approve | What is on the screen is approved, with the time and the connection it came through. The agent that waits goes on | Something changed since they looked, or something is open: refused, with what it is |
-| 9 | **Agent:** build | `report` each step: built, then accepted after the review. They go by the contract, and not by the questions. At the end, each line of the contract, and what nobody agreed on | The page shows which steps are accepted and what is next. The owner takes what nobody agreed on into the contract, or says what to do with it | Not as agreed: the step goes back. Stuck: it waits for the owner |
+| 8 | **Owner:** approve | Presses Approve, once, for the whole plan | What is on the screen is approved, with the time and the connection it came through. The agent that waits goes on | Something changed since they looked, or something is open: refused, with what it is |
+| 9 | **Agent:** build | `report` each step: built, then accepted after the review. They go by the contract. At the end, each line of the contract, and what nobody agreed on | The page shows which steps are accepted and what is next. The owner takes what nobody agreed on into the contract, or says what to do with it | Not as agreed: the step goes back. Stuck: it waits for the owner |
 | 10 | **Owner:** stop or change | Writes on an approved plan | It is open again, and nobody builds until it is approved. What is accepted and stayed the same stays accepted, unless the owner wrote on it | A late report is refused |
 | 11 | **Agent:** go on where another one stopped | `todo`, then `take` | The plan, what is accepted, and the next step | The first window hears that it lost the plan |
 | 12 | **Agent:** fix a bug | Story 3 first, then the cause and the fix, then `report` with the `bug` | The bug stays with the plan of its feature, and `search` finds it | The fix changes the contract: story 4. The feature never had an approved plan: refused, and the bug stays where the project keeps such things |
-| 13 | **Owner:** let somebody in, or out | `blueprint allow`, `blueprint revoke` | It counts from the next ask | One connection would both write and decide in a project: refused |
-| 14 | **Owner:** find out what went wrong | `blueprint trace <id>` | What each part of Blueprint did with that ask, in order, without any text of a plan | |
+| 13 | **Agent:** leave a bug that has nothing to do with the step to another one | That one finds the feature, opens an issue where the project keeps them, and does `report` the `bug` with its `issue` | The building goes on, and the bug stands on its feature until it is fixed | The bug stops the step: it is fixed first, as a change of its own |
+| 14 | **Owner:** let somebody in, or out | `blueprint allow`, `blueprint revoke` | It counts from the next ask | One connection would both write and decide in a project: refused |
+| 15 | **Owner:** find out what went wrong | `blueprint trace <id>` | What each part of Blueprint did with that ask, in order, without any text of a plan | |
 
 ## What must always hold
 1. Nobody builds from a plan that wasn't approved, and an approval holds for exactly what was on the screen.
 2. Only a connection that may answer answers, and only one that may approve approves. Neither may write in that project. When, and through which connection, is kept.
 3. What the owner said, and an approval, is never lost: not in a crash, and not in a closed window.
-4. An answer to a question that was changed doesn't count, and the owner sees that.
+4. What the owner pressed on a decision doesn't count for one that was written anew, and they see that. An approval keeps which decisions they didn't look at.
 5. Everything the owner says is handled, or they see that it wasn't.
 6. The same ask twice, or the same event twice, changes nothing more.
 7. An approved plan never changes. When something has to change, the plan is opened again, and nobody builds until the new one is approved.
@@ -73,27 +74,23 @@ A small, clear fix needs no plan. [The guide](../contract/guide.md) says when th
 | Steady under load | Many agents and answers at once, on a real Dolt |
 
 ## The page
-[ui/index.html](ui/index.html) is the design: the look, the texts and the behaviour, with made-up data. The page is written in React, and the code of the design isn't copied. The design shows more than the first version needs. Its fonts come with the page, so that nothing is loaded from elsewhere.
+The design is being drawn for the way described here, and comes as `docs/ui/index.html` before the page is built. Until then [this picture](../images/decision.png) has the look, though its words are older. The page is written in React, and the code of the design isn't copied. Its fonts come with the page, so that nothing is loaded from elsewhere.
 
 **The first version shows:**
-- **A plan:** the questions, the contract, with the old text beside a line that changes, and what else holds for these things, and words on any place. Marked in it: what the agent settled alone, taken with one press. The agent's words, with what nobody agreed on, and Approve.
+- **A plan,** fast to go through: one decision on a screen, with what the agent decided, why, and the other way. **Next** leaves it and goes on. After the last one the whole contract, and one **Approve**. The owner can also approve at once. How many decisions they are led through is a setting, and one that can't be undone is always among them.
+- **The contract,** with the old text beside a line that changes, and what else holds for these things. What a person notices comes first. API, events, stored data and how it is built inside open with a press. Words go on any place. A setting is always shown. Then the agent's words, and what nobody agreed on.
 - **Building:** where each step stands, with the link to its change, and what is next.
-- **The project:** its plans, and the list of `things` by label. Each has its contract, what it uses, what uses it, whether it is there or planned, and a link to its plans. Above them, the contract of the whole project. A plan that can't be read stands there by its name.
-
-**The design doesn't show these yet:**
-- The contract as lines under each thing, with the example of each, and the old text beside the new one. The design still has what goes in, comes out and fails, the promises and the small things apart from each other.
-- A line with a `setting`: the name, the type and the default. A secret shows its name and type, and that its value is set elsewhere.
-- `extensions`: the name of the client, with its fields as plain text.
-- `things` of a plan: what it needs, and what it changes, adds and takes out.
+- **The project:** one card on top says where it stands and what waits for the owner. Under it Features, Entities and Infrastructure, each with its contract, what it uses, what uses it, whether it is there or planned, its open bugs and its plans. Then the contract of the whole project. A plan that can't be read stands there by its name.
 
 ## The order
-1. **The first loop,** thin and whole. The owner says one sentence to Claude Code, a plan opens in the browser, they answer, the answer comes back into the contract, they approve, and the agent builds from it.
-2. **The rest of the first version:** building step by step with a review, bugs, what is known about the project, and what must hold under load and after a crash. Both are in the epic "The first version".
-3. **Evaluate on real projects,** and keep, change or take out each part by what comes out.
+1. **The first loop,** thin and whole. The owner says one sentence to Claude Code, a plan opens in the browser, they go through it, what they want otherwise comes back into the contract, they approve, and the agent builds from it.
+2. **The rest of the first version is planned in Blueprint itself:** building step by step with a review, bugs, what is known about the project, and what must hold under load and after a crash. So Blueprint is the first real project that uses it.
+3. **Evaluate on real projects,** first on that one, and keep, change or take out each part by what comes out.
 
 What comes after that is in the issues with the label `epic`. They have the label `parked` until their turn comes.
 
 ## Settled for the first version
+- **Who merges Blueprint's own changes:** the agent, only into `dev`, once the reviewer finds nothing to change.
 - **Who decides:** only the owner approves, on their own computer, without a login. The CLI has no command for it. There is no urgent way around an approval.
 - **Replacing a part:** every technology can be replaced. A second one is written when somebody needs it.
 - **The way to the core:** `POST /ask` on `127.0.0.1`, with the key as a bearer token and the window's name in `blueprint-window`.
@@ -109,12 +106,12 @@ What comes after that is in the issues with the label `epic`. They have the labe
 Nobody knows yet whether these help. They are built in the simplest way, or not at all, until the evaluation says.
 - **The four parts** that can be turned off: [the architecture](architecture.md) has the table.
 - **A short page for one step,** in place of the whole plan, for whoever builds it. In one small trial with six builds it made no difference, so it isn't there.
-- **How much a question needs:** `today`, `why`, `pros`, `cons`, `affects` and `improves` may be too much to read.
+- **How much a decision needs:** `today`, `why` and `instead` may be too much to read, or too little. And how many decisions somebody looks at before they approve: `not_looked_at` tells.
+- **How the agent works by the guide:** that it decides alone, builds to the end alone, and leaves another bug to an agent in the background. [The architecture](architecture.md) says how each is exchanged.
 - **Rules on locks and on data that several services share.** Without them builds broke only seldom.
 
 ## Open
 Ask the owner before you build on one of these.
 1. **How the plugin listens** when Claude Code sits idle for long. The owner tries it with [try/wake](../try/wake/README.md). Until then the agent waits with `todo`.
-2. **Which project** gets the first real plans.
-3. **A licence.** There is none, so nobody else may use the code yet.
-4. **The name of the command.** `blueprint` is taken on npm and on crates.io. It has to be settled before the first release.
+2. **A licence.** There is none, so nobody else may use the code yet.
+3. **The name of the command.** `blueprint` is taken on npm and on crates.io. It has to be settled before the first release.

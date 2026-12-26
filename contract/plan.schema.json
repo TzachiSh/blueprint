@@ -43,17 +43,15 @@
   },
   "decisions": {
    "type": "array",
-   "description": "What only the owner can say",
+   "description": "What the agent decided. The owner goes through them one by one, leaves them or takes another way",
    "items": {
     "type": "object",
     "required": [
      "key",
      "about",
-     "today",
+     "decided",
      "why",
-     "question",
-     "answers",
-     "pick",
+     "weight",
      "settles"
     ],
     "properties": {
@@ -62,64 +60,58 @@
       "pattern": "^[a-z0-9-]{1,64}$"
      },
      "about": {
-      "type": "string"
+      "type": "string",
+      "pattern": "\\S",
+      "description": "What it is about, in a few words"
      },
-     "today": {
-      "type": "string"
+     "decided": {
+      "type": "string",
+      "pattern": "\\S",
+      "description": "What the agent decided, as what happens to people"
      },
      "why": {
-      "type": "string"
+      "type": "string",
+      "pattern": "\\S",
+      "description": "Why, from the project, its rules or its contract. And what is bad about it"
      },
-     "question": {
-      "type": "string"
+     "today": {
+      "type": "string",
+      "description": "How it is now, when that isn't clear"
      },
-     "answers": {
+     "instead": {
       "type": "array",
-      "minItems": 2,
-      "maxItems": 4,
       "items": {
        "type": "object",
        "required": [
-        "name",
-        "happens",
-        "pros",
-        "cons",
-        "affects",
-        "improves"
+        "says",
+        "means"
        ],
        "properties": {
-        "name": {
+        "says": {
          "type": "string",
-         "minLength": 1
+         "pattern": "\\S",
+         "description": "The other way"
         },
-        "happens": {
-         "type": "string"
-        },
-        "pros": {
-         "type": "string"
-        },
-        "cons": {
-         "type": "string"
-        },
-        "affects": {
-         "type": "string"
-        },
-        "improves": {
-         "type": "string"
+        "means": {
+         "type": "string",
+         "pattern": "\\S",
+         "description": "What would be better and worse with it"
         }
        },
        "additionalProperties": {}
-      }
+      },
+      "description": "The other ways. The owner can take one with a press"
      },
-     "pick": {
-      "type": "string",
-      "description": "The answer that the plan is written for now. At first the one that the agent suggests"
+     "weight": {
+      "enum": [
+       "large",
+       "small"
+      ],
+      "description": "large: it changes the result for the people who use it, or what others rely on. The owner chooses how much they see"
      },
-     "because": {
-      "type": "string"
-     },
-     "unless": {
-      "type": "string"
+     "lasting": {
+      "type": "boolean",
+      "description": "true: it can't be undone. The owner always sees it"
      },
      "settles": {
       "type": "array",
@@ -127,7 +119,7 @@
       "items": {
        "type": "string"
       },
-      "description": "The lines of the contract that say what was chosen"
+      "description": "The lines of the contract that say what was decided"
      }
     },
     "additionalProperties": {}
@@ -209,6 +201,11 @@
       "pattern": "\\S",
       "description": "One sentence that somebody can see from outside"
      },
+     "detail": {
+      "type": "string",
+      "pattern": "\\S",
+      "description": "What other code relies on: the API, the event, the stored data. The owner opens it with a press"
+     },
      "already": {
       "type": "boolean",
       "description": "true: it is so today, and has to stay so. Only for what isn't in the contract yet"
@@ -247,21 +244,6 @@
       "type": "string",
       "pattern": "\\S",
       "description": "Why it can't be tried from outside, when there is no `check`"
-     },
-     "small": {
-      "type": "boolean",
-      "description": "true: the agent settled it alone, and a person would notice"
-     },
-     "instead": {
-      "type": "array",
-      "items": {
-       "type": "string"
-      },
-      "description": "What else a small one could be"
-     },
-     "loses": {
-      "type": "boolean",
-      "description": "true: something is gone for good"
      },
      "setting": {
       "type": "object",
@@ -323,7 +305,12 @@
       "type": "array",
       "items": {
        "type": "string"
-      }
+      },
+      "description": "A guess. What is built may differ, and nobody has to approve that"
+     },
+     "inside": {
+      "type": "string",
+      "description": "How it will be built, for whoever wants to know. A guess too"
      },
      "checks": {
       "type": "array",

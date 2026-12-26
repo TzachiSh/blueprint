@@ -74,9 +74,9 @@ We find out on real projects what helps. So each of these can be turned off or r
 | `guide` | The guide of the contract | A file with another text |
 | `review` | Another agent reviews each step before the next one | A step that is built counts as accepted |
 | `noticed` | At the end an agent looks for what nobody agreed on | A plan is done without that |
-| `small` | The owner takes what the agent settled alone with one press | It counts as taken, and is still marked on the page |
+| `small_decisions`, off at first | The page leads the owner through every decision | It leads them through the large ones and those that can't be undone. The small ones are counted, and open with a press |
 
-The page leaves out what a setting turns off. What isn't here, such as the contract, the questions and the approval, is what Blueprint is. A new part to try gets a line here, a field in `core/src/parts.rs` and one in `app/src/config`.
+`list` tells the page how they are set, and the page leaves out what is turned off. **What only the guide says** is changed there, or tried with another file under `guide`, and no code depends on it: that the agent decides everything itself, what is a large decision, that it builds to the end alone, that another agent looks after a bug that has nothing to do with the step, and when a fix needs no plan. What isn't here, such as the contract and the approval, is what Blueprint is. A new part to try gets a line here, a field in `core/src/parts.rs` and one in `app/src/config`.
 
 ## What goes in and what comes out
 | Part | In | Out | When it fails | Used by |
@@ -135,7 +135,7 @@ One `id` goes the whole way, and every line in the telemetry has it.
 | --- | --- |
 | A new ask | `contract/`, one folder in `features/`, one line that turns it on, and a button or a command. If an agent has to hear of it, also `entities/plan` |
 | A new field in the plan | `contract/`, and its place on the page. The form in the guide follows by itself. If it needs a rule, `guide.md`. Old plans open |
-| A field gets another name | `contract/`, one function in `entities/plan` that brings an old plan up and keeps the owner's choices, and whoever shows it. This is the hardest change |
+| A field gets another name | `contract/`, one function in `entities/plan` that brings an old plan up and keeps what the owner said, and whoever shows it. This is the hardest change |
 | Another store | One folder in `app/`, and one line in `main` |
 | Without NATS | One line in `main` |
 | Login, and several people | The server gives each person a key. A second owner also needs `contract/`, `access` and the gateway |
