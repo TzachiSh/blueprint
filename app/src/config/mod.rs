@@ -33,6 +33,9 @@ pub struct Config {
 pub struct Parts {
     pub review: bool,
     pub noticed: bool,
+    pub setup: bool,
+    pub stop: bool,
+    pub rewrite: bool,
     pub small_decisions: bool,
     /// A file with another guide. Empty: the one of the contract.
     pub guide: PathBuf,
@@ -43,6 +46,9 @@ impl Default for Parts {
         Self {
             review: true,
             noticed: true,
+            setup: true,
+            stop: true,
+            rewrite: true,
             small_decisions: false,
             guide: PathBuf::new(),
         }
@@ -70,6 +76,9 @@ impl Parts {
         let mut parts = blueprint_core::Parts {
             review: self.review,
             noticed: self.noticed,
+            setup: self.setup,
+            stop: self.stop,
+            rewrite: self.rewrite,
             small_decisions: self.small_decisions,
             ..Default::default()
         };

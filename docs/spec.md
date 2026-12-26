@@ -41,26 +41,27 @@ A small, clear fix needs no plan. [The guide](../contract/guide.md) says when th
 | 3 | **Agent:** know the project | `things`, `list`, `read`, `search` | What is there, what uses what, what is planned, the contract of each, what was decided and why, and the bugs | Nobody planned there yet: it is empty, and the agent reads the code |
 | 4 | **Agent:** write a plan | `guide`, `write`, `send` | The plan is with the owner | Something is missing: refused, with a list |
 | 5 | **Owner:** see what waits | Opens the page | What waits, and the plan: one decision on a screen, and the contract | A plan can't be read: it is named, and the others show |
-| 6 | **Owner:** go through it | On each decision: what the agent decided, why, and the other way. Next leaves it. Or they take the other way, or write what is wrong | Only that comes back changed, and the rest stays | The decision was written anew meanwhile: the press is refused, and they see the new one |
+| 6 | **Owner:** go through it | On each decision: what the agent decided, why, and the other way. Next leaves it. Or they take the other way, write what is wrong, or write a line of the contract themselves | Only that comes back changed, and the rest stays | The decision was written anew meanwhile: the press is refused, and they see the new one |
 | 7 | **Agent:** follow the owner | `todo` with `wait`, `write`, `send` | The plan is with the owner again | A line of the owner isn't handled: refused |
 | 8 | **Owner:** approve | Presses Approve, once, for the whole plan | What is on the screen is approved, with the time and the connection it came through. The agent that waits goes on | Something changed since they looked, or something is open: refused, with what it is |
 | 9 | **Agent:** build | `report` each step: built, then accepted after the review. They go by the contract. At the end, each line of the contract, and what nobody agreed on | The page shows which steps are accepted and what is next. The owner takes what nobody agreed on into the contract, or says what to do with it | Not as agreed: the step goes back. Stuck: it waits for the owner |
-| 10 | **Owner:** stop or change | Writes on an approved plan | It is open again, and nobody builds until it is approved. What is accepted and stayed the same stays accepted, unless the owner wrote on it | A late report is refused |
+| 10 | **Owner:** stop or change | Presses Stop, or writes on an approved plan | It is open again, and nobody builds until it is approved. After a mere stop it goes on with the next step. What is accepted and stayed the same stays accepted, unless the owner wrote on it | A late report is refused |
 | 11 | **Agent:** go on where another one stopped | `todo`, then `take` | The plan, what is accepted, and the next step | The first window hears that it lost the plan |
 | 12 | **Agent:** fix a bug | Story 3 first, then the cause and the fix, then `report` with the `bug` | The bug stays with the plan of its feature, and `search` finds it | The fix changes the contract: story 4. The feature never had an approved plan: refused, and the bug stays where the project keeps such things |
 | 13 | **Agent:** leave a bug that has nothing to do with the step to another one | That one finds the feature, opens an issue where the project keeps them, and does `report` the `bug` with its `issue` | The building goes on, and the bug stands on its feature until it is fixed | The bug stops the step: it is fixed first, as a change of its own |
 | 14 | **Owner:** let somebody in, or out | `blueprint allow`, `blueprint revoke` | It counts from the next ask | One connection would both write and decide in a project: refused |
 | 15 | **Owner:** find out what went wrong | `blueprint trace <id>` | What each part of Blueprint did with that ask, in order, without any text of a plan | |
+| 16 | **Owner:** set up what only they can | Reads in the plan what it needs and how to get it, does it, and marks it | The build begins, or goes on, once all of it is marked | They marked it and it doesn't work: the step is stuck, and they hear |
 
 ## What must always hold
 1. Nobody builds from a plan that wasn't approved, and an approval holds for exactly what was on the screen.
 2. Only a connection that may answer answers, and only one that may approve approves. Neither may write in that project. When, and through which connection, is kept.
 3. What the owner said, and an approval, is never lost: not in a crash, and not in a closed window.
 4. What the owner pressed on a decision doesn't count for one that was written anew, and they see that. An approval keeps which decisions they didn't look at.
-5. Everything the owner says is handled, or they see that it wasn't.
+5. Everything the owner says is handled, or they see that it wasn't. A sentence that they wrote into the contract is never changed in that plan without telling them. A later plan shows it beside the new one, like every line.
 6. The same ask twice, or the same event twice, changes nothing more.
 7. An approved plan never changes. When something has to change, the plan is opened again, and nobody builds until the new one is approved.
-8. One window builds a plan at a time. A step isn't built on one that isn't accepted, and a feature is done only when all steps are accepted, every line of the contract is kept, and the owner saw what nobody agreed on.
+8. One window builds a plan at a time. Nothing is built while something is missing that only the owner can set up. A step isn't built on one that isn't accepted, and a feature is done only when all steps are accepted, every line of the contract is kept, and the owner saw what nobody agreed on.
 9. What is planned is never shown as if it were there, and no plan changes a contract before the owner saw the old text beside the new one.
 10. No text of a plan or an answer, and no key, is in the telemetry.
 
@@ -78,23 +79,22 @@ A small, clear fix needs no plan. [The guide](../contract/guide.md) says when th
 
 **The first version shows:**
 - **A plan,** fast to go through: one decision on a screen, with what the agent decided, why, and the other way. **Next** leaves it and goes on. After the last one the whole contract, and one **Approve**. The owner can also approve at once. How many decisions they are led through is a setting, and one that can't be undone is always among them.
-- **The contract,** with the old text beside a line that changes, and what else holds for these things. What a person notices comes first. API, events, stored data and how it is built inside open with a press. Words go on any place. A setting is always shown. Then the agent's words, and what nobody agreed on.
-- **Building:** where each step stands, with the link to its change, and what is next.
+- **The contract,** with the old text beside a line that changes, and what else holds for these things. What a person notices comes first. API, events, stored data and how it is built inside open with a press. Words go on any place, and the owner can write a line anew. A setting is always shown, and so is what only the owner can set up, with a mark for each. Then the agent's words, and what nobody agreed on.
+- **Building:** where each step stands, with the link to its change, and what is next. One press stops it.
 - **The project:** one card on top says where it stands and what waits for the owner. Under it Features, Entities and Infrastructure, each with its contract, what it uses, what uses it, whether it is there or planned, its open bugs and its plans. Then the contract of the whole project. A plan that can't be read stands there by its name.
 
 **The design shows more than the first version needs.** Leave out: the style guide, the research and the packages of a project, troubleshooting, its questions about the project itself, the drawings of how a feature runs, and choosing agents, effort or a model.
 
 **Where the design and [the messages](../contract/messages.md) differ, the messages are right:**
 - **What the agent answered** needs no OK before the approval. It stands beside Approve. Only a line that the agent itself opened waits for the owner.
-- **Setting something up** isn't marked, and no build waits for it. What only the owner can do stands in a decision or in `about`.
-- **A line of the contract** isn't rewritten by the owner. Their words go on the line, and the agent writes it anew.
-- **Words on a plan that is done** open it again, and so does a stop. There is no ask that only stops: the owner writes why.
+- **A line that the owner rewrote** can't be approved at once: first the agent looks whether the rest still fits. Only `says` is rewritten, and the example and the API are the agent's.
+- **Words on a plan that is done** open it again.
 - **Five seconds to undo an approval** are the page's own: it sends `approve` after them.
 - **"Being built"** isn't known. The page knows what is next, built, accepted, back or stuck. In the same way it knows which lines were kept, and not which one is tried now.
 - **Two decisions that don't fit together** are for the agent to see. Blueprint doesn't look for them.
 - **A decision has** `decided`, `why` and `instead` with `means`. The design splits these into a name, what speaks for it and against it, and an example.
 
-**The design doesn't show yet:** dropping a plan, an open bug with its issue, what else holds for the same things, a line with a `setting`, `extensions`, a plan that the agent still writes, and one that can't be read.
+**The design doesn't show yet:** dropping a plan, the agent's line when it changed a sentence of the owner, an open bug with its issue, what else holds for the same things, a line with a `setting`, `extensions`, a plan that the agent still writes, and one that can't be read.
 
 ## The order
 1. **The first loop,** thin and whole. The owner says one sentence to Claude Code, a plan opens in the browser, they go through it, what they want otherwise comes back into the contract, they approve, and the agent builds from it.
@@ -118,7 +118,7 @@ What comes after that is in the issues with the label `epic`. They have the labe
 
 ## To be found out on real projects
 Nobody knows yet whether these help. They are built in the simplest way, or not at all, until the evaluation says.
-- **The four parts** that can be turned off: [the architecture](architecture.md) has the table.
+- **The parts** that can be turned off: [the architecture](architecture.md) has the table.
 - **A short page for one step,** in place of the whole plan, for whoever builds it. In one small trial with six builds it made no difference, so it isn't there.
 - **How much a decision needs:** `today`, `why` and `instead` may be too much to read, or too little. And how many decisions somebody looks at before they approve: `not_looked_at` tells.
 - **How the agent works by the guide:** that it decides alone, builds to the end alone, and leaves another bug to an agent in the background. [The architecture](architecture.md) says how each is exchanged.

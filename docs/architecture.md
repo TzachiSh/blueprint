@@ -74,6 +74,9 @@ We find out on real projects what helps. So each of these can be turned off or r
 | `guide` | The guide of the contract | A file with another text |
 | `review` | Another agent reviews each step before the next one | A step that is built counts as accepted |
 | `noticed` | At the end an agent looks for what nobody agreed on | A plan is done without that |
+| `setup` | The build waits until the owner set up what only they can | The page only shows it, and nothing waits |
+| `stop` | The owner stops a build with one press | There is no such press: they write what is wrong |
+| `rewrite` | The owner writes a line of the contract themselves | They write words on the line, and the agent changes it |
 | `small_decisions`, off at first | The page leads the owner through every decision | It leads them through the large ones and those that can't be undone. The small ones are counted, and open with a press |
 
 `list` tells the page how they are set, and the page leaves out what is turned off. **What only the guide says** is changed there, or tried with another file under `guide`, and no code depends on it: that the agent decides everything itself, what is a large decision, that it builds to the end alone, that another agent looks after a bug that has nothing to do with the step, and when a fix needs no plan. What isn't here, such as the contract and the approval, is what Blueprint is. A new part to try gets a line here, a field in `core/src/parts.rs` and one in `app/src/config`.

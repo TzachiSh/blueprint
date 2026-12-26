@@ -2,7 +2,7 @@
 import json,multiprocessing as mp,os,signal,sys,tempfile,threading,time,traceback
 sys.path.insert(0,os.path.dirname(os.path.abspath(__file__)))
 import core
-from owner import Core,Sql,VER,NEEDS,seal
+from owner import Core,Sql,VER,NEEDS,PARTS,seal
 P=lambda *c:{"p":list(c)}
 O={"name":"page","can":P("read","search","answer","approve")}; A={"name":"cli","can":P("read","search","write"),"session":"w1"}; B={**A,"session":"w2"}
 def dec(decided="a",*ways): return {"about":"d","decided":decided,"why":"w","today":"t","instead":[{"says":w,"means":"-"} for w in ways or ("b",)],"weight":"large","settles":["new-one/p"]}
@@ -163,6 +163,41 @@ def the_plan_hangs_together():
         back={k:FULL[k] for k in q if k in FULL}; gone=[k for k in q if k not in FULL]; t.ok(A,"write",rev=r+1,**({"set":back} if back else {}),**({"remove":gone} if gone else {})); r+=2
     t.ok(A,"write",rev=r,set={"steps/s3":{**step(),"checks":[{"does":"d","gives":"g"}]}}); t.ok(A,"send",rev=r+1)
 
+def the_build_waits_for_the_setup():
+    t=T(); s={"what":"An account at the mail service","how":"Put its key into .env"}; t.ok(A,"write",rev=0,set={**FULL,"setup/mail":s}); t.ok(A,"send",rev=1); assert "set up" not in t.what(O)[0]; t.approve(); assert t.what(O)==[{"set up":["mail"]}] and t.what(A)==[{"rev":2,"waits for the setup":["mail"]}]; assert "mail" in t.no(A,"report",rev=2,step="s1",state="built",text="x")["says"]
+    k=t.see()["marks"]["setup/mail"]; t.no(A,"say",on="setup/mail",ready=True,saw=k); t.no(O,"say",on="setup/mail",ready=True,saw="old"); t.no(O,"say",on="setup/none",ready=True,saw=k); t.ok(O,"say",on="setup/mail",ready=True,saw=k); assert t.see()["ready"]["mail"]["by"]=="page" and t.see()["stage"]=="approved" and t.what(O)==[] and t.what(A)==[{"rev":2,"build":["s1"]}]
+    t.ok(O,"say",on="setup/mail",ready=False,saw=k); assert "waits for the setup" in t.what(A)[0]; t.ok(O,"say",on="setup/mail",ready=True,saw=k); t.step("s1"); t.step("s1","accepted")      # a slip is taken back
+    t.ok(A,"write",rev=2,set={"setup/mail":{**s,"what":"An account that may send to everybody"}}); t.ok(A,"send",rev=3); t.approve(); assert t.what(O)==[{"set up":["mail"]}] and t.what(A)==[{"rev":4,"waits for the setup":["mail"],"accepted":["s1"]}]      # what they said was of another text
+    t.ok(O,"say",on="setup/mail",ready=True,saw=t.see()["marks"]["setup/mail"]); t.step("s2"); t.step("s2","accepted"); t.ok(A,"write",rev=4,set={"setup/last":{"what":"Tell the team"}}); t.ok(A,"send",rev=5); t.approve(); t.kept(); assert t.see()["stage"]=="approved" and t.what(A)==[] and t.what(O)==[{"set up":["last"]}]; t.ok(O,"say",on="setup/last",ready=True,saw=t.see()["marks"]["setup/last"]); assert t.see()["stage"]=="done"; t.ok(O,"say",on="setup/last",ready=False,saw=t.see()["marks"]["setup/last"]); assert t.see()["stage"]=="done"      # nothing to build, and still not done without it
+def stop_without_words():
+    t=T().start(); assert "with the owner" in t.no(O,"say",on="plan",stop=True)["says"]; t.approve(); t.step("s1"); t.step("s1","accepted"); t.step("s2"); t.no(A,"say",on="plan",stop=True); t.no(O,"say",on="steps/s1",stop=True); m=t(A,"todo")["mark"]; t.ok(O,"say",on="plan",stop=True); r=t.see(); assert r["stage"]=="with the owner" and r["stopped"]["by"]=="page" and r["changed"]==[] and t.what(A)==[] and t(A,"todo",wait=2,mark=m)["mark"]!=m and [*t.what(O)[0]]==["approve","handled","not looked at"]; assert "the owner stopped it" in t.no(A,"report",rev=2,step="s2",state="accepted",text="x")["says"]
+    t.approve(); assert t.see()["stopped"] is None and t.what(A)==[{"rev":3,"have another agent review":["s2"],"accepted":["s1"]}]; t.step("s2","accepted"); t.kept(); t.no(O,"say",on="plan",stop=True)      # it goes on where it was
+def the_owner_rewrites_a_line():
+    t=T().start(); w=lambda text,k="new-one/p",f="ok": getattr(t,f)(O,"say",on="contract/"+k,says=text,saw=t.see()["marks"].get("contract/"+k,"x")); old=t.see()["marks"]["contract/new-one/p"]; w("p",f="no"); w(" ",f="no"); w("x","new-one/none","no"); t.no(A,"say",on=P1,says="z",saw=old); r=w("Kept for ever"); n=r["n"]; assert r["rev"]==2 and find(t,"new-one/p")["says"]=="Kept for ever" and t.what(A)==[{"line":n,"on":P1,"words":"Kept for ever","rewritten":True}]; t.cant(); t.no(O,"say",on=P1,says="z",saw=old); t.no(A,"write",rev=1,set={"why":"z"})      # it stands at once, and nobody writes over it
+    t.no(A,"send",rev=2); t.ok(A,"write",rev=2,set={P1:L("Kept for ever",check={"does":"wait","gives":"it is there"}),M1:L("m fits",step="s1")}); t.ok(A,"send",rev=3,handled=[{"n":n,"did":"done","how":"m says the same now"}]); t.approve(); assert find(t,"new-one/p")["says"]=="Kept for ever" and "build" in t.what(A)[0]
+    r=t.see()["rev"]; t.ok(A,"write",rev=r,set={P1:L("Kept for a year")}); t.ok(A,"send",rev=r+1); q=t.what(O)[0]; assert "You wrote \"Kept for ever\"" in q["words"] and "Kept for a year" in q["words"] and q["on"]==P1; t.cant(); t.ok(O,"say",on=f"line/{q['line']}",taken=True); t.ok(A,"send",rev=r+1); assert "approve" in t.what(O)[0]; t.approve()      # changed later, and told once
+    n=w("Kept for two years")["n"]; r=t.see()["rev"]; assert t.see()["stage"]=="with the owner"; t.ok(A,"write",rev=r,remove=[P1],set={"decisions/d":{**dec(),"settles":["new-one/m"]},"contract/new-one/q":L("q")}); h={"n":n,"did":"done","how":"x"}; assert "taken out" in t.no(A,"send",rev=r+1,handled=[h])["says"]; t.ok(A,"send",rev=r+1,handled=[{**h,"did":"not"}]); q=t.what(O); assert len(q)==1 and "Not done" in q[0]["words"]; t.cant()
+    t=T().start(); a=w("one")["n"]; b=w("two")["n"]; assert [x["line"] for x in t.what(A)]==[b]; h={"n":b,"did":"not","how":"m says otherwise"}; assert "still stands" in t.no(A,"send",rev=3,handled=[h])["says"]; t.ok(A,"write",rev=3,set={P1:L("one or two")}); t.ok(A,"send",rev=4,handled=[h]); assert len(t.what(O))==1; w("three"); assert t.what(O)==[] and t.what(A)[0]["words"]=="three"      # the last sentence counts, and answers the agent
+    t=T().start(); a=w("X")["n"]; t.ok(A,"write",rev=2,set={P1:L("Y")}); t.ok(A,"send",rev=3,handled=[{"n":a,"did":"not","how":"-"}]); q=t.what(O)[0]["line"]; b=t.ok(O,"say",on=f"line/{q}",words="No, X")["n"]; t.ok(A,"write",rev=3,set={P1:L("X")}); t.ok(A,"send",rev=4,handled=[{"n":b,"did":"done","how":"X again"}]); assert "approve" in t.what(O)[0]; t.ok(A,"write",rev=4,set={P1:L("Z")}); t.ok(A,"send",rev=5); assert "says \"Z\"" in t.what(O)[0]["words"]; t.cant()      # put back, and changed once more
+    t.ok(A,"write",rev=5,set={P1:L("X",already=True)}); assert "already" in t.no(A,"send",rev=6)["says"]
+    t=T().start(); a=t.ok(O,"say",on=P1,words="longer")["n"]; t.ok(A,"send",rev=1,handled=[{"n":a,"did":"not","how":"too dear"}]); w("X"); assert "too dear" in t.what(O)[0]["words"] if t.what(O) else any("too dear" in l["words"] and not l["closed"] for l in t.see()["lines"])      # what the agent said of other things isn't closed with it
+    for f in(0,1):          # another way, and a sentence of their own on the line that settles it
+        t=T().start(); n=[w("for b")["n"],t.choose()] if f else [t.choose(),w("for b")["n"]]; h=[{"n":x,"did":"done","how":"-"} for x in n]; assert "the decision says the same" in t.no(A,"send",rev=2,handled=h)["says"]; t.ok(A,"write",rev=2,set={"decisions/d":dec("b","a")}); t.ok(A,"send",rev=3,handled=h); assert find(t,"new-one/p")["says"]=="for b"; t.approve()
+def a_stopped_plan_hears_of_another_one():
+    v=World(); v.plan("a",things_k=thing("new")); v.build("a"); v.plan("b",things_k=thing("there"),contract_k_l=L("one","s1")); v.sure(O,"say","b",on="plan",stop=True); v.plan("c",things_k=thing("goes")); v.build("c"); x=v.of("b"); assert x["stage"]=="writing" and x["outdated"]==["k is gone"] and not v.ask(O,"approve","b",saw=x["view"])["ok"]; v.sure(A,"send","b",rev=x["rev"]); v.approves("b")
+def a_sentence_of_the_owner_holds_when_it_is_left_out():
+    v=World(); v.sure(A,"write","a",rev=0,set=v.text(things_k=thing("new"),contract_k_l=L("one","s1"))); v.sure(A,"send","a",rev=1); n=v.sure(O,"say","a",on="contract/k/l",says="two",saw=v.of("a")["marks"]["contract/k/l"])["n"]; v.sure(A,"send","a",rev=2,handled=[{"n":n,"did":"done","how":"-"}]); v.approves("a"); v.build("a"); r=v.of("a")["rev"]
+    v.sure(A,"write","a",rev=r,remove=["contract/k/l"]); v.sure(A,"send","a",rev=r+1); assert v.of("a")["holds"]["k/l"]["says"]=="two" and not [l for l in v.of("a")["lines"] if not l["closed"]]
+def a_line_that_was_to_go_stays():
+    w=World(); w.plan("a",things_k=thing("new"),contract_k_l=L("one","s1")); w.build("a"); w.sure(A,"write","b",rev=0,set=w.text(things_k=thing("changes"),contract_k_l=L("-","s1",ends=True))); w.sure(A,"send","b",rev=1); w.sure(O,"say","b",on="contract/k/l",says="two",saw=w.of("b")["marks"]["contract/k/l"]); x=[l for l in w.of("b")["plan"]["contract"] if l["key"]=="k/l"][0]; assert x["says"]=="two" and "ends" not in x      # a line that was to go stays, with their sentence
+def find(t,k): return next((x for x in t.see()["plan"]["contract"] if x["key"]==k),None)
+def parts_turned_off():
+    for k in("setup","stop","rewrite"): PARTS[k]=False
+    try:
+        t=T(); t.ok(A,"write",rev=0,set={**FULL,"setup/mail":{"what":"An account"}}); t.ok(A,"send",rev=1); t.approve(); m=t.see()["marks"]; assert t.what(O)==[] and "build" in t.what(A)[0]; t.step("s1")
+        for a in({"on":"setup/mail","ready":True,"saw":m["setup/mail"]},{"on":"plan","stop":True},{"on":P1,"says":"z","saw":m[P1]}): assert "turned off" in t.no(O,"say",**a)["says"]
+    finally:
+        for k in("setup","stop","rewrite"): PARTS[k]=True
 def finds():
     t=T().start(); t.ok(O,"say",on="steps/s1",words="Keep the Photos"); q=lambda w:[x["at"] for x in t.ok(O,"search",words=w)["result"]]; assert q("photos keep")==["line/1"] and q("nothing-like-it")==[] and "title" in q("t") and not t(O,"search",words=" ")["ok"]
     for k in range(60): t.ok(O,"say",on="plan",words=f"many {k}")
@@ -294,7 +329,7 @@ def killed_in_the_middle():
 if __name__=="__main__":
     n=0
     for k,f in list(globals().items()):
-        if callable(f) and getattr(f,"__module__","")=="__main__" and k not in("T","many","talk","dec","step","ans","thing","L","X","first","World"):
+        if callable(f) and getattr(f,"__module__","")=="__main__" and k not in("T","many","talk","dec","step","ans","thing","L","X","first","World","find"):
             try: f(); print("ok  ",k)
             except Exception as e: n+=1; print("BROKE",k,repr(e)[:300],[x.lineno for x in traceback.extract_tb(e.__traceback__)][:3])
     print("PASS" if not n else f"{n} broke")

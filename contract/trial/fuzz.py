@@ -5,7 +5,7 @@ from owner import Core,Sql,VER
 O={"name":"page","can":{"p":["read","search","answer","approve"]}}; A={x:{"name":"cli","can":{"p":["read","search","write"]},"session":x} for x in("w1","w2")}
 def play(seed,turns=60):
     R=random.Random(seed); b=Core(Sql(tempfile.mkdtemp()+"/x.db")); i=[0]; log=[]; cnt={}
-    said={}; ways={}; saw={}; wrote={}; t_step={}; t_kept=[-1]; approved=[None]; was=[None]; since=[0]; said_at={}; clock=[0]; named=set(); mk=[None]; ever=[False]
+    said={}; ways={}; saw={}; wrote={}; t_step={}; t_kept=[-1]; approved=[None]; was=[None]; since=[0]; said_at={}; clock=[0]; named=set(); own={}; there=[False]; mk=[None]; ever=[False]
     def bad(w): raise AssertionError(f"seed {seed}: {w}\n"+"\n".join(map(str,log[-9:])))
     def raw(who,do,**a): i[0]+=1; return b.handle(who,{"v":VER,"id":str(i[0]),"do":do,"project":"p","plan":"x","args":a})
     def go(who,do,must=False,**a):
@@ -26,7 +26,14 @@ def play(seed,turns=60):
         if do=="send":
             named.update(h["n"] for h in a["handled"])
             if any(h["n"] in ways and h["did"]=="done" and said[h["n"]][0][10:] in wrote and ways[h["n"]]==[x["says"] for x in now["plan"]["contract"] if x["key"]=="n/p1"] for h in a["handled"]): bad("the owner took another way, and the contract says the same")
-        if do=="say" and "saw" in a:
+        if do=="say" and "ready" in a: there[0]=a["ready"]
+        if do=="say" and "says" in a:          # their sentence stands at once, and takes the place of an earlier one that nobody handled
+            for n in [n for n in own.values() if n in said and n not in named and said[n][0]==a["on"]]: said.pop(n)
+            said[r["n"]]=(a["on"],a["says"]); said_at[r["n"]]=clock[0]; own[(a["on"][9:],a["says"])]=r["n"]
+            if a["says"]!=next((x["says"] for x in now["plan"]["contract"] if x["key"]==a["on"][9:]),None): bad("the owner wrote a line, and it isn't there")
+            for q in [q for q in own if q[0]==a["on"][9:] and q[1]!=a["says"]]: del own[q]
+        if do=="say" and a.get("stop") and (now["stage"]!="with the owner" or not now["stopped"]): bad("stopped, and it goes on")
+        if do=="say" and "saw" in a and a["on"].startswith("decisions/"):
             saw[a["on"][10:]]=wrote[a["on"][10:]]      # what they looked at
             for n in [n for n,(on,w) in said.items() if on==a["on"] and n in ways]: said.pop(n)      # a new press replaces the one before
         if do=="say" and ("words" in a or "choose" in a): said[r["n"]]=(a["on"],a.get("words") or a["choose"]); said_at[r["n"]]=clock[0]
@@ -36,6 +43,7 @@ def play(seed,turns=60):
             if "step" in a:
                 k,st=a["step"],a["state"]; old=t_step.get(k,("",0))[0]
                 if st=="built" and k=="s2" and "s1" in now["plan"]["steps"][1].get("depends_on",[]) and t_step.get("s1",("",0))[0]!="accepted": bad("built on what isn't accepted")
+                if st=="built" and now["plan"].get("setup") and not there[0]: bad("built, and the owner hasn't set it up")
                 if st=="accepted" and old!="built": bad("accepted, and nobody built it")
                 t_step[k]=(st,clock[0]); t_kept[0]=-1
             elif any(t_step.get(k,("",0))[0]!="accepted" for k in("s1","s2")): bad("compared before all is accepted")
@@ -51,6 +59,10 @@ def play(seed,turns=60):
             if set(said)-named-set(): bad("approved, and words of the owner were never handled")
             for d in ap.get("decisions",[]):
                 if (d["key"] in now["approved"]["not_looked_at"])!=(saw.get(d["key"])!=wrote[d["key"]]): bad("it isn't told right what the owner looked at")
+            for (k,t),n in list(own.items()):
+                if next((l["says"] for l in ap["contract"] if l["key"]==k),None)!=t:
+                    is_=next((l["says"] for l in ap["contract"] if l["key"]==k),None)
+                    if not any(l["by"]=="agent" and l["on"]=="contract/"+k and l["n"]>n and (f"your line {n}:" in l["words"] or (f'"{is_}"' if is_ else "taken out") in l["words"]) for l in now["lines"]): bad("the agent changed the owner's sentence, and didn't say so")
             approved[0]=now["rev"]; t_kept[0]=-1; text={x["key"]:(x,[l for l in ap["contract"] if l["step"]==x["key"]]) for x in ap["steps"]}
             for k in list(t_step):
                 if t_step[k][0] not in("built","accepted") or text.get(k)!=was[0].get(k): del t_step[k]
@@ -74,6 +86,7 @@ def play(seed,turns=60):
                 if l["by"]=="agent" and not l["closed"] and not any(x.get("line")==l["n"] for x in o[0]["what"] if o) : bad("the owner doesn't hear a line")
         ever[0]|=p=="done"; n=raw(O,"things")["result"].get("n"); want="there" if ever[0] else "planned" if now["approved"] and p!="dropped" else None
         if (n and n["state"])!=want: bad(f"the blueprint says {n}, and it is {want}")
+        if p=="done" and now["plan"].get("setup") and do=="report" and not there[0]: bad("done, and something isn't set up")
         if p=="done":
             k=raw(O,"things",thing="n")["result"]["contract"]
             if any(k.get(x["key"][2:],{}).get("says")!=x["says"] for x in now["approved"]["plan"]["contract"]): bad("done, and the contract says something else")
@@ -84,9 +97,16 @@ def play(seed,turns=60):
     step=lambda d:{"title":str(R.randint(0,2)),"depends_on":d}
     line=lambda t,k="s2":{"says":t,"step":k,"check":{"does":"d","gives":"g"}}
     shown=None
-    go(A["w1"],"write",rev=0,set={"title":"t","about":"a","why":"w","today":"t","build":"b","steps/s1":step([]),"steps/s2":step(["s1"]),"contract/n/p1":line("p"),"contract/n/s1":line("s","s1"),"decisions/d1":dec(),"decisions/d2":dec(),"contract/n/m":line("m"),"things/n":{"name":"n","label":"feature","about":"a","state":"new","uses":[]}})
+    go(A["w1"],"write",rev=0,set={"title":"t","about":"a","why":"w","today":"t","build":"b","steps/s1":step([]),"steps/s2":step(["s1"]),"contract/n/p1":line("p"),"contract/n/s1":line("s","s1"),"decisions/d1":dec(),"decisions/d2":dec(),"contract/n/m":line("m"),**({"setup/s":{"what":"w"}} if seed%2 else {}),"things/n":{"name":"n","label":"feature","about":"a","state":"new","uses":[]}})
     look=lambda who=O: raw(who,"read")["result"]; shown=look()
     calm=R.random()<.5                                 # half of the games mostly follow todo, so that they reach the end
+    ready=lambda v,**m: go(O,"say",on="setup/s",ready=v,saw=shown["marks"].get("setup/s") or "old",**m)
+    def did(x,sets={}):          # `done` only while the owner's sentence stands
+        if not x.get("rewritten"): return "done"
+        c={l["key"]:l["says"] for l in look()["plan"]["contract"]}|{k[9:]:v["says"] for k,v in sets.items() if k.startswith("contract/")}
+        return "done" if c.get(x["on"][9:])==x["words"] else "not"
+    def how(x):
+        d=did(x); return d if x.get("rewritten") or d=="not" or R.random()<.7 else "not"
     def choose(k,c,**m): return go(O,"say",on="decisions/"+k,**({"choose":c} if c else {"seen":True}),saw=shown["marks"].get("decisions/"+k) or "old",**m)
     for t in range(turns):
         if R.random()<.7: shown=look()
@@ -98,6 +118,7 @@ def play(seed,turns=60):
                 if not w: continue
                 x=w[0]["what"][0]
                 if x.get("not looked at") and R.random()<.5: choose(x["not looked at"][0],R.choice(["a","b","c",None,None,None]),**m)
+                elif "set up" in x: ready(True,**m)
                 elif "line" in x:
                     if R.random()<.7: go(O,"say",on=f"line/{x['line']}",taken=True,**m)
                     else: go(O,"say",on=f"line/{x['line']}",words="on it",**m)
@@ -108,17 +129,20 @@ def play(seed,turns=60):
                 for x in w:
                     if x.get("chosen"): sw["contract/n/p1"]=line("for "+x["words"]+str(R.random())); k=x["on"][10:]; sw["decisions/"+k]=dec(x["words"])
                 bu=next((x for x in w if "build" in x or "have another agent review" in x),None); ch=next((x for x in w if "have another agent try" in x or "and look for what nobody agreed on" in x),None)
-                if sw: go(who,"write",must=True,rev=r["rev"],set=sw); r=look(); go(who,"send",must=True,rev=r["rev"],handled=[{"n":x["line"],"did":"done","how":"h"} for x in w if "line" in x])
-                elif any("line" in x or "write and send" in x for x in w): go(who,"send",must=True,rev=r["rev"],handled=[{"n":x["line"],"did":"done" if R.random()<.7 else "not","how":"h"} for x in w if "line" in x])
+                if sw: go(who,"write",must=True,rev=r["rev"],set=sw); r=look(); go(who,"send",must=True,rev=r["rev"],handled=[{"n":x["line"],"did":did(x),"how":"h"} for x in w if "line" in x])
+                elif any("line" in x or "write and send" in x for x in w): go(who,"send",must=True,rev=r["rev"],handled=[{"n":x["line"],"did":how(x),"how":"h"} for x in w if "line" in x])
                 elif bu and bu.get("have another agent review"): go(who,"report",must=True,rev=r["rev"],step=R.choice(bu["have another agent review"]),state=R.choice(["accepted"]*4+["back"]),text="x")
-                elif bu: go(who,"report",must=True,rev=r["rev"],step=R.choice(bu["build"]),state=R.choice(["built"]*7+["stuck"]),text="x")
+                elif bu and "build" in bu: go(who,"report",must=True,rev=r["rev"],step=R.choice(bu["build"]),state=R.choice(["built"]*7+["stuck"]),text="x")
                 elif ch and "and look for what nobody agreed on" in ch: go(who,"report",must=True,rev=r["rev"],noticed=R.choice([{},{},{"n/more":{"says":"n","no_check":"-"}}]))
                 elif ch: go(who,"report",must=True,rev=r["rev"],tried={k:{"state":R.choice(["kept"]*5+["not"]),"text":"x"} for k in ch["have another agent try"]})
         else:
-            act=R.choice(["write","write","words","words","take","old","choose","drop","send","again"]); r=look(); who=A[R.choice(["w1","w2"])]
+            act=R.choice(["write","write","words","words","take","old","choose","drop","send","again","rewrite","rewrite","stop","unready"]); r=look(); who=A[R.choice(["w1","w2"])]
             if act=="write":
                 k,v=R.choice([("decisions/d1",dec()),("decisions/d1",None),("decisions/d2",dec()),("steps/s1",step([])),("contract/n/m",line(str(R.random()))),("contract/n/m",None),("why",str(R.random())),("why","z")]); go(who,"write",rev=r["rev"],**({"remove":[k]} if v is None else {"set":{k:v}}))
             elif act=="words": go(O,"say",must=r["stage"]!="dropped",on=R.choice(["plan","steps/s1","steps/gone","decisions/d2","contract/n/m"]),words="w%d"%t)
+            elif act=="rewrite": k=R.choice(["n/p1","n/m"]); go(O,"say",on="contract/"+k,says="mine %d"%t,saw=shown["marks"].get("contract/"+k) or "old")
+            elif act=="stop": go(O,"say",on="plan",stop=True)
+            elif act=="unready": shown=look(); ready(R.random()<.5)
             elif act=="take": go(who,"take")
             elif act=="old": go(O,"approve",saw=shown["view"])
             elif act=="choose": choose(R.choice(["d1","d2"]),R.choice(["a","b","c",None]))

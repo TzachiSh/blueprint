@@ -337,6 +337,34 @@
     "additionalProperties": {}
    }
   },
+  "setup": {
+   "type": "array",
+   "description": "What only the owner can do. The build waits until they say that it is there",
+   "items": {
+    "type": "object",
+    "required": [
+     "key",
+     "what"
+    ],
+    "properties": {
+     "key": {
+      "type": "string",
+      "pattern": "^[a-z0-9-]{1,64}$"
+     },
+     "what": {
+      "type": "string",
+      "pattern": "\\S",
+      "description": "What has to be there, such as an account or a permission"
+     },
+     "how": {
+      "type": "string",
+      "pattern": "\\S",
+      "description": "What to do for it, and where to put a password or a key. Never the password itself"
+     }
+    },
+    "additionalProperties": {}
+   }
+  },
   "assumes": {
    "type": "array",
    "description": "What it takes as true, and what others must answer first",

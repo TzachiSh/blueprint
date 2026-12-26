@@ -22,6 +22,9 @@ pub fn start(path: &Path, parts: &Parts) -> anyhow::Result<()> {
         contract = VERSION,
         review = parts.review,
         noticed = parts.noticed,
+        setup = parts.setup,
+        stop = parts.stop,
+        rewrite = parts.rewrite,
         small_decisions = parts.small_decisions,
         guide = format!("{:x}", guide.finish()),
         "start"

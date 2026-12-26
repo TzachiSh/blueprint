@@ -449,7 +449,7 @@
   },
   "Say": {
    "type": "object",
-   "description": "The owner looked at a decision, takes another way, writes words, or takes a line of the agent",
+   "description": "The owner looked at a decision, takes another way, writes words, takes a line of the agent, rewrites a line of the contract, says that something is set up, or stops the build",
    "x-needs": "answer",
    "additionalProperties": false,
    "required": [
@@ -555,6 +555,67 @@
          "pattern": "^line/[0-9]+$"
         },
         "taken": {
+         "const": true
+        }
+       }
+      },
+      {
+       "type": "object",
+       "additionalProperties": false,
+       "required": [
+        "on",
+        "says",
+        "saw"
+       ],
+       "properties": {
+        "on": {
+         "type": "string",
+         "pattern": "^contract/"
+        },
+        "says": {
+         "type": "string",
+         "pattern": "\\S"
+        },
+        "saw": {
+         "type": "string",
+         "minLength": 1
+        }
+       }
+      },
+      {
+       "type": "object",
+       "additionalProperties": false,
+       "required": [
+        "on",
+        "ready",
+        "saw"
+       ],
+       "properties": {
+        "on": {
+         "type": "string",
+         "pattern": "^setup/"
+        },
+        "ready": {
+         "type": "boolean"
+        },
+        "saw": {
+         "type": "string",
+         "minLength": 1
+        }
+       }
+      },
+      {
+       "type": "object",
+       "additionalProperties": false,
+       "required": [
+        "on",
+        "stop"
+       ],
+       "properties": {
+        "on": {
+         "const": "plan"
+        },
+        "stop": {
          "const": true
         }
        }

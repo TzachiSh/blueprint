@@ -1,7 +1,7 @@
 """Opens the core on the store of the app. For a check it also does what the owner does first: grant."""
 import json,os
 import core
-from core import VER,seal
+from core import VER,seal,PARTS
 NEEDS={k:v[0] for k,v in core.ASKS.items()}
 class Sql(core.Sql):
     def __init__(s,f): super().__init__(str(f)); s.f=str(f)
