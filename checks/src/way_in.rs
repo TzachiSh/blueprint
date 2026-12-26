@@ -1,0 +1,725 @@
+//! The stories of the way in: who may do what, the limits and the versions.
+//! They speak only by asks, as contract/trial/story.py does, with `grant` in place of `write`.
+//! Each one begins on a store with nothing in it, so each gets a harness of its own.
+
+use crate::passes::Harness;
+use blueprint_core::{
+    Core, Parts, VERSION,
+    ports::{Done, Events, Place, Refused, Store, Version},
+};
+use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
+use std::sync::{
+    Arc, Mutex,
+    atomic::{AtomicU64, Ordering},
+};
+
+const PAGE: &str = "key of page";
+const CLI: &str = "key of cli";
+
+/// Nobody listens.
+struct Quiet;
+impl Events for Quiet {
+    async fn tell(&self, _: &str, _: Option<&str>) {}
+}
+
+/// What a client sends in place of a key.
+fn seal(key: &str) -> String {
+    let hex: String = Sha256::digest(key.as_bytes())
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect();
+    format!("sha256:{hex}")
+}
+
+/// One Blueprint with its owner, as it is after the first start.
+struct World<S: Store> {
+    core: Core<S, Quiet>,
+    owner: String,
+    n: AtomicU64,
+}
+
+/// The store on the harness's data.
+async fn open<H: Harness>(h: &H) -> H::Store {
+    let store = h.open().await;
+    store.unwrap_or_else(|said| panic!("the store doesn't open: {said}"))
+}
+
+/// A start on the harness's data. The key is there only at the first one.
+async fn start<H: Harness>(h: &H) -> (Core<H::Store, Quiet>, Option<String>) {
+    let start = Core::open(open(h).await, Quiet, Parts::default()).await;
+    start.unwrap_or_else(|said| panic!("it doesn't start: {said}"))
+}
+
+impl<S: Store> World<S> {
+    async fn new<H: Harness<Store = S>>(h: &H) -> Self {
+        let (core, key) = start(h).await;
+        Self {
+            core,
+            owner: key.expect("the first start gives the owner's key"),
+            n: AtomicU64::new(0),
+        }
+    }
+
+    /// The first two connections, in project `p`.
+    async fn with_both<H: Harness<Store = S>>(h: &H) -> Self {
+        let world = Self::new(h).await;
+        let page = json!({ "to": "page", "can": ["read", "search", "answer", "approve"], "key": seal(PAGE) });
+        let cli = json!({ "to": "cli", "can": ["read", "search", "write"], "key": seal(CLI) });
+        world.own("grant", Some("p"), page).await;
+        world.own("grant", Some("p"), cli).await;
+        world
+    }
+    /// One ask with a new id.
+    async fn ask(&self, key: &str, name: &str, project: Option<&str>, args: Value) -> Value {
+        let id = self.n.fetch_add(1, Ordering::SeqCst).to_string();
+        let mut ask = json!({ "v": VERSION, "id": id, "do": name, "args": args });
+        if let Some(project) = project {
+            ask["project"] = json!(project);
+        }
+        self.core.ask(key, "w1", ask).await
+    }
+
+    /// The owner asks, and it is done.
+    async fn own(&self, name: &str, project: Option<&str>, args: Value) -> Value {
+        let answer = self.ask(&self.owner, name, project, args).await;
+        assert_eq!(answer["ok"], true, "{name}: {answer}");
+        answer
+    }
+
+    /// The field of the refusal that this ask gets.
+    async fn refused(&self, key: &str, name: &str, project: Option<&str>, args: Value) -> String {
+        let answer = self.ask(key, name, project, args).await;
+        assert_eq!(answer["ok"], false, "{name} should be refused: {answer}");
+        let why = answer["why"].as_object().unwrap();
+        assert_eq!(why.len(), 3, "{answer}");
+        assert!(
+            why["says"].is_string() && why["instead"].is_string(),
+            "{answer}"
+        );
+        why["field"].as_str().unwrap().to_string()
+    }
+
+    /// What Blueprint makes of this key in a project, seen from outside: it asks for something that only the owner may.
+    /// `connection`: nobody has the key. `project`: it has nothing there. `do`: it is known there.
+    async fn seen(&self, key: &str, project: &str) -> String {
+        let args = json!({ "to": "x", "can": ["read"] });
+        self.refused(key, "grant", Some(project), args).await
+    }
+
+    /// The table as the owner sees it: name -> project -> capabilities.
+    async fn table(&self) -> Value {
+        let all = self.own("connections", None, json!({})).await;
+        let all = all["result"].as_array().unwrap().iter();
+        all.map(|one| {
+            (
+                one["name"].as_str().unwrap().to_string(),
+                one["can"].clone(),
+            )
+        })
+        .collect::<serde_json::Map<_, _>>()
+        .into()
+    }
+}
+
+pub async fn another_version<H: Harness>(h: &H) {
+    let world = World::new(h).await;
+    let ask = json!({ "v": "0.1", "id": "1", "do": "connections" });
+    let answer = world.core.ask(&world.owner, "", ask).await;
+    assert_eq!(answer["id"], "1");
+    assert_eq!(answer["why"]["field"], "v", "{answer}");
+    let says = answer["why"]["says"].as_str().unwrap();
+    assert!(says.contains(VERSION) && says.contains("0.1"), "{says}");
+    // No version at all is another one too.
+    let answer = world
+        .core
+        .ask(&world.owner, "", json!({ "id": "2", "do": "connections" }))
+        .await;
+    assert_eq!(answer["why"]["field"], "v", "{answer}");
+}
+
+pub async fn depth_and_numbers<H: Harness>(h: &H) {
+    let world = World::new(h).await;
+    let mut deep = json!({});
+    for _ in 0..40 {
+        deep = json!({ "a": deep });
+    }
+    for value in [
+        deep,
+        json!(2u64.pow(60)),
+        json!(-(2i64.pow(60))),
+        json!(1e300),
+    ] {
+        let args = json!({ "to": "cli", "can": ["read"], "key": seal(CLI), "new": value });
+        assert_eq!(
+            world.refused(&world.owner, "grant", Some("p"), args).await,
+            "ask"
+        );
+    }
+    // 2^53 itself comes back exactly, and so does a number that isn't whole. Then only the field is wrong.
+    for value in [json!(2u64.pow(53)), json!(0.5)] {
+        let args = json!({ "to": "cli", "can": ["read"], "key": seal(CLI), "new": value });
+        assert_eq!(
+            world.refused(&world.owner, "grant", Some("p"), args).await,
+            "args/new"
+        );
+    }
+    assert_eq!(world.table().await, json!({}));
+}
+
+pub async fn the_other_limits<H: Harness>(h: &H) {
+    let world = World::new(h).await;
+    let long = |n: usize| "x".repeat(n);
+    let grant = |project: &str, id: &str, words: &str| {
+        json!({ "v": VERSION, "id": id, "do": "grant", "project": project,
+            "args": { "to": "cli", "can": ["read"], "key": seal(CLI), "words": words } })
+    };
+    let field = |answer: Value| answer["why"]["field"].as_str().map(str::to_string);
+    let owner = world.owner.as_str();
+    // More than 1 MB.
+    let answer = world
+        .core
+        .ask(owner, "", grant("p", "1", &long(1_000_001)))
+        .await;
+    assert_eq!(field(answer), Some("ask".into()));
+    // A project name over 100 characters, and an id over 200. Such an id doesn't come back.
+    let answer = world.core.ask(owner, "", grant(&long(101), "2", "")).await;
+    assert_eq!(field(answer), Some("project".into()));
+    let answer = world.core.ask(owner, "", grant("p", &long(201), "")).await;
+    assert_eq!(
+        (answer["id"].clone(), field(answer)),
+        (Value::Null, Some("id".into()))
+    );
+    // A window name over 200.
+    let ask = json!({ "v": VERSION, "id": "3", "do": "connections" });
+    let answer = world.core.ask(owner, &long(201), ask.clone()).await;
+    assert_eq!(field(answer), Some("connection".into()));
+    assert_eq!(world.core.ask(owner, &long(200), ask).await["ok"], true);
+    // An ask of a wrong shape never crashes anything, and each refusal has its three parts.
+    let q = json!({ "v": VERSION, "id": "q", "project": "p" });
+    let with = |more: Value| {
+        let mut ask = q.clone();
+        ask.as_object_mut()
+            .unwrap()
+            .extend(more.as_object().unwrap().clone());
+        ask
+    };
+    let bad = [
+        Value::Null,
+        json!([]),
+        json!("x"),
+        json!({}),
+        json!({ "id": 1 }),
+        with(json!({ "do": "fly" })),
+        with(json!({ "do": 7 })),
+        with(json!({ "do": "grant" })),
+        with(json!({ "do": "grant", "args": [] })),
+        with(json!({ "do": "grant", "args": { "to": "A b", "can": ["read"] } })),
+        with(json!({ "do": "grant", "args": { "to": "cli", "can": "read" } })),
+        with(json!({ "do": "grant", "id": "" , "args": {} })),
+        with(json!({ "do": "revoke", "args": { "from": "cli", "can": [] } })),
+        with(json!({ "do": "connections", "more": 1 })),
+        with(json!({ "do": "connections", "args": { "zz": 1 } })),
+    ];
+    for ask in bad {
+        for key in [owner, "nobody"] {
+            let answer = world.core.ask(key, "w1", ask.clone()).await;
+            let why = answer["why"]
+                .as_object()
+                .unwrap_or_else(|| panic!("{ask}: {answer}"));
+            assert_eq!(answer["ok"], false);
+            assert!(why.len() == 3 && why["field"].is_string(), "{answer}");
+        }
+    }
+    assert_eq!(world.table().await, json!({}));
+}
+
+pub async fn a_refusal_names_the_field_and_not_what_was_written<H: Harness>(h: &H) {
+    let world = World::with_both(h).await;
+    let owner = world.owner.as_str();
+    for (args, field) in [
+        (json!({ "can": ["read"] }), "args/to"),
+        (
+            json!({ "to": "hunter2 hunter2", "can": ["read"] }),
+            "args/to",
+        ),
+        (
+            json!({ "to": "new", "can": ["read", "hunter2"] }),
+            "args/can/1",
+        ),
+        (
+            json!({ "to": "new", "can": ["read"], "key": "hunter2" }),
+            "args/key",
+        ),
+        (
+            json!({ "to": "new", "can": ["read"], "note": "hunter2" }),
+            "args/note",
+        ),
+    ] {
+        let answer = world.ask(owner, "grant", Some("p"), args).await;
+        assert_eq!(answer["why"]["field"], field, "{answer}");
+        assert!(!answer.to_string().contains("hunter2"), "{answer}");
+    }
+    // `say` and `report` have several forms. The fields that are there pick one, and the refusal is about that one.
+    // Both are turned on by a later task: a well formed one is refused with `do` until then.
+    let say = |args: Value| {
+        let ask = json!({ "v": VERSION, "id": "s", "do": "say", "project": "p", "plan": "x", "args": args });
+        async { world.core.ask(PAGE, "", ask).await["why"]["field"].clone() }
+    };
+    assert_eq!(
+        say(json!({ "on": "decisions/d", "seen": true })).await,
+        "args/saw"
+    );
+    assert_eq!(
+        say(json!({ "on": "decisions/d", "choose": "", "saw": "m" })).await,
+        "args/choose"
+    );
+    assert_eq!(
+        say(json!({ "on": "setup/k", "ready": "yes", "saw": "m" })).await,
+        "args/ready"
+    );
+    assert_eq!(
+        say(json!({ "on": "line/x", "taken": true })).await,
+        "args/on"
+    );
+    assert_eq!(
+        say(json!({ "on": "plan", "stop": true, "words": "w" })).await,
+        "args/stop"
+    );
+    assert_eq!(say(json!({ "on": "plan", "words": "w" })).await, "do");
+    let report = |args: Value| {
+        let ask = json!({ "v": VERSION, "id": "r", "do": "report", "project": "p", "plan": "x", "args": args });
+        async { world.core.ask(CLI, "w1", ask).await["why"]["field"].clone() }
+    };
+    assert_eq!(
+        report(json!({ "rev": 1, "step": "s1", "state": "built" })).await,
+        "args/text"
+    );
+    assert_eq!(
+        report(json!({ "bug": { "seen": "s", "harm": "h" } })).await,
+        "args/bug/issue"
+    );
+    assert_eq!(
+        report(json!({ "bug": { "seen": "s", "cause": "c" } })).await,
+        "args/bug/fix"
+    );
+    assert_eq!(
+        report(json!({ "rev": 1, "tried": { "l": { "state": "kept" } } })).await,
+        "args/tried/l/text"
+    );
+    // Whoever has `write` also names its window.
+    let ask =
+        json!({ "v": VERSION, "id": "r", "do": "report", "project": "p", "plan": "x", "args": {} });
+    assert_eq!(
+        world.core.ask(CLI, "", ask).await["why"]["field"],
+        "connection"
+    );
+}
+
+/// On a runtime of one thread, and before anything else asked in this program:
+/// the trace is caught on the thread that asks, and `tracing` remembers for each line whether anybody listens.
+pub async fn no_text_in_the_trace<H: Harness>(h: &H) {
+    #[derive(Clone, Default)]
+    struct Lines(Arc<Mutex<Vec<u8>>>);
+    impl std::io::Write for Lines {
+        fn write(&mut self, text: &[u8]) -> std::io::Result<usize> {
+            self.0.lock().unwrap().extend_from_slice(text);
+            Ok(text.len())
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+    let lines = Lines::default();
+    let to = lines.clone();
+    let trace = tracing_subscriber::fmt()
+        .with_writer(move || to.clone())
+        .finish();
+    let _on = tracing::subscriber::set_default(trace);
+
+    let world = World::with_both(h).await;
+    let owner = world.owner.as_str();
+    let key = seal("Secret key");
+    world
+        .own(
+            "grant",
+            Some("p"),
+            json!({ "to": "secret-agent", "can": ["read"], "key": key }),
+        )
+        .await;
+    world
+        .refused(
+            owner,
+            "grant",
+            Some("Secret project"),
+            json!({ "to": "Secret words", "can": ["read"] }),
+        )
+        .await;
+    world
+        .refused(
+            owner,
+            "grant",
+            Some("p"),
+            json!({ "to": "new", "can": ["read"], "Secret words/x": 1 }),
+        )
+        .await;
+    world
+        .refused(
+            owner,
+            "grant",
+            Some("p"),
+            json!({ "to": "new", "can": ["Secret"], "key": "Secret" }),
+        )
+        .await;
+    world
+        .refused("Secret key of nobody", "connections", None, json!({}))
+        .await;
+    world
+        .refused(
+            PAGE,
+            "say",
+            Some("p"),
+            json!({ "on": "plan", "words": "Secret words" }),
+        )
+        .await;
+
+    let text = String::from_utf8(lines.0.lock().unwrap().clone()).unwrap();
+    let text = text.to_lowercase();
+    assert!(
+        text.contains("saved") && text.contains("grant") && text.contains("owner"),
+        "{text}"
+    );
+    assert!(!text.contains("secret"), "{text}");
+    for key in [owner, PAGE, CLI] {
+        assert!(
+            !text.contains(&key.to_lowercase()) && !text.contains(&seal(key)),
+            "{text}"
+        );
+    }
+}
+
+/// Four start at once on one store that has nothing in it, and one of them gets the key.
+pub async fn two_first_starts<H: Harness>(h: &H)
+where
+    H::Store: Clone,
+{
+    let store = open(h).await;
+    let starts: Vec<_> = (0..4)
+        .map(|_| {
+            let store = store.clone();
+            tokio::spawn(async move {
+                let start = Core::open(store, Quiet, Parts::default()).await;
+                start.map(|(_, key)| key)
+            })
+        })
+        .collect();
+    let mut keys = Vec::new();
+    for start in starts {
+        keys.push(start.await.expect("a start ends").expect("it starts"));
+    }
+    assert_eq!(keys.iter().flatten().count(), 1, "{keys:?}");
+}
+
+pub async fn table_that_cant_be_read<H: Harness>(h: &H) {
+    drop(World::with_both(h).await);
+    // After a stop and a start everything is as it was, and no second key is made.
+    let (core, key) = start(h).await;
+    assert!(key.is_none());
+    drop(core);
+    let table = Place {
+        kind: "access",
+        project: String::new(),
+        key: String::new(),
+    };
+    h.spoil(&table).await.expect("the table is in the store");
+    let start = Core::open(open(h).await, Quiet, Parts::default()).await;
+    let said = start.err().expect("it refuses to start");
+    assert!(said.contains("can't be read"), "{said}");
+}
+
+/// Gives both keys of the owner and those of the page and the CLI, so that whoever has the store can look that none is in it.
+pub async fn grants<H: Harness>(h: &H) -> Vec<String> {
+    let world = World::with_both(h).await;
+    let owner = world.owner.clone();
+    let owner = owner.as_str();
+    let hash = |key: &str| json!(seal(key));
+
+    // Only the owner's own key grants, and it opens nothing else.
+    for key in [PAGE, CLI] {
+        assert_eq!(
+            world
+                .refused(
+                    key,
+                    "grant",
+                    Some("p"),
+                    json!({ "to": "cli", "can": ["read"] })
+                )
+                .await,
+            "do"
+        );
+        assert_eq!(
+            world
+                .refused(key, "revoke", Some("p"), json!({ "from": "page" }))
+                .await,
+            "do"
+        );
+        world.refused(key, "connections", None, json!({})).await;
+    }
+    assert_eq!(
+        world
+            .refused("nobody", "connections", None, json!({}))
+            .await,
+        "connection"
+    );
+    assert_eq!(
+        world.refused("", "connections", None, json!({})).await,
+        "connection"
+    );
+    let ask = |name: &str, args: Value| json!({ "v": VERSION, "id": name, "do": name, "project": "p", "plan": "x", "args": args });
+    for ask in [
+        ask("say", json!({ "on": "plan", "words": "w" })),
+        ask("approve", json!({ "saw": "x" })),
+        ask("drop", json!({})),
+    ] {
+        let answer = world.core.ask(owner, "w1", ask).await;
+        assert_eq!(answer["why"]["field"], "do", "{answer}");
+        assert!(
+            answer["why"]["says"].as_str().unwrap().contains("may not"),
+            "{answer}"
+        );
+    }
+
+    // The table: who may do what and where, who changed it last, and never a key or its hash.
+    let all = world.own("connections", None, json!({})).await;
+    assert_eq!(
+        world.table().await,
+        json!({ "cli": { "p": ["read", "search", "write"] }, "page": { "p": ["read", "search", "answer", "approve"] } })
+    );
+    for one in all["result"].as_array().unwrap() {
+        assert_eq!(one["changed"]["by"], "owner");
+        assert!(one["changed"]["at"].as_u64().unwrap() > 1_600_000_000_000);
+        assert_eq!(one.as_object().unwrap().len(), 3, "{one}");
+    }
+    assert!(!all.to_string().contains("sha256"), "{all}");
+
+    // What is refused: whoever writes doesn't decide, a new connection without a key, the owner's name,
+    // a key that isn't a hash or is taken, `grant` itself, and nothing at all.
+    for (args, field) in [
+        (json!({ "to": "cli", "can": ["approve"] }), "can"),
+        (json!({ "to": "page", "can": ["write"] }), "can"),
+        (json!({ "to": "new", "can": ["read"] }), "key"),
+        (
+            json!({ "to": "owner", "can": ["read"], "key": format!("sha256:{}", "0".repeat(64)) }),
+            "to",
+        ),
+        (
+            json!({ "to": "new", "can": ["read"], "key": "0".repeat(64) }),
+            "args/key",
+        ),
+        (
+            json!({ "to": "new", "can": ["read"], "key": hash(CLI) }),
+            "key",
+        ),
+        (
+            json!({ "to": "new", "can": ["read"], "key": hash(owner) }),
+            "key",
+        ),
+        (
+            json!({ "to": "new", "can": ["grant"], "key": hash("z") }),
+            "args/can/0",
+        ),
+        (
+            json!({ "to": "new", "can": [], "key": hash("z") }),
+            "args/can",
+        ),
+    ] {
+        assert_eq!(
+            world.refused(owner, "grant", Some("p"), args.clone()).await,
+            field,
+            "{args}"
+        );
+    }
+
+    // A project is there once something is granted in it. What a connection may not see doesn't exist for it.
+    assert_eq!(world.seen(CLI, "shop").await, "project");
+    assert_eq!(world.seen(CLI, "nowhere").await, "project");
+    let answer = world
+        .own(
+            "grant",
+            Some("shop"),
+            json!({ "to": "cli", "can": ["read"] }),
+        )
+        .await;
+    assert_eq!(answer["can"], json!(["read"]));
+    assert_eq!(
+        world.table().await["cli"],
+        json!({ "p": ["read", "search", "write"], "shop": ["read"] })
+    );
+    assert_eq!(world.seen(CLI, "shop").await, "do");
+    assert_eq!(world.seen(CLI, "nowhere").await, "project");
+    // It reads in `shop` and doesn't write there.
+    let report = |project: &str| json!({ "v": VERSION, "id": "r", "do": "report", "project": project, "plan": "x", "args": { "bug": {} } });
+    let answer = world.core.ask(CLI, "w1", report("shop")).await;
+    assert_eq!(answer["why"]["field"], "do", "{answer}");
+    assert_eq!(
+        world.core.ask(CLI, "w1", report("p")).await["why"]["field"],
+        "args/bug/seen"
+    );
+    // Capabilities add up, in the order of the contract.
+    let answer = world
+        .own(
+            "grant",
+            Some("shop"),
+            json!({ "to": "cli", "can": ["write", "search", "read"] }),
+        )
+        .await;
+    assert_eq!(answer["can"], json!(["read", "search", "write"]));
+
+    // The same id again gets its first answer, and doesn't give back what was taken since.
+    let same = json!({ "v": VERSION, "id": "same", "do": "grant", "project": "p", "args": { "to": "mcp", "can": ["read"], "key": hash("m") } });
+    let first = world.core.ask(owner, "terminal", same.clone()).await;
+    assert_eq!(first, json!({ "id": "same", "ok": true, "can": ["read"] }));
+    assert_eq!(world.core.ask(owner, "terminal", same.clone()).await, first);
+    assert_eq!(world.seen("m", "p").await, "do");
+    assert_eq!(
+        world
+            .own("revoke", Some("p"), json!({ "from": "mcp" }))
+            .await["can"],
+        json!([])
+    );
+    assert_eq!(world.core.ask(owner, "terminal", same.clone()).await, first);
+    assert_eq!(world.seen("m", "p").await, "project");
+    // The same id with other content is refused, and another window is another asker.
+    let mut other = same.clone();
+    other["args"]["can"] = json!(["read", "search"]);
+    assert_eq!(
+        world.core.ask(owner, "terminal", other.clone()).await["why"]["field"],
+        "id"
+    );
+    assert_eq!(
+        world.core.ask(owner, "other", other).await["can"],
+        json!(["read", "search"])
+    );
+
+    // A new key for a connection that is there replaces the old one, from the next ask.
+    world
+        .own(
+            "grant",
+            Some("p"),
+            json!({ "to": "cli", "can": ["read"], "key": hash("new") }),
+        )
+        .await;
+    assert_eq!(world.seen(CLI, "p").await, "connection");
+    assert_eq!(world.seen("new", "p").await, "do");
+
+    // Taking back some, all, and where there is nothing.
+    let answer = world
+        .own(
+            "revoke",
+            Some("p"),
+            json!({ "from": "cli", "can": ["write"] }),
+        )
+        .await;
+    assert_eq!(answer["can"], json!(["read", "search"]));
+    assert_eq!(world.seen("new", "p").await, "do");
+    assert_eq!(
+        world
+            .refused(owner, "revoke", Some("nope"), json!({ "from": "cli" }))
+            .await,
+        "from"
+    );
+    assert_eq!(
+        world
+            .refused(owner, "revoke", Some("p"), json!({ "from": "never" }))
+            .await,
+        "from"
+    );
+    assert_eq!(
+        world
+            .own("revoke", Some("shop"), json!({ "from": "cli" }))
+            .await["can"],
+        json!([])
+    );
+    assert_eq!(world.seen("new", "shop").await, "project");
+    // A connection keeps its name for good, also with nothing left.
+    world
+        .own("revoke", Some("p"), json!({ "from": "mcp" }))
+        .await;
+    assert_eq!(world.table().await["mcp"], json!({}));
+    assert_eq!(
+        world
+            .refused(
+                owner,
+                "grant",
+                Some("p"),
+                json!({ "to": "mcp", "can": ["read"], "key": hash("new") })
+            )
+            .await,
+        "key"
+    );
+
+    // A new owner's key: the old one stops, and nothing else is touched.
+    let before = world.table().await;
+    let new = world.core.new_owner_key().await.unwrap();
+    assert_eq!(
+        world.refused(owner, "connections", None, json!({})).await,
+        "connection"
+    );
+    let all = world.ask(&new, "connections", None, json!({})).await;
+    assert_eq!(all["ok"], true, "{all}");
+    assert_eq!(world.seen("new", "p").await, "do");
+    assert_eq!(world.seen(PAGE, "p").await, "do");
+    let old = owner.to_string();
+    drop(world);
+    let (core, key) = start(h).await;
+    assert!(key.is_none());
+    let world = World {
+        core,
+        owner: new,
+        n: AtomicU64::new(1000),
+    };
+    assert_eq!(world.table().await, before);
+    // The same id after a restart still gets its first answer.
+    assert_eq!(world.core.ask(&world.owner, "terminal", same).await, first);
+    assert_eq!(world.table().await, before);
+    let keys = [&old, &world.owner, PAGE, CLI];
+    keys.into_iter().map(str::to_string).collect()
+}
+
+/// A store that is busy for every save.
+struct Busy<S>(S);
+impl<S: Store> Store for Busy<S> {
+    async fn add(&self, _: Done, _: Vec<(Place, u64, Value)>) -> Result<(), Refused> {
+        Err(Refused::Busy("full".into()))
+    }
+    async fn get(&self, place: &Place, at: Option<u64>) -> Result<Option<Version>, Refused> {
+        self.0.get(place, at).await
+    }
+    async fn list(
+        &self,
+        kind: &'static str,
+        project: &str,
+    ) -> Result<Vec<(String, Version)>, Refused> {
+        self.0.list(kind, project).await
+    }
+    async fn find(&self, who: &str, id: &str) -> Result<Option<Done>, Refused> {
+        self.0.find(who, id).await
+    }
+}
+
+/// Any ask while the store is busy is refused, and says to ask again.
+pub async fn a_busy_store<H: Harness>(h: &H) {
+    let owner = World::new(h).await.owner;
+    let start = Core::open(Busy(open(h).await), Quiet, Parts::default()).await;
+    let world = World {
+        core: start.expect("it starts").0,
+        owner,
+        n: AtomicU64::new(0),
+    };
+    let args = json!({ "to": "cli", "can": ["read"], "key": seal(CLI) });
+    let answer = world.ask(&world.owner, "grant", Some("p"), args).await;
+    assert_eq!(answer["why"]["field"], "store", "{answer}");
+    let instead = answer["why"]["instead"].as_str().unwrap_or_default();
+    assert!(instead.contains("again"), "{answer}");
+    assert_eq!(world.table().await, json!({}));
+}

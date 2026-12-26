@@ -1,29 +1,109 @@
 //! The one way in.
 //! In: an ask, the key of the connection, the name of the window. Out: an answer with the same id.
-//! Check: checks/src/lib.rs
+//! Check: checks/tests/way_in.rs
 
 mod run;
+mod shape;
 
 use crate::{
     Parts,
-    ports::{Events, Store},
+    entities::access::{Table, seal},
+    ports::{Done, Events, Place, Refused, Store},
 };
+use serde_json::json;
+use std::sync::atomic::AtomicU64;
 
 pub struct Core<S: Store, E: Events> {
-    #[expect(dead_code, reason = "the first version uses it")]
     store: S,
-    #[expect(dead_code, reason = "the first version uses it")]
     events: E,
-    #[expect(dead_code, reason = "the first version uses it")]
+    #[expect(dead_code, reason = "the features that go by a part use it")]
     parts: Parts,
+    shapes: shape::Shapes,
+    /// The next free time, so that no two asks have the same.
+    last: AtomicU64,
+}
+
+/// Where the table of connections stands: one record for all projects.
+fn table_place() -> Place {
+    Place {
+        kind: "access",
+        project: String::new(),
+        key: String::new(),
+    }
 }
 
 impl<S: Store, E: Events> Core<S, E> {
-    pub fn open(store: S, events: E, parts: Parts) -> Self {
-        Self {
+    /// At the first start it makes the owner's key and gives it, this once. The store gets only its hash.
+    /// It refuses to start when the table of connections is there and can't be read.
+    pub async fn open(store: S, events: E, parts: Parts) -> Result<(Self, Option<String>), String> {
+        let core = Self {
             store,
             events,
             parts,
+            shapes: shape::Shapes::read()?,
+            last: AtomicU64::new(0),
+        };
+        let key = core.owner_key(false).await?;
+        Ok((core, key))
+    }
+
+    /// For whoever runs Blueprint and lost the owner's key: a new one, and the old one stops.
+    pub async fn new_owner_key(&self) -> Result<String, String> {
+        match self.owner_key(true).await? {
+            Some(key) => Ok(key),
+            None => Err("no new key was made".into()),
         }
     }
+
+    /// Not an ask. Of several that start at once on one store, one makes the key.
+    async fn owner_key(&self, anew: bool) -> Result<Option<String>, String> {
+        let place = table_place();
+        loop {
+            let version = match self.store.get(&place, None).await {
+                Ok(version) => version,
+                Err(refused) => return Err(format!("the store doesn't answer: {refused:?}")),
+            };
+            let table = version
+                .as_ref()
+                .and_then(|v| Table::read(v.value.as_ref()?));
+            if version.is_some() && table.is_none() {
+                return Err("the table of connections can't be read: bring the backup back".into());
+            }
+            if table.is_some() && !anew {
+                return Ok(None);
+            }
+            let key = random(16)?;
+            let table = match table {
+                Some(mut table) => {
+                    table.new_owner(seal(&key));
+                    table
+                }
+                None => Table::new(seal(&key)),
+            };
+            let id = random(8)?;
+            let done = Done {
+                who: "core/".into(),
+                id: id.clone(),
+                mark: id,
+                answer: json!({}),
+            };
+            let n = version.map_or(0, |version| version.n);
+            match self
+                .store
+                .add(done, vec![(place.clone(), n, json!(table))])
+                .await
+            {
+                Ok(()) => return Ok(Some(key)),
+                Err(Refused::First | Refused::Known(_)) => {}
+                Err(refused) => return Err(format!("the store doesn't answer: {refused:?}")),
+            }
+        }
+    }
+}
+
+/// Random bytes, in hex.
+fn random(bytes: usize) -> Result<String, String> {
+    let mut made = vec![0u8; bytes];
+    getrandom::fill(&mut made).map_err(|_| "this computer gives no random numbers".to_string())?;
+    Ok(made.iter().map(|byte| format!("{byte:02x}")).collect())
 }
