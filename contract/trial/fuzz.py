@@ -2,7 +2,7 @@
 import os,random,sys,tempfile,copy
 sys.path.insert(0,os.path.dirname(os.path.abspath(__file__)))
 from brain import Brain,Sql,VER
-O={"role":"owner","login":"owner"}; A={x:{"role":"agent","login":"agent","session":x} for x in("w1","w2")}
+O={"name":"page","can":{"p":["read","search","answer","approve"]}}; A={x:{"name":"cli","can":{"p":["read","search","write"]},"session":x} for x in("w1","w2")}
 bare=lambda d:{k:v for k,v in d.items() if k not in("pick","because")}
 def play(seed,turns=60):
     R=random.Random(seed); b=Brain(Sql(tempfile.mkdtemp()+"/x.db")); i=[0]; log=[]; cnt={}
@@ -108,7 +108,7 @@ def play(seed,turns=60):
             elif act=="small": take_small()
             elif act=="send": go(who,"send",rev=r["rev"],handled=[])
             elif act=="again": go(A[r["has"]],"report",rev=r["rev"],step=R.choice(["s1","s2"]),state=R.choice(["built","otherwise"]),text="again")
-            elif R.random()<.1: go(O,"say",drop=True)
+            elif R.random()<.1: go(O,"drop")
     cnt["done"]=look()["place"]=="done"; return cnt
 if __name__=="__main__":
     tot={}

@@ -1,4 +1,4 @@
-"""Throwaway, contract 0.6. Not product code."""
+"""Throwaway, contract 0.7. Not product code."""
 import copy, hashlib, json, os, sqlite3, time
 from jsonschema import Draft202012Validator as V
 HERE=os.path.dirname(os.path.abspath(__file__)); S=json.load(open(HERE+"/../plan.schema.json")); LOOSE=V({**S,"required":["v","id"]}); VER=S["properties"]["v"]["const"]
@@ -13,10 +13,11 @@ LINE={"type":"string","pattern":"^line/[0-9]+$"}
 ARGS={"list":shape([]),"read":shape([]),"take":shape([]),"approve":shape(["saw"],saw=T),"todo":shape([],wait={"type":"number","minimum":0,"maximum":3600},mark=T),
  "write":shape(["rev"],rev=N,set={"type":"object"},remove={"type":"array","items":T}),
  "send":shape(["rev"],rev=N,handled={"type":"array","items":shape(["n","did","how"],n=N,did={"enum":["done","not"]},how=T)}),
- "say":{"oneOf":[shape(["on","choose","saw"],on=T,choose=T,saw=T),shape(["on","words"],on=T,words=T),shape(["on","taken","saw"],on={"const":"small"},taken=YES,saw=T),shape(["on","taken"],on=LINE,taken=YES),shape(["drop"],drop=YES)]},
+ "say":{"oneOf":[shape(["on","choose","saw"],on=T,choose=T,saw=T),shape(["on","words"],on=T,words=T),shape(["on","taken","saw"],on={"const":"small"},taken=YES,saw=T),shape(["on","taken"],on=LINE,taken=YES)]},"drop":shape([]),"search":shape(["words"],words={"type":"string","pattern":"\\S"}),
  "report":{"oneOf":[shape(["rev","step","state","text"],rev=N,step=T,state={"enum":["built","stuck","otherwise"]},text=T),shape(["rev","promise","state","text"],rev=N,promise=T,state={"enum":["kept","not"]},text=T)]}}
-MAY={"list":"ao","read":"ao","todo":"ao","write":"a","send":"a","take":"a","report":"a","say":"o","approve":"o"}
-ASK=shape(["v","id","do","project"],v={"const":VER},id=T,do={"enum":list(MAY)},project=T,plan=S["properties"]["id"],args={"type":"object"})
+NEEDS={"list":"read","read":"read","todo":"read","search":"search","write":"write","send":"write","take":"write","report":"write","say":"answer","approve":"approve","drop":"approve"}   # the one table of who may what
+CAN=set(NEEDS.values())
+ASK=shape(["v","id","do"],v={"const":VER},id=T,do={"enum":list(NEEDS)},project=T,plan=S["properties"]["id"],args={"type":"object"})
 class Sql:
     def __init__(s,f): s.c=sqlite3.connect(f,isolation_level=None,timeout=20); s.c.execute("create table if not exists r(project,plan,n int,rec,who,ask,what,answer,at,unique(project,plan,n),unique(who,ask))")
     def find(s,who,ask): return s.c.execute("select what,answer from r where who=? and ask=?",(who,ask)).fetchone()
@@ -53,9 +54,11 @@ def for_agent(r): return [{"line":l["n"],"on":l["on"],"words":l["words"]} for l 
 def todo(r,who):
     p=place(r)
     if p in("dropped","done"): return []
-    if who["role"]=="owner":
-        if p=="with the owner": return hold(r) or ([] if for_agent(r) else [{"approve":r["rev"],"answers":[l["n"] for l in r["lines"] if l.get("at",-1)>=((r["approved"] or {}).get("rev",0))]}])
-        return [x for x in hold(r) if "line" in x]
+    can=who["can"]
+    if "write" not in can:
+        if p=="with the owner" and (h:=hold(r)): return h if "answer" in can else []
+        if p=="with the owner": return [] if for_agent(r) or "approve" not in can else [{"approve":r["rev"],"answers":[l["n"] for l in r["lines"] if l.get("at",-1)>=((r["approved"] or {}).get("rev",0))]}]
+        return [x for x in hold(r) if "line" in x] if "answer" in can else []
     if r["has"]!=who["session"]: return [{"with another window":r["has"]}]
     o=for_agent(r); w=[l["on"] for l in lines(r,"agent")]
     if p=="writing": o.append({"write and send":r["rev"]})
@@ -67,19 +70,34 @@ def changed(r):
     if not r["approved"]: return []
     f=lambda pl: {(k+"/"+x["key"] if k in KEYED else k):x for k,v in pl.items() for x in (v if k in KEYED else [v])}; o,q=f(r["approved"]["plan"]),f(r["plan"]); return sorted(k for k in {*o,*q} if o.get(k)!=q.get(k))
 def line(r,by,on,words): r["lines"].append({"n":len(r["lines"])+1,"by":by,"on":on,"closed":False,"words":words,"rev":r["rev"]}); return len(r["lines"])
+def search(rs,words):
+    ws=words.lower().split(); out=[]
+    for r in rs:
+        ts=[(k+"/"+x["key"] if k in KEYED else k,x) for k,v in r["plan"].items() if k not in("v","id") for x in (v if k in KEYED else [v])]+[(f"line/{l['n']}",[l["words"],l.get("how","")]) for l in r["lines"]]
+        for at,x in ts:
+            t=" ".join(leaves(x))
+            if all(w in t.lower() for w in ws): out.append({"plan":r["plan"]["id"],"title":r["plan"].get("title"),"place":place(r),"at":at,"text":t[:200]})
+    return out
+def leaves(x): return [x] if isinstance(x,str) else [y for v in (x.values() if isinstance(x,dict) else x if isinstance(x,list) else []) for y in leaves(v)]
 class Brain:
     def __init__(s,store,bell=lambda *a:None): s.s,s.bell=store,bell
     def handle(s,who,ask):
-        i=ask.get("id") if isinstance(ask,dict) else None; w=who["login"]+"/"+who.get("session","")
+        i=ask.get("id") if isinstance(ask,dict) else None; w=who["name"]+"/"+who.get("session","")
         try:
             try: json.dumps(ask,ensure_ascii=False,allow_nan=False).encode()
             except (ValueError,TypeError): i=None; no("ask","not valid text","send valid UTF-8 JSON")
             if len(json.dumps(ask))>1_000_000: no("ask","too large","a smaller plan")
             for e in V(ASK).iter_errors(ask): no("/".join(map(str,e.path)) or "ask",e.message[:120],"see the contract")
-            a=ask.get("args",{}); do=ask["do"]
-            if who["role"][0] not in MAY[do]: no("do",f"{who['role']} may not {do}","-")
+            a=ask.get("args",{}); do=ask["do"]; all_=who["can"]          # the one table: connection, project, capabilities
+            if do=="list" and "project" not in ask: return {"id":i,"ok":True,"projects":{p:sorted(c) for p,c in all_.items() if c}}
+            if "project" not in ask: no("project","which project","list, without a project")
+            if not all_.get(ask["project"]): no("project","there is no such project here","the owner adds it, or list without a project")
+            who={**who,"can":all_[ask["project"]],"table":all_}
+            if set(who["can"])-CAN or "write" in who["can"] and {"answer","approve"}&set(who["can"]): no("connection","whoever writes doesn't also decide","two connections")
+            if NEEDS[do] not in who["can"]: no("do",f"this connection may not {NEEDS[do]}","the owner can add it")
+            if (NEEDS[do]=="write" or do=="todo" and "write" in who["can"]) and not who.get("session"): no("connection","no window name","name the window")
             for e in V(ARGS[do]).iter_errors(a): no("args/"+"/".join(map(str,e.path)),e.message[:120],"see the contract")
-            if do not in("list","todo") and not ask.get("plan"): no("plan","which plan","list")
+            if do not in("list","todo","search") and not ask.get("plan"): no("plan","which plan","list")
             sig=mark([do,ask["project"],ask.get("plan"),a]); same=lambda k: json.loads(k[1]) if k[0]==sig else no("id","this id was another ask","a new id")
             if k:=s.s.find(w,i): return same(k)
             for _ in range(200):
@@ -92,10 +110,12 @@ class Brain:
         except No as e: return {"id":i,"ok":False,"why":e.args[0]}
     def _do(s,who,w,ask,a,sig):
         do,pj,p=ask["do"],ask["project"],ask.get("plan"); ok=lambda **k:{"id":ask["id"],"ok":True,**k}; me=who.get("session")
-        if do=="list": return ok(result=[{"plan":r["plan"]["id"],"title":r["plan"].get("title"),"place":place(r),"has":r["has"]} for _,r in s.s.list(pj)])
+        if do=="list": return ok(result=[{"plan":r["plan"]["id"],"title":r["plan"].get("title"),"place":place(r),"has":r["has"]} for _,r in s.s.list(pj)],can=sorted(who["can"]))
+        if do=="search": f=search([r for _,r in s.s.list(pj)],a["words"]); return ok(result=f[:50],more=len(f)>50)
         if do=="todo":
             end=time.time()+a.get("wait",0)
             while True:
+                if "read" not in who["table"].get(pj,[]): no("project","there is no such project here","the owner adds it, or list without a project")
                 ns=s.s.list(pj); rs=[r for _,r in ns]; res=[{"plan":r["plan"]["id"],"what":x} for r in rs if (x:=todo(r,who))]; pls={r["plan"]["id"]:place(r) for r in rs}; m=mark([[n,r["plan"]["id"]] for n,r in ns])
                 if "wait" not in a or m!=a.get("mark") or time.time()>=end: return ok(result=res,places=pls,mark=m)
                 time.sleep(.05)
@@ -158,21 +178,21 @@ class Brain:
             if "choose" in a:
                 d=find(pl,"decisions",on[10:])
                 if not d or a["choose"] not in [x["name"] for x in d["answers"]]: no("choose","no such answer","a name, or words")
-                if choice(r,d)!=a["choose"]: r["chosen"][d["key"]]={"choose":a["choose"],"saw":a["saw"],"question":d["question"],"by":who["login"],"rev":r["rev"]}; opens=True
+                if choice(r,d)!=a["choose"]: r["chosen"][d["key"]]={"choose":a["choose"],"saw":a["saw"],"question":d["question"],"by":who["name"],"rev":r["rev"]}; opens=True
             elif "words" in a:
                 if its: its["closed"]=True
                 new["n"]=line(r,"owner",on,a["words"]); opens=True
-            elif "drop" in a: r["state"]="dropped"
             elif on=="small": r["gone"]=[]; r["small_taken"]=small_mark(r)
             elif its: its["closed"]=True
             else: no("on","no open line of the agent has that number")
             if opens and r["state"]=="approved": r["state"]="with the owner"
+        if do=="drop": r["state"]="dropped"
         if do=="approve":
             if a["saw"]!=view(r): no("saw","something is new since you looked")
             if r["state"]!="with the owner": no("plan","it is "+place(r),"-")
             if h:=hold(r)+for_agent(r): no("plan","still open: "+json.dumps(h,ensure_ascii=False),"-")
             r["reports"]={}; r["state"]="approved"; r["rev"]+=1; new["rev"]=r["rev"]
-            r["approved"]={"rev":r["rev"],"by":who["login"],"plan":copy.deepcopy(pl),"answers":{d["key"]:choice(r,d) for d in pl.get("decisions",[])}}
+            r["approved"]={"rev":r["rev"],"by":who["name"],"plan":copy.deepcopy(pl),"answers":{d["key"]:choice(r,d) for d in pl.get("decisions",[])}}
         if do=="report":
             if r["state"]!="approved" or r["approved"]["rev"]!=a["rev"]: no("rev","that isn't approved now: it is "+place(r),"todo")
             h="steps" if "step" in a else "promises"; k=a.get("step") or a["promise"]; x=find(pl,h,k); st=a["state"]

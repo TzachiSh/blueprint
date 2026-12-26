@@ -18,6 +18,7 @@ What the owner decided or agreed to before the first line of code. The contract 
 ## The system
 - Every technology and every leg can be replaced. A second one is written when somebody needs it.
 - Each action is defined once, in the contract, for the page, the CLI and the MCP. Payloads are JSON Schema, and types are generated and not kept in Git.
+- Capabilities, not roles, for each connection and each project, strict by default. Whoever writes doesn't decide.
 - Only this computer for now. Who approved is written by name from the first day, so that more people can come later.
 - One id for each action, in and out at each crossing, from the first day. Never the text of a plan or of an answer.
 - Few documents, short, in English. A shared value is written once.

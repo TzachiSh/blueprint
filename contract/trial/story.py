@@ -1,8 +1,9 @@
-"""One short story through 0.6, then every place where an earlier draft broke. Only through `handle`."""
+"""One short story through 0.7, then every place where an earlier draft broke. Only through `handle`."""
 import json,multiprocessing as mp,os,signal,sys,tempfile,threading,time,traceback
 sys.path.insert(0,os.path.dirname(os.path.abspath(__file__)))
-from brain import Brain,Sql,VER,MAY
-O={"role":"owner","login":"owner"}; A={"role":"agent","login":"agent","session":"w1"}; B={**A,"session":"w2"}
+from brain import Brain,Sql,VER,NEEDS
+P=lambda *c:{"p":list(c)}
+O={"name":"page","can":P("read","search","answer","approve")}; A={"name":"cli","can":P("read","search","write"),"session":"w1"}; B={**A,"session":"w2"}
 ans=lambda n:{"name":n,"happens":n,"pros":"","cons":"","affects":"","improves":""}
 def dec(q="q",pick="a"): return {"about":"d","today":"t","why":"w","question":q,"answers":[ans("a"),ans("b")],"pick":pick}
 def step(d=[],t="s"): return {"title":t,"gets":"g","gives":"v","fails":"f","depends_on":d,"checks":[{"does":"d","gives":"g"}]}
@@ -50,7 +51,29 @@ def refusal_after_approval_is_told(): t=T().approved(); t.ok(O,"say",on="plan",w
 def old_check_falls(): t=T().approved(); t.built(); t.kept(); t.ok(A,"report",rev=2,step="s1",state="built",text="again"); assert t.see()["place"]=="approved" and "have a clean agent compare the code with" in t.what(A)[0]
 def promise_not_kept(): t=T().approved(); t.built(); t.ok(A,"report",rev=2,promise="p",state="not",text="missing"); assert t.what(A)[0]["build"]==["s2"] and "missing" in t.what(O)[0]["words"]
 def same_choice_twice(): t=T().approved(); t.choose("a"); assert t.see()["place"]=="approved"
-def drop_is_final(): t=T().approved(); m=t(A,"todo")["mark"]; t.ok(O,"say",drop=True); r=t(A,"todo",wait=2,mark=m); assert r["places"]=={"x":"dropped"} and r["result"]==[]; assert "dropped" in t.no(A,"report",rev=2,step="s1",state="built",text="x")["says"]
+def drop_is_final(): t=T().approved(); m=t(A,"todo")["mark"]; t.ok(O,"drop"); r=t(A,"todo",wait=2,mark=m); assert r["places"]=={"x":"dropped"} and r["result"]==[]; assert "dropped" in t.no(A,"report",rev=2,step="s1",state="built",text="x")["says"]
+def capabilities():
+    t=T().start(); R={"name":"look","can":P("read")}; S={"name":"new","can":P("read","search")}; W={"name":"team","can":P("read","answer")}; K={"name":"boss","can":P("read","approve")}
+    assert t.what(R)==[] and t.ok(R,"read") and t.ok(R,"list")["can"]==["read"]
+    for who,do,a in((R,"search",{"words":"x"}),(S,"write",{"rev":1,"set":{"why":"x"}}),(S,"say",{"on":"plan","words":"x"}),(W,"approve",{"saw":"x"}),(W,"drop",{}),(A,"say",{"on":"plan","words":"x"}),(A,"approve",{"saw":"x"}),(A,"drop",{}),(O,"write",{"rev":1,"set":{"why":"x"}}),(O,"take",{}),(K,"say",{"on":"plan","words":"x"})): assert "may not" in t.no(who,do,**a)["says"]
+    for can in(["read","write","approve"],["read","write","answer"],["read","all"]): assert t.no({"name":"z","can":{"p":can},"session":"w"},"read")["field"]=="connection"
+    for do in("take","todo"): assert t.no({"name":"z","can":P("read","write")},do)["field"]=="connection"
+    assert t.what(W)==[{"choose":"d"},{"take":"small"}] and t.what(K)==[]; m=t.see()["marks"]; t.ok(W,"say",on="decisions/d",choose="a",saw=m["decisions/d"]); t.ok(W,"say",on="small",taken=True,saw=m["small"])
+    assert t.what(W)==[] and t.what(K)==[{"approve":1,"answers":[]}]; assert t.see()["chosen"]["d"]["by"]=="team"; t.ok(K,"approve",saw=t.see()["view"]); assert t.see()["approved"]["by"]=="boss" and "build" in t.what(A)[0]
+def finds():
+    t=T().start(); t.ok(O,"say",on="steps/s1",words="Keep the Photos"); q=lambda w:[x["at"] for x in t.ok(O,"search",words=w)["result"]]; assert q("photos keep")==["line/1"] and q("nothing-like-it")==[] and "title" in q("t") and not t(O,"search",words=" ")["ok"]
+    for k in range(60): t.ok(O,"say",on="plan",words=f"many {k}")
+    r=t.ok(O,"search",words="many"); assert len(r["result"])==50 and r["more"]
+def projects_apart():
+    f=tempfile.mkdtemp()+"/x.db"; b=Brain(Sql(f)); n=[0]
+    def go(who,do,pj=None,plan=None,**a): n[0]+=1; return b.handle(who,{"v":VER,"id":str(n[0]),"do":do,**({"project":pj} if pj else {}),**({"plan":plan} if plan else {}),"args":a})
+    both={"name":"cli","session":"w1","can":{"shop":["read","search","write"],"bank":["read","search","write"]}}; shop={"name":"new","can":{"shop":["read","search"],"bank":[]}}; mixed={"name":"cli2","session":"w2","can":{"shop":["read","search","write"],"bank":["read"]}}
+    for pj in("shop","bank"): assert go(both,"write",pj,"x",rev=0,set={**FULL,"why":"money of the "+pj})["ok"]
+    assert go(shop,"list")["projects"]=={"shop":["read","search"]}
+    unseen=[go(shop,do,pj,"x" if do=="read" else None,**({"words":"money"} if do=="search" else {}))["why"] for pj in("bank","nope") for do in("list","read","todo","search")]; assert all(w==unseen[0] for w in unseen)
+    assert [x["text"] for x in go(both,"search","shop",words="money")["result"]]==["money of the shop"]
+    c={"shop":["read"]}; late={"name":"late","can":c}; m=go(late,"todo","shop")["mark"]; threading.Timer(.2,lambda:(c.update(shop=[]),Brain(b.s.__class__(f)).handle(both,{"v":VER,"id":"t","do":"write","project":"shop","plan":"takeover","args":{"rev":0,"set":{"title":"t","about":"a"}}}))).start(); r=go(late,"todo","shop",wait=3,mark=m); assert not r["ok"] and "takeover" not in json.dumps(r)
+    assert go(mixed,"take","shop","x")["ok"] and "may not write" in go(mixed,"take","bank","x")["why"]["says"] and go(mixed,"read","bank","x")["ok"]
 def ids():
     t=T().start(); a={"v":VER,"id":"same","do":"take","project":"p","plan":"x"}; h=t.b.handle; assert h(A,a)["ok"] and h(B,a)["ok"] and h(A,a)["ok"] and t.see()["has"]=="w2"; assert not h(A,{**a,"do":"send","args":{"rev":1}})["ok"]
 def wait():
@@ -78,10 +101,10 @@ def approved_one_is_kept_and_no_early_compare():
 def plans_that_dont_hold_together():
     t=T(); t.ok(A,"write",rev=0,set=FULL); t.no(A,"write",rev=1,set={"steps/s1":step(["s2"])}); t.ok(A,"write",rev=1,remove=["steps/s2"]); assert "s2" in t.no(A,"send",rev=2)["says"]
 def malformed():
-    t=T().start(); q={"v":VER,"id":"q","project":"p"}; bad=[None,[],"x",{},{"id":1},{**q,"do":"fly"},{**q,"do":"read"},{**q,"do":"read","plan":"nope"},{**q,"v":"9","do":"list"},{**q,"id":"\ud800","do":"list"},{**q,"project":"\ud800","do":"list"},{**q,"do":"write","plan":"y","args":{"rev":0,"set":{"title":float("nan")}}}]; deep=x={}
+    t=T().start(); q={"v":VER,"id":"q","project":"p"}; bad=[None,[],"x",{},{"id":1},{**q,"do":"fly"},{**q,"do":"read"},{"v":VER,"id":"q","do":"read","plan":"x"},{**q,"do":"read","plan":"nope"},{**q,"v":"9","do":"list"},{**q,"id":"\ud800","do":"list"},{**q,"project":"\ud800","do":"list"},{**q,"do":"write","plan":"y","args":{"rev":0,"set":{"title":float("nan")}}}]; deep=x={}
     for _ in range(5000): x["a"]={}; x=x["a"]
     bad.append({**q,"do":"write","plan":"y","args":{"rev":0,"set":{"title":"t","about":"a","deep":deep}}})
-    for do in MAY:
+    for do in NEEDS:
         for a in({"rev":"1"},{"set":3},{"zz":1},{"on":"decisions/zz","choose":"a","saw":"x"},{"on":"line/99","taken":True},{"on":"small","taken":True},{"rev":1,"handled":[{"n":99,"did":"done","how":"x"}]},{"rev":1},{"rev":1,"set":{"steps":[]}},{"rev":1,"set":{"steps/s1":None}},{"rev":1,"set":{"":1}},{"rev":1,"set":{"steps/A b":step()}},{"rev":1,"set":{"decisions/e":{}}},{"rev":1,"remove":["title"]},{"on":"","words":"x"},{"on":"//","words":"x"}): bad.append({**q,"id":"b%d"%len(bad),"do":do,"plan":"x","args":a})
     for a in bad:
         for w in(O,A): r=t.b.handle(w,a); json.dumps(r).encode(); assert r["ok"] or set(r["why"])=={"field","says","instead"}

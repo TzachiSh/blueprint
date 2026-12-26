@@ -1,10 +1,34 @@
 [
  {
-  "who": "agent",
+  "who": "page",
+  "what": "Which projects this connection sees, and what it may do in each",
+  "ask": {
+   "v": "0.7",
+   "id": "r1",
+   "do": "list"
+  },
+  "answer": {
+   "id": "r1",
+   "ok": true,
+   "projects": {
+    "shop": [
+     "answer",
+     "approve",
+     "read",
+     "search"
+    ],
+    "blog": [
+     "read"
+    ]
+   }
+  }
+ },
+ {
+  "who": "cli",
   "what": "A first line of a plan",
   "ask": {
-   "v": "0.6",
-   "id": "r1",
+   "v": "0.7",
+   "id": "r2",
    "do": "write",
    "project": "shop",
    "plan": "delete-user",
@@ -17,17 +41,17 @@
    }
   },
   "answer": {
-   "id": "r1",
+   "id": "r2",
    "ok": true,
    "rev": 1
   }
  },
  {
-  "who": "agent",
+  "who": "cli",
   "what": "Too early: a refusal looks like this",
   "ask": {
-   "v": "0.6",
-   "id": "r2",
+   "v": "0.7",
+   "id": "r3",
    "do": "send",
    "project": "shop",
    "plan": "delete-user",
@@ -36,7 +60,7 @@
    }
   },
   "answer": {
-   "id": "r2",
+   "id": "r3",
    "ok": false,
    "why": {
     "field": "plan",
@@ -46,11 +70,11 @@
   }
  },
  {
-  "who": "agent",
+  "who": "cli",
   "what": "The rest",
   "ask": {
-   "v": "0.6",
-   "id": "r3",
+   "v": "0.7",
+   "id": "r4",
    "do": "write",
    "project": "shop",
    "plan": "delete-user",
@@ -117,17 +141,17 @@
    }
   },
   "answer": {
-   "id": "r3",
+   "id": "r4",
    "ok": true,
    "rev": 2
   }
  },
  {
-  "who": "agent",
+  "who": "cli",
   "what": "To the owner",
   "ask": {
-   "v": "0.6",
-   "id": "r4",
+   "v": "0.7",
+   "id": "r5",
    "do": "send",
    "project": "shop",
    "plan": "delete-user",
@@ -136,21 +160,21 @@
    }
   },
   "answer": {
-   "id": "r4",
+   "id": "r5",
    "ok": true
   }
  },
  {
-  "who": "owner",
+  "who": "page",
   "what": "What waits for the owner",
   "ask": {
-   "v": "0.6",
-   "id": "r5",
+   "v": "0.7",
+   "id": "r6",
    "do": "todo",
    "project": "shop"
   },
   "answer": {
-   "id": "r5",
+   "id": "r6",
    "ok": true,
    "result": [
     {
@@ -172,21 +196,21 @@
   }
  },
  {
-  "who": "owner",
+  "who": "page",
   "what": "The screen",
   "ask": {
-   "v": "0.6",
-   "id": "r6",
+   "v": "0.7",
+   "id": "r7",
    "do": "read",
    "project": "shop",
    "plan": "delete-user"
   },
   "answer": {
-   "id": "r6",
+   "id": "r7",
    "ok": true,
    "result": {
     "plan": {
-     "v": "0.6",
+     "v": "0.7",
      "id": "delete-user",
      "title": "An admin can delete a user",
      "about": "A user can be removed for good",
@@ -270,7 +294,7 @@
     "approved": null,
     "reports": {},
     "told": [],
-    "view": "3d3b562848",
+    "view": "4bec4950c2",
     "marks": {
      "small": "4390c91543",
      "decisions/orders": "bb2fa80281"
@@ -281,11 +305,11 @@
   }
  },
  {
-  "who": "owner",
+  "who": "page",
   "what": "Another answer than the one it is written for",
   "ask": {
-   "v": "0.6",
-   "id": "r7",
+   "v": "0.7",
+   "id": "r8",
    "do": "say",
    "project": "shop",
    "plan": "delete-user",
@@ -296,16 +320,16 @@
    }
   },
   "answer": {
-   "id": "r7",
+   "id": "r8",
    "ok": true
   }
  },
  {
-  "who": "owner",
+  "who": "page",
   "what": "The small things are taken",
   "ask": {
-   "v": "0.6",
-   "id": "r8",
+   "v": "0.7",
+   "id": "r9",
    "do": "say",
    "project": "shop",
    "plan": "delete-user",
@@ -316,16 +340,16 @@
    }
   },
   "answer": {
-   "id": "r8",
+   "id": "r9",
    "ok": true
   }
  },
  {
-  "who": "owner",
+  "who": "page",
   "what": "Own words",
   "ask": {
-   "v": "0.6",
-   "id": "r9",
+   "v": "0.7",
+   "id": "r10",
    "do": "say",
    "project": "shop",
    "plan": "delete-user",
@@ -335,17 +359,17 @@
    }
   },
   "answer": {
-   "id": "r9",
+   "id": "r10",
    "ok": true,
    "n": 1
   }
  },
  {
-  "who": "agent",
+  "who": "cli",
   "what": "What waits for the agent",
   "ask": {
-   "v": "0.6",
-   "id": "r10",
+   "v": "0.7",
+   "id": "r11",
    "do": "todo",
    "project": "shop",
    "args": {
@@ -354,7 +378,7 @@
    }
   },
   "answer": {
-   "id": "r10",
+   "id": "r11",
    "ok": true,
    "result": [
     {
@@ -380,11 +404,11 @@
   }
  },
  {
-  "who": "agent",
+  "who": "cli",
   "what": "Written for the other answer",
   "ask": {
-   "v": "0.6",
-   "id": "r11",
+   "v": "0.7",
+   "id": "r12",
    "do": "write",
    "project": "shop",
    "plan": "delete-user",
@@ -433,17 +457,17 @@
    }
   },
   "answer": {
-   "id": "r11",
+   "id": "r12",
    "ok": true,
    "rev": 3
   }
  },
  {
-  "who": "agent",
+  "who": "cli",
   "what": "How each line was handled",
   "ask": {
-   "v": "0.6",
-   "id": "r12",
+   "v": "0.7",
+   "id": "r13",
    "do": "send",
    "project": "shop",
    "plan": "delete-user",
@@ -459,21 +483,21 @@
    }
   },
   "answer": {
-   "id": "r12",
+   "id": "r13",
    "ok": true
   }
  },
  {
-  "who": "owner",
+  "who": "page",
   "what": "The answer to the owner's words is named",
   "ask": {
-   "v": "0.6",
-   "id": "r13",
+   "v": "0.7",
+   "id": "r14",
    "do": "todo",
    "project": "shop"
   },
   "answer": {
-   "id": "r13",
+   "id": "r14",
    "ok": true,
    "result": [
     {
@@ -495,35 +519,35 @@
   }
  },
  {
-  "who": "owner",
+  "who": "page",
   "what": "Of what is on the screen",
   "ask": {
-   "v": "0.6",
-   "id": "r14",
+   "v": "0.7",
+   "id": "r15",
    "do": "approve",
    "project": "shop",
    "plan": "delete-user",
    "args": {
-    "saw": "404bf4f9ce"
+    "saw": "d0863e35e8"
    }
   },
   "answer": {
-   "id": "r14",
+   "id": "r15",
    "ok": true,
    "rev": 4
   }
  },
  {
-  "who": "agent",
+  "who": "cli",
   "what": "Approved: what to build",
   "ask": {
-   "v": "0.6",
-   "id": "r15",
+   "v": "0.7",
+   "id": "r16",
    "do": "todo",
    "project": "shop"
   },
   "answer": {
-   "id": "r15",
+   "id": "r16",
    "ok": true,
    "result": [
     {
@@ -546,16 +570,16 @@
   }
  },
  {
-  "who": "agent",
+  "who": "cli",
   "what": "The same, for another window",
   "ask": {
-   "v": "0.6",
-   "id": "r16",
+   "v": "0.7",
+   "id": "r17",
    "do": "todo",
    "project": "shop"
   },
   "answer": {
-   "id": "r16",
+   "id": "r17",
    "ok": true,
    "result": [
     {
@@ -574,26 +598,26 @@
   }
  },
  {
-  "who": "agent",
+  "who": "cli",
   "what": "The other window takes it, when the user asks",
   "ask": {
-   "v": "0.6",
-   "id": "r17",
+   "v": "0.7",
+   "id": "r18",
    "do": "take",
    "project": "shop",
    "plan": "delete-user"
   },
   "answer": {
-   "id": "r17",
+   "id": "r18",
    "ok": true
   }
  },
  {
-  "who": "agent",
+  "who": "cli",
   "what": "A step",
   "ask": {
-   "v": "0.6",
-   "id": "r18",
+   "v": "0.7",
+   "id": "r19",
    "do": "report",
    "project": "shop",
    "plan": "delete-user",
@@ -605,21 +629,21 @@
    }
   },
   "answer": {
-   "id": "r18",
+   "id": "r19",
    "ok": true
   }
  },
  {
-  "who": "agent",
+  "who": "cli",
   "what": "Then the check",
   "ask": {
-   "v": "0.6",
-   "id": "r19",
+   "v": "0.7",
+   "id": "r20",
    "do": "todo",
    "project": "shop"
   },
   "answer": {
-   "id": "r19",
+   "id": "r20",
    "ok": true,
    "result": [
     {
@@ -641,11 +665,11 @@
   }
  },
  {
-  "who": "agent",
+  "who": "cli",
   "what": "A promise",
   "ask": {
-   "v": "0.6",
-   "id": "r20",
+   "v": "0.7",
+   "id": "r21",
    "do": "report",
    "project": "shop",
    "plan": "delete-user",
@@ -657,21 +681,48 @@
    }
   },
   "answer": {
-   "id": "r20",
+   "id": "r21",
    "ok": true
   }
  },
  {
-  "who": "owner",
-  "what": "Done",
+  "who": "page",
+  "what": "Words, anywhere in the project",
   "ask": {
-   "v": "0.6",
-   "id": "r21",
+   "v": "0.7",
+   "id": "r22",
+   "do": "search",
+   "project": "shop",
+   "args": {
+    "words": "photos"
+   }
+  },
+  "answer": {
+   "id": "r22",
+   "ok": true,
+   "result": [
+    {
+     "plan": "delete-user",
+     "title": "An admin can delete a user",
+     "place": "done",
+     "at": "line/1",
+     "text": "Does it also delete the photos? Yes, the photos go too"
+    }
+   ],
+   "more": false
+  }
+ },
+ {
+  "who": "page",
+  "what": "Done, and what this connection may do",
+  "ask": {
+   "v": "0.7",
+   "id": "r23",
    "do": "list",
    "project": "shop"
   },
   "answer": {
-   "id": "r21",
+   "id": "r23",
    "ok": true,
    "result": [
     {
@@ -680,7 +731,36 @@
      "place": "done",
      "has": "w2"
     }
+   ],
+   "can": [
+    "answer",
+    "approve",
+    "read",
+    "search"
    ]
+  }
+ },
+ {
+  "who": "cli",
+  "what": "Refused: this connection may not",
+  "ask": {
+   "v": "0.7",
+   "id": "r24",
+   "do": "approve",
+   "project": "shop",
+   "plan": "delete-user",
+   "args": {
+    "saw": "any"
+   }
+  },
+  "answer": {
+   "id": "r24",
+   "ok": false,
+   "why": {
+    "field": "do",
+    "says": "this connection may not approve",
+    "instead": "the owner can add it"
+   }
   }
  }
 ]

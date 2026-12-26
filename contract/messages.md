@@ -1,24 +1,50 @@
-# The messages, draft 0.6
+# The messages, draft 0.7
 
-Five drafts ran, and each time a clean agent looked for where they break (`trial/`). `examples.json` holds a real ask and answer of each kind, in the order of one loop.
+Six drafts ran, and each time a clean agent looked for where they break (`trial/`). `examples.json` holds a real ask and answer of each kind, in the order of one loop.
 
-    ask     { v: "0.6", id, do, project, plan, args }
+    ask     { v: "0.7", id, do, project, plan, args }
     answer  { id, ok: true, ... }  or  { id, ok: false, why: { field, says, instead } }
     bell    { project, plan }      "look again". No content. Lost or twice, it does no harm: `wait` hears every change by itself
 
-**Who asks** comes from the way in, never from the ask. In the first version there is no login: the page holds a key that is made when the user runs `blueprint up`, and an ask with it is the owner's. Everything else is the agent. That stops a mistake, not an agent with a terminal that sets out to get round it. The CLI names the agent's window by `CLAUDE_CODE_SESSION_ID`, which Claude Code sets, and refuses to write without a name. **`id`** is random, made anew for each ask. The same one with the same content is done once, and gets its first answer also after a restart. With other content it is refused. A refused ask changed nothing and isn't remembered. An ask of a wrong shape is refused with the field, and never crashes anything.
+**`id`** is random, made anew for each ask. The same one with the same content is done once, and gets its first answer also after a restart. With other content it is refused. A refused ask changed nothing and isn't remembered. An ask of a wrong shape is refused with the field, and never crashes anything.
 
-| do | Who | args | What it does |
-| --- | --- | --- | --- |
-| `list` | all | | A line for each plan: its place, and which window has it |
-| `read` | all | | All there is on the plan, with `view`, the mark of the whole screen, `marks`: one for each question, by its place, and one for `small`, and `changed`: the places that aren't as in the last approved one |
-| `todo` | all | `{ wait?, mark? }` | What waits for me, the place of each plan, and a `mark`. With `wait` it comes back once any plan of the project changed since `mark`, or when the seconds are over. So look at `result`, and wait again when nothing there is new to you |
-| `write` | the window that has it | `{ rev, set, remove }` | The agent's part, by place: `why`, `build` and the like whole, and one by one `contract/<key>`, `decisions/<key>`, `small/<key>`, `steps/<key>`, `promises/<key>`. `rev` is the newest, 0 for a new plan. Gives the new `rev` |
-| `send` | the window that has it | `{ rev, handled: [{ n, did: done or not, how }] }` | To the owner. It needs `title`, `about`, `why`, `today`, `build`, a `contract`, a step, a promise, and `small` or `nothing_small`. Refused with a list of what is missing |
-| `say` | owner | `{ on, choose, saw }`, `{ on: small, taken, saw }`, `{ on, words }`, `{ on: line/<n>, taken }`, `{ drop }` | One of these forms. `saw` is the mark of that place in `read`. Words get a number `n` |
-| `approve` | owner | `{ saw }` | Of exactly what is on the screen: `saw` is the `view`. Gives a new `rev`, the approved one |
-| `take` | agent | | This window has the plan now |
-| `report` | the window that has it | `{ rev, step, state: built, stuck or otherwise, text }`, `{ rev, promise, state: kept or not, text }` | On the approved plan, with its `rev`. Also when it is done: then it isn't any more |
+## Who may do what
+**One table in the brain says it: connection, project, capabilities.** A connection is a way in, such as the page, the CLI or later an MCP. A capability is one thing that it may do. There are no roles.
+
+| Capability | Asks |
+| --- | --- |
+| `read` | `list`, `read`, `todo` |
+| `search` | `search` |
+| `write` | `write`, `send`, `take`, `report` |
+| `answer` | `say` |
+| `approve` | `approve`, `drop` |
+
+- **Strict by default.** What isn't in the table is refused. A new connection gets `read` and `search` in one project, and more only when the owner adds it. A change counts from the next ask.
+- **A project that a connection has no line for doesn't exist for it.** No answer names it, and an ask about it gets the same refusal as one that isn't there. A `wait` that is open ends with that refusal once its line is gone. Whatever sends the bell looks at the table too.
+- **A project enters the table when the owner adds it,** with one command in its folder. Its name is the folder's, and the owner is asked for another one when that is taken. It gets a line for the page and one for the CLI.
+- **Whoever writes doesn't decide.** In one project no connection has `write` together with `answer` or `approve`.
+- **Only the project's owner** gives capabilities, in their own terminal, and has the connections with `approve`. No ask changes the table.
+- **At first there are two connections:** the page with `read`, `search`, `answer` and `approve`, and the CLI with `read`, `search` and `write`. The page is known by a key that is made when the owner runs `blueprint up`. Everything else is the CLI. The CLI takes the project from the folder that it stands in. Without a login this stops mistakes. All agents share the CLI's lines, so one that names another project on purpose gets there, and an agent with a terminal on the same computer can get round the rest.
+- **`write` also needs the name of a window.** The CLI takes `CLAUDE_CODE_SESSION_ID`, which Claude Code sets.
+
+Below, **the agent** is whoever has `write`, and **the owner** whoever has `answer` or `approve`.
+
+## The asks
+| do | args | What it does |
+| --- | --- | --- |
+| `list` | | A line for each plan of the project: its place, and which window has it. And `can`, what this connection may do here. Without `project`: the projects that it sees, with its capabilities in each |
+| `read` | | All there is on the plan, with `view`, the mark of the whole screen, `marks`: one for each question, by its place, and one for `small`, and `changed`: the places that aren't as in the last approved one |
+| `todo` | `{ wait?, mark? }` | What this connection can do now, the place of each plan, and a `mark`. With `wait` it comes back once any plan of the project changed since `mark`, or when the seconds are over. So look at `result`, and wait again when nothing there is new to you |
+| `search` | `{ words }` | The places in this project that hold all the words, in the newest plans and in the lines: `plan`, `title`, `place`, `at` and the start of the `text`. 50 at most, and `more` says that there are others |
+| `write` | `{ rev, set, remove }` | The agent's part, by place: `why`, `build` and the like whole, and one by one `contract/<key>`, `decisions/<key>`, `small/<key>`, `steps/<key>`, `promises/<key>`. `rev` is the newest, 0 for a new plan. Gives the new `rev` |
+| `send` | `{ rev, handled: [{ n, did: done or not, how }] }` | To the owner. It needs `title`, `about`, `why`, `today`, `build`, a `contract`, a step, a promise, and `small` or `nothing_small`. Refused with a list of what is missing |
+| `take` | | This window has the plan now |
+| `report` | `{ rev, step, state: built, stuck or otherwise, text }`, `{ rev, promise, state: kept or not, text }` | On the approved plan, with its `rev`. Also when it is done: then it isn't any more |
+| `say` | `{ on, choose, saw }`, `{ on: small, taken, saw }`, `{ on, words }`, `{ on: line/<n>, taken }` | One of these forms. `saw` is the mark of that place in `read`. Words get a number `n` |
+| `approve` | `{ saw }` | Of exactly what is on the screen: `saw` is the `view`. Gives a new `rev`, the approved one |
+| `drop` | | The plan is over, for good |
+
+`write`, `send` and `report` are only for the window that has the plan.
 
 A plan stands in one place at a time: **writing, with the owner, approved, done, dropped.**
 
@@ -41,25 +67,30 @@ A plan stands in one place at a time: **writing, with the owner, approved, done,
 The store: `add` (all or nothing, on top of the newest, with the id of the ask and its answer), `get`, `list`, `find` by the id of an ask. It keeps every version.
 
 ## What `todo` can say
-Each item is one act, and doing it at once is never refused.
+Each item is one act, and doing it at once is never refused. A connection gets only the items that its capabilities allow, so one with only `read` gets none.
 
-| To | Item | The act |
+| Needs | Item | The act |
 | --- | --- | --- |
-| Owner | `{ choose: key }` | `say` with `choose` |
-| Owner | `{ take: small }` | `say` with `taken` |
-| Owner | `{ line, on, words }`, from the agent | `say { on: line/<n>, taken }`, or words on it |
-| Owner | `{ approve: rev, answers: [n] }` | Read the answers at these lines, and `approve` |
-| Agent | `{ line, on, words }`, from the owner | Name it in `send` |
-| Agent | `{ write it for, decision, now }` | `write` the plan for that answer, with `pick` |
-| Agent | `{ write and send: rev }` | `write`, `send` |
-| Agent | `{ rev, build: [key], waits for the owner: [key] }` | Build, and `report` with this `rev`. A step waits when the owner has a line of it open, and then so does what depends on it |
-| Agent | `{ rev, have a clean agent compare the code with: [key] }` | `report` on each promise, with this `rev` |
-| Agent | `{ with another window: name }` | Nothing, or `take` when the user asks |
+| `answer` | `{ choose: key }` | `say` with `choose` |
+| `answer` | `{ take: small }` | `say` with `taken` |
+| `answer` | `{ line, on, words }`, from the agent | `say { on: line/<n>, taken }`, or words on it |
+| `approve` | `{ approve: rev, answers: [n] }` | Read the answers at these lines, and `approve` |
+| `write` | `{ line, on, words }`, from the owner | Name it in `send` |
+| `write` | `{ write it for, decision, now }` | `write` the plan for that answer, with `pick` |
+| `write` | `{ write and send: rev }` | `write`, `send` |
+| `write` | `{ rev, build: [key], waits for the owner: [key] }` | Build, and `report` with this `rev`. A step waits when the owner has a line of it open, and then so does what depends on it |
+| `write` | `{ rev, have a clean agent compare the code with: [key] }` | `report` on each promise, with this `rev` |
+| `write` | `{ with another window: name }` | Nothing, or `take` when the user asks |
 
 ## Limits
 An ask of more than 1 MB, one that is too deep, and a store that is busy, are refused like any other ask. `wait` is at most 3600 seconds.
 
 ## Known, and left until two real plans show that it matters
+- Search is in one project at a time. Across projects comes later, only where the owner opened it.
+- When `write` is taken from a connection in the middle of a plan, its window hears that only at its next ask, and another one takes the plan.
+- With `answer` and `approve` on two connections, the agent's answers to words are named only beside `approve`.
+- Whoever has `answer` can open an approved plan again by words, also without `approve`. That only ever stops a build.
+- A clean agent that compares the code tells the window that has the plan, and that one reports.
 - A step or a part of `contract` that was taken out, and a promise that was written weaker, are seen only in `changed`, after a first approval.
 - Every approval has the agent say again of each step that it is built.
 - After `/clear` Claude Code has a new session id, so the window has to `take` its plan again.

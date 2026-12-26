@@ -1,7 +1,7 @@
 {
  "$schema": "https://json-schema.org/draft/2020-12/schema",
  "title": "Plan",
- "description": "Draft 0.6, only what the agent writes. What the owner said is kept apart. A field that a leg doesn't know is kept, passed on, and shown as its title and text.",
+ "description": "Draft 0.7, only what the agent writes. What the owner said is kept apart. A field that a leg doesn't know is kept, passed on, and shown as its title and text.",
  "type": "object",
  "required": [
   "v",
@@ -11,7 +11,7 @@
  ],
  "properties": {
   "v": {
-   "const": "0.6"
+   "const": "0.7"
   },
   "id": {
    "type": "string",
