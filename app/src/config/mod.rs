@@ -27,7 +27,8 @@ pub struct Config {
     pub window: String,
 }
 
-/// The table of docs/architecture.md, "Parts to try".
+/// The table of docs/architecture.md, "Parts to try". The core has the defaults.
+/// Every field is named below, without `..`: one that is new and forgotten here doesn't compile.
 #[derive(Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Parts {
@@ -43,13 +44,22 @@ pub struct Parts {
 
 impl Default for Parts {
     fn default() -> Self {
+        let blueprint_core::Parts {
+            review,
+            noticed,
+            setup,
+            stop,
+            rewrite,
+            small_decisions,
+            guide: _,
+        } = blueprint_core::Parts::default();
         Self {
-            review: true,
-            noticed: true,
-            setup: true,
-            stop: true,
-            rewrite: true,
-            small_decisions: false,
+            review,
+            noticed,
+            setup,
+            stop,
+            rewrite,
+            small_decisions,
             guide: PathBuf::new(),
         }
     }
@@ -76,20 +86,30 @@ impl Default for Config {
 
 impl Parts {
     pub fn load(self) -> anyhow::Result<blueprint_core::Parts> {
-        let mut parts = blueprint_core::Parts {
-            review: self.review,
-            noticed: self.noticed,
-            setup: self.setup,
-            stop: self.stop,
-            rewrite: self.rewrite,
-            small_decisions: self.small_decisions,
-            ..Default::default()
+        let Self {
+            review,
+            noticed,
+            setup,
+            stop,
+            rewrite,
+            small_decisions,
+            guide,
+        } = self;
+        let guide = if guide.as_os_str().is_empty() {
+            blueprint_core::Parts::default().guide
+        } else {
+            fs::read_to_string(&guide)
+                .with_context(|| format!("parts.guide: {}", guide.display()))?
         };
-        if !self.guide.as_os_str().is_empty() {
-            parts.guide = fs::read_to_string(&self.guide)
-                .with_context(|| format!("parts.guide: {}", self.guide.display()))?;
-        }
-        Ok(parts)
+        Ok(blueprint_core::Parts {
+            review,
+            noticed,
+            setup,
+            stop,
+            rewrite,
+            small_decisions,
+            guide,
+        })
     }
 }
 

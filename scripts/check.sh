@@ -7,7 +7,7 @@ cargo fmt --all --check
 cargo clippy --workspace --all-targets --locked -- -D warnings
 cargo test --workspace --locked --quiet
 pnpm install --frozen-lockfile --silent
-pnpm --filter blueprint-sdk types >/dev/null
+pnpm --fail-if-no-match --filter blueprint-sdk types >/dev/null
 pnpm exec oxlint --deny-warnings sdk/ts/src app/page
 pnpm -r run check
-pnpm --filter page build
+pnpm --fail-if-no-match --filter page build

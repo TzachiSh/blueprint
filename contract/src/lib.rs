@@ -23,3 +23,14 @@ pub const HELLO: &str = include_str!("../hello.txt");
 
 /// The version of the contract.
 pub const VERSION: &str = "0.9";
+
+// The names on the wire. Where a file can't read them from here, scripts/rules.sh compares them.
+
+/// Takes an ask.
+pub const ASK_PATH: &str = "/ask";
+
+/// Says which parts are up.
+pub const HEALTH_PATH: &str = "/health";
+
+/// The subject of NATS on which "look again" is said.
+pub const BELL: &str = "blueprint.again";
