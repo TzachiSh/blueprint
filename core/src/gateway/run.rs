@@ -39,7 +39,7 @@ impl<S: Store, E: Events> Core<S, E> {
     /// It never fails: what can't be done is a refusal that names the field.
     pub async fn ask(&self, key: &str, window: &str, ask: Value) -> Value {
         let id = ask.get("id").and_then(Value::as_str);
-        let id = id.filter(|id| id.chars().count() <= 200);
+        let id = id.filter(|id| id.chars().count() <= self.shapes.longest_id);
         match self.answer(key, window, &ask, id).await {
             Ok(answer) => {
                 tracing::info!(id, ok = true, "out");
@@ -119,11 +119,11 @@ impl<S: Store, E: Events> Core<S, E> {
         project: Option<&str>,
         window: &str,
     ) -> Result<(), No> {
-        let Some(needs) = &shape.needs else {
+        let Some(needs) = shape.needs else {
             return Ok(());
         };
         table.may(who, project, needs)?;
-        if needs == "write" && window.is_empty() {
+        if needs.names_window() && window.is_empty() {
             return no("connection", "no window name", "name the window");
         }
         Ok(())

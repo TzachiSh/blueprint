@@ -6,7 +6,7 @@ use crate::{
     features::{Loaded, Who},
     no,
 };
-use blueprint_contract::asks::GrantArgsCanItem as Can;
+use blueprint_contract::asks::Capability;
 use serde_json::{Map, Value, json};
 
 type Out = Result<Map<String, Value>, No>;
@@ -56,7 +56,7 @@ fn project<'a>(who: &Who<'a>) -> Result<&'a str, No> {
 }
 
 /// The capabilities that the args name, when they name any.
-fn list(can: &Value) -> Result<Option<Vec<Can>>, No> {
+fn list(can: &Value) -> Result<Option<Vec<Capability>>, No> {
     if can.is_null() {
         return Ok(None);
     }

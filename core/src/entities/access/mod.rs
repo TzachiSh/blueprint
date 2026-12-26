@@ -5,16 +5,48 @@
 //! One record, the table. It never holds a key, only its hash.
 
 use crate::{No, no};
-use blueprint_contract::asks::GrantArgsCanItem as Can;
+use blueprint_contract::asks::Capability;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
-use std::collections::BTreeMap;
+use std::{collections::BTreeMap, fmt};
 
 /// The name of whoever holds the owner's key. It may only grant, in every project, and can't lose that.
 pub const OWNER: &str = "owner";
-/// The capability that only the owner's key has.
-const GRANT: &str = "grant";
+
+/// What an ask needs, as `x-needs` in the contract names it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+pub enum Need {
+    /// Only the owner's own key has it, and nobody can be given it.
+    #[serde(rename = "grant")]
+    Grant,
+    #[serde(untagged)]
+    Can(Capability),
+}
+
+impl fmt::Display for Need {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Grant => f.write_str("grant"),
+            Self::Can(capability) => capability.fmt(f),
+        }
+    }
+}
+
+// The two rules that name a capability. Everywhere else one is like the other.
+
+impl Need {
+    /// Whoever has `write` also names its window.
+    pub fn names_window(self) -> bool {
+        self == Self::Can(Capability::Write)
+    }
+}
+
+/// Whoever writes doesn't also decide.
+fn writes_and_decides(can: &[Capability]) -> bool {
+    can.contains(&Capability::Write)
+        && (can.contains(&Capability::Answer) || can.contains(&Capability::Approve))
+}
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -29,7 +61,7 @@ pub struct Table {
 struct Connection {
     key: String,
     /// By project, in the order of the contract. A project with nothing isn't there.
-    can: BTreeMap<String, Vec<Can>>,
+    can: BTreeMap<String, Vec<Capability>>,
     changed: Changed,
 }
 
@@ -71,16 +103,13 @@ impl Table {
         self.owner = owner;
     }
 
-    /// What a project gives to this name, if anything.
-    fn there(&self, name: &str, project: Option<&str>) -> Result<Vec<String>, No> {
-        if name == OWNER {
-            return Ok(vec![GRANT.into()]);
-        }
+    /// What a connection may do in a project. Where that is nothing, the project isn't there for it.
+    fn there(&self, name: &str, project: Option<&str>) -> Result<&[Capability], No> {
         let can = project
             .and_then(|project| self.connections.get(name)?.can.get(project))
             .filter(|can| !can.is_empty());
         match can {
-            Some(can) => Ok(can.iter().map(Can::to_string).collect()),
+            Some(can) => Ok(can),
             None => no(
                 "project",
                 "there is no such project here",
@@ -89,26 +118,24 @@ impl Table {
         }
     }
 
-    /// All that this name may do in the project, when the capability is among it.
-    pub fn may(
-        &self,
-        name: &str,
-        project: Option<&str>,
-        capability: &str,
-    ) -> Result<Vec<String>, No> {
-        let can = self.there(name, project)?;
-        if can.iter().any(|one| one == capability) {
-            return Ok(can);
+    /// Whether this name may do in the project what an ask needs. The owner's key only grants, in every project.
+    pub fn may(&self, name: &str, project: Option<&str>, need: Need) -> Result<(), No> {
+        let may = match need {
+            _ if name == OWNER => need == Need::Grant,
+            Need::Grant => {
+                self.there(name, project)?;
+                false
+            }
+            Need::Can(capability) => self.there(name, project)?.contains(&capability),
+        };
+        if may {
+            return Ok(());
         }
-        no(
-            "do",
-            format!("this connection may not {capability}"),
-            if capability == GRANT {
-                "only the owner"
-            } else {
-                "the owner can grant it"
-            },
-        )
+        let instead = match need {
+            Need::Grant => "only the owner",
+            Need::Can(_) => "the owner can grant it",
+        };
+        no("do", format!("this connection may not {need}"), instead)
     }
 
     /// Adds capabilities, and gives all that the connection has in the project now.
@@ -116,10 +143,10 @@ impl Table {
         &mut self,
         project: &str,
         to: &str,
-        can: &[Can],
+        can: &[Capability],
         key: Option<&str>,
         when: Changed,
-    ) -> Result<Vec<Can>, No> {
+    ) -> Result<Vec<Capability>, No> {
         if to == OWNER {
             return no("to", "the owner's own key opens only this", "another name");
         }
@@ -144,7 +171,7 @@ impl Table {
                 return no("key", "it is taken", "a new one");
             }
         }
-        let mut now: Vec<Can> = known
+        let mut now: Vec<Capability> = known
             .and_then(|known| known.can.get(project))
             .into_iter()
             .flatten()
@@ -153,8 +180,7 @@ impl Table {
             .collect();
         now.sort();
         now.dedup();
-        if now.contains(&Can::Write) && (now.contains(&Can::Answer) || now.contains(&Can::Approve))
-        {
+        if writes_and_decides(&now) {
             return no(
                 "can",
                 "whoever writes doesn't also decide",
@@ -186,9 +212,9 @@ impl Table {
         &mut self,
         project: &str,
         from: &str,
-        can: Option<&[Can]>,
+        can: Option<&[Capability]>,
         when: Changed,
-    ) -> Result<Vec<Can>, No> {
+    ) -> Result<Vec<Capability>, No> {
         let known = self.connections.get_mut(from);
         let Some((known, has)) = known.and_then(|known| {
             let has = known.can.get(project)?.clone();
@@ -196,7 +222,7 @@ impl Table {
         }) else {
             return no("from", "it has nothing here", "connections");
         };
-        let left: Vec<Can> = match can {
+        let left: Vec<Capability> = match can {
             Some(can) => has.into_iter().filter(|one| !can.contains(one)).collect(),
             None => Vec::new(),
         };

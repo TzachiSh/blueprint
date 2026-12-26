@@ -1,7 +1,7 @@
 //! What an ask has to look like: the limits, and the part of the schema that its `do` names.
 //! It knows the asks only from contract/asks.schema.json.
 
-use crate::{No, no};
+use crate::{No, entities::access::Need, no};
 use jsonschema::{ValidationError, Validator, error::ValidationErrorKind};
 use serde_json::{Map, Value, json};
 use std::collections::BTreeMap;
@@ -11,12 +11,14 @@ const HELP: &str = "what this ask takes stands in the help of your tool";
 /// The asks of the contract, by their `do`.
 pub struct Shapes {
     asks: BTreeMap<String, Shape>,
+    /// How many characters an `id` may have.
+    pub longest_id: usize,
     defs: Value,
 }
 
 pub struct Shape {
-    /// The capability that it needs, from `x-needs`.
-    pub needs: Option<String>,
+    /// The capability that it needs, from `x-needs`. Nothing only where the contract says `null`.
+    pub needs: Option<Need>,
     /// Whether the ask is about one project.
     pub in_project: bool,
     /// Only `v`, `id` and `do` have to be there, and the args are any object. For before it is known who asks.
@@ -30,6 +32,8 @@ impl Shapes {
         let schema: Value =
             serde_json::from_str(blueprint_contract::ASKS).map_err(|e| bad(&e.to_string()))?;
         let defs = schema["$defs"].clone();
+        let longest_id = defs["Id"]["maxLength"].as_u64();
+        let longest_id = longest_id.ok_or_else(|| bad("an `Id` without a `maxLength`"))?;
         let mut asks = BTreeMap::new();
         for one in schema["oneOf"].as_array().into_iter().flatten() {
             let name = one["$ref"]
@@ -38,6 +42,23 @@ impl Shapes {
             let whole = name.map(|name| defs[name].clone()).unwrap_or_default();
             let Some(name) = whole["properties"]["do"]["const"].as_str() else {
                 return Err(bad("an ask without a `do`"));
+            };
+            let needs = match whole.get("x-needs") {
+                Some(Value::Null) => None,
+                Some(Value::String(text)) => match serde_json::from_value(json!(text)) {
+                    Ok(need) => Some(need),
+                    Err(_) => {
+                        let says =
+                            format!("`{name}` needs `{text}`, and there is no such capability");
+                        return Err(bad(&says));
+                    }
+                },
+                Some(_) => {
+                    return Err(bad(&format!(
+                        "`x-needs` of `{name}` is neither text nor null"
+                    )));
+                }
+                None => return Err(bad(&format!("`{name}` has no `x-needs`"))),
             };
             let required: Vec<&str> = whole["required"]
                 .as_array()
@@ -49,14 +70,18 @@ impl Shapes {
             envelope["required"] = json!(["v", "id", "do"]);
             envelope["properties"]["args"] = json!({ "type": "object" });
             let shape = Shape {
-                needs: whole["x-needs"].as_str().map(str::to_string),
+                needs,
                 in_project: required.contains(&"project"),
                 envelope: validator(&envelope, &defs).map_err(|e| bad(&e))?,
                 whole: whole.clone(),
             };
             asks.insert(name.to_string(), shape);
         }
-        Ok(Self { asks, defs })
+        Ok(Self {
+            asks,
+            longest_id: longest_id as usize,
+            defs,
+        })
     }
 
     /// The limits, the version, and the outside of the ask. Gives the ask as an object, its `do` and its shape.
