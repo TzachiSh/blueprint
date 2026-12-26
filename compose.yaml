@@ -1,0 +1,21 @@
+# Dolt and NATS for this computer only. scripts/setup.sh makes the passwords, in .env.
+name: blueprint
+services:
+  dolt:
+    image: dolthub/dolt-sql-server:2.9.1
+    environment: { DOLT_ROOT_HOST: "%", DOLT_ROOT_PASSWORD: "${STORE_PASSWORD:?Run scripts/setup.sh first}", DOLT_DATABASE: blueprint }
+    ports: ["127.0.0.1:4781:3306"]
+    volumes: ["dolt:/var/lib/dolt"]
+    # The password goes in by the environment: as an argument every user of the computer could read it.
+    healthcheck:
+      test: ["CMD-SHELL", "DOLT_CLI_PASSWORD=$$DOLT_ROOT_PASSWORD dolt --host 127.0.0.1 --port 3306 --user root --no-tls sql -q 'select 1'"]
+      interval: 2s
+      retries: 30
+  nats:
+    image: nats:2.15.4-alpine
+    command: ["-c", "/etc/nats/nats.conf"]
+    environment: { EVENTS_PASSWORD: "${EVENTS_PASSWORD:?Run scripts/setup.sh first}" }
+    ports: ["127.0.0.1:4782:4222", "127.0.0.1:4783:4783"]
+    volumes: ["./app/src/events/nats.conf:/etc/nats/nats.conf:ro"]
+volumes:
+  dolt:

@@ -1,28 +1,38 @@
 {
  "$schema": "https://json-schema.org/draft/2020-12/schema",
  "title": "Plan",
- "description": "Draft 0.7, only what the agent writes. What the owner said is kept apart. A field that a leg doesn't know is kept, passed on, and shown as its title and text.",
+ "description": "Draft 0.9, only what the agent writes. What the owner said is kept apart. A field that a client doesn't know is kept, passed on, and shown as its title and text. Only `v` and `id` are needed to save it. What `send` needs is in `x-to-send`. The form in the guide is made from this file, in this order, without what has `x-form: false`",
  "type": "object",
  "required": [
   "v",
-  "id",
+  "id"
+ ],
+ "x-to-send": [
   "title",
-  "about"
+  "about",
+  "why",
+  "today",
+  "things",
+  "contract",
+  "steps",
+  "build"
  ],
  "properties": {
   "v": {
-   "const": "0.7"
+   "const": "0.9",
+   "x-form": false
   },
   "id": {
    "type": "string",
-   "pattern": "^[a-z0-9-]{1,64}$"
+   "pattern": "^[a-z0-9-]{1,64}$",
+   "x-form": false
   },
   "title": {
    "type": "string"
   },
   "about": {
    "type": "string",
-   "description": "What it gives, in one sentence"
+   "description": "What it gives. Also what it needs from the owner, what they won't get, and why it was changed, when nothing else says so"
   },
   "why": {
    "type": "string"
@@ -30,73 +40,6 @@
   "today": {
    "type": "string",
    "description": "How it works now, at each place that this touches"
-  },
-  "contract": {
-   "type": "array",
-   "description": "What is seen from outside. A plan that changes nothing there says so in one item",
-   "items": {
-    "type": "object",
-    "required": [
-     "key",
-     "name",
-     "gets",
-     "gives",
-     "fails"
-    ],
-    "properties": {
-     "name": {
-      "type": "string"
-     },
-     "gets": {
-      "type": "string"
-     },
-     "gives": {
-      "type": "string"
-     },
-     "fails": {
-      "type": "string"
-     },
-     "key": {
-      "type": "string",
-      "pattern": "^[a-z0-9-]{1,64}$"
-     }
-    }
-   }
-  },
-  "uses": {
-   "type": "array",
-   "description": "Open, don't build on it yet. Shared things that are there or that this changes. Each has one owner",
-   "items": {
-    "type": "object",
-    "required": [
-     "name",
-     "state"
-    ],
-    "properties": {
-     "name": {
-      "type": "string"
-     },
-     "state": {
-      "enum": [
-       "there",
-       "changes",
-       "new"
-      ]
-     },
-     "owner": {
-      "type": "string",
-      "description": "The one place that writes it"
-     },
-     "label": {
-      "enum": [
-       "feature",
-       "entity",
-       "infra"
-      ],
-      "description": "Only for the tree on a screen. No rule hangs on it"
-     }
-    }
-   }
   },
   "decisions": {
    "type": "array",
@@ -110,7 +53,8 @@
      "why",
      "question",
      "answers",
-     "pick"
+     "pick",
+     "settles"
     ],
     "properties": {
      "key": {
@@ -163,7 +107,8 @@
         "improves": {
          "type": "string"
         }
-       }
+       },
+       "additionalProperties": {}
       }
      },
      "pick": {
@@ -175,74 +120,182 @@
      },
      "unless": {
       "type": "string"
+     },
+     "settles": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+       "type": "string"
+      },
+      "description": "The lines of the contract that say what was chosen"
      }
-    }
+    },
+    "additionalProperties": {}
    }
   },
-  "small": {
+  "things": {
    "type": "array",
-   "description": "What the agent decided alone and a person would notice",
+   "description": "The features, entities and infrastructure that this plan needs or touches. What is approved here makes up what Blueprint knows about the project",
    "items": {
     "type": "object",
     "required": [
      "key",
-     "about"
+     "name",
+     "label",
+     "about",
+     "state",
+     "uses"
     ],
     "properties": {
      "key": {
       "type": "string",
       "pattern": "^[a-z0-9-]{1,64}$"
      },
-     "about": {
-      "type": "string"
+     "name": {
+      "type": "string",
+      "minLength": 1,
+      "description": "As the project calls it"
      },
-     "instead": {
+     "label": {
+      "enum": [
+       "feature",
+       "entity",
+       "infrastructure"
+      ]
+     },
+     "about": {
+      "type": "string",
+      "minLength": 1,
+      "description": "What it is, in one sentence"
+     },
+     "state": {
+      "enum": [
+       "there",
+       "changes",
+       "new",
+       "goes"
+      ],
+      "description": "there: it stays as it is. The others are what this plan does with it"
+     },
+     "uses": {
       "type": "array",
       "items": {
-       "type": "string"
-      }
-     },
-     "loses": {
-      "type": "boolean"
+       "type": "string",
+       "pattern": "^[a-z0-9-]{1,64}$"
+      },
+      "description": "The keys of the things that it needs itself, once the plan is built"
      }
-    }
+    },
+    "additionalProperties": {}
    }
   },
-  "promises": {
+  "contract": {
    "type": "array",
-   "description": "What is true from outside once it is built",
+   "description": "How it will work, line by line, and under which thing. What is approved here is the contract of these things from then on. A line that is in the contract with other words is a change of it, and the owner sees both",
    "items": {
     "type": "object",
     "required": [
      "key",
-     "about",
+     "says",
      "step"
     ],
     "properties": {
      "key": {
       "type": "string",
-      "pattern": "^[a-z0-9-]{1,64}$"
+      "pattern": "^[a-z0-9-]{1,64}/[a-z0-9-]{1,64}$"
      },
-     "about": {
-      "type": "string"
+     "says": {
+      "type": "string",
+      "pattern": "\\S",
+      "description": "One sentence that somebody can see from outside"
+     },
+     "already": {
+      "type": "boolean",
+      "description": "true: it is so today, and has to stay so. Only for what isn't in the contract yet"
+     },
+     "ends": {
+      "type": "boolean",
+      "description": "true: this line of the contract holds no more"
      },
      "step": {
       "type": "string",
-      "description": "The step that keeps it"
+      "pattern": "\\S",
+      "description": "The step that makes it true, or that could break it"
+     },
+     "check": {
+      "type": "object",
+      "required": [
+       "does",
+       "gives"
+      ],
+      "description": "One example: what goes in and what comes out",
+      "properties": {
+       "does": {
+        "type": "string",
+        "pattern": "\\S",
+        "description": "What somebody does"
+       },
+       "gives": {
+        "type": "string",
+        "pattern": "\\S",
+        "description": "What they get"
+       }
+      },
+      "additionalProperties": {}
+     },
+     "no_check": {
+      "type": "string",
+      "pattern": "\\S",
+      "description": "Why it can't be tried from outside, when there is no `check`"
+     },
+     "small": {
+      "type": "boolean",
+      "description": "true: the agent settled it alone, and a person would notice"
+     },
+     "instead": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      },
+      "description": "What else a small one could be"
+     },
+     "loses": {
+      "type": "boolean",
+      "description": "true: something is gone for good"
+     },
+     "setting": {
+      "type": "object",
+      "required": [
+       "name",
+       "type"
+      ],
+      "description": "When the line is a setting of the project",
+      "properties": {
+       "name": {
+        "type": "string",
+        "pattern": "\\S",
+        "description": "As it is written in the project"
+       },
+       "type": {
+        "type": "string",
+        "pattern": "\\S",
+        "description": "A number of hours, yes or no, one of three words"
+       },
+       "default": {
+        "type": "string",
+        "description": "As it is written in the settings"
+       },
+       "secret": {
+        "type": "boolean",
+        "description": "true: a password or a key. Then only its name and type stand here. Has to be said, true or false, when something here sounds like one"
+       }
+      },
+      "additionalProperties": {},
+      "x-sounds-like-a-secret": "(?i)pass|pwd|pw|secret|token|key|credential|auth|private|dsn|webhook|sk-|(^|[_ -])pin($|[_ -])|://[^/ ]*:[^/ ]*@"
      }
-    }
+    },
+    "additionalProperties": {}
    }
-  },
-  "assumes": {
-   "type": "array",
-   "description": "What it takes as true, and what others must answer first",
-   "items": {
-    "type": "string"
-   }
-  },
-  "build": {
-   "type": "string",
-   "description": "Size, how many agents and why"
   },
   "steps": {
    "type": "array",
@@ -250,11 +303,7 @@
     "type": "object",
     "required": [
      "key",
-     "title",
-     "gets",
-     "gives",
-     "fails",
-     "checks"
+     "title"
     ],
     "properties": {
      "key": {
@@ -262,15 +311,6 @@
       "pattern": "^[a-z0-9-]{1,64}$"
      },
      "title": {
-      "type": "string"
-     },
-     "gets": {
-      "type": "string"
-     },
-     "gives": {
-      "type": "string"
-     },
-     "fails": {
       "type": "string"
      },
      "depends_on": {
@@ -293,22 +333,47 @@
        "required": [
         "does",
         "gives"
-       ]
-      }
+       ],
+       "properties": {
+        "does": {
+         "type": "string"
+        },
+        "gives": {
+         "type": "string"
+        }
+       },
+       "additionalProperties": {}
+      },
+      "description": "Only for what no line of the contract says"
      }
-    }
+    },
+    "additionalProperties": {}
    }
   },
-  "nothing_small": {
-   "type": "string",
-   "description": "Said in words when `small` is empty"
-  },
-  "always": {
+  "assumes": {
    "type": "array",
-   "description": "What must always hold in the project and touches this plan",
+   "description": "What it takes as true, and what others must answer first",
    "items": {
     "type": "string"
    }
+  },
+  "build": {
+   "type": "string",
+   "description": "Size, how many agents and why"
+  },
+  "extensions": {
+   "type": "object",
+   "description": "A client's own settings for this plan, by the client's name. Blueprint keeps them and gives them back, and doesn't know what they mean. The owner sees them, and the approval covers them",
+   "minProperties": 1,
+   "propertyNames": {
+    "pattern": "^[a-z0-9][a-z0-9-]{0,40}$"
+   },
+   "additionalProperties": {
+    "type": "object",
+    "minProperties": 1
+   },
+   "x-form": false
   }
- }
+ },
+ "additionalProperties": {}
 }

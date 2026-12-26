@@ -1,21 +1,116 @@
 [
  {
-  "who": "page",
-  "what": "Which projects this connection sees, and what it may do in each",
+  "who": "owner",
+  "what": "A project begins with a first grant. `key` is only the hash of the key",
   "ask": {
-   "v": "0.7",
+   "v": "0.9",
    "id": "r1",
-   "do": "list"
+   "do": "grant",
+   "project": "shop",
+   "args": {
+    "to": "cli",
+    "can": [
+     "read",
+     "search",
+     "write"
+    ],
+    "key": "sha256:7834f585f6099b46eb1696caf0c99455540c3b3c02d7f03acd287438d81888e9"
+   }
   },
   "answer": {
    "id": "r1",
    "ok": true,
+   "can": [
+    "read",
+    "search",
+    "write"
+   ]
+  }
+ },
+ {
+  "who": "owner",
+  "what": "The page decides, and doesn't write",
+  "ask": {
+   "v": "0.9",
+   "id": "r2",
+   "do": "grant",
+   "project": "shop",
+   "args": {
+    "to": "page",
+    "can": [
+     "read",
+     "search",
+     "answer",
+     "approve"
+    ],
+    "key": "sha256:e8b510063ffeb3ef10671610e660d0dee1e9636f89b09dec7dde24ec4f499911"
+   }
+  },
+  "answer": {
+   "id": "r2",
+   "ok": true,
+   "can": [
+    "read",
+    "search",
+    "answer",
+    "approve"
+   ]
+  }
+ },
+ {
+  "who": "owner",
+  "what": "It only looks at another project",
+  "ask": {
+   "v": "0.9",
+   "id": "r3",
+   "do": "grant",
+   "project": "blog",
+   "args": {
+    "to": "page",
+    "can": [
+     "read"
+    ]
+   }
+  },
+  "answer": {
+   "id": "r3",
+   "ok": true,
+   "can": [
+    "read"
+   ]
+  }
+ },
+ {
+  "who": "cli",
+  "what": "How to write a plan. The whole text is in guide.md",
+  "ask": {
+   "v": "0.9",
+   "id": "r4",
+   "do": "guide"
+  },
+  "answer": {
+   "id": "r4",
+   "ok": true,
+   "text": "# Writing a plan..."
+  }
+ },
+ {
+  "who": "page",
+  "what": "Which projects this connection sees, and what it may do in each",
+  "ask": {
+   "v": "0.9",
+   "id": "r5",
+   "do": "list"
+  },
+  "answer": {
+   "id": "r5",
+   "ok": true,
    "projects": {
     "shop": [
-     "answer",
-     "approve",
      "read",
-     "search"
+     "search",
+     "answer",
+     "approve"
     ],
     "blog": [
      "read"
@@ -27,8 +122,8 @@
   "who": "cli",
   "what": "A first line of a plan",
   "ask": {
-   "v": "0.7",
-   "id": "r2",
+   "v": "0.9",
+   "id": "r6",
    "do": "write",
    "project": "shop",
    "plan": "delete-user",
@@ -41,17 +136,18 @@
    }
   },
   "answer": {
-   "id": "r2",
+   "id": "r6",
    "ok": true,
-   "rev": 1
+   "rev": 1,
+   "words": 13
   }
  },
  {
   "who": "cli",
   "what": "Too early: a refusal looks like this",
   "ask": {
-   "v": "0.7",
-   "id": "r3",
+   "v": "0.9",
+   "id": "r7",
    "do": "send",
    "project": "shop",
    "plan": "delete-user",
@@ -60,12 +156,12 @@
    }
   },
   "answer": {
-   "id": "r3",
+   "id": "r7",
    "ok": false,
    "why": {
     "field": "plan",
-    "says": "missing: why, today, contract, steps, promises, build, small, or nothing_small in words",
-    "instead": "write them"
+    "says": "missing: why, today, things, contract, steps, build",
+    "instead": "the form in `guide`"
    }
   }
  },
@@ -73,8 +169,8 @@
   "who": "cli",
   "what": "The rest",
   "ask": {
-   "v": "0.7",
-   "id": "r4",
+   "v": "0.9",
+   "id": "r8",
    "do": "write",
    "project": "shop",
    "plan": "delete-user",
@@ -86,12 +182,6 @@
      "why": "People ask for it",
      "today": "There is no way to do it",
      "build": "Small. One agent",
-     "contract/delete": {
-      "name": "Delete user",
-      "gets": "A user",
-      "gives": "Gone",
-      "fails": "Not an admin"
-     },
      "decisions/orders": {
       "about": "The orders of a deleted user",
       "today": "Every order shows a name",
@@ -116,42 +206,105 @@
        }
       ],
       "pick": "stay",
-      "because": "The sums stay right"
-     },
-     "small/ask": {
-      "about": "It asks once before it deletes"
-     },
-     "steps/list": {
-      "title": "Delete in the list",
-      "gets": "A press on Delete",
-      "gives": "The user is gone",
-      "fails": "It says why",
-      "checks": [
-       {
-        "does": "Delete a user, look at the list",
-        "gives": "Not there"
-       }
+      "because": "The sums stay right",
+      "settles": [
+       "delete-user/orders"
       ]
      },
-     "promises/gone": {
-      "about": "A deleted user can't sign in",
-      "step": "list"
+     "contract/delete-user/gone": {
+      "says": "A deleted user can't sign in",
+      "step": "list",
+      "check": {
+       "does": "Delete Dana, then sign in as Dana",
+       "gives": "It says that there is no such user"
+      }
+     },
+     "contract/delete-user/admin": {
+      "says": "Only an admin sees Delete",
+      "step": "list",
+      "check": {
+       "does": "Open the list as Omer, who is no admin",
+       "gives": "No Delete"
+      }
+     },
+     "contract/delete-user/orders": {
+      "says": "The orders of a deleted user stay, without the name",
+      "step": "list",
+      "check": {
+       "does": "Delete Dana, who has two orders",
+       "gives": "The two orders are there, and no name"
+      }
+     },
+     "contract/delete-user/ask": {
+      "says": "It asks once before it deletes",
+      "step": "list",
+      "check": {
+       "does": "Press Delete",
+       "gives": "It asks: Delete Dana for good?"
+      },
+      "small": true
+     },
+     "contract/delete-user/undo": {
+      "says": "A deleted user can be brought back for some days, and by default not at all",
+      "step": "list",
+      "check": {
+       "does": "Set 7, delete Dana, look after 6 days",
+       "gives": "Dana can be brought back"
+      },
+      "setting": {
+       "name": "DELETE_UNDO_DAYS",
+       "type": "a number of days",
+       "default": "0"
+      }
+     },
+     "steps/list": {
+      "title": "Delete in the list"
+     },
+     "things/user": {
+      "name": "User",
+      "label": "entity",
+      "about": "Somebody who can sign in",
+      "state": "changes",
+      "uses": []
+     },
+     "things/order": {
+      "name": "Order",
+      "label": "entity",
+      "about": "What somebody bought",
+      "state": "there",
+      "uses": [
+       "user"
+      ]
+     },
+     "things/delete-user": {
+      "name": "Delete user",
+      "label": "feature",
+      "about": "An admin removes a user for good",
+      "state": "new",
+      "uses": [
+       "user",
+       "order"
+      ]
+     },
+     "extensions/claude-plugin": {
+      "when_offline": "continue"
      }
     }
    }
   },
   "answer": {
-   "id": "r4",
+   "id": "r8",
    "ok": true,
-   "rev": 2
+   "rev": 2,
+   "words": 214
   }
  },
  {
   "who": "cli",
   "what": "To the owner",
   "ask": {
-   "v": "0.7",
-   "id": "r5",
+   "v": "0.9",
+   "id": "r9",
    "do": "send",
    "project": "shop",
    "plan": "delete-user",
@@ -160,21 +313,29 @@
    }
   },
   "answer": {
-   "id": "r5",
-   "ok": true
+   "id": "r9",
+   "ok": true,
+   "stage": "with the owner",
+   "new": [
+    "delete-user/gone",
+    "delete-user/admin",
+    "delete-user/orders",
+    "delete-user/ask",
+    "delete-user/undo"
+   ]
   }
  },
  {
   "who": "page",
   "what": "What waits for the owner",
   "ask": {
-   "v": "0.7",
-   "id": "r6",
+   "v": "0.9",
+   "id": "r10",
    "do": "todo",
    "project": "shop"
   },
   "answer": {
-   "id": "r6",
+   "id": "r10",
    "ok": true,
    "result": [
     {
@@ -189,43 +350,34 @@
      ]
     }
    ],
-   "places": {
+   "stages": {
     "delete-user": "with the owner"
    },
-   "mark": "bc7efaa488"
+   "mark": "4be27ff108"
   }
  },
  {
   "who": "page",
   "what": "The screen",
   "ask": {
-   "v": "0.7",
-   "id": "r7",
+   "v": "0.9",
+   "id": "r11",
    "do": "read",
    "project": "shop",
    "plan": "delete-user"
   },
   "answer": {
-   "id": "r7",
+   "id": "r11",
    "ok": true,
    "result": {
     "plan": {
-     "v": "0.7",
+     "v": "0.9",
      "id": "delete-user",
      "title": "An admin can delete a user",
      "about": "A user can be removed for good",
      "why": "People ask for it",
      "today": "There is no way to do it",
      "build": "Small. One agent",
-     "contract": [
-      {
-       "name": "Delete user",
-       "gets": "A user",
-       "gives": "Gone",
-       "fails": "Not an admin",
-       "key": "delete"
-      }
-     ],
      "decisions": [
       {
        "about": "The orders of a deleted user",
@@ -252,40 +404,109 @@
        ],
        "pick": "stay",
        "because": "The sums stay right",
+       "settles": [
+        "delete-user/orders"
+       ],
        "key": "orders"
       }
      ],
-     "small": [
+     "contract": [
       {
-       "about": "It asks once before it deletes",
-       "key": "ask"
+       "says": "A deleted user can't sign in",
+       "step": "list",
+       "check": {
+        "does": "Delete Dana, then sign in as Dana",
+        "gives": "It says that there is no such user"
+       },
+       "key": "delete-user/gone"
+      },
+      {
+       "says": "Only an admin sees Delete",
+       "step": "list",
+       "check": {
+        "does": "Open the list as Omer, who is no admin",
+        "gives": "No Delete"
+       },
+       "key": "delete-user/admin"
+      },
+      {
+       "says": "The orders of a deleted user stay, without the name",
+       "step": "list",
+       "check": {
+        "does": "Delete Dana, who has two orders",
+        "gives": "The two orders are there, and no name"
+       },
+       "key": "delete-user/orders"
+      },
+      {
+       "says": "It asks once before it deletes",
+       "step": "list",
+       "check": {
+        "does": "Press Delete",
+        "gives": "It asks: Delete Dana for good?"
+       },
+       "small": true,
+       "key": "delete-user/ask"
+      },
+      {
+       "says": "A deleted user can be brought back for some days, and by default not at all",
+       "step": "list",
+       "check": {
+        "does": "Set 7, delete Dana, look after 6 days",
+        "gives": "Dana can be brought back"
+       },
+       "setting": {
+        "name": "DELETE_UNDO_DAYS",
+        "type": "a number of days",
+        "default": "0"
+       },
+       "key": "delete-user/undo"
       }
      ],
      "steps": [
       {
        "title": "Delete in the list",
-       "gets": "A press on Delete",
-       "gives": "The user is gone",
-       "fails": "It says why",
-       "checks": [
-        {
-         "does": "Delete a user, look at the list",
-         "gives": "Not there"
-        }
-       ],
        "key": "list"
       }
      ],
-     "promises": [
+     "things": [
       {
-       "about": "A deleted user can't sign in",
-       "step": "list",
-       "key": "gone"
+       "name": "User",
+       "label": "entity",
+       "about": "Somebody who can sign in",
+       "state": "changes",
+       "uses": [],
+       "key": "user"
+      },
+      {
+       "name": "Order",
+       "label": "entity",
+       "about": "What somebody bought",
+       "state": "there",
+       "uses": [
+        "user"
+       ],
+       "key": "order"
+      },
+      {
+       "name": "Delete user",
+       "label": "feature",
+       "about": "An admin removes a user for good",
+       "state": "new",
+       "uses": [
+        "user",
+        "order"
+       ],
+       "key": "delete-user"
       }
-     ]
+     ],
+     "extensions": {
+      "claude-plugin": {
+       "when_offline": "continue"
+      }
+     }
     },
     "rev": 2,
-    "state": "with the owner",
     "has": "w1",
     "lines": [],
     "gone": [],
@@ -294,13 +515,22 @@
     "approved": null,
     "reports": {},
     "told": [],
-    "view": "4bec4950c2",
+    "dropped": null,
+    "view": "7c3c78f5b1",
     "marks": {
-     "small": "4390c91543",
+     "small": "f036f85333",
      "decisions/orders": "bb2fa80281"
     },
-    "place": "with the owner",
-    "changed": []
+    "stage": "with the owner",
+    "changed": [],
+    "today": {
+     "delete-user/gone": null,
+     "delete-user/admin": null,
+     "delete-user/orders": null,
+     "delete-user/ask": null,
+     "delete-user/undo": null
+    },
+    "holds": {}
    }
   }
  },
@@ -308,8 +538,8 @@
   "who": "page",
   "what": "Another answer than the one it is written for",
   "ask": {
-   "v": "0.7",
-   "id": "r8",
+   "v": "0.9",
+   "id": "r12",
    "do": "say",
    "project": "shop",
    "plan": "delete-user",
@@ -320,27 +550,27 @@
    }
   },
   "answer": {
-   "id": "r8",
+   "id": "r12",
    "ok": true
   }
  },
  {
   "who": "page",
-  "what": "The small things are taken",
+  "what": "What the agent settled alone is taken",
   "ask": {
-   "v": "0.7",
-   "id": "r9",
+   "v": "0.9",
+   "id": "r13",
    "do": "say",
    "project": "shop",
    "plan": "delete-user",
    "args": {
     "on": "small",
     "taken": true,
-    "saw": "4390c91543"
+    "saw": "f036f85333"
    }
   },
   "answer": {
-   "id": "r9",
+   "id": "r13",
    "ok": true
   }
  },
@@ -348,8 +578,8 @@
   "who": "page",
   "what": "Own words",
   "ask": {
-   "v": "0.7",
-   "id": "r10",
+   "v": "0.9",
+   "id": "r14",
    "do": "say",
    "project": "shop",
    "plan": "delete-user",
@@ -359,7 +589,7 @@
    }
   },
   "answer": {
-   "id": "r10",
+   "id": "r14",
    "ok": true,
    "n": 1
   }
@@ -368,8 +598,8 @@
   "who": "cli",
   "what": "What waits for the agent",
   "ask": {
-   "v": "0.7",
-   "id": "r11",
+   "v": "0.9",
+   "id": "r15",
    "do": "todo",
    "project": "shop",
    "args": {
@@ -378,7 +608,7 @@
    }
   },
   "answer": {
-   "id": "r11",
+   "id": "r15",
    "ok": true,
    "result": [
     {
@@ -392,23 +622,26 @@
       {
        "write it for": "go",
        "decision": "orders",
-       "now": "stay"
+       "now": "stay",
+       "in": [
+        "delete-user/orders"
+       ]
       }
      ]
     }
    ],
-   "places": {
+   "stages": {
     "delete-user": "with the owner"
    },
-   "mark": "5aabf1624e"
+   "mark": "e1ae4e54df"
   }
  },
  {
   "who": "cli",
-  "what": "Written for the other answer",
+  "what": "The contract is written for the other answer",
   "ask": {
-   "v": "0.7",
-   "id": "r12",
+   "v": "0.9",
+   "id": "r16",
    "do": "write",
    "project": "shop",
    "plan": "delete-user",
@@ -439,35 +672,35 @@
        }
       ],
       "pick": "go",
-      "because": "You chose it"
-     },
-     "steps/list": {
-      "title": "Delete in the list",
-      "gets": "A press on Delete",
-      "gives": "The user and the orders are gone",
-      "fails": "It says why",
-      "checks": [
-       {
-        "does": "Delete a user, look at the list",
-        "gives": "Not there"
-       }
+      "because": "You chose it",
+      "settles": [
+       "delete-user/orders"
       ]
+     },
+     "contract/delete-user/orders": {
+      "says": "The orders of a deleted user are deleted too",
+      "step": "list",
+      "check": {
+       "does": "Delete Dana, who has two orders",
+       "gives": "No order of Dana is left"
+      }
      }
     }
    }
   },
   "answer": {
-   "id": "r12",
+   "id": "r16",
    "ok": true,
-   "rev": 3
+   "rev": 3,
+   "words": 210
   }
  },
  {
   "who": "cli",
   "what": "How each line was handled",
   "ask": {
-   "v": "0.7",
-   "id": "r13",
+   "v": "0.9",
+   "id": "r17",
    "do": "send",
    "project": "shop",
    "plan": "delete-user",
@@ -483,21 +716,29 @@
    }
   },
   "answer": {
-   "id": "r13",
-   "ok": true
+   "id": "r17",
+   "ok": true,
+   "stage": "with the owner",
+   "new": [
+    "delete-user/gone",
+    "delete-user/admin",
+    "delete-user/orders",
+    "delete-user/ask",
+    "delete-user/undo"
+   ]
   }
  },
  {
   "who": "page",
   "what": "The answer to the owner's words is named",
   "ask": {
-   "v": "0.7",
-   "id": "r14",
+   "v": "0.9",
+   "id": "r18",
    "do": "todo",
    "project": "shop"
   },
   "answer": {
-   "id": "r14",
+   "id": "r18",
    "ok": true,
    "result": [
     {
@@ -505,34 +746,34 @@
      "what": [
       {
        "approve": 3,
-       "answers": [
+       "handled": [
         1
        ]
       }
      ]
     }
    ],
-   "places": {
+   "stages": {
     "delete-user": "with the owner"
    },
-   "mark": "f405a701a6"
+   "mark": "4cd4b71901"
   }
  },
  {
   "who": "page",
   "what": "Of what is on the screen",
   "ask": {
-   "v": "0.7",
-   "id": "r15",
+   "v": "0.9",
+   "id": "r19",
    "do": "approve",
    "project": "shop",
    "plan": "delete-user",
    "args": {
-    "saw": "d0863e35e8"
+    "saw": "bc07e5bcfd"
    }
   },
   "answer": {
-   "id": "r15",
+   "id": "r19",
    "ok": true,
    "rev": 4
   }
@@ -541,13 +782,13 @@
   "who": "cli",
   "what": "Approved: what to build",
   "ask": {
-   "v": "0.7",
-   "id": "r16",
+   "v": "0.9",
+   "id": "r20",
    "do": "todo",
    "project": "shop"
   },
   "answer": {
-   "id": "r16",
+   "id": "r20",
    "ok": true,
    "result": [
     {
@@ -557,29 +798,89 @@
        "rev": 4,
        "build": [
         "list"
-       ],
-       "waits for the owner": []
+       ]
       }
      ]
     }
    ],
-   "places": {
+   "stages": {
     "delete-user": "approved"
    },
-   "mark": "7adea31371"
+   "mark": "984ed55369"
+  }
+ },
+ {
+  "who": "cli",
+  "what": "What Blueprint knows about the project now",
+  "ask": {
+   "v": "0.9",
+   "id": "r21",
+   "do": "things",
+   "project": "shop"
+  },
+  "answer": {
+   "id": "r21",
+   "ok": true,
+   "result": {
+    "user": {
+     "name": "User",
+     "label": "entity",
+     "about": "Somebody who can sign in",
+     "uses": [],
+     "plans": [],
+     "state": "changing",
+     "open": [
+      "delete-user"
+     ],
+     "used_by": [
+      "delete-user",
+      "order"
+     ]
+    },
+    "order": {
+     "name": "Order",
+     "label": "entity",
+     "about": "What somebody bought",
+     "uses": [
+      "user"
+     ],
+     "plans": [],
+     "state": "there",
+     "open": [],
+     "used_by": [
+      "delete-user"
+     ]
+    },
+    "delete-user": {
+     "name": "Delete user",
+     "label": "feature",
+     "about": "An admin removes a user for good",
+     "uses": [
+      "user",
+      "order"
+     ],
+     "plans": [],
+     "state": "planned",
+     "open": [
+      "delete-user"
+     ],
+     "used_by": []
+    }
+   },
+   "project": {}
   }
  },
  {
   "who": "cli",
   "what": "The same, for another window",
   "ask": {
-   "v": "0.7",
-   "id": "r17",
+   "v": "0.9",
+   "id": "r22",
    "do": "todo",
    "project": "shop"
   },
   "answer": {
-   "id": "r17",
+   "id": "r22",
    "ok": true,
    "result": [
     {
@@ -591,33 +892,33 @@
      ]
     }
    ],
-   "places": {
+   "stages": {
     "delete-user": "approved"
    },
-   "mark": "7adea31371"
+   "mark": "984ed55369"
   }
  },
  {
   "who": "cli",
-  "what": "The other window takes it, when the user asks",
+  "what": "The other window takes it, when the owner asks",
   "ask": {
-   "v": "0.7",
-   "id": "r18",
+   "v": "0.9",
+   "id": "r23",
    "do": "take",
    "project": "shop",
    "plan": "delete-user"
   },
   "answer": {
-   "id": "r18",
+   "id": "r23",
    "ok": true
   }
  },
  {
   "who": "cli",
-  "what": "A step",
+  "what": "A step is built",
   "ask": {
-   "v": "0.7",
-   "id": "r19",
+   "v": "0.9",
+   "id": "r24",
    "do": "report",
    "project": "shop",
    "plan": "delete-user",
@@ -625,25 +926,26 @@
     "rev": 4,
     "step": "list",
     "state": "built",
-    "text": "Tried on two users"
+    "text": "Tried on two users",
+    "change": "commit 3f2a91c"
    }
   },
   "answer": {
-   "id": "r19",
+   "id": "r24",
    "ok": true
   }
  },
  {
   "who": "cli",
-  "what": "Then the check",
+  "what": "Another agent reviews it",
   "ask": {
-   "v": "0.7",
-   "id": "r20",
+   "v": "0.9",
+   "id": "r25",
    "do": "todo",
    "project": "shop"
   },
   "answer": {
-   "id": "r20",
+   "id": "r25",
    "ok": true,
    "result": [
     {
@@ -651,37 +953,415 @@
      "what": [
       {
        "rev": 4,
-       "have a clean agent compare the code with": [
-        "gone"
+       "have another agent review": [
+        "list"
        ]
       }
      ]
     }
    ],
-   "places": {
+   "stages": {
     "delete-user": "approved"
    },
-   "mark": "15083ad01f"
+   "mark": "e1cb94ca65"
   }
  },
  {
   "who": "cli",
-  "what": "A promise",
+  "what": "As agreed",
   "ask": {
-   "v": "0.7",
-   "id": "r21",
+   "v": "0.9",
+   "id": "r26",
    "do": "report",
    "project": "shop",
    "plan": "delete-user",
    "args": {
     "rev": 4,
-    "promise": "gone",
-    "state": "kept",
-    "text": "A clean agent tried to sign in"
+    "step": "list",
+    "state": "accepted",
+    "text": "It does what the contract says"
    }
   },
   "answer": {
-   "id": "r21",
+   "id": "r26",
+   "ok": true
+  }
+ },
+ {
+  "who": "cli",
+  "what": "All steps are accepted: another agent tries each line of the contract",
+  "ask": {
+   "v": "0.9",
+   "id": "r27",
+   "do": "todo",
+   "project": "shop"
+  },
+  "answer": {
+   "id": "r27",
+   "ok": true,
+   "result": [
+    {
+     "plan": "delete-user",
+     "what": [
+      {
+       "rev": 4,
+       "have another agent try": [
+        "delete-user/gone",
+        "delete-user/admin",
+        "delete-user/orders",
+        "delete-user/ask",
+        "delete-user/undo"
+       ],
+       "and look for what nobody agreed on": true
+      }
+     ]
+    }
+   ],
+   "stages": {
+    "delete-user": "approved"
+   },
+   "mark": "3ad4032341"
+  }
+ },
+ {
+  "who": "cli",
+  "what": "Each line was tried",
+  "ask": {
+   "v": "0.9",
+   "id": "r28",
+   "do": "report",
+   "project": "shop",
+   "plan": "delete-user",
+   "args": {
+    "rev": 4,
+    "tried": {
+     "delete-user/gone": {
+      "state": "kept",
+      "text": "There is no such user"
+     },
+     "delete-user/admin": {
+      "state": "kept",
+      "text": "No Delete"
+     },
+     "delete-user/orders": {
+      "state": "kept",
+      "text": "No order is left"
+     },
+     "delete-user/ask": {
+      "state": "kept",
+      "text": "It asked once"
+     },
+     "delete-user/undo": {
+      "state": "kept",
+      "text": "With 7 days Dana came back"
+     }
+    }
+   }
+  },
+  "answer": {
+   "id": "r28",
+   "ok": true
+  }
+ },
+ {
+  "who": "cli",
+  "what": "What an agent saw in the code on the way",
+  "ask": {
+   "v": "0.9",
+   "id": "r29",
+   "do": "report",
+   "project": "shop",
+   "plan": "delete-user",
+   "args": {
+    "found": {
+     "photo": {
+      "name": "Photo",
+      "label": "entity",
+      "about": "A picture that somebody uploaded",
+      "state": "there",
+      "uses": [
+       "user"
+      ]
+     }
+    }
+   }
+  },
+  "answer": {
+   "id": "r29",
+   "ok": true
+  }
+ },
+ {
+  "who": "cli",
+  "what": "What nobody agreed on",
+  "ask": {
+   "v": "0.9",
+   "id": "r30",
+   "do": "report",
+   "project": "shop",
+   "plan": "delete-user",
+   "args": {
+    "rev": 4,
+    "noticed": {
+     "delete-user/order": {
+      "says": "The list is sorted by name now",
+      "check": {
+       "does": "Look at the list",
+       "gives": "Dana stands before Omer"
+      }
+     }
+    }
+   }
+  },
+  "answer": {
+   "id": "r30",
+   "ok": true
+  }
+ },
+ {
+  "who": "page",
+  "what": "The owner sees it",
+  "ask": {
+   "v": "0.9",
+   "id": "r31",
+   "do": "todo",
+   "project": "shop"
+  },
+  "answer": {
+   "id": "r31",
+   "ok": true,
+   "result": [
+    {
+     "plan": "delete-user",
+     "what": [
+      {
+       "line": 2,
+       "on": "contract/delete-user/order",
+       "words": "Nobody agreed on this: The list is sorted by name now"
+      }
+     ]
+    }
+   ],
+   "stages": {
+    "delete-user": "approved"
+   },
+   "mark": "e11831d09d"
+  }
+ },
+ {
+  "who": "page",
+  "what": "They take it into the contract",
+  "ask": {
+   "v": "0.9",
+   "id": "r32",
+   "do": "say",
+   "project": "shop",
+   "plan": "delete-user",
+   "args": {
+    "on": "line/2",
+    "taken": true
+   }
+  },
+  "answer": {
+   "id": "r32",
+   "ok": true
+  }
+ },
+ {
+  "who": "page",
+  "what": "The feature is there now",
+  "ask": {
+   "v": "0.9",
+   "id": "r33",
+   "do": "things",
+   "project": "shop"
+  },
+  "answer": {
+   "id": "r33",
+   "ok": true,
+   "result": {
+    "user": {
+     "name": "User",
+     "label": "entity",
+     "about": "Somebody who can sign in",
+     "uses": [],
+     "plans": [
+      "delete-user"
+     ],
+     "state": "there",
+     "open": [],
+     "used_by": [
+      "delete-user",
+      "order",
+      "photo"
+     ]
+    },
+    "order": {
+     "name": "Order",
+     "label": "entity",
+     "about": "What somebody bought",
+     "uses": [
+      "user"
+     ],
+     "plans": [],
+     "state": "there",
+     "open": [],
+     "used_by": [
+      "delete-user"
+     ]
+    },
+    "delete-user": {
+     "name": "Delete user",
+     "label": "feature",
+     "about": "An admin removes a user for good",
+     "uses": [
+      "user",
+      "order"
+     ],
+     "plans": [
+      "delete-user"
+     ],
+     "state": "there",
+     "open": [],
+     "used_by": []
+    },
+    "photo": {
+     "name": "Photo",
+     "label": "entity",
+     "about": "A picture that somebody uploaded",
+     "uses": [
+      "user"
+     ],
+     "plans": [
+      "delete-user"
+     ],
+     "state": "there",
+     "open": [],
+     "used_by": []
+    }
+   },
+   "project": {}
+  }
+ },
+ {
+  "who": "page",
+  "what": "Its contract, for whoever changes it next",
+  "ask": {
+   "v": "0.9",
+   "id": "r34",
+   "do": "things",
+   "project": "shop",
+   "args": {
+    "thing": "delete-user"
+   }
+  },
+  "answer": {
+   "id": "r34",
+   "ok": true,
+   "result": {
+    "name": "Delete user",
+    "label": "feature",
+    "about": "An admin removes a user for good",
+    "uses": [
+     "user",
+     "order"
+    ],
+    "plans": [
+     "delete-user"
+    ],
+    "state": "there",
+    "open": [],
+    "contract": {
+     "gone": {
+      "says": "A deleted user can't sign in",
+      "check": {
+       "does": "Delete Dana, then sign in as Dana",
+       "gives": "It says that there is no such user"
+      },
+      "plan": "delete-user",
+      "state": "there",
+      "open": []
+     },
+     "admin": {
+      "says": "Only an admin sees Delete",
+      "check": {
+       "does": "Open the list as Omer, who is no admin",
+       "gives": "No Delete"
+      },
+      "plan": "delete-user",
+      "state": "there",
+      "open": []
+     },
+     "orders": {
+      "says": "The orders of a deleted user are deleted too",
+      "check": {
+       "does": "Delete Dana, who has two orders",
+       "gives": "No order of Dana is left"
+      },
+      "plan": "delete-user",
+      "state": "there",
+      "open": []
+     },
+     "ask": {
+      "says": "It asks once before it deletes",
+      "check": {
+       "does": "Press Delete",
+       "gives": "It asks: Delete Dana for good?"
+      },
+      "plan": "delete-user",
+      "state": "there",
+      "open": []
+     },
+     "undo": {
+      "says": "A deleted user can be brought back for some days, and by default not at all",
+      "check": {
+       "does": "Set 7, delete Dana, look after 6 days",
+       "gives": "Dana can be brought back"
+      },
+      "setting": {
+       "name": "DELETE_UNDO_DAYS",
+       "type": "a number of days",
+       "default": "0"
+      },
+      "plan": "delete-user",
+      "state": "there",
+      "open": []
+     },
+     "order": {
+      "says": "The list is sorted by name now",
+      "check": {
+       "does": "Look at the list",
+       "gives": "Dana stands before Omer"
+      },
+      "plan": "delete-user",
+      "state": "there",
+      "open": []
+     }
+    },
+    "used_by": []
+   }
+  }
+ },
+ {
+  "who": "cli",
+  "what": "A bug of the feature was fixed, from any window",
+  "ask": {
+   "v": "0.9",
+   "id": "r35",
+   "do": "report",
+   "project": "shop",
+   "plan": "delete-user",
+   "args": {
+    "bug": {
+     "seen": "Dana was deleted and still got the newsletter",
+     "cause": "The newsletter keeps a list of its own",
+     "fix": "It reads the list of users"
+    },
+    "change": "commit 9b1c07e"
+   }
+  },
+  "answer": {
+   "id": "r35",
    "ok": true
   }
  },
@@ -689,8 +1369,8 @@
   "who": "page",
   "what": "Words, anywhere in the project",
   "ask": {
-   "v": "0.7",
-   "id": "r22",
+   "v": "0.9",
+   "id": "r36",
    "do": "search",
    "project": "shop",
    "args": {
@@ -698,13 +1378,13 @@
    }
   },
   "answer": {
-   "id": "r22",
+   "id": "r36",
    "ok": true,
    "result": [
     {
      "plan": "delete-user",
      "title": "An admin can delete a user",
-     "place": "done",
+     "stage": "done",
      "at": "line/1",
      "text": "Does it also delete the photos? Yes, the photos go too"
     }
@@ -716,19 +1396,19 @@
   "who": "page",
   "what": "Done, and what this connection may do",
   "ask": {
-   "v": "0.7",
-   "id": "r23",
+   "v": "0.9",
+   "id": "r37",
    "do": "list",
    "project": "shop"
   },
   "answer": {
-   "id": "r23",
+   "id": "r37",
    "ok": true,
    "result": [
     {
      "plan": "delete-user",
      "title": "An admin can delete a user",
-     "place": "done",
+     "stage": "done",
      "has": "w2"
     }
    ],
@@ -744,8 +1424,8 @@
   "who": "cli",
   "what": "Refused: this connection may not",
   "ask": {
-   "v": "0.7",
-   "id": "r24",
+   "v": "0.9",
+   "id": "r38",
    "do": "approve",
    "project": "shop",
    "plan": "delete-user",
@@ -754,12 +1434,132 @@
    }
   },
   "answer": {
-   "id": "r24",
+   "id": "r38",
    "ok": false,
    "why": {
     "field": "do",
     "says": "this connection may not approve",
-    "instead": "the owner can add it"
+    "instead": "the owner can grant it"
+   }
+  }
+ },
+ {
+  "who": "cli",
+  "what": "Refused too",
+  "ask": {
+   "v": "0.9",
+   "id": "r39",
+   "do": "drop",
+   "project": "shop",
+   "plan": "delete-user"
+  },
+  "answer": {
+   "id": "r39",
+   "ok": false,
+   "why": {
+    "field": "do",
+    "says": "this connection may not approve",
+    "instead": "the owner can grant it"
+   }
+  }
+ },
+ {
+  "who": "owner",
+  "what": "Who is connected",
+  "ask": {
+   "v": "0.9",
+   "id": "r40",
+   "do": "connections",
+   "args": {}
+  },
+  "answer": {
+   "id": "r40",
+   "ok": true,
+   "result": [
+    {
+     "name": "cli",
+     "can": {
+      "shop": [
+       "read",
+       "search",
+       "write"
+      ]
+     },
+     "changed": {
+      "by": "owner",
+      "at": 1767225600000
+     }
+    },
+    {
+     "name": "page",
+     "can": {
+      "shop": [
+       "read",
+       "search",
+       "answer",
+       "approve"
+      ],
+      "blog": [
+       "read"
+      ]
+     },
+     "changed": {
+      "by": "owner",
+      "at": 1767225600002
+     }
+    }
+   ]
+  }
+ },
+ {
+  "who": "page",
+  "what": "Over, for good",
+  "ask": {
+   "v": "0.9",
+   "id": "r41",
+   "do": "drop",
+   "project": "shop",
+   "plan": "delete-user"
+  },
+  "answer": {
+   "id": "r41",
+   "ok": true
+  }
+ },
+ {
+  "who": "owner",
+  "what": "The CLI has nothing here any more",
+  "ask": {
+   "v": "0.9",
+   "id": "r42",
+   "do": "revoke",
+   "project": "shop",
+   "args": {
+    "from": "cli"
+   }
+  },
+  "answer": {
+   "id": "r42",
+   "ok": true,
+   "can": []
+  }
+ },
+ {
+  "who": "cli",
+  "what": "For the CLI there is no such project any more",
+  "ask": {
+   "v": "0.9",
+   "id": "r99",
+   "do": "list",
+   "project": "shop"
+  },
+  "answer": {
+   "id": "r99",
+   "ok": false,
+   "why": {
+    "field": "project",
+    "says": "there is no such project here",
+    "instead": "the owner adds it, or list without a project"
    }
   }
  }

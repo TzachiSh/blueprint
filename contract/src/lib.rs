@@ -1,0 +1,25 @@
+//! The types of the contract, made from its two schemas when this is built. Nothing here is written by hand.
+//! A field that a type doesn't know is kept in `extra` and goes out again.
+
+/// Every ask, and `Answer`.
+pub mod asks {
+    typify::import_types!(schema = "asks.schema.json");
+}
+
+/// What an agent writes.
+pub mod plan {
+    typify::import_types!(schema = "plan.schema.json");
+}
+
+/// The schemas as text, for whoever has to say which field is wrong.
+pub const ASKS: &str = include_str!("../asks.schema.json");
+pub const PLAN: &str = include_str!("../plan.schema.json");
+
+/// How to write a plan, for the agent. The form under it is made from `PLAN`.
+pub const GUIDE: &str = include_str!("../guide.md");
+
+/// The one sentence that sends an agent to the guide.
+pub const HELLO: &str = include_str!("../hello.txt");
+
+/// The version of the contract.
+pub const VERSION: &str = "0.9";

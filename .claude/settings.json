@@ -1,0 +1,8 @@
+{
+  "permissions": {
+    "deny": [
+      "Read(~/.blueprint/keys/**)",
+      "Bash(docker compose down *-v*)"
+    ]
+  }
+}

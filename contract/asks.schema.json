@@ -1,0 +1,1098 @@
+{
+ "$schema": "https://json-schema.org/draft/2020-12/schema",
+ "title": "Ask",
+ "description": "Every ask, with the capability that it needs in `x-needs`, null when it needs none. messages.md says what each does",
+ "oneOf": [
+  {
+   "$ref": "#/$defs/Guide"
+  },
+  {
+   "$ref": "#/$defs/List"
+  },
+  {
+   "$ref": "#/$defs/Read"
+  },
+  {
+   "$ref": "#/$defs/Todo"
+  },
+  {
+   "$ref": "#/$defs/Things"
+  },
+  {
+   "$ref": "#/$defs/Search"
+  },
+  {
+   "$ref": "#/$defs/Write"
+  },
+  {
+   "$ref": "#/$defs/Send"
+  },
+  {
+   "$ref": "#/$defs/Take"
+  },
+  {
+   "$ref": "#/$defs/Say"
+  },
+  {
+   "$ref": "#/$defs/Approve"
+  },
+  {
+   "$ref": "#/$defs/Drop"
+  },
+  {
+   "$ref": "#/$defs/Report"
+  },
+  {
+   "$ref": "#/$defs/Grant"
+  },
+  {
+   "$ref": "#/$defs/Revoke"
+  },
+  {
+   "$ref": "#/$defs/Connections"
+  }
+ ],
+ "$defs": {
+  "V": {
+   "const": "0.9"
+  },
+  "Id": {
+   "type": "string",
+   "minLength": 1,
+   "maxLength": 200,
+   "description": "Random, new for each ask"
+  },
+  "Project": {
+   "type": "string",
+   "minLength": 1,
+   "maxLength": 100
+  },
+  "Guide": {
+   "type": "object",
+   "description": "How to write a plan, and its form. For any connection that Blueprint knows",
+   "x-needs": null,
+   "additionalProperties": false,
+   "required": [
+    "v",
+    "id",
+    "do"
+   ],
+   "properties": {
+    "v": {
+     "$ref": "#/$defs/V"
+    },
+    "id": {
+     "$ref": "#/$defs/Id"
+    },
+    "do": {
+     "const": "guide"
+    },
+    "args": {
+     "type": "object",
+     "additionalProperties": false,
+     "required": [],
+     "properties": {}
+    }
+   }
+  },
+  "List": {
+   "type": "object",
+   "description": "A line for each plan of the project, or without `project` the projects that this connection sees",
+   "x-needs": "read",
+   "additionalProperties": false,
+   "required": [
+    "v",
+    "id",
+    "do"
+   ],
+   "properties": {
+    "v": {
+     "$ref": "#/$defs/V"
+    },
+    "id": {
+     "$ref": "#/$defs/Id"
+    },
+    "do": {
+     "const": "list"
+    },
+    "project": {
+     "$ref": "#/$defs/Project"
+    },
+    "args": {
+     "type": "object",
+     "additionalProperties": false,
+     "required": [],
+     "properties": {}
+    }
+   }
+  },
+  "Read": {
+   "type": "object",
+   "description": "All there is on a plan",
+   "x-needs": "read",
+   "additionalProperties": false,
+   "required": [
+    "v",
+    "id",
+    "do",
+    "project",
+    "plan"
+   ],
+   "properties": {
+    "v": {
+     "$ref": "#/$defs/V"
+    },
+    "id": {
+     "$ref": "#/$defs/Id"
+    },
+    "do": {
+     "const": "read"
+    },
+    "project": {
+     "$ref": "#/$defs/Project"
+    },
+    "plan": {
+     "type": "string",
+     "pattern": "^[a-z0-9-]{1,64}$"
+    },
+    "args": {
+     "type": "object",
+     "additionalProperties": false,
+     "required": [],
+     "properties": {}
+    }
+   }
+  },
+  "Todo": {
+   "type": "object",
+   "description": "What this connection can do now",
+   "x-needs": "read",
+   "additionalProperties": false,
+   "required": [
+    "v",
+    "id",
+    "do",
+    "project"
+   ],
+   "properties": {
+    "v": {
+     "$ref": "#/$defs/V"
+    },
+    "id": {
+     "$ref": "#/$defs/Id"
+    },
+    "do": {
+     "const": "todo"
+    },
+    "project": {
+     "$ref": "#/$defs/Project"
+    },
+    "args": {
+     "type": "object",
+     "additionalProperties": false,
+     "required": [],
+     "properties": {
+      "wait": {
+       "type": "integer",
+       "minimum": 0,
+       "maximum": 3600
+      },
+      "mark": {
+       "type": "string",
+       "minLength": 1
+      }
+     }
+    }
+   }
+  },
+  "Things": {
+   "type": "object",
+   "description": "What Blueprint knows about the project: the things in it, what uses what, and what is only planned",
+   "x-needs": "read",
+   "additionalProperties": false,
+   "required": [
+    "v",
+    "id",
+    "do",
+    "project"
+   ],
+   "properties": {
+    "v": {
+     "$ref": "#/$defs/V"
+    },
+    "id": {
+     "$ref": "#/$defs/Id"
+    },
+    "do": {
+     "const": "things"
+    },
+    "project": {
+     "$ref": "#/$defs/Project"
+    },
+    "args": {
+     "type": "object",
+     "additionalProperties": false,
+     "required": [],
+     "properties": {
+      "thing": {
+       "type": "string",
+       "pattern": "^[a-z0-9-]{1,64}$"
+      }
+     }
+    }
+   }
+  },
+  "Search": {
+   "type": "object",
+   "description": "The places whose texts hold all the words",
+   "x-needs": "search",
+   "additionalProperties": false,
+   "required": [
+    "v",
+    "id",
+    "do",
+    "project",
+    "args"
+   ],
+   "properties": {
+    "v": {
+     "$ref": "#/$defs/V"
+    },
+    "id": {
+     "$ref": "#/$defs/Id"
+    },
+    "do": {
+     "const": "search"
+    },
+    "project": {
+     "$ref": "#/$defs/Project"
+    },
+    "args": {
+     "type": "object",
+     "additionalProperties": false,
+     "required": [
+      "words"
+     ],
+     "properties": {
+      "words": {
+       "type": "string",
+       "pattern": "\\S"
+      }
+     }
+    }
+   }
+  },
+  "Write": {
+   "type": "object",
+   "description": "The agent's part of a plan, by place",
+   "x-needs": "write",
+   "additionalProperties": false,
+   "required": [
+    "v",
+    "id",
+    "do",
+    "project",
+    "plan",
+    "args"
+   ],
+   "properties": {
+    "v": {
+     "$ref": "#/$defs/V"
+    },
+    "id": {
+     "$ref": "#/$defs/Id"
+    },
+    "do": {
+     "const": "write"
+    },
+    "project": {
+     "$ref": "#/$defs/Project"
+    },
+    "plan": {
+     "type": "string",
+     "pattern": "^[a-z0-9-]{1,64}$"
+    },
+    "args": {
+     "type": "object",
+     "additionalProperties": false,
+     "required": [
+      "rev"
+     ],
+     "properties": {
+      "rev": {
+       "type": "integer",
+       "minimum": 0
+      },
+      "set": {
+       "type": "object"
+      },
+      "remove": {
+       "type": "array",
+       "items": {
+        "type": "string",
+        "minLength": 1
+       }
+      }
+     }
+    }
+   }
+  },
+  "Send": {
+   "type": "object",
+   "description": "To the owner",
+   "x-needs": "write",
+   "additionalProperties": false,
+   "required": [
+    "v",
+    "id",
+    "do",
+    "project",
+    "plan",
+    "args"
+   ],
+   "properties": {
+    "v": {
+     "$ref": "#/$defs/V"
+    },
+    "id": {
+     "$ref": "#/$defs/Id"
+    },
+    "do": {
+     "const": "send"
+    },
+    "project": {
+     "$ref": "#/$defs/Project"
+    },
+    "plan": {
+     "type": "string",
+     "pattern": "^[a-z0-9-]{1,64}$"
+    },
+    "args": {
+     "type": "object",
+     "additionalProperties": false,
+     "required": [
+      "rev"
+     ],
+     "properties": {
+      "rev": {
+       "type": "integer",
+       "minimum": 0
+      },
+      "handled": {
+       "type": "array",
+       "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+         "n",
+         "did",
+         "how"
+        ],
+        "properties": {
+         "n": {
+          "type": "integer",
+          "minimum": 0
+         },
+         "did": {
+          "enum": [
+           "done",
+           "not"
+          ]
+         },
+         "how": {
+          "type": "string",
+          "minLength": 1
+         }
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "Take": {
+   "type": "object",
+   "description": "This window has the plan now",
+   "x-needs": "write",
+   "additionalProperties": false,
+   "required": [
+    "v",
+    "id",
+    "do",
+    "project",
+    "plan"
+   ],
+   "properties": {
+    "v": {
+     "$ref": "#/$defs/V"
+    },
+    "id": {
+     "$ref": "#/$defs/Id"
+    },
+    "do": {
+     "const": "take"
+    },
+    "project": {
+     "$ref": "#/$defs/Project"
+    },
+    "plan": {
+     "type": "string",
+     "pattern": "^[a-z0-9-]{1,64}$"
+    },
+    "args": {
+     "type": "object",
+     "additionalProperties": false,
+     "required": [],
+     "properties": {}
+    }
+   }
+  },
+  "Say": {
+   "type": "object",
+   "description": "The owner's answer or words",
+   "x-needs": "answer",
+   "additionalProperties": false,
+   "required": [
+    "v",
+    "id",
+    "do",
+    "project",
+    "plan",
+    "args"
+   ],
+   "properties": {
+    "v": {
+     "$ref": "#/$defs/V"
+    },
+    "id": {
+     "$ref": "#/$defs/Id"
+    },
+    "do": {
+     "const": "say"
+    },
+    "project": {
+     "$ref": "#/$defs/Project"
+    },
+    "plan": {
+     "type": "string",
+     "pattern": "^[a-z0-9-]{1,64}$"
+    },
+    "args": {
+     "oneOf": [
+      {
+       "type": "object",
+       "additionalProperties": false,
+       "required": [
+        "on",
+        "choose",
+        "saw"
+       ],
+       "properties": {
+        "on": {
+         "type": "string",
+         "minLength": 1
+        },
+        "choose": {
+         "type": "string",
+         "minLength": 1
+        },
+        "saw": {
+         "type": "string",
+         "minLength": 1
+        }
+       }
+      },
+      {
+       "type": "object",
+       "additionalProperties": false,
+       "required": [
+        "on",
+        "words"
+       ],
+       "properties": {
+        "on": {
+         "type": "string",
+         "minLength": 1
+        },
+        "words": {
+         "type": "string",
+         "minLength": 1
+        }
+       }
+      },
+      {
+       "type": "object",
+       "additionalProperties": false,
+       "required": [
+        "on",
+        "taken",
+        "saw"
+       ],
+       "properties": {
+        "on": {
+         "const": "small"
+        },
+        "taken": {
+         "const": true
+        },
+        "saw": {
+         "type": "string",
+         "minLength": 1
+        }
+       }
+      },
+      {
+       "type": "object",
+       "additionalProperties": false,
+       "required": [
+        "on",
+        "taken"
+       ],
+       "properties": {
+        "on": {
+         "type": "string",
+         "pattern": "^line/[0-9]+$"
+        },
+        "taken": {
+         "const": true
+        }
+       }
+      }
+     ]
+    }
+   }
+  },
+  "Approve": {
+   "type": "object",
+   "description": "Of exactly what is on the screen",
+   "x-needs": "approve",
+   "additionalProperties": false,
+   "required": [
+    "v",
+    "id",
+    "do",
+    "project",
+    "plan",
+    "args"
+   ],
+   "properties": {
+    "v": {
+     "$ref": "#/$defs/V"
+    },
+    "id": {
+     "$ref": "#/$defs/Id"
+    },
+    "do": {
+     "const": "approve"
+    },
+    "project": {
+     "$ref": "#/$defs/Project"
+    },
+    "plan": {
+     "type": "string",
+     "pattern": "^[a-z0-9-]{1,64}$"
+    },
+    "args": {
+     "type": "object",
+     "additionalProperties": false,
+     "required": [
+      "saw"
+     ],
+     "properties": {
+      "saw": {
+       "type": "string",
+       "minLength": 1
+      }
+     }
+    }
+   }
+  },
+  "Drop": {
+   "type": "object",
+   "description": "The plan is over, for good",
+   "x-needs": "approve",
+   "additionalProperties": false,
+   "required": [
+    "v",
+    "id",
+    "do",
+    "project",
+    "plan"
+   ],
+   "properties": {
+    "v": {
+     "$ref": "#/$defs/V"
+    },
+    "id": {
+     "$ref": "#/$defs/Id"
+    },
+    "do": {
+     "const": "drop"
+    },
+    "project": {
+     "$ref": "#/$defs/Project"
+    },
+    "plan": {
+     "type": "string",
+     "pattern": "^[a-z0-9-]{1,64}$"
+    },
+    "args": {
+     "type": "object",
+     "additionalProperties": false,
+     "required": [],
+     "properties": {}
+    }
+   }
+  },
+  "Report": {
+   "type": "object",
+   "description": "What was built and reviewed, which lines of the contract are kept, what somebody saw, or a bug that was fixed",
+   "x-needs": "write",
+   "additionalProperties": false,
+   "required": [
+    "v",
+    "id",
+    "do",
+    "project",
+    "plan",
+    "args"
+   ],
+   "properties": {
+    "v": {
+     "$ref": "#/$defs/V"
+    },
+    "id": {
+     "$ref": "#/$defs/Id"
+    },
+    "do": {
+     "const": "report"
+    },
+    "project": {
+     "$ref": "#/$defs/Project"
+    },
+    "plan": {
+     "type": "string",
+     "pattern": "^[a-z0-9-]{1,64}$"
+    },
+    "args": {
+     "oneOf": [
+      {
+       "type": "object",
+       "additionalProperties": false,
+       "required": [
+        "rev",
+        "step",
+        "state",
+        "text"
+       ],
+       "properties": {
+        "rev": {
+         "type": "integer",
+         "minimum": 0
+        },
+        "step": {
+         "type": "string",
+         "minLength": 1
+        },
+        "state": {
+         "enum": [
+          "built",
+          "stuck",
+          "accepted",
+          "back"
+         ]
+        },
+        "text": {
+         "type": "string",
+         "minLength": 1
+        },
+        "change": {
+         "type": "string",
+         "minLength": 1
+        }
+       }
+      },
+      {
+       "type": "object",
+       "additionalProperties": false,
+       "required": [
+        "rev",
+        "tried"
+       ],
+       "properties": {
+        "rev": {
+         "type": "integer",
+         "minimum": 0
+        },
+        "tried": {
+         "type": "object",
+         "minProperties": 1,
+         "description": "By the key of a line of the contract: whether it holds",
+         "additionalProperties": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+           "state",
+           "text"
+          ],
+          "properties": {
+           "state": {
+            "enum": [
+             "kept",
+             "not"
+            ]
+           },
+           "text": {
+            "type": "string",
+            "minLength": 1
+           }
+          }
+         }
+        }
+       }
+      },
+      {
+       "type": "object",
+       "additionalProperties": false,
+       "required": [
+        "bug"
+       ],
+       "properties": {
+        "bug": {
+         "type": "object",
+         "additionalProperties": false,
+         "required": [
+          "seen",
+          "cause",
+          "fix"
+         ],
+         "properties": {
+          "seen": {
+           "type": "string",
+           "minLength": 1
+          },
+          "cause": {
+           "type": "string",
+           "minLength": 1
+          },
+          "fix": {
+           "type": "string",
+           "minLength": 1
+          }
+         }
+        },
+        "change": {
+         "type": "string",
+         "minLength": 1
+        }
+       }
+      },
+      {
+       "type": "object",
+       "additionalProperties": false,
+       "required": [
+        "found"
+       ],
+       "properties": {
+        "found": {
+         "type": "object",
+         "description": "What is there or gone, by the key of the thing",
+         "minProperties": 1,
+         "propertyNames": {
+          "pattern": "^[a-z0-9-]{1,64}$"
+         },
+         "additionalProperties": {
+          "type": "object",
+          "required": [
+           "name",
+           "label",
+           "about",
+           "state",
+           "uses"
+          ],
+          "properties": {
+           "name": {
+            "type": "string",
+            "minLength": 1
+           },
+           "label": {
+            "enum": [
+             "feature",
+             "entity",
+             "infrastructure"
+            ]
+           },
+           "about": {
+            "type": "string",
+            "minLength": 1
+           },
+           "state": {
+            "enum": [
+             "there",
+             "goes"
+            ]
+           },
+           "uses": {
+            "type": "array",
+            "items": {
+             "type": "string",
+             "pattern": "^[a-z0-9-]{1,64}$"
+            }
+           }
+          }
+         }
+        }
+       }
+      },
+      {
+       "type": "object",
+       "additionalProperties": false,
+       "required": [
+        "rev",
+        "noticed"
+       ],
+       "properties": {
+        "rev": {
+         "type": "integer",
+         "minimum": 0
+        },
+        "noticed": {
+         "type": "object",
+         "propertyNames": {
+          "pattern": "^[a-z0-9-]{1,64}/[a-z0-9-]{1,64}$"
+         },
+         "additionalProperties": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+           "says"
+          ],
+          "properties": {
+           "says": {
+            "type": "string",
+            "minLength": 1
+           },
+           "check": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+             "does",
+             "gives"
+            ],
+            "properties": {
+             "does": {
+              "type": "string",
+              "minLength": 1
+             },
+             "gives": {
+              "type": "string",
+              "minLength": 1
+             }
+            }
+           },
+           "no_check": {
+            "type": "string",
+            "minLength": 1
+           }
+          },
+          "oneOf": [
+           {
+            "required": [
+             "check"
+            ]
+           },
+           {
+            "required": [
+             "no_check"
+            ]
+           }
+          ]
+         }
+        }
+       }
+      }
+     ]
+    }
+   }
+  },
+  "Grant": {
+   "type": "object",
+   "description": "Capabilities for a connection in this project",
+   "x-needs": "grant",
+   "additionalProperties": false,
+   "required": [
+    "v",
+    "id",
+    "do",
+    "project",
+    "args"
+   ],
+   "properties": {
+    "v": {
+     "$ref": "#/$defs/V"
+    },
+    "id": {
+     "$ref": "#/$defs/Id"
+    },
+    "do": {
+     "const": "grant"
+    },
+    "project": {
+     "$ref": "#/$defs/Project"
+    },
+    "args": {
+     "type": "object",
+     "additionalProperties": false,
+     "required": [
+      "to",
+      "can"
+     ],
+     "properties": {
+      "to": {
+       "type": "string",
+       "pattern": "^[a-z0-9][a-z0-9-]{0,40}$"
+      },
+      "can": {
+       "type": "array",
+       "minItems": 1,
+       "items": {
+        "enum": [
+         "read",
+         "search",
+         "write",
+         "answer",
+         "approve"
+        ]
+       }
+      },
+      "key": {
+       "type": "string",
+       "pattern": "^sha256:[0-9a-f]{64}$"
+      }
+     }
+    }
+   }
+  },
+  "Revoke": {
+   "type": "object",
+   "description": "Takes them back",
+   "x-needs": "grant",
+   "additionalProperties": false,
+   "required": [
+    "v",
+    "id",
+    "do",
+    "project",
+    "args"
+   ],
+   "properties": {
+    "v": {
+     "$ref": "#/$defs/V"
+    },
+    "id": {
+     "$ref": "#/$defs/Id"
+    },
+    "do": {
+     "const": "revoke"
+    },
+    "project": {
+     "$ref": "#/$defs/Project"
+    },
+    "args": {
+     "type": "object",
+     "additionalProperties": false,
+     "required": [
+      "from"
+     ],
+     "properties": {
+      "from": {
+       "type": "string",
+       "pattern": "^[a-z0-9][a-z0-9-]{0,40}$"
+      },
+      "can": {
+       "type": "array",
+       "minItems": 1,
+       "items": {
+        "enum": [
+         "read",
+         "search",
+         "write",
+         "answer",
+         "approve"
+        ]
+       }
+      }
+     }
+    }
+   }
+  },
+  "Connections": {
+   "type": "object",
+   "description": "Who is connected, and what each may do",
+   "x-needs": "grant",
+   "additionalProperties": false,
+   "required": [
+    "v",
+    "id",
+    "do"
+   ],
+   "properties": {
+    "v": {
+     "$ref": "#/$defs/V"
+    },
+    "id": {
+     "$ref": "#/$defs/Id"
+    },
+    "do": {
+     "const": "connections"
+    },
+    "args": {
+     "type": "object",
+     "additionalProperties": false,
+     "required": [],
+     "properties": {}
+    }
+   }
+  },
+  "Answer": {
+   "type": "object",
+   "description": "With `ok: false` there is only `why`. Else what the ask gives stands beside `ok`",
+   "required": [
+    "id",
+    "ok"
+   ],
+   "properties": {
+    "id": {
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "ok": {
+     "type": "boolean"
+    },
+    "why": {
+     "type": "object",
+     "additionalProperties": false,
+     "required": [
+      "field",
+      "says",
+      "instead"
+     ],
+     "properties": {
+      "field": {
+       "type": "string"
+      },
+      "says": {
+       "type": "string"
+      },
+      "instead": {
+       "type": "string"
+      }
+     }
+    }
+   },
+   "additionalProperties": {}
+  }
+ }
+}

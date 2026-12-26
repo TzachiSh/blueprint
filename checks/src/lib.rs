@@ -1,0 +1,6 @@
+//! Checks from outside. It isn't part of what ships.
+//! - The stories: each speaks only by asks, as contract/trial/story.py does.
+//! - What every store has to pass, whoever wrote it.
+//! - The smallest real store, in one file, so that the core can be checked without Dolt.
+//!
+//! The app runs all of it again on Dolt.

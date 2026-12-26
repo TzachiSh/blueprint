@@ -1,96 +1,200 @@
-# The messages, draft 0.7
+# The messages, draft 0.9
 
-Six drafts ran, and each time a clean agent looked for where they break (`trial/`). `examples.json` holds a real ask and answer of each kind, in the order of one loop.
+What the page, the CLI and any other client can ask Blueprint, and the rules. The shapes are in [asks.schema.json](asks.schema.json) and [plan.schema.json](plan.schema.json). [examples.json](examples.json) has a real ask and answer of each kind, in the order in which one plan goes through Planning and Building.
 
-    ask     { v: "0.7", id, do, project, plan, args }
+    ask     { v: "0.9", id, do, project, plan, args }
     answer  { id, ok: true, ... }  or  { id, ok: false, why: { field, says, instead } }
-    bell    { project, plan }      "look again". No content. Lost or twice, it does no harm: `wait` hears every change by itself
+    bell    "look again"
 
-**`id`** is random, made anew for each ask. The same one with the same content is done once, and gets its first answer also after a restart. With other content it is refused. A refused ask changed nothing and isn't remembered. An ask of a wrong shape is refused with the field, and never crashes anything.
+- **A window** is one session of an agent, such as one open Claude Code. A connection can have many.
+- **`id`** is random and new for each ask. An ask that changes something is done once for each `id` of a window: the same one again gets its first answer, also after a restart, and with other content it is refused.
+- **A refusal** names the field, says what is wrong and what to do. A refused ask changed nothing.
+- **The bell** only says that something changed. If it is lost or comes twice, it does no harm: `wait` hears every change by itself, and a client that listens to the bell also asks by itself once a minute, and when it connects again.
 
 ## Who may do what
-**One table in the brain says it: connection, project, capabilities.** A connection is a way in, such as the page, the CLI or later an MCP. A capability is one thing that it may do. There are no roles.
+One table says it: connection, project, capabilities. A connection is a way in, such as the page, the CLI or later an MCP server. A capability is one thing that it may do. There are no roles.
 
 | Capability | Asks |
 | --- | --- |
-| `read` | `list`, `read`, `todo` |
+| none | `guide`, for every connection that Blueprint knows |
+| `read` | `things`, `list`, `read`, `todo` |
 | `search` | `search` |
 | `write` | `write`, `send`, `take`, `report` |
 | `answer` | `say` |
 | `approve` | `approve`, `drop` |
+| `grant` | `grant`, `revoke`, `connections`. Only the owner's own key has it, in every project. That key opens nothing else, apart from `list` without a project and `guide` |
 
-- **Strict by default.** What isn't in the table is refused. A new connection gets `read` and `search` in one project, and more only when the owner adds it. A change counts from the next ask.
-- **A project that a connection has no line for doesn't exist for it.** No answer names it, and an ask about it gets the same refusal as one that isn't there. A `wait` that is open ends with that refusal once its line is gone. Whatever sends the bell looks at the table too.
-- **A project enters the table when the owner adds it,** with one command in its folder. Its name is the folder's, and the owner is asked for another one when that is taken. It gets a line for the page and one for the CLI.
+- **A key for each connection.** Blueprint knows a connection by its key, and not by what it says of itself. Whoever makes a connection makes its key. `grant` gets only the hash of the key: `sha256:` and its SHA-256 in hex. So no key is ever in an ask, an answer, the store or the telemetry.
+- **Strict from the start.** What isn't in the table is refused. A change counts from the next ask.
+- **What a connection may not see doesn't exist for it.** An ask about such a project gets the same refusal as one about a project that isn't there. An open `wait` ends with it once `read` was taken back.
+- **A project is there once something is granted in it.** It has the name of its folder. If that is taken, the owner is asked for another one.
 - **Whoever writes doesn't decide.** In one project no connection has `write` together with `answer` or `approve`.
-- **Only the project's owner** gives capabilities, in their own terminal, and has the connections with `approve`. No ask changes the table.
-- **At first there are two connections:** the page with `read`, `search`, `answer` and `approve`, and the CLI with `read`, `search` and `write`. The page is known by a key that is made when the owner runs `blueprint up`. Everything else is the CLI. The CLI takes the project from the folder that it stands in. Without a login this stops mistakes. All agents share the CLI's lines, so one that names another project on purpose gets there, and an agent with a terminal on the same computer can get round the rest.
-- **`write` also needs the name of a window.** The CLI takes `CLAUDE_CODE_SESSION_ID`, which Claude Code sets.
+- **The owner's key** is given once, at the first start, to whoever runs Blueprint. If it is lost they ask for a new one there, and the old one stops. Nothing else is touched.
+- **The first two connections** are the page, with `read`, `search`, `answer` and `approve`, and the CLI, with `read`, `search` and `write`.
+- **A connection is one person and one way in, for good.** Its name is in every answer and approval that came through it, so a name is never given to somebody else.
+- **Whoever has `write` also names its window,** for everything that changes a plan and for `todo`. The CLI takes `CLAUDE_CODE_SESSION_ID`, which Claude Code sets.
+- **The limit:** this stops mistakes, and not an agent that tries to get round it. An agent that can read all of the owner's files can read the keys, and all agents share the key of the CLI. That is why the command that grants asks a person at a terminal.
 
 Below, **the agent** is whoever has `write`, and **the owner** whoever has `answer` or `approve`.
 
 ## The asks
 | do | args | What it does |
 | --- | --- | --- |
-| `list` | | A line for each plan of the project: its place, and which window has it. And `can`, what this connection may do here. Without `project`: the projects that it sees, with its capabilities in each |
-| `read` | | All there is on the plan, with `view`, the mark of the whole screen, `marks`: one for each question, by its place, and one for `small`, and `changed`: the places that aren't as in the last approved one |
-| `todo` | `{ wait?, mark? }` | What this connection can do now, the place of each plan, and a `mark`. With `wait` it comes back once any plan of the project changed since `mark`, or when the seconds are over. So look at `result`, and wait again when nothing there is new to you |
-| `search` | `{ words }` | The places in this project that hold all the words, in the newest plans and in the lines: `plan`, `title`, `place`, `at` and the start of the `text`. 50 at most, and `more` says that there are others |
-| `write` | `{ rev, set, remove }` | The agent's part, by place: `why`, `build` and the like whole, and one by one `contract/<key>`, `decisions/<key>`, `small/<key>`, `steps/<key>`, `promises/<key>`. `rev` is the newest, 0 for a new plan. Gives the new `rev` |
-| `send` | `{ rev, handled: [{ n, did: done or not, how }] }` | To the owner. It needs `title`, `about`, `why`, `today`, `build`, a `contract`, a step, a promise, and `small` or `nothing_small`. Refused with a list of what is missing |
+| `guide` | | Without `project`. How to write a plan, as `text`: [guide.md](guide.md), and under it the form of a plan, made from the schema |
+| `things` | `{ thing? }` | What is known about the project, or one thing with its contract. See "The blueprint" |
+| `list` | | A line for each plan: its stage, and which window has it. And `can`, what this connection may do here. Without `project`: the projects that it sees, with `can` for each |
+| `read` | | All there is on a plan. See "What `read` gives" |
+| `todo` | `{ wait?, mark? }` | What this connection can do now, the `stages` of the plans, and a `mark` that is another one after every change. With `wait`, in seconds, it comes back when any plan of the project changed since `mark`, or when the seconds are over. If nothing in `result` is new to you, wait again |
+| `search` | `{ words }` | The places in this project whose texts hold all the words, in the newest plans, the lines and the bugs: `plan`, `title`, `stage`, `at` (the place in the plan) and the start of the `text`. 50 at most, and `more` says that there are others |
+| `write` | `{ rev, set, remove }` | The agent's part, by place. A place that is named is written whole, and the others stay: `why`, `build` and the like, and one by one `decisions/<key>`, `things/<key>`, `contract/<thing>/<line>`, `steps/<key>`, `extensions/<client>`. `rev` is the newest, 0 for a new plan. Gives the new `rev`, and `words`, how long the plan is. A refusal about the form names up to 20 faults at once |
+| `send` | `{ rev, handled: [{ n, did: done or not, how }] }` | To the owner. What a plan needs for it is `x-to-send` in the schema. What is missing is refused with a list. Gives the `stage`, and which lines are `new`, `changes` and `ends` |
 | `take` | | This window has the plan now |
-| `report` | `{ rev, step, state: built, stuck or otherwise, text }`, `{ rev, promise, state: kept or not, text }` | On the approved plan, with its `rev`. Also when it is done: then it isn't any more |
-| `say` | `{ on, choose, saw }`, `{ on: small, taken, saw }`, `{ on, words }`, `{ on: line/<n>, taken }` | One of these forms. `saw` is the mark of that place in `read`. Words get a number `n` |
-| `approve` | `{ saw }` | Of exactly what is on the screen: `saw` is the `view`. Gives a new `rev`, the approved one |
+| `report` | One of the forms under "Reports" | What was done on the approved plan |
+| `say` | One of: `{ on, choose, saw }`, `{ on: small, taken, saw }`, `{ on, words }`, `{ on: line/<n>, taken }` | The owner's answer. `saw` is the mark of that place in `read`. Words get a number `n` |
+| `approve` | `{ saw }` | Of exactly what is on the screen: `saw` is the `view` in `read`. Gives a new `rev`, the approved one |
 | `drop` | | The plan is over, for good |
+| `grant` | `{ to, can, key? }` | Adds these capabilities to a connection in this project, and gives back all that it has here. A new connection needs `key`, the hash of its key. For one that is there, `key` replaces the old one |
+| `revoke` | `{ from, can? }` | Takes these back in this project, or all of them |
+| `connections` | | Without `project`. Who is connected, what each may do and where, and who changed it last and when |
 
-`write`, `send` and `report` are only for the window that has the plan.
+`write`, `send` and `report` are only for the window that has the plan, except for a `bug` and what was `found`.
 
-A plan stands in one place at a time: **writing, with the owner, approved, done, dropped.**
+A plan is in one stage at a time: **writing, with the owner, approved, done, dropped.** Times are in milliseconds since 1970, and no two are the same, so they also give the order.
+
+### Reports
+| args | What it says |
+| --- | --- |
+| `{ rev, step, state, text, change? }`, with `state` built, stuck, accepted or back | How a step stands. `rev` is the approved one. `change` says where the change can be found, in the project's own words, such as an address or a commit. Blueprint doesn't open it |
+| `{ rev, tried: { <line>: { state: kept or not, text } } }` | Which lines of the contract are kept, once all steps are accepted. A line without an example is tried by reading the code, and `text` says so |
+| `{ rev, noticed: { <thing>/<line>: { says, check or no_check } } }` | What somebody would notice and nobody agreed on, looked for once all steps are accepted. The owner takes each one, and then it is a line of the contract, or answers. `{}` says that there is nothing |
+| `{ bug: { seen, cause, fix }, change? }` | A bug that was fixed. It stays with the plan of its feature |
+| `{ found: { <key>: { name, label, about, state, uses } } }`, with `state` there or goes | What an agent saw in the code and `things` has wrong or misses |
+
+Any window may report the last two once the plan was approved at some time, also after it was opened again, but not after it was dropped. They change nothing else on it.
+
+## The contract of a feature
+What the owner approves is the contract: how a feature will work, line by line. It is built from, reviewed against, and stays afterwards.
+
+    plan      contract/<thing>/<line>: { says, step, check: { does, gives }, ... }
+    things    { <line>: { says, check, plan, state: there or planned, open: [id] } }
+
+- **A line** is one sentence that somebody can see from outside, with one example. Its key is the thing it is about and a name. `project/<line>` holds for the whole project.
+- **The answers go into it.** The plan is written for one answer to each question, `pick`, and `settles` names the lines that say it. When the owner chooses another one, one of these lines has to change before the plan can be sent. Questions, answers and reasons stay in the plan, for whoever wants to know why.
+- **Each thing has one contract,** and a line has one key for good. A plan that has a line with other words changes it, once the plan is done. `ends: true` takes a line out. Leaving a line out of a plan changes nothing: it holds as before.
+- **Blueprint compares, and not the agent.** `read` gives under `today` what each line of the plan says today, or nothing when it is new, and under `holds` what else is agreed on the things that the plan touches. The owner sees the old text beside the new one before they can approve. `send` tells the agent the same: which lines are `new`, which are `changes`, and which are `ends`.
+- **`already: true`** is for what is so today and nobody wrote down. It counts from the approval. Everything else counts once the plan is done.
+- **An approval holds only while the contract it was given on is the same.** When another plan changed one of its lines or took one of its things out, the plan is in writing again, and `todo` says `because`. Nobody builds until the owner has seen it and approved again. A plan that is done stays done.
+- **A thing goes** only in a plan that also ends each line of its contract.
+- **`small`** marks a line that the agent settled alone. The owner takes all of these with one press, with the settings, the extensions and what was taken out.
+
+## The blueprint
+`things` gives what is known about the project: its features, entities and infrastructure by key, and what holds for the whole of it. With `thing` it gives one, with its contract.
+
+    result     { <key>: { name, label, about, state: there or planned or changing, uses: [key], used_by: [key], plans: [id], open: [id] } }
+    project    the contract of the whole project
+
+- **It is made from the plans.** Each plan lists under `things/<key>` what it needs and what it touches: `there` stays as it is, and `changes`, `new` and `goes` are what the plan does with it. Nobody writes it a second time.
+- **So a project that already has code fills up part by part,** as plans touch it. Nobody scans it first. A key in `uses` without an entry of its own was never looked at.
+- **`there`** counts from the approval, where nobody told of it before. **What the plan does** counts once the plan is done. Until then a new thing is `planned`, one that nobody told of before and that changes is `changing`, and everything else stays as it was.
+- **The newest counts.** When a plan is done once more, only a thing that is written differently in it counts again. So an old plan never wins over a newer one.
+- **`plans`** are the plans that made or changed it or its contract, or on which it was `found`: the reasons and the bugs are there. **`open`** are those that were approved and are neither done nor dropped.
+- **What an agent `found`** counts at once, without the owner, and it is kept who said it. It changes no contract, and a thing that has a contract or an open plan goes only by a plan.
+- What is built stays known when its plan is opened again or dropped. What only a dropped plan had planned is gone.
+- **Use the key that is there.** Two keys for one thing show it twice.
 
 ## What `read` gives
-`plan` is the agent's part. The rest is the brain's: `rev`, `has` (the window), `place`, `lines` (words of both sides, with `did` and `how`), `chosen` (the owner's choices), `gone` (what the agent took out), `approved` (`rev`, `by`, the plan and the answers as they were approved), `reports` (what holds now) and `told` (every report), and `view`, `marks`, `changed`. Go by `place`. `state` and `small_taken` are the trial's own and will go.
+| Field | What it is |
+| --- | --- |
+| `plan` | The agent's part |
+| `rev`, `has`, `stage` | The newest version, the window that has it, and where the plan stands |
+| `view`, `marks` | The mark of the whole screen, and one for each question and for `small`. A mark is a short hash: another one means that something changed. The order of fields changes no mark |
+| `lines` | The words of both sides, with who and when, and with `did`, `how` and `handled_rev` once the agent handled them |
+| `chosen`, `small_taken`, `dropped` | The owner's choices, that they took the small ones, and that they dropped the plan, each with who and when |
+| `gone` | What the agent took out |
+| `today` | What each line of the plan says in the contract today, or nothing when it isn't there |
+| `holds` | What else is agreed on the things that this plan touches, and for the whole project |
+| `outdated` | Only when another plan changed the contract since: what |
+| `approved` | `rev`, `by`, `at`, the plan and the answers as they were approved |
+| `changed` | The places that aren't as in the last approved one |
+| `reports`, `told` | Where each step and line stands, and every report and bug, with who and when |
+
+## How an agent learns to write a plan
+Only [guide.md](guide.md) says it, and `guide` hands it out, so every client gives the same text. One sentence in each session sends the agent there: [hello.txt](hello.txt). The plugin puts it at the start of a session, and an MCP server later puts it into its instructions. An agent that nobody tells just writes code. A project without either has the sentence in its AGENTS.md.
+
+## Extensions
+A client, such as a plugin, may put its own settings into a plan: `extensions/<client>`, an object of up to 4000 characters with whatever fields it needs. For example `extensions/claude-plugin: { when_offline: continue }`.
+
+- **Blueprint keeps them and never acts on them,** so an extension changes no rule.
+- **The owner sees them** as plain text, takes them with the small ones, and the approval covers them. A change after it opens the plan again.
+- **A client goes by the approved ones,** in `approved.plan`, and only while the plan is approved.
+
+## Settings of the project
+A setting that a plan adds or changes is a line of the contract with `setting`: the `name` as the project writes it, the `type` and the `default`. `says` tells what it does for whoever uses it.
+
+**A password or a key has `secret: true`, and then only `name` and `type` beside it.** The plan names it and never holds it. If something in the setting sounds like a secret (`x-sounds-like-a-secret` in the schema), `secret` has to be said, `true` or `false`. So `MAX_TOKENS` says `false`. This catches a mistake, and can't know every secret in a text. No refusal repeats what somebody wrote.
 
 ## Rules
-1. **One window has a plan,** from the first `write`. Another one gets it only by `take`, when the user asks for that. No clock decides it. To every other window `todo` says that the plan is with another one, so the old one hears that it lost it, and a new one after a restart hears that there is something to take.
-2. **`pick` says which answer the plan is written for.** The agent sets it. While the owner's choice is another one, the agent has work: write the plan for it and set `pick`, or ask anew. Until then `send` and `approve` are refused.
-3. **A choice counts only for the question and answers that the owner saw.** While the text is another one, or after it was taken out, the question is asked again. A new `pick`, `because` or `unless` doesn't ask again. The same choice twice changes nothing.
-4. **Words are numbered lines,** the owner's and the agent's in one list, and never change. A line of the owner is open until the agent handled exactly that number in `send`. `how` is the agent's answer: it is shown at the line, and `todo` names the new ones beside `approve`. A line of the agent (it didn't do what was asked, it is stuck, it did otherwise, a promise isn't kept) is open until the owner took it or answered on it with words.
-5. **The owner's words are never refused** because a place was written anew or taken out.
-6. **Approval needs:** a choice for every decision, and the plan written for it; the small things taken; no open line on either side; nothing missing.
-7. **A choice, words or `write` on a plan that is approved or done opens it again.** Then nobody builds until it is approved again. So "stop" is only words. The approved one is kept.
-8. **What the agent takes out,** a question with the owner's choice, a small thing or a promise, is shown with the small things until these are taken again. "Nothing small" is said in words.
-9. **Every approval starts the reports anew.** What is already built the agent looks at against the new text and reports again. So a late report on the one before is refused. A step that is reported again takes off all promises. A promise that isn't kept takes off its step. `otherwise` is built, but not as written, and waits for the owner.
-10. **Done** is: every step built, then every promise kept, and no open line. When all is built, the agent is told to have a clean agent compare the code with the promises. Blueprint shows who said what. It can't prove it.
-11. **Dropping** is final and closes all. `list` and `todo` show the place, and whatever comes after is refused with "the owner dropped it".
+**Planning**
+1. **One window has a plan,** from the first `write`. Another one gets it only with `take`, when the owner asks for that. `todo` tells every other window that the plan is taken.
+2. **`pick` says which answer the plan is written for.** If the owner chose another one, the agent writes the lines for it and sets `pick`, or asks anew. Until then `send` and `approve` are refused.
+3. **A choice counts only for the question and answers that the owner saw.** If the text changed, or the question was taken out and came back, it is asked again. A new `pick`, `because`, `unless` or `settles` doesn't ask again. The same choice twice changes nothing.
+4. **Words are numbered lines** of both sides, and never change. A line of the owner is open until the agent handled exactly that number in `send`. `how` is the agent's answer: it is shown at the line, and `todo` names the new ones beside `approve`. A line of the agent, because it didn't do what was asked or is stuck, is open until the owner took it or answered on it.
+5. **The owner's words are never refused** because a place was changed or taken out.
+6. **An approval needs** a choice for every decision, with the contract written for it, the small ones taken if there are any, no open line on either side, nothing missing, and the contract as it was on the screen.
+7. **A choice, words or `write` on an approved or done plan opens it again.** Then nobody builds until it is approved again, so the owner stops a build with words alone. The approved one is kept.
+8. **What the agent takes out,** a question or a line, is shown with the small ones until these are taken again. A line that is in the contract stays there: `holds` has it.
 
-The store: `add` (all or nothing, on top of the newest, with the id of the ask and its answer), `get`, `list`, `find` by the id of an ask. It keeps every version.
+**Building**
+
+9. **A step is built, then reviewed, then accepted.** `built` is refused while a step in its `depends_on` isn't accepted, and `accepted` while it isn't built. `back`, with what isn't as agreed, sends it to be built again, also one that was accepted and turns out wrong. `stuck` waits for the owner's answer. When something has to be otherwise than agreed, the plan is changed and approved again.
+10. **A plan is done** when every step is accepted, then every line of its contract is kept, somebody looked for what nobody agreed on, and no words of the agent are open. A line that isn't kept sends its step back, and any new report on a step means that all of that is done again.
+11. **A new approval keeps what is accepted.** A step stays built or accepted while it and its lines of the contract are the same. A changed one is built again, and one that the owner wrote on since, or on one of its lines, is reviewed again. The contract is always tried again. A late report on the approval before is refused.
+12. **Dropping** is final. Whatever comes after is refused with "the owner dropped it".
+
+**When Blueprint can't be reached,** the client decides what its agent does. Blueprint promises that an approval isn't lost, and that a report sent again with the same `id` from the same window counts once. A client that kept reports sends them first, in their order and with their first `id`. If the owner opened the plan meanwhile, they are refused and it says so.
 
 ## What `todo` can say
-Each item is one act, and doing it at once is never refused. A connection gets only the items that its capabilities allow, so one with only `read` gets none.
+Each item is one act. A connection gets only the items that its capabilities allow. When `result` is empty and a plan isn't done or dropped, it is the other side's turn.
 
 | Needs | Item | The act |
 | --- | --- | --- |
 | `answer` | `{ choose: key }` | `say` with `choose` |
 | `answer` | `{ take: small }` | `say` with `taken` |
 | `answer` | `{ line, on, words }`, from the agent | `say { on: line/<n>, taken }`, or words on it |
-| `approve` | `{ approve: rev, answers: [n] }` | Read the answers at these lines, and `approve` |
-| `write` | `{ line, on, words }`, from the owner | Name it in `send` |
-| `write` | `{ write it for, decision, now }` | `write` the plan for that answer, with `pick` |
-| `write` | `{ write and send: rev }` | `write`, `send` |
-| `write` | `{ rev, build: [key], waits for the owner: [key] }` | Build, and `report` with this `rev`. A step waits when the owner has a line of it open, and then so does what depends on it |
-| `write` | `{ rev, have a clean agent compare the code with: [key] }` | `report` on each promise, with this `rev` |
-| `write` | `{ with another window: name }` | Nothing, or `take` when the user asks |
+| `approve` | `{ approve: rev, handled: [n] }` | Read how the agent handled these lines, and `approve` |
+| `write` | `{ line, on, words, about? }`, from the owner. `about` is the place, when they answered on a line | Name it in `send` |
+| `write` | `{ write it for, decision, now, in: [line] }` | `write` these lines for that answer, with `pick` |
+| `write` | `{ write and send: rev, because? }`. `because` is there when another plan changed the contract | `write`, `send` |
+| `write` | `{ rev, have another agent review, build, waits for the owner, accepted }`, each a list of steps, and only those that have one | Review what is built, build what can be built now, and `report` with this `rev`. `accepted` is there to know |
+| `write` | `{ rev, have another agent try: [line], and look for what nobody agreed on }`, only what is left of it | `report` what was `tried` and what was `noticed`, with this `rev` |
+| `write` | `{ with another window: name }` | Nothing, or `take` when the owner asks |
 
 ## Limits
-An ask of more than 1 MB, one that is too deep, and a store that is busy, are refused like any other ask. `wait` is at most 3600 seconds.
+These are refused like any other ask: one of more than 1 MB, one more than 32 levels deep, a whole number above 2^53 (write it as text), a project name over 100 characters, a window name or an `id` over 200, another `v` than Blueprint's own, and any ask while the store is busy. An ask of a wrong shape never crashes anything.
 
-## Known, and left until two real plans show that it matters
-- Search is in one project at a time. Across projects comes later, only where the owner opened it.
-- When `write` is taken from a connection in the middle of a plan, its window hears that only at its next ask, and another one takes the plan.
+When something broke after the saving, the answer says that it may have been saved. The same ask with the same `id` tells. A plan that can't be read doesn't hide the others: `list`, `todo` and `search` name it under `unreadable`. The whole record is looked at, not only the plan in it. `wait` is at most 3600 seconds.
+
+## Versions
+- **A new field in a plan, which may be missing, needs no new `v`.** Whoever doesn't know it keeps it and passes it on. A new field in an ask needs one, because an ask with a field that nobody knows is refused.
+- **Taking out, renaming or a new meaning is a new `v`.** Blueprint brings an old plan up when it opens it, and saves it so with the next change. The owner's choices stay when only the form changed.
+- **An older Blueprint can't open a newer plan.** It names it under `unreadable` and leaves it alone.
+- A client with another `v` is refused with both numbers.
+
+## Known limits
+They stay until two real plans show that they matter.
+
+- `read` gives an approved plan twice in full.
+- That one plan needs another one first is only words, in `assumes`.
+- Search is in one project at a time.
+- When `write` is taken from a connection in the middle of a plan, its window hears that only at its next ask. The approval stays, and another window takes the plan.
 - With `answer` and `approve` on two connections, the agent's answers to words are named only beside `approve`.
-- Whoever has `answer` can open an approved plan again by words, also without `approve`. That only ever stops a build.
-- A clean agent that compares the code tells the window that has the plan, and that one reports.
-- A step or a part of `contract` that was taken out, and a promise that was written weaker, are seen only in `changed`, after a first approval.
-- Every approval has the agent say again of each step that it is built.
+- Whoever has `answer` can open an approved plan again with words. That only ever stops a build.
+- Blueprint can't prove that the agent that reviewed was another one.
+- A step that was taken out, and a line that was made weaker before its first approval, are seen only in `changed`.
+- Two plans that change the same thing: what the later one says of its `uses` stays.
+- When the owner answers a `noticed` line with "take that out" and the agent changes no line, no step is built again. The agent has to change the plan.
+- When a plan is dropped on which another one relied, that one can stay open with nothing in `todo`. Words of the owner bring it back.
+- Two plans may plan the same line at once. `things` shows both under `open`, and the later one is stopped only when the first is done.
+- What changed in the code and nobody told isn't in `things`.
+- A bug is kept with a plan. For a feature that never had one, it stays where the project keeps such things.
 - After `/clear` Claude Code has a new session id, so the window has to `take` its plan again.

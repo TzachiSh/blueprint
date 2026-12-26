@@ -1,12 +1,12 @@
-# Working in this repo
+# Working on Blueprint
 
-Read [README.md](README.md) first. It says what to read for what.
+[docs/README.md](docs/README.md) says how to start it, and which document answers what.
 
-- **The contract is the source.** Change `contract/` first, then what follows from it. Nothing in it is final before two real plans went through it.
-- **The brain names no technology.** Dolt, NATS, the CLI and the page are outside it, and reach it only through the contract.
-- **Build only what the current step needs** (docs/plan.md, section 9). For the rest there is only the place where it goes in.
-- **What must always hold** is a list of ten in docs/plan.md, section 7. A change that touches one of them has a check for it.
-- **Checks are from outside,** through the CLI and the page, with a real Dolt and a real browser. No stand-ins. Code tests only for approvals and for what may not get lost.
-- **Something is wrong:** reproduce it, find the cause, then fix. After a round of fixes a clean agent looks again.
-- **What the owner decided** is changed only by the owner. What is marked open or recommended is asked before it is built on.
-- Everything here is in English, short, and said once.
+- **Before every push** run `scripts/check.sh`. It needs no Docker, so it says nothing about Dolt, NATS or the browser. After a change to something that runs, also run `scripts/up.sh`: it tries the real thing, with data of its own.
+- **How work goes in:** one task, one branch, one pull request into `dev`. When it's finished, have the agent `reviewer` compare it with its issue, and a new one after each round of fixes, because whoever wrote it no longer sees what is missing. Merge it into `dev` yourself when the check is green and nothing has to change. When it comes back a third time, stop and ask the owner.
+- **`staging` and `main`** move only when the owner asks for it, even if GitHub would let you.
+- **Settled and open** are parts of [docs/spec.md](docs/spec.md). Ask the owner before you build against the first or on the second.
+- **Parts will be taken out and exchanged** once we see what works. So keep to the rules in [docs/architecture.md](docs/architecture.md), and build only what the task needs.
+- **Checks look from outside,** at the real thing: through the CLI, the page, or an ask to the core. No tests of the code itself: a pile of small tests slows down every change and shows little about the whole.
+- **Never answer or approve in the owner's place,** not even to try something, and leave the keys in `~/.blueprint` alone. For a trial, set `BLUEPRINT_HOME` to a folder of your own.
+- **Documents** are read by every agent. Correct the sentence that is there before you add one, or a file.

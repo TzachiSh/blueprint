@@ -1,0 +1,1 @@
+This project uses Blueprint. Before you add, change or fix something here, or go on with a plan, run `blueprint guide`.

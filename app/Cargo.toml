@@ -1,0 +1,31 @@
+[package]
+name = "blueprint-app"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+anyhow.workspace = true
+async-nats.workspace = true
+axum.workspace = true
+blueprint-cli.workspace = true
+blueprint-core.workspace = true
+clap.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sqlx.workspace = true
+tokio.workspace = true
+toml.workspace = true
+tower-http.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+
+[dev-dependencies]
+blueprint-checks.workspace = true
+
+[[bin]]
+name = "blueprint"
+path = "src/main.rs"
