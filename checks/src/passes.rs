@@ -248,6 +248,29 @@ async fn only_one<H: Harness>(h: &H) -> Says {
             return Err(format!("the save {id} {was}, and its id {is}"));
         }
     }
+
+    // And when all of them save the same: a store may take two rows that say the same for one.
+    let b = plan(P, "b");
+    let the_same: Vec<_> = (0..many)
+        .map(|i| {
+            let (s, b) = (s.clone(), b.clone());
+            let ask = done("w", &format!("the-same-{i}"), json!(i));
+            tokio::spawn(async move { s.add(ask, vec![(b, 0, json!("the same"))]).await })
+        })
+        .collect();
+    let mut won = 0;
+    for save in the_same {
+        match save.await {
+            Ok(Ok(())) => won += 1,
+            Ok(Err(Refused::First | Refused::Busy(_))) => {}
+            other => return Err(format!("one of {many} saves at once got {other:?}")),
+        }
+    }
+    if won > 1 {
+        return Err(format!(
+            "of {many} saves at once that say the same, on one version, {won} got in"
+        ));
+    }
     Ok(())
 }
 

@@ -1,10 +1,29 @@
 #!/usr/bin/env bash
 # Before the first start: your settings, and a password each for Dolt and NATS that only you can read. Run it again as often as you like.
+# A second copy on this computer, in a folder of its own: BLUEPRINT_HOME=<its folder> BLUEPRINT_PORTS=480 scripts/setup.sh
 set -euo pipefail
 cd "$(dirname "$0")/.."
 umask 077
 home="${BLUEPRINT_HOME:-$HOME/.blueprint}"
 config="$home/config.toml"
+# The first digits of the five ports: 4780 to 4784. This is the one place where another copy says other ones.
+default=478
+ports="${BLUEPRINT_PORTS:-$default}"
+case "$ports" in
+  [0-9][0-9][0-9] | [0-9][0-9][0-9][0-9]) ;;
+  *) echo "BLUEPRINT_PORTS is the first three or four digits of the ports, such as 480 for 4800 to 4804." >&2; exit 1 ;;
+esac
+of_env=$([ ! -e .env ] || sed -n 's/^BLUEPRINT_PORTS=//p' .env)
+of_env="${of_env:-$default}"
+if [ -e .env ] && [ "$of_env" != "$ports" ]; then
+  echo "$PWD/.env belongs to the copy on ${of_env}0 to ${of_env}4. Nothing was changed. A second copy needs a folder of its own, such as a git worktree." >&2
+  exit 1
+fi
+of_config=$([ ! -e "$config" ] || sed -n 's#^store = "mysql://[^@]*@127\.0\.0\.1:\([0-9]*\)1/.*#\1#p' "$config")
+if [ -n "$of_config" ] && [ "$of_config" != "$ports" ]; then
+  echo "$config belongs to the copy on ${of_config}0 to ${of_config}4. Nothing was changed. A second copy needs a BLUEPRINT_HOME of its own." >&2
+  exit 1
+fi
 in_config=$([ ! -e "$config" ] || sed -n 's#^store = "mysql://root:\([^@]*\)@.*#\1#p' "$config")
 in_env=$([ ! -e .env ] || sed -n 's/^STORE_PASSWORD=//p' .env)
 if [ -n "$in_config" ] && [ -n "$in_env" ] && [ "$in_config" != "$in_env" ]; then
@@ -18,13 +37,19 @@ events=$([ ! -e "$config" ] || sed -n 's#^events = "nats://blueprint:\([^@]*\)@.
 events="${events:-$([ ! -e .env ] || sed -n 's/^EVENTS_PASSWORD=//p' .env)}"
 events="${events:-$(new)}"
 printf 'STORE_PASSWORD=%s\nEVENTS_PASSWORD=%s\n' "$store" "$events" > .env
+# Another copy also gets containers and data of its own.
+[ "$ports" = "$default" ] || printf 'BLUEPRINT_PORTS=%s\nCOMPOSE_PROJECT_NAME=blueprint-%s\n' "$ports" "$ports" >> .env
 if [ ! -e "$config" ]; then
   mkdir -p "$home"
   cat > "$config" <<TOML
 # What can stand here is in app/src/config/mod.rs.
-store = "mysql://root:$store@127.0.0.1:4781/blueprint"
-events = "nats://blueprint:$events@127.0.0.1:4782"
+store = "mysql://root:$store@127.0.0.1:${ports}1/blueprint"
+events = "nats://blueprint:$events@127.0.0.1:${ports}2"
 page = "$PWD/app/page/dist"
+TOML
+  [ "$ports" = "$default" ] || cat >> "$config" <<TOML
+address = "127.0.0.1:${ports}0"
+bell = "ws://page:local@127.0.0.1:${ports}3"
 TOML
 fi
 echo "Ready: $config"

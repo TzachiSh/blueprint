@@ -1,10 +1,11 @@
 # Dolt and NATS for this computer only. scripts/setup.sh makes the passwords, in .env.
+# The ports are 4780 to 4784. For another copy, scripts/setup.sh writes another start into .env, as BLUEPRINT_PORTS.
 name: blueprint
 services:
   dolt:
     image: dolthub/dolt-sql-server:2.9.1
     environment: { DOLT_ROOT_HOST: "%", DOLT_ROOT_PASSWORD: "${STORE_PASSWORD:?Run scripts/setup.sh first}", DOLT_DATABASE: blueprint }
-    ports: ["127.0.0.1:4781:3306"]
+    ports: ["127.0.0.1:${BLUEPRINT_PORTS:-478}1:3306"]
     volumes: ["dolt:/var/lib/dolt"]
     # The password goes in by the environment: as an argument every user of the computer could read it.
     healthcheck:
@@ -14,8 +15,12 @@ services:
   nats:
     image: nats:2.15.4-alpine
     command: ["-c", "/etc/nats/nats.conf"]
-    environment: { EVENTS_PASSWORD: "${EVENTS_PASSWORD:?Run scripts/setup.sh first}" }
-    ports: ["127.0.0.1:4782:4222", "127.0.0.1:4783:4783"]
+    environment:
+      EVENTS_PASSWORD: "${EVENTS_PASSWORD:?Run scripts/setup.sh first}"
+      # Who may listen: the page, and the page while somebody works on it.
+      PAGE: "http://127.0.0.1:${BLUEPRINT_PORTS:-478}0"
+      PAGE_DEV: "http://127.0.0.1:${BLUEPRINT_PORTS:-478}4"
+    ports: ["127.0.0.1:${BLUEPRINT_PORTS:-478}2:4222", "127.0.0.1:${BLUEPRINT_PORTS:-478}3:4783"]
     volumes: ["./app/src/events/nats.conf:/etc/nats/nats.conf:ro"]
 volumes:
   dolt:
