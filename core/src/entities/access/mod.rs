@@ -131,6 +131,13 @@ impl Table {
                 "the hash of a key that you made",
             );
         }
+        if key == Some(seal("").as_str()) {
+            return no(
+                "key",
+                "it is the hash of no key",
+                "the hash of a key that you made",
+            );
+        }
         if let Some(key) = key {
             let others = self.connections.iter().filter(|(name, _)| *name != to);
             if key == self.owner || others.into_iter().any(|(_, other)| other.key == key) {
@@ -212,7 +219,7 @@ impl Table {
 /// Whose key this is. Blueprint knows a connection by its key, and not by what it says of itself.
 pub fn who_is(table: Option<&Table>, key: &str) -> Result<String, No> {
     let hash = seal(key);
-    let name = table.and_then(|table| {
+    let name = table.filter(|_| !key.is_empty()).and_then(|table| {
         if table.owner == hash {
             return Some(OWNER.to_string());
         }

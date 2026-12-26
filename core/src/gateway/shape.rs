@@ -108,25 +108,31 @@ fn validator(schema: &Value, defs: &Value) -> Result<Validator, String> {
     jsonschema::validator_for(&schema).map_err(|e| e.to_string())
 }
 
-/// What every store can hold and give back exactly.
+/// What every store can hold and give back exactly: at most 32 objects and lists inside one another,
+/// and no whole number above 2^53.
 fn fits(value: &Value, left: u32) -> Result<(), No> {
-    const MOST: f64 = 9_007_199_254_740_992.0; // 2^53
-    let Some(left) = left.checked_sub(1) else {
-        return no("ask", "more than 32 levels deep", "a flatter one");
+    const MOST: u64 = 1 << 53;
+    fn inside<'a>(mut all: impl Iterator<Item = &'a Value>, left: u32) -> Result<(), No> {
+        match left.checked_sub(1) {
+            Some(left) => all.try_for_each(|one| fits(one, left)),
+            None => no("ask", "more than 32 levels deep", "a flatter one"),
+        }
+    }
+    let too_big = |n: &serde_json::Number| match (n.as_u64(), n.as_i64(), n.as_f64()) {
+        (Some(whole), _, _) => whole > MOST,
+        (_, Some(whole), _) => whole.unsigned_abs() > MOST,
+        // Too big for 64 bits, or written with a point or an exponent.
+        (_, _, Some(float)) => float.fract() == 0.0 && float.abs() > MOST as f64,
+        _ => true,
     };
     match value {
-        Value::Number(n)
-            if n.as_f64()
-                .is_some_and(|f| f.fract() == 0.0 && f.abs() > MOST) =>
-        {
-            no(
-                "ask",
-                "a whole number too big to come back exactly",
-                "write it as text",
-            )
-        }
-        Value::Array(all) => all.iter().try_for_each(|one| fits(one, left)),
-        Value::Object(all) => all.values().try_for_each(|one| fits(one, left)),
+        Value::Number(n) if too_big(n) => no(
+            "ask",
+            "a whole number too big to come back exactly",
+            "write it as text",
+        ),
+        Value::Array(all) => inside(all.iter(), left),
+        Value::Object(all) => inside(all.values(), left),
         _ => Ok(()),
     }
 }
@@ -172,28 +178,30 @@ fn first(validator: &Validator, ask: &Value) -> Result<(), No> {
 }
 
 fn refusal(error: &ValidationError) -> No {
-    let mut field = error
-        .instance_path()
-        .as_str()
-        .trim_start_matches('/')
-        .to_string();
+    let path = error.instance_path().as_str().trim_start_matches('/');
+    let mut field: String = path.chars().take(200).collect();
     let mut under = |name: &str| {
         let name: String = name.chars().take(64).collect();
-        field = if field.is_empty() {
-            name
-        } else {
-            format!("{field}/{name}")
+        field = match field.is_empty() {
+            true => name,
+            false => format!("{field}/{name}"),
         };
     };
+    // `masked()` hides values, and not the names of fields. So where a name would stand in the text, the text is ours.
     let says = match error.kind() {
         ValidationErrorKind::Required { property } => {
             under(property.as_str().unwrap_or_default());
             "it is missing".to_string()
         }
-        ValidationErrorKind::AdditionalProperties { unexpected } => {
+        ValidationErrorKind::AdditionalProperties { unexpected }
+        | ValidationErrorKind::UnevaluatedProperties { unexpected } => {
             under(unexpected.first().map_or("", String::as_str));
             "nobody knows this field".to_string()
         }
+        ValidationErrorKind::PropertyNames { .. } => {
+            "one of its keys isn't written as a key has to be".to_string()
+        }
+        ValidationErrorKind::BacktrackLimitExceeded { .. } => "it can't be checked".to_string(),
         _ => error.masked().to_string().chars().take(120).collect(),
     };
     if field.is_empty() {

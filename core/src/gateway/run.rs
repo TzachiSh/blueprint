@@ -147,11 +147,13 @@ impl<S: Store, E: Events> Core<S, E> {
             true => Ok(known.answer),
             false => no("id", "this id was another ask", "a new id"),
         };
-        if let Some(known) = self.store.find(&asker, id).await.map_err(refused)? {
-            return same(known);
-        }
         for _ in 0..200 {
             let (mut got, n) = self.load(feature.loads).await?;
+            // After the load: whatever it shows of this id is in the store by now. The other way round, the same ask
+            // sent twice at once could run on what its first copy saved, and get a refusal for what was done.
+            if let Some(known) = self.store.find(&asker, id).await.map_err(refused)? {
+                return same(known);
+            }
             let answer = done(id, (feature.run)(&mut got, args, who)?);
             let Loaded {
                 access: Some(table),

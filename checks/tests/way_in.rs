@@ -69,6 +69,11 @@ async fn grants() {
     }
 }
 
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn asks_at_once() {
+    way_in::asks_at_once(&new("at-once")).await;
+}
+
 #[tokio::test]
 async fn a_busy_store() {
     way_in::a_busy_store(&new("busy")).await;

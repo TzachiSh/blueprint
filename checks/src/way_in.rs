@@ -149,6 +149,9 @@ pub async fn depth_and_numbers<H: Harness>(h: &H) {
         json!(2u64.pow(60)),
         json!(-(2i64.pow(60))),
         json!(1e300),
+        json!(2u64.pow(53) + 1),
+        json!(-(2i64.pow(53) + 1)),
+        json!(u64::MAX),
     ] {
         let args = json!({ "to": "cli", "can": ["read"], "key": seal(CLI), "new": value });
         assert_eq!(
@@ -157,11 +160,21 @@ pub async fn depth_and_numbers<H: Harness>(h: &H) {
         );
     }
     // 2^53 itself comes back exactly, and so does a number that isn't whole. Then only the field is wrong.
-    for value in [json!(2u64.pow(53)), json!(0.5)] {
+    for value in [json!(2u64.pow(53)), json!(-(2i64.pow(53))), json!(0.5)] {
         let args = json!({ "to": "cli", "can": ["read"], "key": seal(CLI), "new": value });
         assert_eq!(
             world.refused(&world.owner, "grant", Some("p"), args).await,
             "args/new"
+        );
+    }
+    // The ask and its args are two levels. With 30 more it is 32 deep and passes, and with 31 more it doesn't.
+    let nested = |levels: usize| (1..levels).fold(json!({}), |inside, _| json!({ "a": inside }));
+    for (levels, field) in [(30, "args/new"), (31, "ask")] {
+        let args = json!({ "to": "cli", "can": ["read"], "key": seal(CLI), "new": nested(levels) });
+        assert_eq!(
+            world.refused(&world.owner, "grant", Some("p"), args).await,
+            field,
+            "{levels} levels"
         );
     }
     assert_eq!(world.table().await, json!({}));
@@ -259,7 +272,36 @@ pub async fn a_refusal_names_the_field_and_not_what_was_written<H: Harness>(h: &
         let answer = world.ask(owner, "grant", Some("p"), args).await;
         assert_eq!(answer["why"]["field"], field, "{answer}");
         assert!(!answer.to_string().contains("hunter2"), "{answer}");
+        // The name of a field stands in `field` only, so that the trace can leave it out.
+        let name = field.rsplit('/').next().unwrap_or_default();
+        let says = answer["why"]["says"].as_str().unwrap_or_default();
+        assert!(
+            name.parse::<u8>().is_ok() || !says.contains(name),
+            "{answer}"
+        );
     }
+    // A key that somebody wrote is no value, and still isn't repeated: not when it is written wrong,
+    // and not in full when it is long.
+    let report = |args: Value| {
+        let ask = json!({ "v": VERSION, "id": "k", "do": "report", "project": "p", "plan": "x", "args": args });
+        async { world.core.ask(CLI, "w1", ask).await }
+    };
+    let thing =
+        json!({ "name": "n", "label": "feature", "about": "a", "state": "there", "uses": [] });
+    let answer = report(json!({ "found": { "Hunter2 Secret": thing } })).await;
+    assert_eq!(answer["why"]["field"], "args/found", "{answer}");
+    assert!(
+        !answer.to_string().to_lowercase().contains("hunter2"),
+        "{answer}"
+    );
+    let long = "hunter2".repeat(700);
+    let answer = report(json!({ "rev": 1, "tried": { long: { "state": "kept" } } })).await;
+    let field = answer["why"]["field"].as_str().unwrap_or_default();
+    assert!(
+        field.starts_with("args/tried/hunter2") && field.ends_with("/text"),
+        "{answer}"
+    );
+    assert!(field.len() < 300, "{} characters", field.len());
     // `say` and `report` have several forms. The fields that are there pick one, and the refusal is about that one.
     // Both are turned on by a later task: a well formed one is refused with `do` until then.
     let say = |args: Value| {
@@ -532,6 +574,10 @@ pub async fn grants<H: Harness>(h: &H) -> Vec<String> {
             json!({ "to": "new", "can": [], "key": hash("z") }),
             "args/can",
         ),
+        (
+            json!({ "to": "new", "can": ["read"], "key": hash("") }),
+            "key",
+        ),
     ] {
         assert_eq!(
             world.refused(owner, "grant", Some("p"), args.clone()).await,
@@ -684,6 +730,83 @@ pub async fn grants<H: Harness>(h: &H) -> Vec<String> {
     assert_eq!(world.table().await, before);
     let keys = [&old, &world.owner, PAGE, CLI];
     keys.into_iter().map(str::to_string).collect()
+}
+
+/// A store that takes its time to say whether it knows an id, each time another one. So of asks that are sent
+/// together one is done while another still waits for that answer.
+struct Slow<S>(S, AtomicU64);
+impl<S: Store> Store for Slow<S> {
+    async fn add(&self, done: Done, records: Vec<(Place, u64, Value)>) -> Result<(), Refused> {
+        self.0.add(done, records).await
+    }
+    async fn get(&self, place: &Place, at: Option<u64>) -> Result<Option<Version>, Refused> {
+        self.0.get(place, at).await
+    }
+    async fn list(
+        &self,
+        kind: &'static str,
+        project: &str,
+    ) -> Result<Vec<(String, Version)>, Refused> {
+        self.0.list(kind, project).await
+    }
+    async fn find(&self, who: &str, id: &str) -> Result<Option<Done>, Refused> {
+        let found = self.0.find(who, id).await;
+        let wait = self.1.fetch_add(1, Ordering::SeqCst) % 4;
+        tokio::time::sleep(std::time::Duration::from_millis(wait)).await;
+        found
+    }
+}
+
+/// Asks at the same moment, on a runtime of several threads.
+/// Each of several asks is saved, and one that is sent several times is done once and gets one answer.
+pub async fn asks_at_once<H: Harness>(h: &H) {
+    let start = Core::open(
+        Slow(open(h).await, AtomicU64::new(0)),
+        Quiet,
+        Parts::default(),
+    )
+    .await;
+    let (core, key) = start.expect("it starts");
+    let world = Arc::new(World {
+        core,
+        owner: key.expect("the first start gives the owner's key"),
+        n: AtomicU64::new(0),
+    });
+    let grants: Vec<_> = (0..8)
+        .map(|i| {
+            let world = world.clone();
+            let args =
+                json!({ "to": format!("c{i}"), "can": ["read"], "key": seal(&format!("key {i}")) });
+            tokio::spawn(async move { world.own("grant", Some("p"), args).await })
+        })
+        .collect();
+    for grant in grants {
+        grant.await.expect("a grant ends");
+    }
+    let table = world.table().await;
+    for i in 0..8 {
+        assert_eq!(table[format!("c{i}")], json!({ "p": ["read"] }), "{table}");
+    }
+    // A client that hears nothing sends the same ask again, while the first is on its way.
+    // It takes back all that the connection has in `q`. Done a second time it would find nothing there.
+    for round in 0..40 {
+        world
+            .own("grant", Some("q"), json!({ "to": "c0", "can": ["search"] }))
+            .await;
+        let ask = json!({ "v": VERSION, "id": format!("at-once-{round}"), "do": "revoke", "project": "q",
+            "args": { "from": "c0" } });
+        let copies: Vec<_> = (0..4)
+            .map(|_| {
+                let (world, ask) = (world.clone(), ask.clone());
+                tokio::spawn(async move { world.core.ask(&world.owner, "terminal", ask).await })
+            })
+            .collect();
+        for copy in copies {
+            let answer = copy.await.expect("an ask ends");
+            let first = json!({ "id": format!("at-once-{round}"), "ok": true, "can": [] });
+            assert_eq!(answer, first, "round {round}");
+        }
+    }
 }
 
 /// A store that is busy for every save.
