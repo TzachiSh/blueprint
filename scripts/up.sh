@@ -29,17 +29,24 @@ stop() {
   rm -r "$BLUEPRINT_HOME"
 }
 trap stop EXIT
+# Runs these checks of the app. A name that no check has is an error: cargo alone would run nothing and be content.
+checks() {
+  local said
+  said=$(cargo test --quiet -p blueprint-app -- --ignored --exact "$@" 2>&1) || { echo "$said" >&2; return 1; }
+  echo "$said"
+  grep -q "^test result: ok\. $# passed" <<<"$said" || { echo "Not all of these $# checks ran: $*" >&2; return 1; }
+}
 docker compose up --detach --wait
 # What every store has to pass, on this Dolt, and nothing is lost when its container starts again.
-cargo test --quiet -p blueprint-app -- --ignored --exact checks::dolt_passes checks::before_a_restart_of_dolt
+checks checks::dolt_passes checks::before_a_restart_of_dolt
 docker compose restart dolt
 docker compose up --detach --wait
-cargo test --quiet -p blueprint-app -- --ignored --exact checks::after_a_restart_of_dolt
+checks checks::after_a_restart_of_dolt
 cargo build --quiet
 # Where cargo builds is a setting of whoever runs this.
 bin="$(cargo metadata --format-version 1 --no-deps | sed -n 's/.*"target_directory":"\([^"]*\)".*/\1/p')/debug/blueprint"
-pnpm --filter blueprint-sdk types >/dev/null
-pnpm --filter page build >/dev/null
+pnpm --fail-if-no-match --filter blueprint-sdk types >/dev/null
+pnpm --fail-if-no-match --filter page build >/dev/null
 "$bin" up &
 up=$!
 for _ in $(seq 40); do
@@ -48,4 +55,4 @@ for _ in $(seq 40); do
   sleep 0.25
 done
 "$bin" health
-pnpm --filter page exec playwright test
+pnpm --fail-if-no-match --filter page exec playwright test

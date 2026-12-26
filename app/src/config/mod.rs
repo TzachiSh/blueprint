@@ -55,13 +55,16 @@ impl Default for Parts {
     }
 }
 
+/// The first digits of the ports. scripts/rules.sh holds it to the other files that say it.
+const PORTS: u16 = 478;
+
 impl Default for Config {
     fn default() -> Self {
         Self {
-            address: ([127, 0, 0, 1], 4780).into(),
+            address: ([127, 0, 0, 1], PORTS * 10).into(),
             store: String::new(),
             events: String::new(),
-            bell: "ws://page:local@127.0.0.1:4783".into(),
+            bell: format!("ws://page:local@127.0.0.1:{PORTS}3"),
             page: "app/page/dist".into(),
             telemetry: PathBuf::new(),
             key: String::new(),

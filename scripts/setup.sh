@@ -7,14 +7,16 @@ umask 077
 home="${BLUEPRINT_HOME:-$HOME/.blueprint}"
 config="$home/config.toml"
 # The first digits of the five ports: 4780 to 4784. This is the one place where another copy says other ones.
-ports="${BLUEPRINT_PORTS:-478}"
+default=478
+ports="${BLUEPRINT_PORTS:-$default}"
 case "$ports" in
   [0-9][0-9][0-9] | [0-9][0-9][0-9][0-9]) ;;
   *) echo "BLUEPRINT_PORTS is the first three or four digits of the ports, such as 480 for 4800 to 4804." >&2; exit 1 ;;
 esac
 of_env=$([ ! -e .env ] || sed -n 's/^BLUEPRINT_PORTS=//p' .env)
-if [ -e .env ] && [ "${of_env:-478}" != "$ports" ]; then
-  echo "$PWD/.env belongs to the copy on ${of_env:-478}0 to ${of_env:-478}4. Nothing was changed. A second copy needs a folder of its own, such as a git worktree." >&2
+of_env="${of_env:-$default}"
+if [ -e .env ] && [ "$of_env" != "$ports" ]; then
+  echo "$PWD/.env belongs to the copy on ${of_env}0 to ${of_env}4. Nothing was changed. A second copy needs a folder of its own, such as a git worktree." >&2
   exit 1
 fi
 of_config=$([ ! -e "$config" ] || sed -n 's#^store = "mysql://[^@]*@127\.0\.0\.1:\([0-9]*\)1/.*#\1#p' "$config")
@@ -36,7 +38,7 @@ events="${events:-$([ ! -e .env ] || sed -n 's/^EVENTS_PASSWORD=//p' .env)}"
 events="${events:-$(new)}"
 printf 'STORE_PASSWORD=%s\nEVENTS_PASSWORD=%s\n' "$store" "$events" > .env
 # Another copy also gets containers and data of its own.
-[ "$ports" = 478 ] || printf 'BLUEPRINT_PORTS=%s\nCOMPOSE_PROJECT_NAME=blueprint-%s\n' "$ports" "$ports" >> .env
+[ "$ports" = "$default" ] || printf 'BLUEPRINT_PORTS=%s\nCOMPOSE_PROJECT_NAME=blueprint-%s\n' "$ports" "$ports" >> .env
 if [ ! -e "$config" ]; then
   mkdir -p "$home"
   cat > "$config" <<TOML
@@ -45,7 +47,7 @@ store = "mysql://root:$store@127.0.0.1:${ports}1/blueprint"
 events = "nats://blueprint:$events@127.0.0.1:${ports}2"
 page = "$PWD/app/page/dist"
 TOML
-  [ "$ports" = 478 ] || cat >> "$config" <<TOML
+  [ "$ports" = "$default" ] || cat >> "$config" <<TOML
 address = "127.0.0.1:${ports}0"
 bell = "ws://page:local@127.0.0.1:${ports}3"
 TOML
