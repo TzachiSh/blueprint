@@ -1,0 +1,1 @@
+[{ "name": "approvals", "command": "bash \"${CLAUDE_PLUGIN_ROOT}/listen.sh\"", "description": "Approved plans" }]

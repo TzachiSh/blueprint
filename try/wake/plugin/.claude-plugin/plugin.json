@@ -1,0 +1,1 @@
+{ "name": "blueprint-wake-trial", "version": "0.0.1", "description": "Does a session that sits idle go on when a plugin's monitor prints a line? Throwaway." }

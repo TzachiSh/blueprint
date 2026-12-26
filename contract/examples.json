@@ -1,0 +1,686 @@
+[
+ {
+  "who": "agent",
+  "what": "A first line of a plan",
+  "ask": {
+   "v": "0.6",
+   "id": "r1",
+   "do": "write",
+   "project": "shop",
+   "plan": "delete-user",
+   "args": {
+    "rev": 0,
+    "set": {
+     "title": "An admin can delete a user",
+     "about": "A user can be removed for good"
+    }
+   }
+  },
+  "answer": {
+   "id": "r1",
+   "ok": true,
+   "rev": 1
+  }
+ },
+ {
+  "who": "agent",
+  "what": "Too early: a refusal looks like this",
+  "ask": {
+   "v": "0.6",
+   "id": "r2",
+   "do": "send",
+   "project": "shop",
+   "plan": "delete-user",
+   "args": {
+    "rev": 1
+   }
+  },
+  "answer": {
+   "id": "r2",
+   "ok": false,
+   "why": {
+    "field": "plan",
+    "says": "missing: why, today, contract, steps, promises, build, small, or nothing_small in words",
+    "instead": "write them"
+   }
+  }
+ },
+ {
+  "who": "agent",
+  "what": "The rest",
+  "ask": {
+   "v": "0.6",
+   "id": "r3",
+   "do": "write",
+   "project": "shop",
+   "plan": "delete-user",
+   "args": {
+    "rev": 1,
+    "set": {
+     "title": "An admin can delete a user",
+     "about": "A user can be removed for good",
+     "why": "People ask for it",
+     "today": "There is no way to do it",
+     "build": "Small. One agent",
+     "contract/delete": {
+      "name": "Delete user",
+      "gets": "A user",
+      "gives": "Gone",
+      "fails": "Not an admin"
+     },
+     "decisions/orders": {
+      "about": "The orders of a deleted user",
+      "today": "Every order shows a name",
+      "why": "The sums need the orders",
+      "question": "What happens to the orders?",
+      "answers": [
+       {
+        "name": "stay",
+        "happens": "They stay, without the name",
+        "pros": "The sums stay right",
+        "cons": "Nobody sees whose they were",
+        "affects": "Reports",
+        "improves": "Privacy"
+       },
+       {
+        "name": "go",
+        "happens": "They go too",
+        "pros": "Nothing is left",
+        "cons": "The sums change",
+        "affects": "Reports",
+        "improves": "Order"
+       }
+      ],
+      "pick": "stay",
+      "because": "The sums stay right"
+     },
+     "small/ask": {
+      "about": "It asks once before it deletes"
+     },
+     "steps/list": {
+      "title": "Delete in the list",
+      "gets": "A press on Delete",
+      "gives": "The user is gone",
+      "fails": "It says why",
+      "checks": [
+       {
+        "does": "Delete a user, look at the list",
+        "gives": "Not there"
+       }
+      ]
+     },
+     "promises/gone": {
+      "about": "A deleted user can't sign in",
+      "step": "list"
+     }
+    }
+   }
+  },
+  "answer": {
+   "id": "r3",
+   "ok": true,
+   "rev": 2
+  }
+ },
+ {
+  "who": "agent",
+  "what": "To the owner",
+  "ask": {
+   "v": "0.6",
+   "id": "r4",
+   "do": "send",
+   "project": "shop",
+   "plan": "delete-user",
+   "args": {
+    "rev": 2
+   }
+  },
+  "answer": {
+   "id": "r4",
+   "ok": true
+  }
+ },
+ {
+  "who": "owner",
+  "what": "What waits for the owner",
+  "ask": {
+   "v": "0.6",
+   "id": "r5",
+   "do": "todo",
+   "project": "shop"
+  },
+  "answer": {
+   "id": "r5",
+   "ok": true,
+   "result": [
+    {
+     "plan": "delete-user",
+     "what": [
+      {
+       "choose": "orders"
+      },
+      {
+       "take": "small"
+      }
+     ]
+    }
+   ],
+   "places": {
+    "delete-user": "with the owner"
+   },
+   "mark": "bc7efaa488"
+  }
+ },
+ {
+  "who": "owner",
+  "what": "The screen",
+  "ask": {
+   "v": "0.6",
+   "id": "r6",
+   "do": "read",
+   "project": "shop",
+   "plan": "delete-user"
+  },
+  "answer": {
+   "id": "r6",
+   "ok": true,
+   "result": {
+    "plan": {
+     "v": "0.6",
+     "id": "delete-user",
+     "title": "An admin can delete a user",
+     "about": "A user can be removed for good",
+     "why": "People ask for it",
+     "today": "There is no way to do it",
+     "build": "Small. One agent",
+     "contract": [
+      {
+       "name": "Delete user",
+       "gets": "A user",
+       "gives": "Gone",
+       "fails": "Not an admin",
+       "key": "delete"
+      }
+     ],
+     "decisions": [
+      {
+       "about": "The orders of a deleted user",
+       "today": "Every order shows a name",
+       "why": "The sums need the orders",
+       "question": "What happens to the orders?",
+       "answers": [
+        {
+         "name": "stay",
+         "happens": "They stay, without the name",
+         "pros": "The sums stay right",
+         "cons": "Nobody sees whose they were",
+         "affects": "Reports",
+         "improves": "Privacy"
+        },
+        {
+         "name": "go",
+         "happens": "They go too",
+         "pros": "Nothing is left",
+         "cons": "The sums change",
+         "affects": "Reports",
+         "improves": "Order"
+        }
+       ],
+       "pick": "stay",
+       "because": "The sums stay right",
+       "key": "orders"
+      }
+     ],
+     "small": [
+      {
+       "about": "It asks once before it deletes",
+       "key": "ask"
+      }
+     ],
+     "steps": [
+      {
+       "title": "Delete in the list",
+       "gets": "A press on Delete",
+       "gives": "The user is gone",
+       "fails": "It says why",
+       "checks": [
+        {
+         "does": "Delete a user, look at the list",
+         "gives": "Not there"
+        }
+       ],
+       "key": "list"
+      }
+     ],
+     "promises": [
+      {
+       "about": "A deleted user can't sign in",
+       "step": "list",
+       "key": "gone"
+      }
+     ]
+    },
+    "rev": 2,
+    "state": "with the owner",
+    "has": "w1",
+    "lines": [],
+    "gone": [],
+    "chosen": {},
+    "small_taken": null,
+    "approved": null,
+    "reports": {},
+    "told": [],
+    "view": "3d3b562848",
+    "marks": {
+     "small": "4390c91543",
+     "decisions/orders": "bb2fa80281"
+    },
+    "place": "with the owner",
+    "changed": []
+   }
+  }
+ },
+ {
+  "who": "owner",
+  "what": "Another answer than the one it is written for",
+  "ask": {
+   "v": "0.6",
+   "id": "r7",
+   "do": "say",
+   "project": "shop",
+   "plan": "delete-user",
+   "args": {
+    "on": "decisions/orders",
+    "choose": "go",
+    "saw": "bb2fa80281"
+   }
+  },
+  "answer": {
+   "id": "r7",
+   "ok": true
+  }
+ },
+ {
+  "who": "owner",
+  "what": "The small things are taken",
+  "ask": {
+   "v": "0.6",
+   "id": "r8",
+   "do": "say",
+   "project": "shop",
+   "plan": "delete-user",
+   "args": {
+    "on": "small",
+    "taken": true,
+    "saw": "4390c91543"
+   }
+  },
+  "answer": {
+   "id": "r8",
+   "ok": true
+  }
+ },
+ {
+  "who": "owner",
+  "what": "Own words",
+  "ask": {
+   "v": "0.6",
+   "id": "r9",
+   "do": "say",
+   "project": "shop",
+   "plan": "delete-user",
+   "args": {
+    "on": "steps/list",
+    "words": "Does it also delete the photos?"
+   }
+  },
+  "answer": {
+   "id": "r9",
+   "ok": true,
+   "n": 1
+  }
+ },
+ {
+  "who": "agent",
+  "what": "What waits for the agent",
+  "ask": {
+   "v": "0.6",
+   "id": "r10",
+   "do": "todo",
+   "project": "shop",
+   "args": {
+    "wait": 60,
+    "mark": "none-yet"
+   }
+  },
+  "answer": {
+   "id": "r10",
+   "ok": true,
+   "result": [
+    {
+     "plan": "delete-user",
+     "what": [
+      {
+       "line": 1,
+       "on": "steps/list",
+       "words": "Does it also delete the photos?"
+      },
+      {
+       "write it for": "go",
+       "decision": "orders",
+       "now": "stay"
+      }
+     ]
+    }
+   ],
+   "places": {
+    "delete-user": "with the owner"
+   },
+   "mark": "5aabf1624e"
+  }
+ },
+ {
+  "who": "agent",
+  "what": "Written for the other answer",
+  "ask": {
+   "v": "0.6",
+   "id": "r11",
+   "do": "write",
+   "project": "shop",
+   "plan": "delete-user",
+   "args": {
+    "rev": 2,
+    "set": {
+     "decisions/orders": {
+      "about": "The orders of a deleted user",
+      "today": "Every order shows a name",
+      "why": "The sums need the orders",
+      "question": "What happens to the orders?",
+      "answers": [
+       {
+        "name": "stay",
+        "happens": "They stay, without the name",
+        "pros": "The sums stay right",
+        "cons": "Nobody sees whose they were",
+        "affects": "Reports",
+        "improves": "Privacy"
+       },
+       {
+        "name": "go",
+        "happens": "They go too",
+        "pros": "Nothing is left",
+        "cons": "The sums change",
+        "affects": "Reports",
+        "improves": "Order"
+       }
+      ],
+      "pick": "go",
+      "because": "You chose it"
+     },
+     "steps/list": {
+      "title": "Delete in the list",
+      "gets": "A press on Delete",
+      "gives": "The user and the orders are gone",
+      "fails": "It says why",
+      "checks": [
+       {
+        "does": "Delete a user, look at the list",
+        "gives": "Not there"
+       }
+      ]
+     }
+    }
+   }
+  },
+  "answer": {
+   "id": "r11",
+   "ok": true,
+   "rev": 3
+  }
+ },
+ {
+  "who": "agent",
+  "what": "How each line was handled",
+  "ask": {
+   "v": "0.6",
+   "id": "r12",
+   "do": "send",
+   "project": "shop",
+   "plan": "delete-user",
+   "args": {
+    "rev": 3,
+    "handled": [
+     {
+      "n": 1,
+      "did": "done",
+      "how": "Yes, the photos go too"
+     }
+    ]
+   }
+  },
+  "answer": {
+   "id": "r12",
+   "ok": true
+  }
+ },
+ {
+  "who": "owner",
+  "what": "The answer to the owner's words is named",
+  "ask": {
+   "v": "0.6",
+   "id": "r13",
+   "do": "todo",
+   "project": "shop"
+  },
+  "answer": {
+   "id": "r13",
+   "ok": true,
+   "result": [
+    {
+     "plan": "delete-user",
+     "what": [
+      {
+       "approve": 3,
+       "answers": [
+        1
+       ]
+      }
+     ]
+    }
+   ],
+   "places": {
+    "delete-user": "with the owner"
+   },
+   "mark": "f405a701a6"
+  }
+ },
+ {
+  "who": "owner",
+  "what": "Of what is on the screen",
+  "ask": {
+   "v": "0.6",
+   "id": "r14",
+   "do": "approve",
+   "project": "shop",
+   "plan": "delete-user",
+   "args": {
+    "saw": "404bf4f9ce"
+   }
+  },
+  "answer": {
+   "id": "r14",
+   "ok": true,
+   "rev": 4
+  }
+ },
+ {
+  "who": "agent",
+  "what": "Approved: what to build",
+  "ask": {
+   "v": "0.6",
+   "id": "r15",
+   "do": "todo",
+   "project": "shop"
+  },
+  "answer": {
+   "id": "r15",
+   "ok": true,
+   "result": [
+    {
+     "plan": "delete-user",
+     "what": [
+      {
+       "rev": 4,
+       "build": [
+        "list"
+       ],
+       "waits for the owner": []
+      }
+     ]
+    }
+   ],
+   "places": {
+    "delete-user": "approved"
+   },
+   "mark": "7adea31371"
+  }
+ },
+ {
+  "who": "agent",
+  "what": "The same, for another window",
+  "ask": {
+   "v": "0.6",
+   "id": "r16",
+   "do": "todo",
+   "project": "shop"
+  },
+  "answer": {
+   "id": "r16",
+   "ok": true,
+   "result": [
+    {
+     "plan": "delete-user",
+     "what": [
+      {
+       "with another window": "w1"
+      }
+     ]
+    }
+   ],
+   "places": {
+    "delete-user": "approved"
+   },
+   "mark": "7adea31371"
+  }
+ },
+ {
+  "who": "agent",
+  "what": "The other window takes it, when the user asks",
+  "ask": {
+   "v": "0.6",
+   "id": "r17",
+   "do": "take",
+   "project": "shop",
+   "plan": "delete-user"
+  },
+  "answer": {
+   "id": "r17",
+   "ok": true
+  }
+ },
+ {
+  "who": "agent",
+  "what": "A step",
+  "ask": {
+   "v": "0.6",
+   "id": "r18",
+   "do": "report",
+   "project": "shop",
+   "plan": "delete-user",
+   "args": {
+    "rev": 4,
+    "step": "list",
+    "state": "built",
+    "text": "Tried on two users"
+   }
+  },
+  "answer": {
+   "id": "r18",
+   "ok": true
+  }
+ },
+ {
+  "who": "agent",
+  "what": "Then the check",
+  "ask": {
+   "v": "0.6",
+   "id": "r19",
+   "do": "todo",
+   "project": "shop"
+  },
+  "answer": {
+   "id": "r19",
+   "ok": true,
+   "result": [
+    {
+     "plan": "delete-user",
+     "what": [
+      {
+       "rev": 4,
+       "have a clean agent compare the code with": [
+        "gone"
+       ]
+      }
+     ]
+    }
+   ],
+   "places": {
+    "delete-user": "approved"
+   },
+   "mark": "15083ad01f"
+  }
+ },
+ {
+  "who": "agent",
+  "what": "A promise",
+  "ask": {
+   "v": "0.6",
+   "id": "r20",
+   "do": "report",
+   "project": "shop",
+   "plan": "delete-user",
+   "args": {
+    "rev": 4,
+    "promise": "gone",
+    "state": "kept",
+    "text": "A clean agent tried to sign in"
+   }
+  },
+  "answer": {
+   "id": "r20",
+   "ok": true
+  }
+ },
+ {
+  "who": "owner",
+  "what": "Done",
+  "ask": {
+   "v": "0.6",
+   "id": "r21",
+   "do": "list",
+   "project": "shop"
+  },
+  "answer": {
+   "id": "r21",
+   "ok": true,
+   "result": [
+    {
+     "plan": "delete-user",
+     "title": "An admin can delete a user",
+     "place": "done",
+     "has": "w2"
+    }
+   ]
+  }
+ }
+]

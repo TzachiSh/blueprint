@@ -1,0 +1,1 @@
+This is a trial of waiting. A listener runs in this session and will tell you when a plan was approved. Each time it does, run `bash mark.sh <number of the plan>` once, answer with one short line, and stop. Until then do nothing: don't start a command that waits, don't poll, don't schedule anything. Answer "waiting" now and stop.

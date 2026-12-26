@@ -1,0 +1,314 @@
+{
+ "$schema": "https://json-schema.org/draft/2020-12/schema",
+ "title": "Plan",
+ "description": "Draft 0.6, only what the agent writes. What the owner said is kept apart. A field that a leg doesn't know is kept, passed on, and shown as its title and text.",
+ "type": "object",
+ "required": [
+  "v",
+  "id",
+  "title",
+  "about"
+ ],
+ "properties": {
+  "v": {
+   "const": "0.6"
+  },
+  "id": {
+   "type": "string",
+   "pattern": "^[a-z0-9-]{1,64}$"
+  },
+  "title": {
+   "type": "string"
+  },
+  "about": {
+   "type": "string",
+   "description": "What it gives, in one sentence"
+  },
+  "why": {
+   "type": "string"
+  },
+  "today": {
+   "type": "string",
+   "description": "How it works now, at each place that this touches"
+  },
+  "contract": {
+   "type": "array",
+   "description": "What is seen from outside. A plan that changes nothing there says so in one item",
+   "items": {
+    "type": "object",
+    "required": [
+     "key",
+     "name",
+     "gets",
+     "gives",
+     "fails"
+    ],
+    "properties": {
+     "name": {
+      "type": "string"
+     },
+     "gets": {
+      "type": "string"
+     },
+     "gives": {
+      "type": "string"
+     },
+     "fails": {
+      "type": "string"
+     },
+     "key": {
+      "type": "string",
+      "pattern": "^[a-z0-9-]{1,64}$"
+     }
+    }
+   }
+  },
+  "uses": {
+   "type": "array",
+   "description": "Open, don't build on it yet. Shared things that are there or that this changes. Each has one owner",
+   "items": {
+    "type": "object",
+    "required": [
+     "name",
+     "state"
+    ],
+    "properties": {
+     "name": {
+      "type": "string"
+     },
+     "state": {
+      "enum": [
+       "there",
+       "changes",
+       "new"
+      ]
+     },
+     "owner": {
+      "type": "string",
+      "description": "The one place that writes it"
+     },
+     "label": {
+      "enum": [
+       "feature",
+       "entity",
+       "infra"
+      ],
+      "description": "Only for the tree on a screen. No rule hangs on it"
+     }
+    }
+   }
+  },
+  "decisions": {
+   "type": "array",
+   "description": "What only the owner can say",
+   "items": {
+    "type": "object",
+    "required": [
+     "key",
+     "about",
+     "today",
+     "why",
+     "question",
+     "answers",
+     "pick"
+    ],
+    "properties": {
+     "key": {
+      "type": "string",
+      "pattern": "^[a-z0-9-]{1,64}$"
+     },
+     "about": {
+      "type": "string"
+     },
+     "today": {
+      "type": "string"
+     },
+     "why": {
+      "type": "string"
+     },
+     "question": {
+      "type": "string"
+     },
+     "answers": {
+      "type": "array",
+      "minItems": 2,
+      "maxItems": 4,
+      "items": {
+       "type": "object",
+       "required": [
+        "name",
+        "happens",
+        "pros",
+        "cons",
+        "affects",
+        "improves"
+       ],
+       "properties": {
+        "name": {
+         "type": "string",
+         "minLength": 1
+        },
+        "happens": {
+         "type": "string"
+        },
+        "pros": {
+         "type": "string"
+        },
+        "cons": {
+         "type": "string"
+        },
+        "affects": {
+         "type": "string"
+        },
+        "improves": {
+         "type": "string"
+        }
+       }
+      }
+     },
+     "pick": {
+      "type": "string",
+      "description": "The answer that the plan is written for now. At first the one that the agent suggests"
+     },
+     "because": {
+      "type": "string"
+     },
+     "unless": {
+      "type": "string"
+     }
+    }
+   }
+  },
+  "small": {
+   "type": "array",
+   "description": "What the agent decided alone and a person would notice",
+   "items": {
+    "type": "object",
+    "required": [
+     "key",
+     "about"
+    ],
+    "properties": {
+     "key": {
+      "type": "string",
+      "pattern": "^[a-z0-9-]{1,64}$"
+     },
+     "about": {
+      "type": "string"
+     },
+     "instead": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      }
+     },
+     "loses": {
+      "type": "boolean"
+     }
+    }
+   }
+  },
+  "promises": {
+   "type": "array",
+   "description": "What is true from outside once it is built",
+   "items": {
+    "type": "object",
+    "required": [
+     "key",
+     "about",
+     "step"
+    ],
+    "properties": {
+     "key": {
+      "type": "string",
+      "pattern": "^[a-z0-9-]{1,64}$"
+     },
+     "about": {
+      "type": "string"
+     },
+     "step": {
+      "type": "string",
+      "description": "The step that keeps it"
+     }
+    }
+   }
+  },
+  "assumes": {
+   "type": "array",
+   "description": "What it takes as true, and what others must answer first",
+   "items": {
+    "type": "string"
+   }
+  },
+  "build": {
+   "type": "string",
+   "description": "Size, how many agents and why"
+  },
+  "steps": {
+   "type": "array",
+   "items": {
+    "type": "object",
+    "required": [
+     "key",
+     "title",
+     "gets",
+     "gives",
+     "fails",
+     "checks"
+    ],
+    "properties": {
+     "key": {
+      "type": "string",
+      "pattern": "^[a-z0-9-]{1,64}$"
+     },
+     "title": {
+      "type": "string"
+     },
+     "gets": {
+      "type": "string"
+     },
+     "gives": {
+      "type": "string"
+     },
+     "fails": {
+      "type": "string"
+     },
+     "depends_on": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      }
+     },
+     "files": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      }
+     },
+     "checks": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+       "type": "object",
+       "required": [
+        "does",
+        "gives"
+       ]
+      }
+     }
+    }
+   }
+  },
+  "nothing_small": {
+   "type": "string",
+   "description": "Said in words when `small` is empty"
+  },
+  "always": {
+   "type": "array",
+   "description": "What must always hold in the project and touches this plan",
+   "items": {
+    "type": "string"
+   }
+  }
+ }
+}
