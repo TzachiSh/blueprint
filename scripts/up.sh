@@ -1,19 +1,23 @@
 #!/usr/bin/env bash
 # Starts everything for real, looks at it through the CLI and in a browser, and stops it again.
-# It has settings and data of its own, made here and thrown away at the end. Yours aren't touched.
+# It has settings, ports and data of its own, made here and thrown away at the end. Yours aren't touched, and can stay up.
+# Two checks at once: BLUEPRINT_PORTS=480 scripts/up.sh
 set -euo pipefail
 cd "$(dirname "$0")/.."
-for port in 4780 4781 4782 4783; do
-  if (exec 3<>"/dev/tcp/127.0.0.1/$port") 2>/dev/null; then
-    echo "Something listens on $port. Stop Blueprint, and run: docker compose down. After a check that was cut off: docker compose -p blueprint-checks down --volumes" >&2
+ports="${BLUEPRINT_PORTS:-479}"
+for port in 0 1 2 3; do
+  if (exec 3<>"/dev/tcp/127.0.0.1/$ports$port") 2>/dev/null; then
+    echo "Something listens on $ports$port. Another check may be running: say other ports, such as BLUEPRINT_PORTS=480. After a check that was cut off: docker compose -p blueprint-checks-$ports down --volumes" >&2
     exit 1
   fi
 done
 BLUEPRINT_HOME=$(mktemp -d)
-export BLUEPRINT_HOME COMPOSE_PROJECT_NAME=blueprint-checks STORE_PASSWORD=checks EVENTS_PASSWORD=checks
+export BLUEPRINT_HOME BLUEPRINT_PORTS="$ports" COMPOSE_PROJECT_NAME="blueprint-checks-$ports" STORE_PASSWORD=checks EVENTS_PASSWORD=checks
 cat > "$BLUEPRINT_HOME/config.toml" <<TOML
-store = "mysql://root:checks@127.0.0.1:4781/blueprint"
-events = "nats://blueprint:checks@127.0.0.1:4782"
+address = "127.0.0.1:${ports}0"
+store = "mysql://root:checks@127.0.0.1:${ports}1/blueprint"
+events = "nats://blueprint:checks@127.0.0.1:${ports}2"
+bell = "ws://page:local@127.0.0.1:${ports}3"
 page = "$PWD/app/page/dist"
 TOML
 up=
@@ -26,15 +30,22 @@ stop() {
 }
 trap stop EXIT
 docker compose up --detach --wait
+# What every store has to pass, on this Dolt, and nothing is lost when its container starts again.
+cargo test --quiet -p blueprint-app -- --ignored --exact checks::dolt_passes checks::before_a_restart_of_dolt
+docker compose restart dolt
+docker compose up --detach --wait
+cargo test --quiet -p blueprint-app -- --ignored --exact checks::after_a_restart_of_dolt
 cargo build --quiet
+# Where cargo builds is a setting of whoever runs this.
+bin="$(cargo metadata --format-version 1 --no-deps | sed -n 's/.*"target_directory":"\([^"]*\)".*/\1/p')/debug/blueprint"
 pnpm --filter blueprint-sdk types >/dev/null
 pnpm --filter page build >/dev/null
-target/debug/blueprint up &
+"$bin" up &
 up=$!
 for _ in $(seq 40); do
   kill -0 "$up" 2>/dev/null || { echo "Blueprint didn't stay up" >&2; exit 1; }
-  target/debug/blueprint health >/dev/null 2>&1 && break
+  "$bin" health >/dev/null 2>&1 && break
   sleep 0.25
 done
-target/debug/blueprint health
+"$bin" health
 pnpm --filter page exec playwright test

@@ -1,5 +1,7 @@
 //! Starts Blueprint and puts its parts together. The only place where one part of the app meets another.
 
+#[cfg(test)]
+mod checks;
 mod config;
 mod events;
 mod server;

@@ -27,10 +27,11 @@ Open http://127.0.0.1:4780. It says that the server, the store and the events ar
 - **Use it from other folders:** `cargo install --path app --locked` puts `blueprint` on your PATH. Run it again after a change.
 - **Work on the page:** `pnpm --filter page dev`, at http://127.0.0.1:4784, beside `cargo run -- up`.
 - **Change a setting:** in `~/.blueprint/config.toml`. [The code](../app/src/config/mod.rs) lists them all.
-- **Stop it:** Ctrl-C, then `docker compose down`. The data stays. With `--volumes` it is gone for good, also for another copy of this repository on the same computer: they share one Dolt.
+- **A second copy on this computer:** in a folder of its own, such as a git worktree, `BLUEPRINT_HOME=<a folder for it> BLUEPRINT_PORTS=480 scripts/setup.sh`. It then has the ports 4800 to 4804 and containers and data of its own. Say the same `BLUEPRINT_HOME` before every `cargo run`.
+- **Stop it:** Ctrl-C, then `docker compose down`. The data stays. With `--volumes` it is gone for good, also for another copy of this repository on the same ports: they share one Dolt.
 
 Blueprint sends nothing from your computer. Your agent sends what it reads to its model, as always. What Blueprint notes about what it did goes into `~/.blueprint/telemetry.jsonl`, without the text of a plan or an answer.
 
 ## Check it
 - **Before every push:** `scripts/check.sh`. The same runs on every pull request. It needs no Docker.
-- **The whole thing for real:** `scripts/up.sh`, with a browser. It has data of its own, and yours has to be stopped first. Before the first time: `pnpm --filter page exec playwright install chromium`.
+- **The whole thing for real:** `scripts/up.sh`, with a browser. It has ports and data of its own, 4790 to 4793, so yours can stay up. Before the first time: `pnpm --filter page exec playwright install chromium`.
