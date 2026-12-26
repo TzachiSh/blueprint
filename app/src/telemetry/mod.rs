@@ -15,18 +15,28 @@ pub fn start(path: &Path, parts: &Parts) -> anyhow::Result<()> {
     }
     let file = File::options().create(true).append(true).open(path)?;
     tracing_subscriber::fmt().json().with_writer(file).init();
-    // What ran, so that two runs can be compared. Of the guide only a hash, because it can be anybody's text.
-    let mut guide = DefaultHasher::new();
-    parts.guide.hash(&mut guide);
+    // What ran, so that two runs can be compared. A part that is new and forgotten here doesn't compile.
+    let Parts {
+        review,
+        noticed,
+        setup,
+        stop,
+        rewrite,
+        small_decisions,
+        guide,
+    } = parts;
+    // Of the guide only a hash, because it can be anybody's text.
+    let mut hash = DefaultHasher::new();
+    guide.hash(&mut hash);
     tracing::info!(
         contract = VERSION,
-        review = parts.review,
-        noticed = parts.noticed,
-        setup = parts.setup,
-        stop = parts.stop,
-        rewrite = parts.rewrite,
-        small_decisions = parts.small_decisions,
-        guide = format!("{:x}", guide.finish()),
+        review,
+        noticed,
+        setup,
+        stop,
+        rewrite,
+        small_decisions,
+        guide = format!("{:x}", hash.finish()),
         "start"
     );
     Ok(())

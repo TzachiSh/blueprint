@@ -1,14 +1,21 @@
 //! The types of the contract, made from its two schemas when this is built. Nothing here is written by hand.
 //! A field that a type doesn't know is kept in `extra` and goes out again.
+//! Maps are kept in order, so the same answer is written the same each time.
 
 /// Every ask, and `Answer`.
 pub mod asks {
-    typify::import_types!(schema = "asks.schema.json");
+    typify::import_types!(
+        schema = "asks.schema.json",
+        map_type = ::std::collections::BTreeMap,
+    );
 }
 
 /// What an agent writes.
 pub mod plan {
-    typify::import_types!(schema = "plan.schema.json");
+    typify::import_types!(
+        schema = "plan.schema.json",
+        map_type = ::std::collections::BTreeMap,
+    );
 }
 
 /// The schemas as text, for whoever has to say which field is wrong.
@@ -23,3 +30,14 @@ pub const HELLO: &str = include_str!("../hello.txt");
 
 /// The version of the contract.
 pub const VERSION: &str = "0.9";
+
+// The names on the wire. Where a file can't read them from here, scripts/rules.sh compares them.
+
+/// Takes an ask.
+pub const ASK_PATH: &str = "/ask";
+
+/// Says which parts are up.
+pub const HEALTH_PATH: &str = "/health";
+
+/// The subject of NATS on which "look again" is said.
+pub const BELL: &str = "blueprint.again";

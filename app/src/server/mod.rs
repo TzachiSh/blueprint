@@ -7,6 +7,7 @@ use axum::{
     http::StatusCode,
     routing::{get, post},
 };
+use blueprint_contract::{ASK_PATH, HEALTH_PATH, VERSION};
 use serde_json::{Value, json};
 use std::{net::SocketAddr, path::Path};
 use tower_http::services::ServeDir;
@@ -24,12 +25,12 @@ where
     let health = async move || {
         let (store, events) = parts().await;
         Json(
-            json!({ "ok": store && events, "contract": blueprint_core::VERSION, "store": store, "events": events, "bell": bell }),
+            json!({ "ok": store && events, "contract": VERSION, "store": store, "events": events, "bell": bell }),
         )
     };
     let routes = Router::new()
-        .route("/health", get(health))
-        .route("/ask", post(ask))
+        .route(HEALTH_PATH, get(health))
+        .route(ASK_PATH, post(ask))
         .fallback_service(ServeDir::new(page));
     let listener = tokio::net::TcpListener::bind(address).await?;
     if page.join("index.html").exists() {

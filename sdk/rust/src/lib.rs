@@ -1,6 +1,6 @@
 //! For whoever connects to Blueprint: `ask`, and nothing that decides.
 
-use blueprint_contract::VERSION;
+use blueprint_contract::{ASK_PATH, HEALTH_PATH, VERSION};
 use serde_json::{Value, json};
 
 pub struct Client {
@@ -24,7 +24,7 @@ impl Client {
     /// Sends an ask and gives back the answer. A refusal is an answer too. The version is put in here.
     pub async fn ask(&self, mut ask: Value) -> Result<Value, reqwest::Error> {
         ask["v"] = json!(VERSION);
-        let sent = self.http.post(format!("{}/ask", self.address));
+        let sent = self.http.post(format!("{}{ASK_PATH}", self.address));
         let sent = sent
             .bearer_auth(&self.key)
             .header("blueprint-window", &self.window);
@@ -33,7 +33,7 @@ impl Client {
 
     /// Which parts are up.
     pub async fn health(&self) -> Result<Value, reqwest::Error> {
-        let got = self.http.get(format!("{}/health", self.address));
+        let got = self.http.get(format!("{}{HEALTH_PATH}", self.address));
         got.send().await?.json().await
     }
 }

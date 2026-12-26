@@ -1,6 +1,7 @@
 //! What every store has to pass: the list in docs/architecture.md, as one function.
 //! "What was confirmed is there after a kill, many times" comes with #14. Here it is a restart.
 
+use blueprint_contract::ASKS;
 use blueprint_core::ports::{Done, Place, Refused, Store, Version};
 use serde_json::{Value, json};
 use std::future::Future;
@@ -420,6 +421,52 @@ async fn exactly<H: Harness>(h: &H) -> Says {
         }
         drop(s);
         s = open(h).await?;
+    }
+    drop(s);
+    longest(h).await
+}
+
+/// The longest names that the contract allows, in letters of four bytes. Two that differ only at the end stay two.
+async fn longest<H: Harness>(h: &H) -> Says {
+    let schema: Value = serde_json::from_str(ASKS).map_err(|e| e.to_string())?;
+    let limit = |of: &str| {
+        let limit = schema["$defs"][of]["maxLength"].as_u64();
+        limit.ok_or_else(|| format!("the contract has no longest {of}"))
+    };
+    let long = |n: u64, end: &str| "🙂".repeat(n as usize - 1) + end;
+    let (id, project) = (limit("Id")?, limit("Project")?);
+    // Not in the schema: a window name of 200 and a plan's key of 64 are in contract/messages.md and
+    // plan.schema.json, and a connection's name has 41.
+    let who = |end: &str| format!("{}/{}", "c".repeat(41), long(200, end));
+    let place = |end: &str| plan(&long(project, end), &"k".repeat(64));
+    let ends = ["🙂", "🙃"];
+
+    let s = open(h).await?;
+    for end in ends {
+        let ask = done(&who(end), &long(id, end), json!(end));
+        let refused =
+            |r| format!("a save with the longest names of the contract was refused: {r:?}");
+        let saved = s.add(ask, vec![(place(end), 0, json!(end))]).await;
+        saved.map_err(refused)?;
+    }
+    drop(s);
+    let s = open(h).await?;
+    for end in ends {
+        is(&s, &place(end), 1, &json!(end), "with the longest names").await?;
+        let found = find(&s, &who(end), &long(id, end)).await?.map(|d| d.answer);
+        if found != Some(json!(end)) {
+            return Err(format!(
+                "with the longest names, the answer {end} came back as {found:?}"
+            ));
+        }
+        let refused = |r| format!("list of the longest project was refused: {r:?}");
+        let got = s.list("plan", &place(end).project).await.map_err(refused)?;
+        if got.len() != 1 {
+            return Err(format!(
+                "list of the longest project gave {} plans, and it has one",
+                got.len()
+            ));
+        }
     }
     Ok(())
 }

@@ -256,6 +256,7 @@ dependencies = [
  "axum",
  "blueprint-checks",
  "blueprint-cli",
+ "blueprint-contract",
  "blueprint-core",
  "clap",
  "serde",
@@ -272,6 +273,7 @@ dependencies = [
 name = "blueprint-checks"
 version = "0.0.0"
 dependencies = [
+ "blueprint-contract",
  "blueprint-core",
  "serde_json",
  "sha2 0.11.3",

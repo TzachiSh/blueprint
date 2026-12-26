@@ -3,6 +3,7 @@
 //! Check: scripts/up.sh
 
 use async_nats::connection::State;
+use blueprint_contract::BELL;
 use blueprint_core::ports::Events;
 
 pub struct Nats {
@@ -35,7 +36,7 @@ impl Events for Nats {
         if !self.up().await {
             return;
         }
-        if let Err(e) = self.client.publish("blueprint.again", "".into()).await {
+        if let Err(e) = self.client.publish(BELL, "".into()).await {
             tracing::warn!(error = %e, "nobody was told");
         }
     }
