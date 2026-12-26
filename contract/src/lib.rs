@@ -1,14 +1,21 @@
 //! The types of the contract, made from its two schemas when this is built. Nothing here is written by hand.
 //! A field that a type doesn't know is kept in `extra` and goes out again.
+//! Maps are kept in order, so the same answer is written the same each time.
 
 /// Every ask, and `Answer`.
 pub mod asks {
-    typify::import_types!(schema = "asks.schema.json");
+    typify::import_types!(
+        schema = "asks.schema.json",
+        map_type = ::std::collections::BTreeMap,
+    );
 }
 
 /// What an agent writes.
 pub mod plan {
-    typify::import_types!(schema = "plan.schema.json");
+    typify::import_types!(
+        schema = "plan.schema.json",
+        map_type = ::std::collections::BTreeMap,
+    );
 }
 
 /// The schemas as text, for whoever has to say which field is wrong.
