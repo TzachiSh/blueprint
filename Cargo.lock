@@ -271,6 +271,11 @@ dependencies = [
 [[package]]
 name = "blueprint-checks"
 version = "0.0.0"
+dependencies = [
+ "blueprint-core",
+ "serde_json",
+ "tokio",
+]
 
 [[package]]
 name = "blueprint-cli"

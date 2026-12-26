@@ -5,3 +5,6 @@
 //! - The smallest real store, in one file, so that the core can be checked without Dolt.
 //!
 //! The app runs all of it again on Dolt.
+
+pub mod passes;
+pub mod store;
