@@ -9,3 +9,4 @@ sdk/ts/src/contract/
 test-results/
 try/wake/app/*.txt
 !try/wake/app/PROMPT.txt
+.omc/
