@@ -62,6 +62,11 @@
    "maxLength": 200,
    "description": "Random, new for each ask"
   },
+  "Window": {
+   "type": "string",
+   "maxLength": 200,
+   "description": "The name of a window. It comes beside the ask, and not in it"
+  },
   "Project": {
    "type": "string",
    "minLength": 1,

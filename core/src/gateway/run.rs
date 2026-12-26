@@ -1,22 +1,27 @@
 //! Who asks, may they, is it well formed. Then load what the feature names, hand it over, save, tell.
 //! It knows no ask by name.
 
-use super::{Core, shape::Shape, table_place};
+use super::{Core, PLANS, plan_place, shape::Shape, table_place};
 use crate::{
     No,
-    entities::access::{Table, who_is},
-    features::{Ask, Load, Loaded, ON, Who},
+    entities::{
+        access::{Need, Table, who_is},
+        plan::Plan,
+    },
+    features::{Ask, Load, Loaded, ON, Plans, Who},
+    mark::mark,
     no,
-    ports::{Done, Events, Refused, Store},
+    ports::{Done, Events, Place, Refused, Store},
 };
 use serde_json::{Map, Value, json};
-use sha2::{Digest, Sha256};
 use std::{
     sync::atomic::Ordering,
-    time::{SystemTime, UNIX_EPOCH},
+    time::{Duration, SystemTime, UNIX_EPOCH},
 };
+use tokio::time::{Instant, timeout, timeout_at};
 
-/// The first part of a field that the trace may hold. Whatever else stands there may be somebody's words.
+/// The first part of a field that the trace may hold, beside the fields of a plan that the contract names.
+/// Whatever else stands there may be somebody's words.
 const FIELDS: &[&str] = &[
     "ask",
     "v",
@@ -32,7 +37,26 @@ const FIELDS: &[&str] = &[
     "from",
     "can",
     "key",
+    "rev",
+    "handled",
 ];
+
+/// So long a bell that nobody answers may hold up what is saved already.
+const BELL: Duration = Duration::from_secs(1);
+
+/// One ask that is well formed on the outside.
+struct Asked<'a> {
+    id: &'a str,
+    key: &'a str,
+    window: &'a str,
+    name: &'a str,
+    shape: &'a Shape,
+    /// Nothing when this Blueprint can't do it yet.
+    feature: Option<&'a Ask>,
+    project: Option<&'a str>,
+    plan: Option<&'a str>,
+    args: Value,
+}
 
 impl<S: Store, E: Events> Core<S, E> {
     /// One ask. `key` is the key of the connection and `window` the name of its window, or empty.
@@ -47,7 +71,8 @@ impl<S: Store, E: Events> Core<S, E> {
             }
             Err(no) => {
                 let field = no.field.split('/').next().unwrap_or_default();
-                let field = if FIELDS.contains(&field) { field } else { "?" };
+                let known = FIELDS.contains(&field) || self.form.knows(field);
+                let field = if known { field } else { "?" };
                 tracing::info!(id, ok = false, field, "out");
                 json!({ "id": id, "ok": false, "why": { "field": no.field, "says": no.says, "instead": no.instead } })
             }
@@ -67,139 +92,229 @@ impl<S: Store, E: Events> Core<S, E> {
         let Some(table) = table else {
             return no("connection", "nobody has this key", "the owner grants");
         };
-        if window.chars().count() > 200 {
+        let longest = self.shapes.longest_window;
+        if window.chars().count() > longest {
             return no(
                 "connection",
                 "the name of the window is too long",
-                "200 characters at most",
+                &format!("{longest} characters at most"),
             );
         }
         tracing::info!(id, who, window, ask = name, "in");
-        let project = fields.get("project").and_then(Value::as_str);
-        if shape.in_project && project.is_none() {
+        let field = |name: &str| fields.get(name).and_then(Value::as_str);
+        let asked = Asked {
+            id: id.unwrap_or_default(),
+            key,
+            window,
+            name,
+            shape,
+            feature: ON.iter().copied().flatten().find(|ask| ask.name == name),
+            project: field("project"),
+            plan: field("plan"),
+            args: fields.get("args").cloned().unwrap_or_else(|| json!({})),
+        };
+        if shape.in_project && asked.project.is_none() {
             return no("project", "which project", "list, without a project");
         }
-        self.may(shape, &table, &who, project, window)?;
+        may(&asked, &table, &who)?;
         self.shapes.inside(shape, ask)?;
-        let Some(feature) = ON
-            .iter()
-            .flat_map(|asks| asks.iter())
-            .find(|a| a.name == name)
-        else {
-            return no(
-                "do",
-                "this Blueprint can't do that yet",
-                "ask whoever runs it for a newer one",
-            );
+        let Some(feature) = asked.feature else {
+            return not_yet();
         };
-        let args = fields.get("args").cloned().unwrap_or_else(|| json!({}));
-        let who = Who {
-            name: &who,
-            project,
-            at: self.now(),
-        };
-        let id = id.unwrap_or_default();
-        if !feature.loads.iter().any(changes) {
-            let mut got = Loaded {
-                access: Some(table),
-            };
-            return Ok(done(id, (feature.run)(&mut got, &args, &who)?));
+        if feature.loads.iter().any(changes) {
+            return self.change(&asked, feature, &table, &who).await;
         }
-        let plan = fields.get("plan").and_then(Value::as_str);
-        self.change(feature, &args, &who, window, id, name, plan)
-            .await
+        self.look(&asked, feature, table, who).await
     }
 
-    /// The capability that the schema names, in this project. An ask that needs none is for every known connection.
-    fn may(
+    /// Changes nothing. An ask that waits sleeps until something is saved, and looks again.
+    async fn look(
         &self,
-        shape: &Shape,
-        table: &Table,
-        who: &str,
-        project: Option<&str>,
-        window: &str,
-    ) -> Result<(), No> {
-        let Some(needs) = shape.needs else {
-            return Ok(());
+        asked: &Asked<'_>,
+        feature: &Ask,
+        mut table: Table,
+        mut who: String,
+    ) -> Result<Value, No> {
+        let wait = match waits(feature) {
+            true => asked.args["wait"].as_u64(),
+            false => None,
         };
-        table.may(who, project, needs)?;
-        if needs.names_window() && window.is_empty() {
-            return no("connection", "no window name", "name the window");
+        let until = Instant::now() + Duration::from_secs(wait.unwrap_or_default());
+        let mut news = self.news.subscribe();
+        loop {
+            // Before the look: what is saved during it wakes this ask once more.
+            let stops = *news.borrow_and_update();
+            let (mut got, _) = self.load(asked, feature, Some(&table)).await?;
+            let same = asked.args["mark"] == got.plans.mark.as_str();
+            if wait.is_none() || !same || stops || Instant::now() >= until {
+                let out = (feature.run)(&mut got, &asked.args, &self.who(asked, &table, &who))?;
+                return Ok(done(asked.id, out));
+            }
+            let _ = timeout_at(until, news.changed()).await;
+            // The key may be another one by now, and what it may do too.
+            let newest = self.table().await?.1;
+            who = who_is(newest.as_ref(), asked.key)?;
+            table = newest.unwrap_or(table);
+            may(asked, &table, &who)?;
         }
-        Ok(())
     }
 
     /// Done once for each id of a window: the same one again gets its first answer.
-    #[expect(clippy::too_many_arguments, reason = "the parts of one ask")]
     async fn change(
         &self,
+        asked: &Asked<'_>,
         feature: &Ask,
-        args: &Value,
-        who: &Who<'_>,
-        window: &str,
-        id: &str,
-        name: &str,
-        plan: Option<&str>,
+        table: &Table,
+        who: &str,
     ) -> Result<Value, No> {
-        let asker = format!("{}/{window}", who.name);
-        let mark = mark(&json!([name, who.project, plan, args]));
+        let (id, plan, args) = (asked.id, asked.plan, &asked.args);
+        let who = self.who(asked, table, who);
+        let asker = format!("{}/{}", who.name, who.window);
+        let mark = mark(&json!([asked.name, who.project, plan, args]));
         let same = |known: Done| match known.mark == mark {
             true => Ok(known.answer),
             false => no("id", "this id was another ask", "a new id"),
         };
         for _ in 0..200 {
-            let (mut got, n) = self.load(feature.loads).await?;
+            let loaded = self.load(asked, feature, None).await;
             // After the load: whatever it shows of this id is in the store by now. The other way round, the same ask
             // sent twice at once could run on what its first copy saved, and get a refusal for what was done.
             if let Some(known) = self.store.find(&asker, id).await.map_err(refused)? {
                 return same(known);
             }
-            let answer = done(id, (feature.run)(&mut got, args, who)?);
-            let Loaded {
-                access: Some(table),
-            } = got
-            else {
-                return no("blueprint", "it broke here", "tell whoever runs Blueprint");
-            };
-            let record = (table_place(), n, json!(table));
+            let (mut got, on) = loaded?;
+            let answer = done(id, (feature.run)(&mut got, args, &who)?);
             let done = Done {
                 who: asker.clone(),
                 id: id.into(),
                 mark: mark.clone(),
                 answer: answer.clone(),
             };
-            match self.store.add(done, vec![record]).await {
+            let records = on.into_iter().map(|(place, n)| {
+                let record = match place.kind {
+                    PLANS => json!(got.plan),
+                    _ => json!(got.access),
+                };
+                (place, n, record)
+            });
+            match self.store.add(done, records.collect()).await {
                 Ok(()) => {
                     tracing::info!(id, "saved");
+                    self.wake();
                     if let Some(project) = who.project {
-                        self.events.tell(project, plan).await;
+                        // It may get lost: whoever waits hears of the change without it.
+                        let _ = timeout(BELL, self.events.tell(project, plan)).await;
                     }
                     return Ok(answer);
                 }
                 Err(Refused::First) => {}
-                Err(Refused::Known(known)) => return same(known),
-                Err(other) => return Err(refused(other)),
+                Err(Refused::Known(known)) => return same(*known),
+                Err(other) => {
+                    // It may have been saved.
+                    self.wake();
+                    return Err(refused(other));
+                }
             }
         }
         no("ask", "too many at once", "the same ask again")
     }
 
-    /// What the ask names, and the number of the version that it stands on.
-    async fn load(&self, loads: &[Load]) -> Result<(Loaded, u64), No> {
-        let (mut got, mut n) = (Loaded { access: None }, 0);
-        for load in loads {
-            match load {
-                Load::Access | Load::ChangeAccess => (n, got.access) = self.table().await?,
-                _ => {
-                    return no(
-                        "do",
-                        "this Blueprint can't do that yet",
-                        "ask whoever runs it for a newer one",
-                    );
+    /// Whoever waits looks again.
+    fn wake(&self) {
+        self.news.send_modify(|_| {});
+    }
+
+    fn who<'a>(&self, asked: &Asked<'a>, table: &'a Table, name: &'a str) -> Who<'a> {
+        Who {
+            name,
+            window: asked.window,
+            can: table.can(name, asked.project),
+            project: asked.project,
+            at: self.now(),
+        }
+    }
+
+    /// What the ask names, and where each record that it changes stands, with the number of its version.
+    /// `table` is the newest one, for an ask that only looks.
+    async fn load(
+        &self,
+        asked: &Asked<'_>,
+        feature: &Ask,
+        table: Option<&Table>,
+    ) -> Result<(Loaded<'_>, Vec<(Place, u64)>), No> {
+        let mut on = Vec::new();
+        let mut got = Loaded {
+            form: &self.form,
+            parts: &self.parts,
+            access: None,
+            plan: None,
+            plans: Plans::default(),
+        };
+        for load in feature.loads {
+            match *load {
+                Load::Access => got.access = table.cloned(),
+                Load::ChangeAccess => {
+                    let (n, table) = self.table().await?;
+                    // Never write over one that can't be read.
+                    if table.is_none() {
+                        return no("connection", "nobody has this key", "the owner grants");
+                    }
+                    got.access = table;
+                    on.push((table_place(), n));
                 }
+                Load::Plan => got.plan = Some(self.plan(asked, false).await?.2),
+                Load::ChangePlan { begins } => {
+                    let (place, n, plan) = self.plan(asked, begins).await?;
+                    got.plan = Some(plan);
+                    on.push((place, n));
+                }
+                Load::Plans { .. } => got.plans = self.plans(asked.project).await?,
+                Load::Project | Load::ChangeProject => return not_yet(),
             }
         }
-        Ok((got, n))
+        Ok((got, on))
+    }
+
+    /// The plan that the ask names. `begins`: a new one when there is none.
+    async fn plan(&self, asked: &Asked<'_>, begins: bool) -> Result<(Place, u64, Plan), No> {
+        let (Some(project), Some(id)) = (asked.project, asked.plan) else {
+            return no("plan", "which plan", "list");
+        };
+        let place = plan_place(project, id);
+        let version = self.store.get(&place, None).await.map_err(refused)?;
+        let Some(version) = version else {
+            return match begins {
+                true => Ok((place, 0, Plan::new(id, asked.window))),
+                false => no("plan", "there is no such plan", "list"),
+            };
+        };
+        let plan = version.value.as_ref();
+        match plan.and_then(|plan| Plan::read(plan, &self.form)) {
+            Some(plan) => Ok((place, version.n, plan)),
+            None => no("plan", "it can't be read", "list"),
+        }
+    }
+
+    /// All plans of a project. One that can't be read is named, and hides no other.
+    async fn plans(&self, project: Option<&str>) -> Result<Plans, No> {
+        let Some(project) = project else {
+            return Ok(Plans::default());
+        };
+        let mut found = self.store.list(PLANS, project).await.map_err(refused)?;
+        found.sort_by(|a, b| a.0.cmp(&b.0));
+        let marks: Vec<_> = found.iter().map(|(id, v)| json!([id, v.n])).collect();
+        let mut plans = Plans {
+            mark: mark(&json!(marks)),
+            ..Plans::default()
+        };
+        for (id, version) in found {
+            let plan = version.value.as_ref();
+            match plan.and_then(|plan| Plan::read(plan, &self.form)) {
+                Some(plan) => plans.all.push(plan),
+                None => plans.unreadable.push(id),
+            }
+        }
+        Ok(plans)
     }
 
     /// The newest table and its number. Nothing when there is none, or when it can't be read.
@@ -223,6 +338,38 @@ impl<S: Store, E: Events> Core<S, E> {
         self.last.fetch_max(clock, Ordering::SeqCst);
         self.last.fetch_add(1, Ordering::SeqCst)
     }
+}
+
+/// The capability that the schema names, in this project. An ask that needs none is for every known connection,
+/// and so is one that is about all projects: it gives only what this connection sees.
+fn may(asked: &Asked, table: &Table, who: &str) -> Result<(), No> {
+    let Some(needs) = asked.shape.needs else {
+        return Ok(());
+    };
+    if asked.shape.or_all && asked.project.is_none() {
+        return Ok(());
+    }
+    table.may(who, asked.project, needs)?;
+    let waits = asked.feature.is_some_and(waits);
+    let names =
+        needs.names_window() || waits && Need::any_names_window(table.can(who, asked.project));
+    if names && asked.window.is_empty() {
+        return no("connection", "no window name", "name the window");
+    }
+    Ok(())
+}
+
+fn not_yet<T>() -> Result<T, No> {
+    no(
+        "do",
+        "this Blueprint can't do that yet",
+        "ask whoever runs it for a newer one",
+    )
+}
+
+fn waits(feature: &Ask) -> bool {
+    let waits = |load: &Load| matches!(load, Load::Plans { waits: true });
+    feature.loads.iter().any(waits)
 }
 
 fn changes(load: &Load) -> bool {
@@ -255,24 +402,4 @@ fn refused(refused: Refused) -> No {
         says: says.into(),
         instead: instead.into(),
     }
-}
-
-/// A short hash of what was asked. The order of fields changes nothing.
-fn mark(asked: &Value) -> String {
-    fn sorted(value: &Value) -> Value {
-        match value {
-            Value::Object(all) => {
-                let mut all: Vec<_> = all.iter().map(|(k, v)| json!([k, sorted(v)])).collect();
-                all.sort_by_key(|pair| pair[0].as_str().map(str::to_string));
-                json!({ "object": all })
-            }
-            Value::Array(all) => all.iter().map(sorted).collect(),
-            other => other.clone(),
-        }
-    }
-    let hash = Sha256::digest(sorted(asked).to_string().as_bytes());
-    hash.iter()
-        .take(8)
-        .map(|byte| format!("{byte:02x}"))
-        .collect()
 }

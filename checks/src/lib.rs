@@ -7,5 +7,6 @@
 //! The app runs all of it again on Dolt.
 
 pub mod passes;
+pub mod planning;
 pub mod store;
 pub mod way_in;

@@ -7,21 +7,38 @@ mod shape;
 
 use crate::{
     Parts,
-    entities::access::{Table, seal},
+    entities::{
+        access::{Table, seal},
+        plan::Form,
+    },
     ports::{Done, Events, Place, Refused, Store},
 };
 use serde_json::json;
 use std::sync::atomic::AtomicU64;
+use tokio::sync::watch;
 
 pub struct Core<S: Store, E: Events> {
     store: S,
     events: E,
-    #[expect(dead_code, reason = "the features that go by a part use it")]
     parts: Parts,
     shapes: shape::Shapes,
+    form: Form,
+    /// Wakes whoever waits: something was saved, or, with `true`, Blueprint stops.
+    news: watch::Sender<bool>,
     /// The next free time, so that no two asks have the same.
     last: AtomicU64,
 }
+
+/// Where a plan stands: one record each.
+fn plan_place(project: &str, plan: &str) -> Place {
+    Place {
+        kind: PLANS,
+        project: project.into(),
+        key: plan.into(),
+    }
+}
+
+const PLANS: &str = "plan";
 
 /// Where the table of connections stands: one record for all projects.
 fn table_place() -> Place {
@@ -41,10 +58,17 @@ impl<S: Store, E: Events> Core<S, E> {
             events,
             parts,
             shapes: shape::Shapes::read()?,
+            form: Form::read()?,
+            news: watch::Sender::new(false),
             last: AtomicU64::new(0),
         };
         let key = core.owner_key(false).await?;
         Ok((core, key))
+    }
+
+    /// Blueprint stops: whoever waits gets an answer now, and nobody waits any more.
+    pub fn stop(&self) {
+        self.news.send_replace(true);
     }
 
     /// For whoever runs Blueprint and lost the owner's key: a new one, and the old one stops.

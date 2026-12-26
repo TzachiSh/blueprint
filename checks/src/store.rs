@@ -108,7 +108,7 @@ impl Store for Small {
     async fn add(&self, done: Done, records: Vec<(Place, u64, Value)>) -> Result<(), Refused> {
         let mut kept = self.kept()?;
         if let Some(first) = kept.done.get(&(done.who.clone(), done.id.clone())) {
-            return Err(Refused::Known(first.clone()));
+            return Err(Refused::Known(Box::new(first.clone())));
         }
         for (i, (place, on, _)) in records.iter().enumerate() {
             let newest = kept.records.get(&key(place)).map_or(0, Vec::len) as u64;

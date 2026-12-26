@@ -2,7 +2,7 @@
 
 use crate::{
     No,
-    entities::access::{Changed, Table},
+    entities::access::Changed,
     features::{Loaded, Who},
     no,
 };
@@ -12,7 +12,7 @@ use serde_json::{Map, Value, json};
 type Out = Result<Map<String, Value>, No>;
 
 pub fn grant(got: &mut Loaded, args: &Value, who: &Who) -> Out {
-    let (table, project) = (table(got)?, project(who)?);
+    let (table, project) = (got.table()?, project(who)?);
     let to = args["to"].as_str().unwrap_or_default();
     let can = list(&args["can"])?.unwrap_or_default();
     let now = table.give(project, to, &can, args["key"].as_str(), when(who))?;
@@ -20,7 +20,7 @@ pub fn grant(got: &mut Loaded, args: &Value, who: &Who) -> Out {
 }
 
 pub fn revoke(got: &mut Loaded, args: &Value, who: &Who) -> Out {
-    let (table, project) = (table(got)?, project(who)?);
+    let (table, project) = (got.table()?, project(who)?);
     let from = args["from"].as_str().unwrap_or_default();
     let can = list(&args["can"])?;
     let now = table.take_back(project, from, can.as_deref(), when(who))?;
@@ -28,7 +28,7 @@ pub fn revoke(got: &mut Loaded, args: &Value, who: &Who) -> Out {
 }
 
 pub fn connections(got: &mut Loaded, _: &Value, _: &Who) -> Out {
-    let all = table(got)?.connections();
+    let all = got.table()?.connections();
     Ok(Map::from_iter([("result".into(), json!(all))]))
 }
 
@@ -36,14 +36,6 @@ fn when(who: &Who) -> Changed {
     Changed {
         by: who.name.into(),
         at: who.at,
-    }
-}
-
-/// The gateway loads the table for an ask that names it.
-fn table(got: &mut Loaded) -> Result<&mut Table, No> {
-    match got.access.as_mut() {
-        Some(table) => Ok(table),
-        None => no("blueprint", "it broke here", "tell whoever runs Blueprint"),
     }
 }
 

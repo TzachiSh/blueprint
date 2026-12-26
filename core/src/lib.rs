@@ -2,8 +2,10 @@
 //! gateway -> features -> entities, and gateway -> ports. Never the other way.
 
 mod entities;
+mod fault;
 mod features;
 mod gateway;
+mod mark;
 mod parts;
 pub mod ports;
 

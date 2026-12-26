@@ -1,13 +1,25 @@
 //! The agent writes, sends and takes a plan.
 //! Its in, its out and the capability that it needs are in contract/asks.schema.json.
-//! Check: checks/src/lib.rs
+//! Check: checks/tests/planning.rs
 
 mod run;
 
-use super::{Asks, Load};
+use super::{Ask, Asks, Load};
 
 pub const ASKS: Asks = &[
-    ("write", &[Load::ChangePlan { begins: true }]),
-    ("send", &[Load::ChangePlan { begins: false }, Load::Project]),
-    ("take", &[Load::ChangePlan { begins: false }]),
+    Ask {
+        name: "write",
+        loads: &[Load::ChangePlan { begins: true }],
+        run: run::write,
+    },
+    Ask {
+        name: "send",
+        loads: &[Load::ChangePlan { begins: false }],
+        run: run::send,
+    },
+    Ask {
+        name: "take",
+        loads: &[Load::ChangePlan { begins: false }],
+        run: run::take,
+    },
 ];
