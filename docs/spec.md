@@ -74,13 +74,27 @@ A small, clear fix needs no plan. [The guide](../contract/guide.md) says when th
 | Steady under load | Many agents and answers at once, on a real Dolt |
 
 ## The page
-The design is being drawn for the way described here, and comes as `docs/ui/index.html` before the page is built. Until then [this picture](../images/decision.png) has the look, though its words are older. The page is written in React, and the code of the design isn't copied. Its fonts come with the page, so that nothing is loaded from elsewhere.
+[ui/index.html](ui/index.html) is the design: the look, the texts and the behaviour, with a made-up shop. Open it in a browser, because the file is large and mostly code for the example. The page is written in React, and the code of the design isn't copied. Its fonts come with the page, so that nothing is loaded from elsewhere.
 
 **The first version shows:**
 - **A plan,** fast to go through: one decision on a screen, with what the agent decided, why, and the other way. **Next** leaves it and goes on. After the last one the whole contract, and one **Approve**. The owner can also approve at once. How many decisions they are led through is a setting, and one that can't be undone is always among them.
 - **The contract,** with the old text beside a line that changes, and what else holds for these things. What a person notices comes first. API, events, stored data and how it is built inside open with a press. Words go on any place. A setting is always shown. Then the agent's words, and what nobody agreed on.
 - **Building:** where each step stands, with the link to its change, and what is next.
 - **The project:** one card on top says where it stands and what waits for the owner. Under it Features, Entities and Infrastructure, each with its contract, what it uses, what uses it, whether it is there or planned, its open bugs and its plans. Then the contract of the whole project. A plan that can't be read stands there by its name.
+
+**The design shows more than the first version needs.** Leave out: the style guide, the research and the packages of a project, troubleshooting, its questions about the project itself, the drawings of how a feature runs, and choosing agents, effort or a model.
+
+**Where the design and [the messages](../contract/messages.md) differ, the messages are right:**
+- **What the agent answered** needs no OK before the approval. It stands beside Approve. Only a line that the agent itself opened waits for the owner.
+- **Setting something up** isn't marked, and no build waits for it. What only the owner can do stands in a decision or in `about`.
+- **A line of the contract** isn't rewritten by the owner. Their words go on the line, and the agent writes it anew.
+- **Words on a plan that is done** open it again, and so does a stop. There is no ask that only stops: the owner writes why.
+- **Five seconds to undo an approval** are the page's own: it sends `approve` after them.
+- **"Being built"** isn't known. The page knows what is next, built, accepted, back or stuck. In the same way it knows which lines were kept, and not which one is tried now.
+- **Two decisions that don't fit together** are for the agent to see. Blueprint doesn't look for them.
+- **A decision has** `decided`, `why` and `instead` with `means`. The design splits these into a name, what speaks for it and against it, and an example.
+
+**The design doesn't show yet:** dropping a plan, an open bug with its issue, what else holds for the same things, a line with a `setting`, `extensions`, a plan that the agent still writes, and one that can't be read.
 
 ## The order
 1. **The first loop,** thin and whole. The owner says one sentence to Claude Code, a plan opens in the browser, they go through it, what they want otherwise comes back into the contract, they approve, and the agent builds from it.
