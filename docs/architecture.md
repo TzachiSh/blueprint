@@ -25,7 +25,7 @@ blueprint/
     ports            what it needs from outside: store, events
     parts            what can be turned off or replaced alone
   sdk/             for whoever connects: `ask`, and waiting. rust/, and ts/, which also hears the bell
-  checks/          the stories, and what every store has to pass
+  checks/          the stories, the random games, and what every store has to pass
   app/             runs the core, and brings the technology
     main             starts, makes the keys, puts the parts together
     config/          every setting, once

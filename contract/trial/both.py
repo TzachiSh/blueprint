@@ -1,0 +1,58 @@
+"""The same random games on this trial and on another core, ask by ask. It stops at the first answer that differs.
+
+python3 both.py 0 200 <the command that starts the other core>
+
+That command gets a new folder for its store as the last argument. It writes {"owner": <the owner's key>} first, and then
+an answer for each line that it reads: {"key", "session", "ask"}. With no command, the trial plays against itself."""
+import json,os,subprocess,sys,tempfile
+import core,fuzz,games
+PLAY,LOG=[],[]          # the other core of this game, and the last asks
+class Differs(Exception): pass
+class Other:
+    def __init__(s,owner):
+        s.p=subprocess.Popen([*CMD,tempfile.mkdtemp()],stdin=subprocess.PIPE,stdout=subprocess.PIPE,text=True); s.names={}; s.back={}; s.keys={owner:s.line()["owner"]}
+    def line(s):
+        if not (t:=s.p.stdout.readline()): raise Differs("the other core stopped")
+        return json.loads(t)
+    def ask(s,who,ask):          # a mark is each core's own, so it goes over as the one that the other gave for the same place
+        ask=json.loads(json.dumps(ask)); a=ask.get("args",{}); at=(ask.get("project"),ask.get("plan"),a.get("on","view"))
+        if "saw" in a: a["saw"]=s.names.get((at,a["saw"]),a["saw"])
+        s.p.stdin.write(json.dumps({"key":s.keys.get(who["key"],who["key"]),"session":who.get("session",""),"ask":ask})+"\n"); s.p.stdin.flush(); return s.line()
+    def same(s,x,y,at,path=()):
+        where="/".join(map(str,path)) or "the answer"
+        if type(x)!=type(y): raise Differs(f"{where}: here {x!r}, there {y!r}")
+        if isinstance(x,dict):
+            if x.keys()!=y.keys(): raise Differs(f"{where}: only here {sorted(x.keys()-y.keys())}, only there {sorted(y.keys()-x.keys())}")
+            for k in x:
+                if k=="at" and isinstance(x[k],int)and isinstance(y[k],int): continue      # the clock
+                if path==() and k=="why": s.same(x[k]["field"],y[k]["field"],at,("why","field")); continue      # the words of a refusal are free
+                s.same(x[k],y[k],at,(*path,k))
+        elif isinstance(x,list):
+            if len(x)!=len(y): raise Differs(f"{where}: here {x}, there {y}")
+            for i,(p,q) in enumerate(zip(x,y)): s.same(p,q,at,(*path,i))
+        elif place:=s.place(path):          # the same mark as long as nothing changed, and another one after a change
+            if s.names.setdefault(((*at,place),x),y)!=y or s.back.setdefault(((*at,place),y),x)!=x: raise Differs(f"{where}: one core says that {place} changed, and the other doesn't")
+        elif x!=y: raise Differs(f"{where}: here {x!r}, there {y!r}")
+    def place(s,path):
+        if path in(("mark",),("result","view")): return path[-1]
+        if path[:2]==("result","marks"): return path[2]
+        if len(path)==4 and path[1] in("seen","ready") and path[3]=="saw": return {"seen":"decisions/","ready":"setup/"}[path[1]]+path[2]
+key_of,alone=core.Core.owner_key,core.Core.handle
+def owner_key(self,*a):          # a new core here is a new one there
+    key=key_of(self,*a)
+    if PLAY: PLAY.pop().p.kill()
+    PLAY.append(Other(key)); return key
+def both(self,who,ask):
+    x=json.loads(json.dumps(alone(self,who,ask))); LOG.append(ask); y=PLAY[0].ask(who,ask); PLAY[0].same(x,y,(ask.get("project"),ask.get("plan"))); return x
+def serve(folder):
+    c=core.Core(core.Sql(folder+"/x.db")); print(json.dumps({"owner":c.owner_key()}),flush=True)
+    for l in sys.stdin: q=json.loads(l); print(json.dumps(c.handle({"key":q["key"],"session":q["session"]},q["ask"])),flush=True)
+if __name__=="__main__":
+    if sys.argv[1]=="serve": serve(sys.argv[2]); sys.exit()
+    CMD=sys.argv[3:] or [sys.executable,os.path.abspath(__file__),"serve"]; core.Core.owner_key,core.Core.handle=owner_key,both
+    for seed in range(int(sys.argv[1]),int(sys.argv[2])):
+        for name,play in(("fuzz",fuzz.play),("games",games.game)):
+            LOG.clear()
+            try: play(seed)
+            except Differs as e: sys.exit(f"{name} {seed}, after {len(LOG)} asks: {e}\n"+"\n".join(json.dumps(q) for q in LOG[-6:])+"\nLook it up in contract/messages.md. The text is right over both. Where it leaves a wording, an order or a count open, do it as the trial does.")
+    print("the same answers:",sys.argv[1:3])

@@ -14,7 +14,7 @@
 *{box-sizing:border-box;min-width:0;margin:0}
 /* Four sizes: 14 details and code, 16 reading, 20 a step, 30 the feature */
 body{color:var(--ink);font:400 16px/1.5 Rubik,'Segoe UI',Arial,sans-serif;background:linear-gradient(light-dark(#8CC6EF,#0A1729),light-dark(#CBE5F3,#24344F) 420px,light-dark(#FBE3D3,#3A3446) 900px) no-repeat light-dark(#FBE3D3,#3A3446);min-height:100svh;display:flex;flex-direction:column}
-button{font:inherit;color:inherit;border:0;background:none;cursor:pointer;padding:0;text-align:start}button:disabled{cursor:default}:focus-visible{outline:3px solid light-dark(#0E1B26,#F2784F);outline-offset:2px}.sea :focus-visible{outline-color:#FF9470}
+button{font:inherit;color:inherit;border:0;background:none;cursor:pointer;padding:0;text-align:start}button:disabled{cursor:default}:focus-visible{outline:3px solid light-dark(#0E1B26,#F2784F);outline-offset:2px}.sea .off{opacity:.5}.need:disabled{color:inherit}.was4 .ghost{margin-inline-start:8px}.sea :focus-visible{outline-color:#FF9470}
 h1,h2,h3,h4{font-weight:500;letter-spacing:-.01em;text-wrap:balance}ul{list-style:none;padding:0}small,.s{font-size:14px}
 .in{width:min(1320px,100% - 48px);margin-inline:auto}
 .brand{display:flex;align-items:center;gap:8px 14px;padding-top:12px;min-height:48px;flex-wrap:wrap}
@@ -345,7 +345,7 @@ const touches = (f, p, file) => f.steps.filter(s => stepFiles(f, p, s).some(x =>
 const markOf = (f, p, t) => !t.file || t.change === 'same' || touches(f, p, t.file).length ? t.change : t.change === 'new' ? null : 'same';
 const filesOf = (f, p) => treeNow(f, p).filter(t => t.file && ['new', 'changes'].includes(markOf(f, p, t)));
 /** A Plan of the owner's: everything that can change is in here, and is plain data, so that Undo is only the one before */
-const fresh = () => ({ picks: {}, st: {}, sig: {}, seen: [], words: [], lines: {}, add: [], tried: [], ready: [], undo: [], info: {}, how: {}, folds: {}, drafts: {}, stage: 'owner', late: false, said: {}, run: 0, hold: 0 });
+const fresh = () => ({ picks: {}, st: {}, sig: {}, bsig: {}, backed: {}, turns: [], seen: [], words: [], lines: {}, add: [], tried: [], ready: [], undo: [], info: {}, how: {}, folds: {}, drafts: {}, stage: 'owner', late: false, said: {}, run: 0, hold: 0 });
 
 /* the parts of a plan */
 const planOf = f => PLANS[f.id], isPlan = f => !f.kind;
@@ -361,8 +361,10 @@ const linesOfStep = (f, id) => linesOf(f).filter(l => l.step === id);
 /** What a step was accepted with. It stays accepted as long as this is the same */
 const sigOf = (f, id, p = mem[f.id].picks) => { const s = stepIn(f, p, f.steps.find(x => x.id === id)); return JSON.stringify([s.title, s.gets, s.gives, s.fails, s.files, s.checks.map(c => [c.act, c.expect]), linesOf(f, p).filter(l => l.step === id && !l.added).map(l => [l.id, l.says, l.eg, l.more])]) };
 const isDone = (f, id, m = mem[f.id]) => m.st[id] === 'accepted', accepted = (f, m = mem[f.id]) => f.steps.filter(s => m.st[s.id] === 'accepted').length;
-/** The steps whose part of the contract changed since they were accepted are built again */
-function settle(f) { const m = mem[f.id]; if (m.run) return; for (const s of f.steps) { const was = m.sig[s.id]; m.st[s.id] = was && was === sigOf(f, s.id) ? 'accepted' : was ? 'again' : 'todo' } }
+/** The steps whose part of the contract changed since they were accepted are built again. One that is built, and is still the same, only waits for its review */
+function settle(f) { const m = mem[f.id]; if (m.run) return; for (const s of f.steps) { const was = m.sig[s.id], is = sigOf(f, s.id); m.st[s.id] = was === is ? 'accepted' : m.bsig[s.id] === is ? 'review' : was ? 'again' : 'todo' } }
+/** The owner wrote on these since the last approval, so another agent reviews them once more */
+const wroteOn = f => { const m = mem[f.id], l = linesOf(f); return [...new Set(m.words.filter(w => !w.old).map(w => w.on.startsWith('line/') ? l.find(x => x.id === w.on.slice(5))?.step : /^(code|step|check)\|/.test(w.on) ? +w.on.split('|')[1] : 0))].filter(id => m.st[id] === 'accepted').sort((a, b) => a - b) };
 const againOf = f => f.steps.filter(s => mem[f.id].st[s.id] === 'again');
 /** What was approved last, beside what stands here now */
 const changedLines = f => { const m = mem[f.id], was = m.approved; return !was ? [] : linesOf(f).filter(l => was[l.id] !== l.says) }, goneLines = f => { const m = mem[f.id], is = new Set(linesOf(f).map(l => l.id)); return Object.entries(m.approved ?? {}).filter(([id]) => !is.has(id)).map(([, t]) => t) };
@@ -371,7 +373,12 @@ const clashOf = f => (planOf(f).clash ?? []).find(c => Object.entries(c.picks).e
 const risksOf = f => f.risks.map(x => val(x, mem[f.id].picks)).filter(Boolean);
 const missing = f => f.needs.filter(n => n.owner && !mem[f.id].ready.includes(n.what));
 /** Words that the agent didn't handle yet, and its answers that the owner didn't take yet */
-const openWords = f => mem[f.id].words.filter(w => !w.ok);
+const openWords = f => mem[f.id].words.filter(w => !w.ok && !(w.how && w.did));
+/** What the owner changed and the agent didn't look at yet: another way, a line in their own words, or words. Nothing can be approved until it did */
+const reading = f => mem[f.id].turns.length > 0 || mem[f.id].words.some(w => !w.how);
+const readSays = f => { const t = mem[f.id].turns, l = t.filter(x => x.line).length; return mem[f.id].words.some(w => !w.how) ? 'The agent reads what you wrote.' : l ? `The agent checks that the rest fits your ${l === 1 ? 'line' : 'lines'}.` : 'The agent fits the contract to your way.' };
+/** The owner's sentence stands no more, because of another choice. They hear it, and take it, before they approve */
+const untold = f => linesOf(f).filter(l => l.other && mem[f.id].lines[l.id].told !== l.says);
 const noticedOf = f => { const m = mem[f.id]; return m.stage === 'approved' && m.checked ? (planOf(f).noticed ?? []).filter(x => !m.add.includes(x.id) && !m.said[x.id] && (!x.when || x.when(m.picks))) : [] };
 
 /* where a plan stands */
@@ -379,7 +386,7 @@ const locked = () => isPlan(S.f) && !!(now().run || now().hold);
 /** [in words, a kind]. hot: it waits for the owner */
 function standing(f) {
   if (f.kind === 'thing') return thingState(f); if (f.kind) return f.kind === 'unmapped' ? ['Built, not described', ''] : ['Done', 'done'];
-  const m = mem[f.id], n = f.steps.length, d = accepted(f); if (m.stage !== 'owner' && openWords(f).length) return openWords(f).some(w => !w.how) ? ['The agent reads what you wrote', 'now'] : ['The agent answered you', 'hot']; if (m.stage === 'done') return ['Done', 'done'];
+  const m = mem[f.id], n = f.steps.length, d = accepted(f); if (reading(f)) return ['The agent reads what you changed', 'now']; if (m.stage !== 'owner' && openWords(f).length) return openWords(f).some(w => !w.how) ? ['The agent reads what you wrote', 'now'] : ['The agent answered you', 'hot']; if (m.stage === 'done') return ['Done', 'done'];
   if (m.hold) return ['Starts in a moment', 'now']; if (m.trying) return ['Its contract is tried now', 'now']; if (m.run) return [`Being built, ${d} of ${n} steps accepted`, 'now'];
   if (m.stage === 'approved') return noticedOf(f).length ? ['One thing that nobody agreed on', 'hot'] : missing(f).length ? ['Approved, waits for you', 'hot'] : ['Approved', 'now'];
   return m.late && m.asks ? ['It stopped, and asks you', 'hot'] : m.approved ? [changedLines(f).length || goneLines(f).length ? 'Changed, to approve again' : 'Stopped, to approve again', 'hot'] : ['To approve', 'hot'];
@@ -387,34 +394,48 @@ function standing(f) {
 const later = f => isPlan(f) && !mem[f.id].live && mem[f.id].stage !== 'done' && !f.steps.every(s => isDone(f, s.id));
 /** One word for how far a step is */
 const STATES = { todo: 'Not built', again: 'Changed, to build again', building: 'Being built', review: 'In review', back: 'Sent back, being fixed', accepted: 'Accepted' };
-const stateOf = (f, s) => { const m = mem[f.id], z = m.st[s.id]; if (m.asks && planOf(f).stop?.step === s.id && m.stage === 'owner') return 'Stopped here'; if (!['todo', 'again'].includes(z) || m.stage !== 'approved' && !m.hold) return STATES[z]; return s.after.every(a => isDone(f, a)) ? 'Next' : z === 'again' ? 'To build again' : 'Later' };
+const stateOf = (f, s) => { const m = mem[f.id], z = m.st[s.id]; if (m.asks && planOf(f).stop?.step === s.id && m.stage === 'owner') return 'Stopped here'; if (z === 'review' && !m.run) return 'Built, not reviewed'; if (!['todo', 'again'].includes(z) || m.stage !== 'approved' && !m.hold) return STATES[z]; return s.after.every(a => isDone(f, a)) ? 'Next' : z === 'again' ? 'To build again' : 'Later' };
 
 /* what the owner does */
 const now = () => mem[S.f.id], V = v => val(v, now().picks);
 const keep = label => { const { undo, ...m } = now(); now().undo = [...undo.slice(-20), { label, m: clone(m), f: S.f.kind ? clone(S.f) : null }] };
-function back() { const u = now().undo.pop(); if (!u) return; const undo = now().undo; mem[S.f.id] = { ...u.m, seen: now().seen, run: 0, hold: 0, undo }; if (u.f) { for (const k of Object.keys(S.f)) delete S.f[k]; Object.assign(S.f, u.f) } if (isPlan(S.f)) settle(S.f) }
+/** What the owner set up stays set up, also after an Undo */
+function back() { const u = now().undo.pop(); if (!u) return; const undo = now().undo; mem[S.f.id] = { ...u.m, seen: now().seen, ready: now().ready, run: 0, hold: 0, undo }; if (u.f) { for (const k of Object.keys(S.f)) delete S.f[k]; Object.assign(S.f, u.f) } if (isPlan(S.f)) { settle(S.f); if (reading(S.f)) hear(S.f) } }
 /** Whatever the owner changes in a plan that was approved opens it again, and nobody builds until it is approved again */
-function reopen(f) { const m = mem[f.id]; if (m.stage === 'owner') return; if (m.checked || m.stage === 'done') m.before = { stage: m.stage, checked: m.checked, tried: m.tried }; m.run = m.hold = 0; m.trying = m.checked = false; m.tried = []; m.stage = 'owner'; for (const s of f.steps) if (!m.sig[s.id]) m.st[s.id] = 'todo' }
+function reopen(f) { const m = mem[f.id]; if (m.stage === 'owner') return; if (m.checked || m.stage === 'done') m.before = { stage: m.stage, checked: m.checked, tried: m.tried }; m.run = m.hold = 0; m.trying = m.checked = false; m.tried = []; m.stage = 'owner' }
 /** Words of the owner on a line hold only for the line that they were written over. With another choice the agent's line stands, and the page says so */
 const unfit = f => linesOf(f).filter(l => l.own).map(l => l.id);
-function choose(f, d, i) { const m = mem[f.id], mine = unfit(f); if (pickOf(f, d) === i) return; m.picks = { ...m.picks, [d.key]: i + (d.from ?? 0) }; const stop = planOf(f).stop; if (stop && !stop.when(m.picks)) { delete m.picks[stop.key]; m.asks = false } else if (stop && m.late) m.picks[stop.key] ??= 1; reopen(f); settle(f); asBefore(f); const lost = mine.filter(id => !unfit(f).includes(id)); return lost.length }
+function choose(f, d, i, owner) { const m = mem[f.id], mine = unfit(f), from = pickOf(f, d); if (from === i) return; if (owner) { const t = m.turns.find(x => x.way === String(d.key)); if (!t) m.turns.push({ way: String(d.key), from }); else if (t.from === i) m.turns = m.turns.filter(x => x !== t); hear(f) } m.picks = { ...m.picks, [d.key]: i + (d.from ?? 0) }; const stop = planOf(f).stop; if (stop && !stop.when(m.picks)) { delete m.picks[stop.key]; m.asks = false } else if (stop && m.late) m.picks[stop.key] ??= 1; reopen(f); settle(f); asBefore(f); const lost = mine.filter(id => !unfit(f).includes(id)); return lost.length }
 /** Nothing is different from what was built and approved: it stands again as it stood before */
-function asBefore(f) { const m = mem[f.id]; if (m.before && m.stage === 'owner' && !changedLines(f).length && !goneLines(f).length && !openWords(f).length && f.steps.every(s => isDone(f, s.id))) { Object.assign(m, m.before); delete m.before; finish(f) } }
+function asBefore(f) { const m = mem[f.id]; if (m.before && m.stage === 'owner' && !changedLines(f).length && !goneLines(f).length && !openWords(f).length && !reading(f) && f.steps.every(s => isDone(f, s.id))) { Object.assign(m, m.before); delete m.before; finish(f) } }
 /** Words go to the agent, which handles them and answers. On this page an answer is prepared only where the example says so */
 function say(f, on, label, text, answer) {
-  const m = mem[f.id], w = { on, label, text }; if (label) w.notice = label; m.words.push(w); if (isPlan(f) && !(mem[f.id].checked || mem[f.id].stage === 'done')) { reopen(f); settle(f) } // what is built stands, until the words change something
-  setTimeout(() => { const l = mem[f.id].words.find(x => x.on === on && x.text === text && !x.how); if (!l) return; if (answer) { const d = decOf(f, answer.key); choose(f, d, answer.n); l.how = answer.answer; l.did = true } else l.how = 'No agent stands behind this page, so nothing changed. In a real project it changes only this, or says why not.'; if (S.f === f) redraw(); else news(f) }, 1700);
+  const m = mem[f.id], w = { on, label, text, eg: answer }; if (label) w.notice = label; m.words.push(w); if (isPlan(f) && !(mem[f.id].checked || mem[f.id].stage === 'done')) { reopen(f); settle(f) } // what is built stands, until the words change something
+  hear(f);
 }
-function approve(f) { const m = mem[f.id]; m.stage = 'approved'; m.asks = false; delete m.before; m.approved = Object.fromEntries(linesOf(f).map(l => [l.id, l.says])); m.risked = risksOf(f); m.skipped = walkAll(f).filter(d => !m.seen.includes(String(d.key))).length }
+/** The agent looks at everything that is open for it. Until then the plan can't be approved */
+const heard = {};
+async function hear(f) {
+  const id = heard[f.id] = (heard[f.id] ?? 0) + 1; await sleep(2200); const m = mem[f.id]; if (heard[f.id] !== id || !reading(f)) return; m.turns = [];
+  for (const w of m.words) if (!w.how) { if (w.eg) { const d = decOf(f, w.eg.key); if (d) choose(f, d, w.eg.n); w.how = w.eg.answer; w.did = true } else w.how = 'No agent stands behind this page, so nothing changed. In a real project it changes only this, or says why not.' }
+  asBefore(f); tell(f);
+}
+function approve(f) { const m = mem[f.id]; m.stage = 'approved'; m.asks = false; delete m.before; m.approved = Object.fromEntries(linesOf(f).map(l => [l.id, l.says])); m.risked = risksOf(f); for (const id of wroteOn(f)) { m.bsig[id] = m.sig[id]; delete m.sig[id] } for (const w of m.words) w.old = true; settle(f); m.skipped = walkAll(f).filter(d => !m.seen.includes(String(d.key))).length }
 const walkAll = f => decisionsOf(f);
 /** Five seconds to change your mind, and then an agent begins */
 async function begin(f) { const m = mem[f.id]; if (m.rows && !missing(f).length) m.rows.needs = false; const id = m.hold = Date.now(); await sleep(5000); if (mem[f.id] === m && m.hold === id) { m.hold = 0; m.marked = null; build(f) } }
+/** Something that only the owner can set up isn't there. Nobody builds, and the approval stays. What is all built can still be tried */
+const heldUp = f => missing(f).length > 0 && !f.steps.every(s => isDone(f, s.id));
+function setUp(f, what) {
+  const m = mem[f.id], has = m.ready.includes(what); m.ready = has ? m.ready.filter(x => x !== what) : [...m.ready, what]; m.marked = null; if (m.stage !== 'approved') return;
+  if (has) { if (heldUp(f) && (m.run || m.hold)) { m.run = m.hold = 0; settle(f) } } else if (m.checked) finish(f); else if (!missing(f).length && !m.run && !m.hold) { m.marked = what; begin(f); return true }
+}
 /** Built, then reviewed by another agent, then accepted, to the end, without the owner. It stops only when something can't be as agreed */
 async function build(f) {
   const m = mem[f.id], id = m.run = Date.now(); m.undo = []; const dead = () => mem[f.id] !== m || m.run !== id, set = (s, z) => { m.st[s.id] = z; tell(f) }, busy = new Map(), stop = planOf(f).stop;
   const one = async s => {
     const first = stepNow(f, s.id).checks.some(c => c.demo.first);
-    for (const [z, ms] of [['building', 1500], ['review', 1300], ...(first ? [['back', 1800], ['review', 1100]] : [])]) { set(s, z); await sleep(ms); if (dead()) return; if (z === 'building' && stop?.step === s.id && !m.late && stop.when(m.picks)) { m.run = 0; m.late = m.asks = true; m.stage = 'owner'; m.picks = { ...m.picks, [stop.key]: 1 }; settle(f); tell(f); return } }
+    for (const [z, ms] of [...(m.st[s.id] === 'review' ? [] : [['building', 1500]]), ['review', 1300], ...(first && !m.backed[s.id] ? [['back', 1800], ['review', 1100]] : [])]) { if (z === 'back') { m.backed[s.id] = true; delete m.bsig[s.id] } set(s, z); await sleep(ms); if (dead()) return; if (z === 'building' && stop?.step === s.id && !m.late && stop.when(m.picks)) { m.run = 0; m.late = m.asks = true; m.stage = 'owner'; m.picks = { ...m.picks, [stop.key]: 1 }; settle(f); tell(f); return } if (z !== 'review') m.bsig[s.id] = sigOf(f, s.id) }
     m.sig[s.id] = sigOf(f, s.id); m.change ??= {}; m.change[s.id] = (m.last = (m.last ?? CHANGE[f.id] ?? 200) + 1); m.fixed = { ...m.fixed, [s.id]: first }; set(s, 'accepted');
   };
   for (;;) { if (dead()) return; for (const s of f.steps) if (busy.size < atOnce(f) && m.st[s.id] !== 'accepted' && !busy.has(s) && s.after.every(a => isDone(f, a))) busy.set(s, one(s).then(() => busy.delete(s))); if (!busy.size) break; await Promise.race(busy.values()) }
@@ -423,7 +444,7 @@ async function build(f) {
   m.run = 0; m.trying = false; m.checked = true; finish(f); tell(f);
 }
 const CHANGE = { add: 170, delete: 123, oauth: 150, dal: 100 };
-const finish = f => { const m = mem[f.id]; if (m.stage === 'approved' && m.checked && !noticedOf(f).length && !openWords(f).length) { m.stage = 'done'; m.at = 'today' } };
+const finish = f => { const m = mem[f.id]; if (m.stage === 'approved' && m.checked && !noticedOf(f).length && !openWords(f).length && !missing(f).length) { m.stage = 'done'; m.at = 'today' } };
 
 // How a piece of code or data is shown, all in one place. Shiki finds the words (at the top of the scripts). A language it wasn't given, or a page without it, shows plain text.
 // A new language: one import in shiki.src.mjs, and one line here.
@@ -788,15 +809,15 @@ async function copied(b) { const text = toCopy(b.dataset.copy), was = b.textCont
 const ORDER = f => { const l = linesOf(f), ids = [...new Set(l.map(x => x.on))]; return ids.map(id => [id, l.filter(x => x.on === id)]) };
 function contract(f, only) {
   const m = mem[f.id], changed = new Set(changedLines(f).map(l => l.id)), again = !!m.approved && m.stage === 'owner';
-  const row = l => { const on = S.line === l.id, key = `line/${l.id}`, built = m.checked || m.stage === 'done', tag = [key, `${key}/says`].some(k => m.drafts[k]?.trim() && m.drafts[k].trim() !== l.says) ? ['Not sent yet', 'hot'] : l.own && built ? ['Not built here', ''] : m.tried.includes(l.id) ? ['✓ Holds', 'ok'] : again && changed.has(l.id) ? [m.approved[l.id] ? 'Changed' : 'New', 'hot'] : l.own ? ['Your words', 'mine1'] : l.added && m.stage !== 'done' ? ['Added', 'ok'] : m.live && m.stage === 'done' ? ['', ''] : l.was ? ['Changes', 'mine1'] : ['', ''];
+  const row = l => { const on = S.line === l.id, key = `line/${l.id}`, built = m.checked || m.stage === 'done', look = m.turns.some(x => x.line === l.id), tag = look ? ['Being checked', 'mine1'] : [key, `${key}/says`].some(k => m.drafts[k]?.trim() && m.drafts[k].trim() !== l.says) ? ['Not sent yet', 'hot'] : l.own && built ? ['Not built here', ''] : m.tried.includes(l.id) ? ['✓ Holds', 'ok'] : again && changed.has(l.id) ? [m.approved[l.id] ? 'Changed' : 'New', 'hot'] : l.own ? ['Your words', 'mine1'] : l.added && m.stage !== 'done' ? ['Added', 'ok'] : m.live && m.stage === 'done' ? ['', ''] : l.was ? ['Changes', 'mine1'] : ['', ''];
     const was = again && changed.has(l.id) ? m.approved[l.id] : l.was;
-    return `<li class="${on ? 'on' : ''}"><button data-line="${l.id}" aria-expanded="${on}"><span>${h(l.says)}</span>${tag[0] ? `<small class="${tag[1]}">${tag[0]}</small>` : ''}</button>${was && !m.tried.includes(l.id) && !(m.live && m.stage === 'done') ? `<p class="was4">${again && changed.has(l.id) ? 'You approved' : 'Today'}: ${h(was)}</p>` : ''}${l.own ? `<p class="was4">In a real project the agent changes the example, the steps and the code to fit your words. No agent stands behind this page, so here they stay as they were.</p>` : ''}${l.other ? `<p class="was4 hot">You wrote “${h(l.other)}”. That was for another choice, so it doesn’t count now.</p>` : ''}${on ? `<div class="line4"><dl class="w-facts" ${l.own ? 'hidden' : ''}><div><dt>Example</dt><dd>${h(l.eg[0])}.<br><b>${h(l.eg[1])}</b></dd></div>${l.more ? `<div><dt>For the code</dt><dd>${prose(l.more)}</dd></div>` : ''}</dl><p class="act"><button class="link" data-step="${l.step}">Step ${l.step}</button><button class="link" data-reword="${l.id}">${m.drafts[`${key}/says`] && m.drafts[`${key}/says`].trim() !== l.says ? 'Go on with your words' : 'Say it another way'}</button><button class="link" data-pen="${key}">${m.drafts[key]?.trim() ? 'Go on with what you wrote' : 'Write to the agent about it'}</button></p>${S.reword === l.id ? `<div class="pen"><label for="pen">As it should be. The agent builds it from your words.</label><textarea id="pen" dir="auto" rows="3" data-on="${key}/says">${h(m.drafts[`${key}/says`] ?? l.says)}</textarea>${S.blank === 'unsent' ? '<p class="bad" role="alert">You didn’t save this yet. Save it or cancel, and then go on.</p>' : ''}<div class="act"><button class="main" data-do="saveline">Save</button><button class="link" data-do="nopen">Cancel</button></div></div>` : ''}${Walk.pen(key, 'What should be otherwise?')}</div>` : ''}${Walk.wordsOn(key)}</li>` };
+    return `<li class="${on ? 'on' : ''}"><button data-line="${l.id}" aria-expanded="${on}"><span>${h(l.says)}</span>${tag[0] ? `<small class="${tag[1]}">${tag[0]}</small>` : ''}</button>${was && !m.tried.includes(l.id) && !(m.live && m.stage === 'done') ? `<p class="was4">${again && changed.has(l.id) ? 'You approved' : 'Today'}: ${h(was)}</p>` : ''}${l.own ? `<p class="was4">${look ? 'Your words stand. The agent looks whether the example and the rest still fit them.' : 'Your words stand. In a real project the agent changes the example and the steps that no longer fit, or tells you why not. No agent stands behind this page, so here they stay as they were.'}</p>` : ''}${l.other ? `<p class="was4 hot">You wrote “${h(l.other)}”. That was for another choice, so it doesn’t count now.${m.lines[l.id].told === l.says ? '' : ` <button class="ghost" data-told="${l.id}">OK</button>`}</p>` : ''}${on ? `<div class="line4"><dl class="w-facts" ${l.own ? 'hidden' : ''}><div><dt>Example</dt><dd>${h(l.eg[0])}.<br><b>${h(l.eg[1])}</b></dd></div>${l.more ? `<div><dt>For the code</dt><dd>${prose(l.more)}</dd></div>` : ''}</dl><p class="act"><button class="link" data-step="${l.step}">Step ${l.step}</button><button class="link" data-reword="${l.id}">${m.drafts[`${key}/says`] && m.drafts[`${key}/says`].trim() !== l.says ? 'Go on with your words' : 'Say it another way'}</button><button class="link" data-pen="${key}">${m.drafts[key]?.trim() ? 'Go on with what you wrote' : 'Write to the agent about it'}</button></p>${S.reword === l.id ? `<div class="pen"><label for="pen">As it should be. It stands at once, and the agent looks whether the rest still fits.</label>${m.run ? '<p class="s">Saving it stops the build until you approve again.</p>' : ''}<textarea id="pen" dir="auto" rows="3" data-on="${key}/says">${h(m.drafts[`${key}/says`] ?? l.says)}</textarea>${S.blank === 'unsent' ? '<p class="bad" role="alert">You didn’t save this yet. Save it or cancel, and then go on.</p>' : ''}<div class="act"><button class="main" data-do="saveline">Save</button><button class="link" data-do="nopen">Cancel</button></div></div>` : ''}${Walk.pen(key, 'What should be otherwise?')}</div>` : ''}${Walk.wordsOn(key)}</li>` };
   const gone = again ? goneLines(f) : [], n = noticedOf(f);
   return `<div class="deal">${ORDER(f).map(([id, l]) => [id, only ? l.filter(x => changed.has(x.id)) : l]).filter(x => x[1].length).map(([id, l]) => `<section><h4>${h(docOf(id).name)}</h4><ul>${l.map(row).join('')}</ul></section>`).join('')}${gone.length ? `<section><h4>Not in it any more</h4><ul>${gone.map(t => `<li class="gone4">${h(t)}</li>`).join('')}</ul></section>` : ''}</div>`;
 }
 /** What somebody would notice, and nobody agreed on: found once all is built */
 const noticed = f => noticedOf(f).map(x => `<section class="notice1" id="noticed"><h3>One thing that nobody agreed on</h3><p>It works like this now:</p><p class="big1">${h(x.says)}</p><div class="act"><button class="main" data-addline="${x.id}">Keep it, and add it to the contract</button><button class="link" data-pen="noticed/${x.id}">It should be otherwise</button></div>${Walk.pen(`noticed/${x.id}`, 'What should be otherwise?')}</section>`).join('');
-const needs = f => f.needs.map((n, i) => n.owner ? `<button class="need" data-need="${i}" aria-pressed="${mem[f.id].ready.includes(n.what)}"><span>${h(n.what)}</span><small>${mem[f.id].ready.includes(n.what) ? 'You said that it is there' : 'Mark it when it is there. The building waits for it'}</small></button>${n.how ? `<p class="how">${h(n.how)}</p>` : ''}` : '').join('');
+const needs = f => f.needs.map((n, i) => n.owner ? `<button class="need" ${mem[f.id].stage === 'done' ? 'disabled ' : ''}data-need="${i}" aria-pressed="${mem[f.id].ready.includes(n.what)}"><span>${h(n.what)}</span><small>${mem[f.id].ready.includes(n.what) ? mem[f.id].run || mem[f.id].hold ? 'You said that it is there. Take the mark away, and the building waits' : 'You said that it is there' : 'Mark it when it is there. The building waits for it'}</small></button>${n.how ? `<p class="how">${h(n.how)}</p>` : ''}` : '').join('');
 
 /* the lines under the contract */
 const PATHS = () => { const f = S.f, m = now(), files = filesOf(f, m.picks), isNew = files.filter(x => x.change === 'new').length, one = (t, a) => a.length ? `<div><h4>${t}</h4>${a.map(x => `<p>${x}</p>`).join('')}</div>` : '', risks = f.risks.map(x => val(x, m.picks)).filter(Boolean), mine = f.needs.filter(n => n.owner), l = decisionsOf(f);
@@ -815,7 +836,7 @@ const rowsOfPlan = () => `<div class="draws">${PATHS().map(([id, t, say, k, body
 function tree() { const p = now().picks, f = S.f, t = treeNow(f, p).map(x => ({ ...x, change: markOf(f, p, x) })).filter(x => x.change).filter((x, i, l) => x.file || l[i + 1]?.depth > x.depth);
   return `<ul class="tree">${t.map(x => { const pad = `style="padding-left:${10 + x.depth * 14}px"`, on = x.file && x.change !== 'same'; return `<li>${on ? `<button class="row ${x.change}" data-step="${touches(f, p, x.file)[0]}" ${pad}><span>${h(x.name).replace(/_/g, '_<wbr>')}</span><em class="${x.change}">${x.change}</em><i>step ${touches(f, p, x.file).join(', ')}</i></button>` : `<div class="row" ${pad}><span>${h(x.name)}</span>${x.file ? '<em class="same">as it is</em>' : ''}</div>`}</li>` }).join('')}</ul>` }
 /** What the owner wrote, and what the agent runs. The CLI has no command that approves */
-const termText = () => { const f = S.f, m = now(), at = `${f.repo}/${f.id}`, st = m.stage, l = [`> ${planOf(f).prompt}`, '', `$ blueprint send ${f.id}`, `The plan is with the owner: #/${at}`, '', '$ blueprint todo --wait 3600', st === 'owner' ? m.asks ? 'waits for the owner: decisions/reports' : 'waits for the owner' : missing(f).length ? 'approved. waits for the owner to set something up' : `approved. ${st === 'done' ? 'Every step is accepted, and each line of the contract holds' : `build: ${f.steps.filter(s => m.st[s.id] !== 'accepted' && s.after.every(a => isDone(f, a))).map(s => `step ${s.id}`).join(', ') || 'nothing'}`}`];
+const termText = () => { const f = S.f, m = now(), at = `${f.repo}/${f.id}`, st = m.stage, l = [`> ${planOf(f).prompt}`, '', `$ blueprint send ${f.id}`, `The plan is with the owner: #/${at}`, '', '$ blueprint todo --wait 3600', reading(f) ? 'the owner changed something: look whether the rest still fits, and send' : st === 'owner' ? m.asks ? 'waits for the owner: decisions/reports' : 'waits for the owner' : missing(f).length ? 'approved. waits for the owner to set something up' : `approved. ${st === 'done' ? 'Every step is accepted, and each line of the contract holds' : `build: ${f.steps.filter(s => m.st[s.id] !== 'accepted' && s.after.every(a => isDone(f, a))).map(s => `step ${s.id}`).join(', ') || 'nothing'}`}`];
   return `<pre class="term">${l.map(h).join('\n')}</pre><h4 class="agent4">What the agent gets</h4>${copyBtn('agent')}<pre class="text" tabindex="0">${agentText(f).split('\n').map(x => `<span class="l">${h(x) || ' '}</span>`).join('')}</pre>` };
 const agentText = f => { const m = mem[f.id], ok = m.stage !== 'owner'; return `# ${f.name}
 ${ok ? 'Approved by the owner. Build it to the end, step by step.' : 'NOT approved yet, so build nothing.'}
@@ -861,7 +882,7 @@ const steps = () => { const f = S.f, l = walkOf(f), at = here(), m = now(); retu
 const facts = l => `<dl class="w-facts">${l.filter(x => x[1]).map(([k, v]) => `<div><dt>${k}</dt><dd>${h(v)}</dd></div>`).join('')}</dl>`;
 const fold = (id, t, say, body) => { const on = S.fold === id; return `<section class="draw ${on ? 'on' : ''}"><button data-fold1="${id}" aria-expanded="${on}"><b>${t}</b><span>${say}</span></button>${on ? `<div class="inside">${body()}</div>` : ''}</section>` };
 /** What the owner wrote on a place, and what came back */
-const wordsOn = (on, f = S.f) => mem[f.id].words.map((w, i) => w.on === on ? `<div class="talk"><p><b>You:</b> <bdi>${mixed(w.text)}</bdi></p>${w.how ? `<p><b>The agent:</b> ${h(w.how)}</p>${w.ok ? '' : `<button class="ghost" data-took="${i}">OK</button>`}` : '<p class="s" role="status">The agent reads it…</p>'}</div>` : '').join('');
+const wordsOn = (on, f = S.f) => mem[f.id].words.map((w, i) => w.on === on ? `<div class="talk"><p><b>You:</b> <bdi>${mixed(w.text)}</bdi></p>${w.how ? `<p><b>The agent:</b> ${h(w.how)}</p>${w.ok || w.did ? '' : `<button class="ghost" data-took="${i}">OK</button>`}` : '<p class="s" role="status">The agent reads it…</p>'}</div>` : '').join('');
 const pen = (on, ask, d) => S.pen !== on ? '' : `<div class="pen"><label for="pen">${ask}</label>${isPlan(S.f) && now().run ? '<p class="s">Sending it stops the build until you approve again.</p>' : ''}<textarea id="pen" dir="auto" rows="3" data-on="${h(on)}">${h(now().drafts[on] ?? '')}</textarea>${S.blank ? `<p class="bad" role="alert">${S.blank === 'unsent' ? 'You didn’t send this yet. Send it or cancel, and then go on.' : 'Write a few words first.'}</p>` : ''}<div class="act"><button class="main" data-do="sendpen">Send to the agent</button><button class="link" data-do="nopen">Cancel</button>${d?.example ? '<button class="link" data-do="egpen">Write an example for me</button>' : ''}</div></div>`;
 const other = (f, d) => { const p = pickOf(f, d), l = optionsOf(f, d).map((o, i) => [o, i]).filter(([o, i]) => i !== p && !o.mine); return l.length ? `<section class="w-other"><h3>${l.length > 1 ? 'Other ways' : 'Another way'}</h3>${l.map(([o, i]) => `<button data-take="${i}"><b>${h(o.name)}</b>${i === 0 ? '<small>The agent’s way</small>' : ''}<span class="plus1">${h(o.pros)}</span><span class="less1">${h(o.cons)}</span></button>`).join('')}</section>` : '' };
 /** What this choice does can't be taken back */
@@ -877,6 +898,7 @@ ${clashOf(f) && clashOf(f).picks[d.key] !== undefined ? `<p class="w-clash">${h(
 const end = () => { const f = S.f, m = now(), l = decisionsOf(f), small = l.filter(d => !isLarge(d) && !yours(f, d)), large = l.filter(d => !small.includes(d)), need = f.needs.filter(n => n.owner), ex = exceptions(f), row = d => `<li><button data-dec="${d.key}"><span>${h(d.about)}</span><b>${h(chosen(f, d).name)}${lost(f, d) ? ' <i class="hot">Can’t be undone</i>' : ''}</b>${yours(f, d) ? '<small class="mine1">Your way</small>' : ''}</button></li>`, on = S.small || S.depth === 'all', again = !!m.approved && m.stage === 'owner', risks = risksOf(f).filter(x => !again || S.whole || !m.risked?.includes(x));
   return `<article class="w-one w-end"><h2 id="w-says" tabindex="-1">${again ? 'This is what you approve again' : 'This is what you approve'}</h2>
 <section><h3>What was decided</h3><ul class="w-decs">${large.map(row).join('')}${on ? small.map(row).join('') : ''}</ul>${small.length && !on ? `<button class="link" data-do="small">${small.length === 1 ? 'One small decision' : `${num(small.length)} small decisions`} of the agent</button>` : ''}</section>
+${m.words.some(w => w.did && !w.old) ? `<section><h3>What you wrote, and what the agent did</h3><ul class="w-know">${m.words.filter(w => w.did && !w.old).map(w => `<li><b><bdi>${mixed(w.text)}</bdi></b><br>${h(w.how)}</li>`).join('')}</ul></section>` : ''}
 ${again ? `<section><h3>What is different in the contract</h3>${changedLines(f).length + goneLines(f).length ? contract(f, true) : '<p>Nothing. It is as you approved it.</p>'}${S.whole ? '' : `<button class="link" data-do="whole">The rest, as you approved it</button>`}</section>` : ''}${!again || S.whole ? `<section><h3>${again ? 'The whole contract' : 'How it will work'}</h3>${again ? '' : `<p class="s">This is the contract. The agent builds it, and at the end each of its ${linesOf(f).length} lines is tried.</p>`}${contract(f)}</section>` : ''}${risks.length ? `<section><h3>What could go wrong</h3><ul class="w-know">${risks.map(x => `<li>${h(x)}</li>`).join('')}</ul></section>` : ''}${(!again || S.whole) && notIn(f).length ? `<section><h3>Not in it</h3><ul class="w-know">${notIn(f).map(x => `<li>${h(x)}</li>`).join('')}</ul></section>` : ''}${ex.length ? `<section><h3>${ex.length === 1 ? 'An exception to a rule' : 'Exceptions to the rules'}</h3><ul class="w-know">${ex.map(x => `<li><b>${h(x.title)}.</b> ${h(x.say)}</li>`).join('')}</ul></section>` : ''}${alsoOf(f).length ? `<section><h3>What else it changes</h3><p>${h(alsoSays(f))}. <button class="link" data-do="shared" aria-expanded="${!!S.also}">${S.also ? 'Hide it' : 'See what'}</button></p>${S.also ? sharedRow() : ''}</section>` : ''}${need.length ? `<section><h3>Only you can set this up</h3>${needs(f)}</section>` : ''}<section><h3>How it is built</h3><p>${howSays(f)}</p></section>${openAll()}</article>` };
 const openAll = () => now().words.some(w => w.on === 'plan' && !w.ok) ? wordsOn('plan') : '';
 const html = () => { const d = here(); return `<div class="walk1">${steps()}${d ? one(d) : end()}</div>` };
@@ -1051,28 +1073,29 @@ for (const f of all) if (isPlan(f)) settle(f);
 
 function bar() {
   const f = S.f, m = now(), el = $('.sea .in'), plan = isPlan(f), n = plan && f.steps.length, d = plan && accepted(f); let a = '', b = '', go = [];
-  const walk = plan && S.part === 'decide' && m.stage === 'owner' && Walk.bar(), open = plan ? openWords(f) : [], wait = open.some(w => !w.how), again = plan && m.approved, yes = ['approve', again ? 'Approve again' : missing(f).length ? 'Approve' : 'Approve and build', 'go'], ask = ['askplan', 'Ask for a change', 'alt'];
+  const walk = plan && S.part === 'decide' && m.stage === 'owner' && Walk.bar(), open = plan ? openWords(f) : [], wait = plan && reading(f), taken = plan ? untold(f) : [], built = plan ? f.steps.filter(s => m.st[s.id] === 'review').map(s => s.id) : [], again = plan && m.approved, yes = ['approve', again ? 'Approve again' : missing(f).length ? 'Approve' : 'Approve and build', 'go'], ask = ['askplan', 'Ask for a change', 'alt'];
   if (S.saved) { a = S.saved; go = [['back', 'Undo', 'alt'], ['ok', 'OK', 'go']] }
   else if (!plan) a = '';
-  else if (m.hold) { a = 'It starts in a moment.'; b = 'You have 5 seconds to undo.'; go = [['unhold', 'Undo', 'alt undo']] }
+  else if (m.hold) { a = 'It starts in a moment.'; b = m.marked ? 'For 5 seconds you can take the mark back.' : 'You have 5 seconds to undo.'; go = [['unhold', 'Undo', 'alt undo']] }
   else if (m.trying) { a = 'Every step is accepted.'; b = 'Another agent tries each line of the contract now.' }
-  else if (m.run) { const at = f.steps.filter(s => ['building', 'review', 'back'].includes(m.st[s.id])).map(s => s.id); a = `${d} of ${n} steps accepted.`; b = `${at.length ? `Now: ${at.length > 1 ? 'steps' : 'step'} ${and(at)}. ` : ''}It goes on to the end alone.`; go = [['stop', 'Stop', 'alt']] }
+  else if (m.run) { const at = f.steps.filter(s => ['building', 'review', 'back'].includes(m.st[s.id])).map(s => s.id); a = `${d} of ${n} steps accepted.`; b = `${at.length ? `Now: ${at.length > 1 ? 'steps' : 'step'} ${and(at)}. ` : ''}It goes on alone, and asks only if something can’t be as agreed.`; go = [['stop', 'Stop', 'alt']] }
   else if (walk) [a, b, go] = walk;
   else if (m.stage === 'owner') {
     const k = changedLines(f).length + goneLines(f).length, back1 = ['dec', 'Back', 'alt', walkOf(f).at(-1)?.key], end = S.part === 'decide';
-    if (open.length) { a = wait ? 'The agent reads what you wrote.' : 'The agent answered you.'; b = wait ? 'It takes a moment.' : 'Read it, and press OK. Then you can approve.'; go = wait ? [] : [['toword', 'Show me', 'go']] }
+    if (wait) { a = readSays(f); b = 'It takes a moment. Then you can approve.'; go = [end ? back1 : ['walk', 'Go through it', 'alt'], ['approve', again ? 'Approve again' : 'Approve', 'go off']] }
+    else if (open.length || taken.length) { a = open.length ? 'The agent answered you.' : 'A line in your own words doesn’t count now.'; b = 'Read it, and press OK. Then you can approve.'; go = [[open.length ? 'toword' : 'totold', 'Show me', 'go']] }
     else if (clashOf(f)) { a = 'Two decisions don’t fit together.'; b = clashOf(f).says; go = [['dec', 'Show me', 'go', clashOf(f).show]] }
     else if (m.asks && !end) { a = 'The agent stopped, and asks you.'; b = 'Until you approve again, nothing is built. What is accepted stays.'; go = [['dec', 'Show me', 'go', 'reports']] }
-    else if (again) { const l = againOf(f).map(s => s.id), rest = n - d; a = k ? `${many(k, 'line')} of the contract ${k === 1 ? 'is' : 'are'} different now.` : 'Stopped.'; b = `${l.length ? `${l.length === 1 ? 'Step' : 'Steps'} ${and(l)} ${l.length === 1 ? 'was' : 'were'} accepted, and ${l.length === 1 ? 'is' : 'are'} built again` : rest === n ? 'Nothing is accepted yet' : rest ? `${d} of ${n} steps ${d === 1 ? 'stays' : 'stay'} accepted` : 'Every step stays accepted'}. Nothing is built until you approve.`; go = [end ? back1 : ask, yes] }
+    else if (again) { const l = againOf(f).map(s => s.id), re = wroteOn(f), rest = n - d, steps = l => `${l.length === 1 ? 'Step' : 'Steps'} ${and(l)} ${l.length === 1 ? 'is' : 'are'}`; a = k ? `${many(k, 'line')} of the contract ${k === 1 ? 'is' : 'are'} different now.` : 'Stopped.'; b = `${l.length ? `${l.length === 1 ? 'Step' : 'Steps'} ${and(l)} ${l.length === 1 ? 'was' : 'were'} accepted, and ${l.length === 1 ? 'is' : 'are'} built again` : rest === n ? 'Nothing is accepted yet' : rest ? `${d} of ${n} steps ${d === 1 ? 'stays' : 'stay'} accepted` : 'Every step stays accepted'}. ${built.length ? `${steps(built)} built, and only the review is left. ` : ''}${re.length ? `${steps(re)} reviewed again, because you wrote on ${re.length === 1 ? 'it' : 'them'}. ` : ''}Nothing is built until you approve.`; go = [end ? back1 : ask, yes] }
     else { a = `Your yes covers all of it: ${many(linesOf(f).length, 'line')} of the contract.`; b = missing(f).length ? 'It is built as soon as you have set up what only you can.' : 'Then the agent builds it to the end, alone.'; go = [end ? back1 : ['walk', 'Go through it', 'alt'], yes] }
-  } else if (open.length) { a = wait ? 'The agent reads what you wrote.' : 'The agent answered you.'; b = wait ? 'It takes a moment.' : 'Read it, and press OK.'; go = wait ? [] : [['toword', 'Show me', 'go']] }
+  } else if (wait || open.length) { a = wait ? readSays(f) : 'The agent answered you.'; b = wait ? 'It takes a moment.' : 'Read it, and press OK.'; go = wait ? [] : [['toword', 'Show me', 'go']] }
   else if (m.stage === 'approved') {
     if (noticedOf(f).length) { a = 'It is built. One thing is left for you.'; b = 'Somebody would notice it, and nobody agreed on it.'; go = [['tonotice', 'Show me', 'go']] }
-    else if (missing(f).length) { a = 'Approved. It waits for you.'; b = `Only you can set this up: ${missing(f).map(x => x.what[0].toLowerCase() + x.what.slice(1)).join(', and ')}.`; go = [['unapprove', 'Take it back', 'alt'], ['toneeds', 'Set it up', 'go']] }
+    else if (missing(f).length) { a = heldUp(f) ? 'Approved. It waits for you.' : 'It is built, and waits for you.'; b = `Only you can set this up: ${missing(f).map(x => x.what[0].toLowerCase() + x.what.slice(1)).join(', and ')}.`; go = [m.undo.at(-1)?.label === 'your yes' ? ['unapprove', 'Take it back', 'alt'] : ['stop', 'Stop', 'alt'], ['toneeds', 'Set it up', 'go']] }
     else { a = 'Approved.'; go = [['start', 'Build it', 'go']] }
   } else { a = `Done${m.live ? ` since ${m.at}` : ''}.`; b = linesOf(f).some(l => l.own) ? 'Every step is accepted. Your own words weren’t built here, because no agent stands behind this page.' : 'Every step is accepted, and each line of the contract holds.'; go = [!m.live && ['reset', 'Start this demo over', 'alt'], ask].filter(Boolean) }
   $('.sea').hidden = !a; $('.sea').classList.toggle('walk2', !!walk); if (!a) { el.innerHTML = ''; el.dataset.now = ''; return }
-  const words = `<b>${h(a)}</b>${b ? `<span>${h(b)}</span>` : ''}`, buttons = go.map(([d, t, k, id]) => `<button class="${k}" data-${d === 'dec' || d === 'next' ? `dec="${id}" data-by="${d}"` : `do="${d}"`}>${h(t)}</button>`).join('');
+  const words = `<b>${h(a)}</b>${b ? `<span>${h(b)}</span>` : ''}`, buttons = go.map(([d, t, k, id]) => `<button class="${k}" ${k === 'go off' ? 'disabled ' : ''}data-${d === 'dec' || d === 'next' ? `dec="${id}" data-by="${d}"` : `do="${d}"`}>${h(t)}</button>`).join('');
   if (el.dataset.now === buttons && el.firstChild) el.firstChild.innerHTML = words; else { el.innerHTML = `<p>${words}</p>${go.length ? `<div class="do">${buttons}</div>` : ''}`; el.dataset.now = buttons; S.calm = Date.now() + 800 }
 }
 function draw() {
@@ -1100,7 +1123,7 @@ document.onclick = e => {
   else if (d.partTo) { const k = d.partTo; open(0); S.part = k; S.dq = null; up = true }
   else if (d.dec !== undefined) { // Next says that this one was looked at, and leaves it
     const was = S.part === 'decide' && Walk.here(); if (d.by === 'next' && was) { if (!m.seen.includes(String(was.key))) m.seen.push(String(was.key)); for (const w of m.words) if (w.on === `decision/${was.key}` && w.how) w.ok = true } if (m.stage !== 'owner') { const x = decOf(f, d.dec); if (x) { S.peek = String(x.key) === S.peek ? null : String(x.key) } } else { open(0); S.part = 'decide'; S.dq = d.dec; if (d.dec !== 'end' && !walkOf(f).some(x => String(x.key) === d.dec)) S.depth = 'all'; up = true; focus = '#w-says' } }
-  else if (d.take !== undefined) { const x = Walk.here(); keep(`“${x.options[+d.take].name}”`); if (choose(f, x, +d.take)) S.saved = 'You wrote one line of the contract in your own words, for the other choice. Now the agent’s line stands there.'; if (!m.seen.includes(String(x.key))) now().seen.push(String(x.key)); up = true; focus = '#w-says' }
+  else if (d.take !== undefined) { const x = Walk.here(); keep(`“${x.options[+d.take].name}”`); if (choose(f, x, +d.take, true)) S.saved = 'You wrote one line of the contract in your own words, for the other choice. Now the agent’s line stands there.'; if (!m.seen.includes(String(x.key))) now().seen.push(String(x.key)); up = true; focus = '#w-says' }
   else if (d.depth) { S.depth = d.depth; if (S.dq !== 'end' && Walk.here() && S.dq && !walkOf(f).some(x => String(x.key) === S.dq)) S.dq = null; focus = `[data-depth=${d.depth}]` }
   else if (d.fold1) S.fold = S.fold === d.fold1 ? null : d.fold1;
   else if (d.pen) { S.pen = S.pen === d.pen ? null : d.pen; S.reword = null; S.blank = false; focus = S.pen ? '#pen' : null; if (S.pen) to = '.pen' }
@@ -1109,7 +1132,8 @@ document.onclick = e => {
   else if (d.took) { keep('the agent’s answer'); { const w = now().words[+d.took]; w.ok = true; if (w.notice && !w.did) delete now().said[w.notice] } if (isPlan(f)) { finish(f); asBefore(f) } }
   else if (d.addline) { keep('a line of the contract'); { const k = now(), x = planOf(f).noticed.find(x => x.id === d.addline); k.add.push(x.id); k.approved = { ...k.approved, [x.id]: x.says }; k.tried = [...k.tried, x.id] } finish(f); up = true }
   else if (d.row) (m.rows ??= {})[d.row] = !m.rows[d.row];
-  else if (d.need) { const w = f.needs[+d.need].what, has = m.ready.includes(w); m.ready = has ? m.ready.filter(x => x !== w) : [...m.ready, w]; m.marked = null; if (m.stage === 'approved' && !m.checked && !missing(f).length) { m.marked = w; begin(f); up = true } }
+  else if (d.need) up = !!setUp(f, f.needs[+d.need].what);
+  else if (d.told) { const l = linesOf(f).find(x => x.id === d.told); m.lines[d.told].told = l.says; focus = `[data-line="${d.told}"]` }
   else if (d.own) { const k = d.own === 'effort' ? 'eff' : 'mod', w = m.how[k] ??= {}; w[d.uidof] = d.val === '1'; if (k === 'eff' && w[d.uidof] === !!BUILD[f.id].steps[d.uidof]?.effort) delete w[d.uidof] }
   else if (d.atonce) m.how.at = +d.atonce;
   else if (d.step !== undefined) { open(+d.step); up = true; focus = 'h1' }
@@ -1134,7 +1158,7 @@ document.onclick = e => {
     case 'small': S.small = true; break;
     case 'whole': S.whole = true; break;
     case 'shared': S.also = !S.also; break;
-    case 'approve': { const left = unsent(f); if (left) { toPlace(left); if (left.endsWith('/says')) S.reword = left.split('/')[1]; else S.pen = left; S.blank = 'unsent'; to = '.pen'; focus = '#pen'; break } } keep('your yes'); { const first = !m.approved; now().stage = 'approved'; now().marked = null; approve(f); open(0); up = true; if (missing(f).length) { (now().rows ??= {}).needs = true } else if (f.steps.every(s => isDone(f, s.id))) { now().checked = true; finish(f) } else begin(f) } break;
+    case 'approve': { const left = unsent(f); if (left) { toPlace(left); if (left.endsWith('/says')) S.reword = left.split('/')[1]; else S.pen = left; S.blank = 'unsent'; to = '.pen'; focus = '#pen'; break } } keep('your yes'); { const first = !m.approved; now().stage = 'approved'; now().marked = null; approve(f); open(0); up = true; if (heldUp(f)) { (now().rows ??= {}).needs = true } else begin(f) } break;
     case 'start': begin(f); up = true; break;
     case 'unhold': m.hold = 0; if (m.marked) { m.ready = m.ready.filter(x => x !== m.marked); m.marked = null; (m.rows ??= {}).needs = true; to = '[data-in=needs]' } else { back(); up = true } break;
     case 'unapprove': back(); break;
@@ -1142,11 +1166,13 @@ document.onclick = e => {
     case 'askplan': S.pen = 'plan'; open0(); up = true; focus = '#pen'; break;
     case 'toneeds': open(0); (m.rows ??= {}).needs = true; to = '[data-in=needs]'; focus = '[data-in=needs] .need[aria-pressed=false]'; S.flash = true; break;
     case 'tonotice': open(0); to = '#noticed'; focus = '#noticed .main'; break;
+    case 'ok': for (const l of isPlan(f) ? untold(f) : []) m.lines[l.id].told = l.says; break;
+    case 'totold': { const l = untold(f)[0]; open(0); S.line = l.id; to = focus = `[data-told="${l.id}"]`; break }
     case 'toword': toWord(f); to = '.talk .ghost'; focus = '.talk .ghost'; break;
     case 'egpen': { const x = Walk.here(); m.drafts[S.pen] = x.example.words; S.blank = false; focus = '#pen'; break }
     case 'nopen': delete m.drafts[S.reword ? `line/${S.reword}/says` : S.pen]; S.pen = S.reword = null; S.blank = false; break;
     case 'sendpen': { const b = $('#pen'), on = b.dataset.on, w = b.value.trim(); if (!w) { S.blank = true; focus = '#pen'; break } delete m.drafts[on]; keep('what you wrote'); const g = S.f, x = S.part === 'decide' && Walk.here(), eg = x?.example?.words === w && x.example; delete now().drafts[on]; S.pen = null; S.blank = false; if (on.startsWith('noticed/')) now().said[on.slice(8)] = true; say(g, on.startsWith('noticed/') ? 'plan' : on, on.startsWith('noticed/') ? on.slice(8) : '', w, eg && { key: x.key, n: eg.n, answer: eg.answer }); if (on === 'plan' || on.startsWith('noticed/')) up = true; else to = '.talk'; break }
-    case 'saveline': { const b = $('#pen'), id = b.dataset.on.split('/')[1], w = b.value.trim(), was = linesOf(f).find(l => l.id === id).says; delete m.drafts[b.dataset.on]; if (!w || w === was) { S.reword = null; break } keep('your words in the contract'); now().lines[id] = { says: w, over: baseOf(f, id) }; reopen(f); settle(f); S.reword = null; focus = `[data-line="${id}"]`; break }
+    case 'saveline': { const b = $('#pen'), id = b.dataset.on.split('/')[1], w = b.value.trim(), was = linesOf(f).find(l => l.id === id).says; delete m.drafts[b.dataset.on]; if (!w || w === was) { S.reword = null; break } keep('your words in the contract'); { const k = now(); if (w === baseOf(f, id)) delete k.lines[id]; else k.lines[id] = { says: w, over: baseOf(f, id) }; k.turns = [...k.turns.filter(x => x.line !== id), { line: id }] } reopen(f); settle(f); hear(f); S.reword = null; to = focus = `[data-line="${id}"]`; break }
     case 'saveat': { const b = $('#pen'), w = b.value.trim(), key = b.dataset.on; if (!w) { S.blank = true; focus = '#pen'; break } const [o, k] = slotAt(key); if (o[k] !== w) { keep('your words'); const [o1, k1] = slotAt(key); o1[k1] = w; S.saved = 'Saved.' } S.pen = null; break }
     case 'ownhow': S.own = S.own === f.id ? null : f.id; break;
     case 'demo': case 'reset': { const o = fresh(); mem[f.id] = o; settle(f); goTo(`${f.repo}/${f.id}`); up = true; focus = 'h1'; break }
@@ -1161,7 +1187,7 @@ document.onclick = e => {
   remember(); const y = scrollY, again = sign(t); draw(); scrollTo(0, up ? 0 : y);
   const x = (focus && $(focus)) || (again && $(again)) || t.closest('.sea') && $('.sea .go:not([data-do=approve])') || $('h1'); x?.focus({ preventScroll: true }); if (x?.id === 'pen') x.setSelectionRange(x.value.length, x.value.length);
   if (S.flash) { S.flash = false; document.querySelectorAll('[data-in=needs] .need[aria-pressed=false]').forEach(e => e.classList.add('look')) }
-  if (to) $(to)?.scrollIntoView({ block: /pen|talk/.test(to) ? 'center' : 'start', behavior: quiet ? 'auto' : 'smooth' });
+  if (to) $(to)?.scrollIntoView({ block: /pen|talk|data-(line|told)/.test(to) ? 'center' : 'start', behavior: quiet ? 'auto' : 'smooth' });
 };
 const open0 = () => { const p = S.pen; open(0); S.pen = p };
 /** To the place where the agent answered */

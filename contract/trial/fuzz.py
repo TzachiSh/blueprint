@@ -118,13 +118,19 @@ def play(seed,turns=60):
                 if not w: continue
                 x=w[0]["what"][0]
                 if x.get("not looked at") and R.random()<.5: choose(x["not looked at"][0],R.choice(["a","b","c",None,None,None]),**m)
-                elif "set up" in x: ready(True,**m)
+                elif "set up" in x:
+                    if R.random()<.5: r=look(); go(A[r["has"]],"report",rev=r["rev"],step="s1",state="built",text="early")      # an agent that doesn't wait
+                    ready(True,**m)
                 elif "line" in x:
                     if R.random()<.7: go(O,"say",on=f"line/{x['line']}",taken=True,**m)
                     else: go(O,"say",on=f"line/{x['line']}",words="on it",**m)
                 else: go(O,"approve",saw=shown["view"],**m)
             else:
                 r=look(); who=A[r["has"]]; w=raw(who,"todo")["result"]; w=w[0]["what"] if w else []
+                if R.random()<.15:          # an agent that doesn't go by the guide
+                    if R.random()<.5: go(who,"report",rev=r["rev"],step="s2",state=R.choice(["built","accepted"]),text="early")
+                    else: go(who,"write",rev=r["rev"],set={"contract/n/p1":line("other %d"%t)}); go(who,"send",rev=look()["rev"],handled=[{"n":x["line"],"did":"done","how":"h"} for x in w if "line" in x])
+                    continue
                 sw={}
                 for x in w:
                     if x.get("chosen"): sw["contract/n/p1"]=line("for "+x["words"]+str(R.random())); k=x["on"][10:]; sw["decisions/"+k]=dec(x["words"])

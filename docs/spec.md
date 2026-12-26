@@ -65,7 +65,7 @@ A small, clear fix needs no plan. [The guide](../contract/guide.md) says when th
 9. What is planned is never shown as if it were there, and no plan changes a contract before the owner saw the old text beside the new one.
 10. No text of a plan or an answer, and no key, is in the telemetry.
 
-**How it is checked:** from outside, through the CLI and the page, on a real Dolt, a real NATS and a real browser. The core is also checked on the smallest real store, without Docker. No tests of the code itself. `scripts/check.sh` runs on each pull request, and `scripts/up.sh` runs everything for real after a merge. Before a release the owner goes through all three loops with a real Claude Code.
+**How it is checked:** from outside, through the CLI and the page, on a real Dolt, a real NATS and a real browser. The core is also checked on the smallest real store, without Docker. No tests of the code itself. Random games look that no rule breaks: a short sample with the same seeds in `scripts/check.sh`, and a long run with new ones after a change to the rules in the core and before a release. `scripts/check.sh` runs on each pull request, and `scripts/up.sh` runs everything for real after a merge. Before a release the owner goes through all three loops with a real Claude Code.
 
 | It should be | How we find out |
 | --- | --- |
@@ -86,15 +86,14 @@ A small, clear fix needs no plan. [The guide](../contract/guide.md) says when th
 **The design shows more than the first version needs.** Leave out: the style guide, the research and the packages of a project, troubleshooting, its questions about the project itself, the drawings of how a feature runs, and choosing agents, effort or a model.
 
 **Where the design and [the messages](../contract/messages.md) differ, the messages are right:**
-- **What the agent answered** needs no OK before the approval. It stands beside Approve. Only a line that the agent itself opened waits for the owner.
-- **A line that the owner rewrote** can't be approved at once: first the agent looks whether the rest still fits. Only `says` is rewritten, and the example and the API are the agent's.
-- **Words on a plan that is done** open it again.
+- **Words on a plan that is done** open it again, also when they change nothing. The design leaves it done until something changes.
+- **While something isn't set up,** only the building waits. A step that is built still gets its review.
 - **Five seconds to undo an approval** are the page's own: it sends `approve` after them.
 - **"Being built"** isn't known. The page knows what is next, built, accepted, back or stuck. In the same way it knows which lines were kept, and not which one is tried now.
 - **Two decisions that don't fit together** are for the agent to see. Blueprint doesn't look for them.
 - **A decision has** `decided`, `why` and `instead` with `means`. The design splits these into a name, what speaks for it and against it, and an example.
 
-**The design doesn't show yet:** dropping a plan, the agent's line when it changed a sentence of the owner, an open bug with its issue, what else holds for the same things, a line with a `setting`, `extensions`, a plan that the agent still writes, and one that can't be read.
+**The design doesn't show yet:** dropping a plan, an open bug with its issue, what else holds for the same things, a line with a `setting`, `extensions`, a plan that the agent still writes, and one that can't be read.
 
 ## The order
 1. **The first loop,** thin and whole. The owner says one sentence to Claude Code, a plan opens in the browser, they go through it, what they want otherwise comes back into the contract, they approve, and the agent builds from it.

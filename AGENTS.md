@@ -8,5 +8,6 @@
 - **Settled and open** are parts of [docs/spec.md](docs/spec.md). Ask the owner before you build against the first or on the second.
 - **Parts will be taken out and exchanged** once we see what works. So keep to the rules in [docs/architecture.md](docs/architecture.md), and build only what the task needs.
 - **Checks look from outside,** at the real thing: through the CLI, the page, or an ask to the core. No tests of the code itself: a pile of small tests slows down every change and shows little about the whole.
+- **When a check fails, first take the code to be wrong.** Add the checks that your task asks for. Don't change, loosen or skip one that is there to get it green: only when its issue or contract/messages.md asks for that, with the place named in the pull request, and then the reviewer decides. Checks are `checks/`, `contract/tests`, `contract/trial`, `contract/examples.json`, `app/page/checks`, `scripts/` and `.github/workflows`.
 - **Never answer or approve in the owner's place,** not even to try something, and leave the keys in `~/.blueprint` alone. For a trial, set `BLUEPRINT_HOME` to a folder of your own.
 - **Documents** are read by every agent. Correct the sentence that is there before you add one, or a file.
