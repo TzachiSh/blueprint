@@ -1,7 +1,7 @@
 {
  "$schema": "https://json-schema.org/draft/2020-12/schema",
  "title": "Ask",
- "description": "Every ask, with the capability that it needs in `x-needs`, null when it needs none. messages.md says what each does",
+ "description": "Every ask, with the capability that it needs in `x-needs`, null when it needs none, and in `x-gives` what stands beside `ok` in its answer: one of these. messages.md says what each does",
  "oneOf": [
   {
    "$ref": "#/$defs/Guide"
@@ -109,6 +109,10 @@
    "type": "object",
    "description": "A line for each plan of the project, or without `project` the projects that this connection sees",
    "x-needs": "read",
+   "x-gives": [
+    "ListGives",
+    "ProjectsGives"
+   ],
    "additionalProperties": false,
    "required": [
     "v",
@@ -140,6 +144,9 @@
    "type": "object",
    "description": "All there is on a plan",
    "x-needs": "read",
+   "x-gives": [
+    "ReadGives"
+   ],
    "additionalProperties": false,
    "required": [
     "v",
@@ -177,6 +184,9 @@
    "type": "object",
    "description": "What this connection can do now",
    "x-needs": "read",
+   "x-gives": [
+    "TodoGives"
+   ],
    "additionalProperties": false,
    "required": [
     "v",
@@ -219,6 +229,10 @@
    "type": "object",
    "description": "What Blueprint knows about the project: the things in it, what uses what, and what is only planned",
    "x-needs": "read",
+   "x-gives": [
+    "ThingsGives",
+    "ThingGives"
+   ],
    "additionalProperties": false,
    "required": [
     "v",
@@ -256,6 +270,9 @@
    "type": "object",
    "description": "The places whose texts hold all the words",
    "x-needs": "search",
+   "x-gives": [
+    "SearchGives"
+   ],
    "additionalProperties": false,
    "required": [
     "v",
@@ -1121,6 +1138,9 @@
    "type": "object",
    "description": "Who is connected, and what each may do",
    "x-needs": "grant",
+   "x-gives": [
+    "ConnectionsGives"
+   ],
    "additionalProperties": false,
    "required": [
     "v",
@@ -1184,6 +1204,1249 @@
     }
    },
    "additionalProperties": {}
+  },
+  "Stage": {
+   "description": "Where a plan stands",
+   "enum": [
+    "writing",
+    "with the owner",
+    "approved",
+    "done",
+    "dropped"
+   ]
+  },
+  "Unreadable": {
+   "type": "array",
+   "items": {
+    "type": "string"
+   },
+   "description": "The plans that are there and can't be read. Missing when there is none"
+  },
+  "Parts": {
+   "type": "object",
+   "description": "How the parts to try are set: docs/architecture.md",
+   "additionalProperties": false,
+   "required": [
+    "review",
+    "noticed",
+    "setup",
+    "stop",
+    "rewrite",
+    "small_decisions"
+   ],
+   "properties": {
+    "review": {
+     "type": "boolean"
+    },
+    "noticed": {
+     "type": "boolean"
+    },
+    "setup": {
+     "type": "boolean"
+    },
+    "stop": {
+     "type": "boolean"
+    },
+    "rewrite": {
+     "type": "boolean"
+    },
+    "small_decisions": {
+     "type": "boolean"
+    }
+   }
+  },
+  "Listed": {
+   "type": "object",
+   "description": "A plan in one line",
+   "additionalProperties": false,
+   "required": [
+    "plan",
+    "title",
+    "stage",
+    "has",
+    "steps",
+    "accepted",
+    "bugs"
+   ],
+   "properties": {
+    "plan": {
+     "type": "string"
+    },
+    "title": {
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "stage": {
+     "$ref": "#/$defs/Stage"
+    },
+    "has": {
+     "type": "string",
+     "description": "The window that has it"
+    },
+    "steps": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "accepted": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "bugs": {
+     "type": "integer",
+     "minimum": 0,
+     "description": "How many are open"
+    }
+   }
+  },
+  "ListGives": {
+   "type": "object",
+   "description": "What `list` gives in a project",
+   "additionalProperties": false,
+   "required": [
+    "result",
+    "can",
+    "parts"
+   ],
+   "properties": {
+    "result": {
+     "type": "array",
+     "items": {
+      "$ref": "#/$defs/Listed"
+     }
+    },
+    "can": {
+     "type": "array",
+     "items": {
+      "$ref": "#/$defs/Capability"
+     },
+     "description": "What this connection may do here, by the alphabet"
+    },
+    "parts": {
+     "$ref": "#/$defs/Parts"
+    },
+    "unreadable": {
+     "$ref": "#/$defs/Unreadable"
+    }
+   }
+  },
+  "ProjectsGives": {
+   "type": "object",
+   "description": "What `list` gives without a project: those that this connection sees, and what it may do in each. For the owner's own key that is `grant`",
+   "additionalProperties": false,
+   "required": [
+    "projects"
+   ],
+   "properties": {
+    "projects": {
+     "type": "object",
+     "additionalProperties": {
+      "type": "array",
+      "items": {
+       "oneOf": [
+        {
+         "$ref": "#/$defs/Capability"
+        },
+        {
+         "const": "grant"
+        }
+       ]
+      }
+     }
+    }
+   }
+  },
+  "Press": {
+   "type": "object",
+   "description": "Who, and when",
+   "additionalProperties": false,
+   "required": [
+    "by",
+    "at"
+   ],
+   "properties": {
+    "by": {
+     "type": "string"
+    },
+    "at": {
+     "type": "integer",
+     "minimum": 0
+    }
+   }
+  },
+  "Look": {
+   "type": "object",
+   "description": "Who, when, and the mark of what they saw",
+   "additionalProperties": false,
+   "required": [
+    "saw",
+    "by",
+    "at"
+   ],
+   "properties": {
+    "saw": {
+     "type": "string"
+    },
+    "by": {
+     "type": "string"
+    },
+    "at": {
+     "type": "integer",
+     "minimum": 0
+    }
+   }
+  },
+  "Sentence": {
+   "type": "object",
+   "description": "What the owner wrote themselves",
+   "additionalProperties": false,
+   "required": [
+    "says",
+    "by",
+    "at"
+   ],
+   "properties": {
+    "says": {
+     "type": "string"
+    },
+    "by": {
+     "type": "string"
+    },
+    "at": {
+     "type": "integer",
+     "minimum": 0
+    }
+   }
+  },
+  "Said": {
+   "type": "object",
+   "description": "A line of either side",
+   "additionalProperties": false,
+   "required": [
+    "n",
+    "by",
+    "name",
+    "at",
+    "on",
+    "closed",
+    "words",
+    "rev"
+   ],
+   "properties": {
+    "n": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "by": {
+     "enum": [
+      "owner",
+      "agent"
+     ]
+    },
+    "name": {
+     "type": "string",
+     "description": "The connection"
+    },
+    "at": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "on": {
+     "type": "string"
+    },
+    "closed": {
+     "type": "boolean"
+    },
+    "words": {
+     "type": "string"
+    },
+    "rev": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "did": {
+     "enum": [
+      "done",
+      "not",
+      "taken back"
+     ]
+    },
+    "how": {
+     "type": "string"
+    },
+    "handled_rev": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "rewritten": {
+     "const": true
+    },
+    "offers": {
+     "$ref": "#/$defs/Agreed",
+     "description": "The line of the contract that the owner takes with `taken`"
+    }
+   }
+  },
+  "Gone": {
+   "description": "What the agent took out, and what it said",
+   "oneOf": [
+    {
+     "$ref": "#/$defs/GoneDecision"
+    },
+    {
+     "$ref": "#/$defs/GoneLine"
+    }
+   ]
+  },
+  "GoneDecision": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "decision",
+    "was"
+   ],
+   "properties": {
+    "decision": {
+     "type": "string"
+    },
+    "was": {
+     "type": "string"
+    }
+   }
+  },
+  "GoneLine": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "line",
+    "was"
+   ],
+   "properties": {
+    "line": {
+     "type": "string"
+    },
+    "was": {
+     "type": "string"
+    }
+   }
+  },
+  "Example": {
+   "type": "object",
+   "required": [
+    "does",
+    "gives"
+   ],
+   "properties": {
+    "does": {
+     "type": "string"
+    },
+    "gives": {
+     "type": "string"
+    }
+   },
+   "additionalProperties": {}
+  },
+  "Agreed": {
+   "type": "object",
+   "description": "What a line of the contract says",
+   "additionalProperties": false,
+   "required": [
+    "says"
+   ],
+   "properties": {
+    "says": {
+     "type": "string"
+    },
+    "detail": {
+     "type": "string"
+    },
+    "setting": {
+     "type": "object",
+     "additionalProperties": {}
+    },
+    "check": {
+     "$ref": "#/$defs/Example"
+    },
+    "no_check": {
+     "type": "string"
+    }
+   }
+  },
+  "Bug": {
+   "type": "object",
+   "description": "With a `fix` it is fixed. Else it is open, and has `harm` and `issue`",
+   "additionalProperties": false,
+   "required": [
+    "seen"
+   ],
+   "properties": {
+    "seen": {
+     "type": "string"
+    },
+    "cause": {
+     "type": "string"
+    },
+    "fix": {
+     "type": "string"
+    },
+    "harm": {
+     "type": "string"
+    },
+    "issue": {
+     "type": "string"
+    }
+   }
+  },
+  "Told": {
+   "type": "object",
+   "description": "A report as it came, with who and when",
+   "additionalProperties": false,
+   "required": [
+    "by",
+    "at"
+   ],
+   "properties": {
+    "by": {
+     "type": "string",
+     "description": "The connection and its window"
+    },
+    "at": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "rev": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "step": {
+     "type": "string"
+    },
+    "state": {
+     "enum": [
+      "built",
+      "stuck",
+      "accepted",
+      "back"
+     ]
+    },
+    "text": {
+     "type": "string"
+    },
+    "change": {
+     "type": "string"
+    },
+    "tried": {
+     "type": "object",
+     "additionalProperties": {}
+    },
+    "noticed": {
+     "type": "object",
+     "additionalProperties": {}
+    },
+    "found": {
+     "type": "object",
+     "additionalProperties": {}
+    },
+    "bug": {
+     "$ref": "#/$defs/Bug"
+    }
+   }
+  },
+  "Approved": {
+   "type": "object",
+   "description": "The plan as it was approved",
+   "additionalProperties": false,
+   "required": [
+    "rev",
+    "by",
+    "at",
+    "plan",
+    "not_looked_at"
+   ],
+   "properties": {
+    "rev": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "by": {
+     "type": "string"
+    },
+    "at": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "plan": {
+     "type": "object",
+     "additionalProperties": {},
+     "description": "As in plan.schema.json"
+    },
+    "not_looked_at": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     },
+     "description": "The decisions that the owner approved without looking at them"
+    }
+   }
+  },
+  "ReadGives": {
+   "type": "object",
+   "description": "What `read` gives",
+   "additionalProperties": false,
+   "required": [
+    "result"
+   ],
+   "properties": {
+    "result": {
+     "$ref": "#/$defs/Screen"
+    }
+   }
+  },
+  "Screen": {
+   "type": "object",
+   "description": "All there is on a plan. messages.md, \"What `read` gives\", says what each field is",
+   "additionalProperties": false,
+   "required": [
+    "plan",
+    "rev",
+    "has",
+    "stage",
+    "view",
+    "marks",
+    "lines",
+    "seen",
+    "ready",
+    "wrote",
+    "stopped",
+    "dropped",
+    "gone",
+    "today",
+    "holds",
+    "approved",
+    "changed",
+    "reports",
+    "told",
+    "bugs"
+   ],
+   "properties": {
+    "plan": {
+     "type": "object",
+     "additionalProperties": {},
+     "description": "As in plan.schema.json"
+    },
+    "rev": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "has": {
+     "type": "string"
+    },
+    "stage": {
+     "$ref": "#/$defs/Stage"
+    },
+    "view": {
+     "type": "string"
+    },
+    "marks": {
+     "type": "object",
+     "additionalProperties": {
+      "type": "string"
+     }
+    },
+    "lines": {
+     "type": "array",
+     "items": {
+      "$ref": "#/$defs/Said"
+     }
+    },
+    "seen": {
+     "type": "object",
+     "additionalProperties": {
+      "$ref": "#/$defs/Look"
+     }
+    },
+    "ready": {
+     "type": "object",
+     "additionalProperties": {
+      "$ref": "#/$defs/Look"
+     }
+    },
+    "wrote": {
+     "type": "object",
+     "additionalProperties": {
+      "$ref": "#/$defs/Sentence"
+     }
+    },
+    "stopped": {
+     "oneOf": [
+      {
+       "$ref": "#/$defs/Press"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "dropped": {
+     "oneOf": [
+      {
+       "$ref": "#/$defs/Press"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "gone": {
+     "type": "array",
+     "items": {
+      "$ref": "#/$defs/Gone"
+     }
+    },
+    "today": {
+     "type": "object",
+     "additionalProperties": {
+      "oneOf": [
+       {
+        "$ref": "#/$defs/Agreed"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     }
+    },
+    "holds": {
+     "type": "object",
+     "additionalProperties": {
+      "$ref": "#/$defs/Agreed"
+     }
+    },
+    "approved": {
+     "oneOf": [
+      {
+       "$ref": "#/$defs/Approved"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "changed": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     }
+    },
+    "reports": {
+     "type": "object",
+     "additionalProperties": {
+      "enum": [
+       "built",
+       "stuck",
+       "accepted",
+       "kept",
+       "not",
+       "looked"
+      ]
+     },
+     "description": "By `steps/<key>`, `contract/<thing>/<line>`, and `noticed`"
+    },
+    "told": {
+     "type": "array",
+     "items": {
+      "$ref": "#/$defs/Told"
+     }
+    },
+    "bugs": {
+     "type": "array",
+     "items": {
+      "$ref": "#/$defs/Bug"
+     }
+    },
+    "outdated": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     }
+    }
+   }
+  },
+  "TodoGives": {
+   "type": "object",
+   "description": "What `todo` gives",
+   "additionalProperties": false,
+   "required": [
+    "result",
+    "stages",
+    "mark"
+   ],
+   "properties": {
+    "result": {
+     "type": "array",
+     "items": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+       "plan",
+       "what"
+      ],
+      "properties": {
+       "plan": {
+        "type": "string"
+       },
+       "what": {
+        "type": "array",
+        "items": {
+         "$ref": "#/$defs/Item"
+        }
+       }
+      }
+     }
+    },
+    "stages": {
+     "type": "object",
+     "additionalProperties": {
+      "$ref": "#/$defs/Stage"
+     }
+    },
+    "mark": {
+     "type": "string",
+     "description": "Another one after every change"
+    },
+    "unreadable": {
+     "$ref": "#/$defs/Unreadable"
+    }
+   }
+  },
+  "Item": {
+   "description": "One act. messages.md, \"What `todo` can say\", says who does what",
+   "oneOf": [
+    {
+     "$ref": "#/$defs/ItemLine"
+    },
+    {
+     "$ref": "#/$defs/ItemSetUp"
+    },
+    {
+     "$ref": "#/$defs/ItemApprove"
+    },
+    {
+     "$ref": "#/$defs/ItemWrite"
+    },
+    {
+     "$ref": "#/$defs/ItemBuild"
+    },
+    {
+     "$ref": "#/$defs/ItemTry"
+    },
+    {
+     "$ref": "#/$defs/ItemElsewhere"
+    }
+   ]
+  },
+  "ItemLine": {
+   "type": "object",
+   "description": "A line of the other side",
+   "additionalProperties": false,
+   "required": [
+    "line",
+    "on",
+    "words"
+   ],
+   "properties": {
+    "line": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "on": {
+     "type": "string"
+    },
+    "words": {
+     "type": "string"
+    },
+    "about": {
+     "type": "string"
+    },
+    "chosen": {
+     "const": true
+    },
+    "rewritten": {
+     "const": true
+    }
+   }
+  },
+  "ItemSetUp": {
+   "type": "object",
+   "description": "What only the owner can set up",
+   "additionalProperties": false,
+   "required": [
+    "set up"
+   ],
+   "properties": {
+    "set up": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     }
+    }
+   }
+  },
+  "ItemApprove": {
+   "type": "object",
+   "description": "The plan waits for the approval",
+   "additionalProperties": false,
+   "required": [
+    "approve",
+    "handled"
+   ],
+   "properties": {
+    "approve": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "handled": {
+     "type": "array",
+     "items": {
+      "type": "integer",
+      "minimum": 0
+     }
+    },
+    "not looked at": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     }
+    }
+   }
+  },
+  "ItemWrite": {
+   "type": "object",
+   "description": "The plan is the agent's to write",
+   "additionalProperties": false,
+   "required": [
+    "write and send"
+   ],
+   "properties": {
+    "write and send": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "because": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     }
+    }
+   }
+  },
+  "ItemBuild": {
+   "type": "object",
+   "description": "Where the steps stand",
+   "additionalProperties": false,
+   "required": [
+    "rev"
+   ],
+   "properties": {
+    "rev": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "have another agent review": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     }
+    },
+    "build": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     }
+    },
+    "waits for the setup": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     }
+    },
+    "waits for the owner": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     }
+    },
+    "accepted": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     }
+    }
+   }
+  },
+  "ItemTry": {
+   "type": "object",
+   "description": "All steps are accepted",
+   "additionalProperties": false,
+   "required": [
+    "rev"
+   ],
+   "properties": {
+    "rev": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "have another agent try": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     }
+    },
+    "and look for what nobody agreed on": {
+     "const": true
+    }
+   }
+  },
+  "ItemElsewhere": {
+   "type": "object",
+   "description": "The plan is taken",
+   "additionalProperties": false,
+   "required": [
+    "with another window"
+   ],
+   "properties": {
+    "with another window": {
+     "type": "string"
+    }
+   }
+  },
+  "Known": {
+   "type": "object",
+   "description": "A thing in short",
+   "additionalProperties": false,
+   "required": [
+    "name",
+    "label",
+    "about",
+    "uses",
+    "plans",
+    "state",
+    "open",
+    "used_by"
+   ],
+   "properties": {
+    "name": {
+     "type": "string"
+    },
+    "label": {
+     "enum": [
+      "feature",
+      "entity",
+      "infrastructure"
+     ]
+    },
+    "about": {
+     "type": "string"
+    },
+    "uses": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     }
+    },
+    "plans": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     }
+    },
+    "state": {
+     "enum": [
+      "there",
+      "planned",
+      "changing"
+     ]
+    },
+    "open": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     }
+    },
+    "used_by": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     }
+    }
+   }
+  },
+  "Kept": {
+   "type": "object",
+   "description": "A line of a contract, and where it stands",
+   "additionalProperties": false,
+   "required": [
+    "says",
+    "plan",
+    "state",
+    "open"
+   ],
+   "properties": {
+    "says": {
+     "type": "string"
+    },
+    "plan": {
+     "type": "string"
+    },
+    "state": {
+     "enum": [
+      "there",
+      "planned"
+     ]
+    },
+    "open": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     }
+    },
+    "detail": {
+     "type": "string"
+    },
+    "setting": {
+     "type": "object",
+     "additionalProperties": {}
+    },
+    "check": {
+     "$ref": "#/$defs/Example"
+    },
+    "no_check": {
+     "type": "string"
+    }
+   }
+  },
+  "ThingsGives": {
+   "type": "object",
+   "description": "What `things` gives: all of them, and the contract of the whole project",
+   "additionalProperties": false,
+   "required": [
+    "result",
+    "project"
+   ],
+   "properties": {
+    "result": {
+     "type": "object",
+     "additionalProperties": {
+      "$ref": "#/$defs/Known"
+     }
+    },
+    "project": {
+     "type": "object",
+     "additionalProperties": {
+      "$ref": "#/$defs/Kept"
+     }
+    }
+   }
+  },
+  "ThingGives": {
+   "type": "object",
+   "description": "What `things` gives for one `thing`, with its contract",
+   "additionalProperties": false,
+   "required": [
+    "result"
+   ],
+   "properties": {
+    "result": {
+     "oneOf": [
+      {
+       "$ref": "#/$defs/KnownWhole"
+      },
+      {
+       "$ref": "#/$defs/ProjectWhole"
+      }
+     ]
+    }
+   }
+  },
+  "KnownWhole": {
+   "type": "object",
+   "description": "A thing with its contract",
+   "additionalProperties": false,
+   "required": [
+    "name",
+    "label",
+    "about",
+    "uses",
+    "plans",
+    "state",
+    "open",
+    "used_by",
+    "contract"
+   ],
+   "properties": {
+    "name": {
+     "type": "string"
+    },
+    "label": {
+     "enum": [
+      "feature",
+      "entity",
+      "infrastructure"
+     ]
+    },
+    "about": {
+     "type": "string"
+    },
+    "uses": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     }
+    },
+    "plans": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     }
+    },
+    "state": {
+     "enum": [
+      "there",
+      "planned",
+      "changing"
+     ]
+    },
+    "open": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     }
+    },
+    "used_by": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     }
+    },
+    "contract": {
+     "type": "object",
+     "additionalProperties": {
+      "$ref": "#/$defs/Kept"
+     }
+    }
+   }
+  },
+  "ProjectWhole": {
+   "type": "object",
+   "description": "The whole project with its contract",
+   "additionalProperties": false,
+   "required": [
+    "name",
+    "contract"
+   ],
+   "properties": {
+    "name": {
+     "type": "string"
+    },
+    "contract": {
+     "type": "object",
+     "additionalProperties": {
+      "$ref": "#/$defs/Kept"
+     }
+    }
+   }
+  },
+  "SearchGives": {
+   "type": "object",
+   "description": "What `search` gives",
+   "additionalProperties": false,
+   "required": [
+    "result",
+    "more"
+   ],
+   "properties": {
+    "result": {
+     "type": "array",
+     "items": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+       "plan",
+       "title",
+       "stage",
+       "at",
+       "text"
+      ],
+      "properties": {
+       "plan": {
+        "type": "string"
+       },
+       "title": {
+        "type": [
+         "string",
+         "null"
+        ]
+       },
+       "stage": {
+        "$ref": "#/$defs/Stage"
+       },
+       "at": {
+        "type": "string",
+        "description": "The place in the plan"
+       },
+       "text": {
+        "type": "string"
+       }
+      }
+     }
+    },
+    "more": {
+     "type": "boolean"
+    },
+    "unreadable": {
+     "$ref": "#/$defs/Unreadable"
+    }
+   }
+  },
+  "ConnectionsGives": {
+   "type": "object",
+   "description": "What `connections` gives",
+   "additionalProperties": false,
+   "required": [
+    "result"
+   ],
+   "properties": {
+    "result": {
+     "type": "array",
+     "items": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+       "name",
+       "can",
+       "changed"
+      ],
+      "properties": {
+       "name": {
+        "type": "string"
+       },
+       "can": {
+        "type": "object",
+        "additionalProperties": {
+         "type": "array",
+         "items": {
+          "$ref": "#/$defs/Capability"
+         }
+        }
+       },
+       "changed": {
+        "$ref": "#/$defs/Press"
+       }
+      }
+     }
+    }
+   }
   }
  }
 }

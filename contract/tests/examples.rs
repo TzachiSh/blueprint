@@ -34,3 +34,51 @@ fn a_field_that_nobody_knows_is_kept() {
     let typed: plan::Plan = serde_json::from_value(written.clone()).unwrap();
     assert_eq!(serde_json::to_value(typed).unwrap(), written);
 }
+
+/// What stands beside `ok`, through the type and out again. Nothing when it doesn't fit.
+fn through<T: serde::de::DeserializeOwned + serde::Serialize>(gives: &Value) -> Option<Value> {
+    let typed: T = serde_json::from_value(gives.clone()).ok()?;
+    serde_json::to_value(typed).ok()
+}
+
+#[test]
+fn every_answer_is_what_its_ask_gives() {
+    let schema: Value = serde_json::from_str(blueprint_contract::ASKS).unwrap();
+    let mut seen = std::collections::BTreeSet::new();
+    for example in examples() {
+        let mut gives = example["answer"].clone();
+        let name = example["ask"]["do"].as_str().unwrap();
+        let asks = schema["$defs"].as_object().unwrap().values();
+        let ask = asks
+            .into_iter()
+            .find(|ask| ask["properties"]["do"]["const"] == name);
+        if gives["ok"] == false || ask.unwrap().get("x-gives").is_none() {
+            continue;
+        }
+        gives
+            .as_object_mut()
+            .unwrap()
+            .retain(|k, _| k != "id" && k != "ok");
+        let fits = |one: &Value| match one.as_str().unwrap() {
+            "ListGives" => through::<asks::ListGives>(&gives),
+            "ProjectsGives" => through::<asks::ProjectsGives>(&gives),
+            "ReadGives" => through::<asks::ReadGives>(&gives),
+            "TodoGives" => through::<asks::TodoGives>(&gives),
+            "ThingsGives" => through::<asks::ThingsGives>(&gives),
+            "ThingGives" => through::<asks::ThingGives>(&gives),
+            "SearchGives" => through::<asks::SearchGives>(&gives),
+            "ConnectionsGives" => through::<asks::ConnectionsGives>(&gives),
+            other => panic!("no type for {other}"),
+        };
+        let gave: Vec<Value> = ask.unwrap()["x-gives"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(fits)
+            .collect();
+        assert_eq!(gave, [gives], "{name}");
+        seen.insert(name.to_string());
+    }
+    let all = ["connections", "list", "read", "search", "things", "todo"];
+    assert!(seen.iter().eq(all), "{seen:?}");
+}
