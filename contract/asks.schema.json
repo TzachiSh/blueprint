@@ -800,6 +800,11 @@
          "type": "string",
          "minLength": 1
         },
+        "cause": {
+         "type": "string",
+         "pattern": "\\S",
+         "description": "For a step that came back and is `built` again: why that could happen at all"
+        },
         "change": {
          "type": "string",
          "minLength": 1
@@ -1237,6 +1242,7 @@
     "setup",
     "stop",
     "rewrite",
+    "cause",
     "small_decisions"
    ],
    "properties": {
@@ -1253,6 +1259,9 @@
      "type": "boolean"
     },
     "rewrite": {
+     "type": "boolean"
+    },
+    "cause": {
      "type": "boolean"
     },
     "small_decisions": {
@@ -1636,6 +1645,9 @@
      ]
     },
     "text": {
+     "type": "string"
+    },
+    "cause": {
      "type": "string"
     },
     "change": {

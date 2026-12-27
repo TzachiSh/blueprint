@@ -16,8 +16,8 @@ pub struct Handled<'a> {
 }
 
 impl Plan {
-    /// Each open line of the owner has to be named, and `done` has to be true.
-    pub(super) fn handle(&mut self, handled: &[Handled], when: &Press) -> Result<(), No> {
+    /// Each open line of the owner has to be named, and `done` has to be true. Gives all that is wrong.
+    pub(super) fn handle(&mut self, handled: &[Handled], when: &Press) -> Vec<No> {
         // All that is wrong at once, so that it takes one more round and not one for each.
         let mut named = BTreeSet::new();
         let all = handled.iter().map(|one| {
@@ -33,13 +33,8 @@ impl Plan {
             let says = format!("not handled yet: {}", left.join(", "));
             wrong.extend(no::<()>("handled", says, "say how, for each").err());
         }
-        if !wrong.is_empty() {
-            let says: Vec<&str> = wrong.iter().map(|no| no.says.as_str()).collect();
-            let mut instead: Vec<&str> = wrong.iter().map(|no| no.instead.as_str()).collect();
-            instead.dedup();
-            return no("handled", says.join(". "), &instead.join(". "));
-        }
-        self.tell_what_was_written_over(when)
+        wrong.extend(self.tell_what_was_written_over(when));
+        wrong
     }
 
     fn handle_one(&mut self, one: &Handled, is_twice: bool, when: &Press) -> Result<(), No> {
@@ -142,7 +137,8 @@ impl Plan {
     }
 
     /// The owner takes it, or answers. They hear it once for each other text.
-    fn tell_what_was_written_over(&mut self, when: &Press) -> Result<(), No> {
+    fn tell_what_was_written_over(&mut self, when: &Press) -> Vec<No> {
+        let mut wrong = Vec::new();
         let all: Vec<String> = self.wrote.keys().cloned().collect();
         for line in all {
             let now = self.written_over(&line);
@@ -150,7 +146,7 @@ impl Plan {
             let already = |x: &serde_json::Value| x["already"] == true;
             if now.is_none() && self.find("contract", &line).is_some_and(already) {
                 let says = "the owner wrote it, so it isn't so `already`";
-                return no(&on, says, "without `already`");
+                wrong.extend(no::<()>(&on, says, "without `already`").err());
             }
             let Some(wrote) = self.wrote.get_mut(&line) else {
                 continue;
@@ -162,6 +158,6 @@ impl Plan {
                 self.line(SaidBy::Agent, &on, &words, when).said.rewritten = Some(true);
             }
         }
-        Ok(())
+        wrong
     }
 }

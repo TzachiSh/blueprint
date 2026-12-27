@@ -37,6 +37,7 @@ pub fn list(got: &mut Loaded, _: &Value, who: &Who) -> Out {
             setup: got.parts.setup,
             stop: got.parts.stop,
             rewrite: got.parts.rewrite,
+            cause: got.parts.cause,
             small_decisions: got.parts.small_decisions,
         },
         unreadable: unreadable(&got.plans),
