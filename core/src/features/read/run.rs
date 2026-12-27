@@ -6,7 +6,7 @@ use crate::{
 };
 use blueprint_contract::{
     FORM,
-    asks::{ListGives, Parts, ReadGives, TodoGives, TodoGivesResultItem, Unreadable},
+    asks::{ListGives, ReadGives, TodoGives, TodoGivesResultItem, Unreadable},
 };
 use serde_json::{Map, Value, json};
 
@@ -31,15 +31,7 @@ pub fn list(got: &mut Loaded, _: &Value, who: &Who) -> Out {
     gives(ListGives {
         result: got.plans.all.iter().map(|plan| plan.listed()).collect(),
         can,
-        parts: Parts {
-            review: got.parts.review,
-            noticed: got.parts.noticed,
-            setup: got.parts.setup,
-            stop: got.parts.stop,
-            rewrite: got.parts.rewrite,
-            cause: got.parts.cause,
-            small_decisions: got.parts.small_decisions,
-        },
+        parts: got.parts.on,
         unreadable: unreadable(&got.plans),
     })
 }
@@ -54,7 +46,7 @@ pub fn todo(got: &mut Loaded, _: &Value, who: &Who) -> Out {
     let plans = &got.plans;
     let open = plans.all.iter().map(|plan| TodoGivesResultItem {
         plan: plan.id().into(),
-        what: plan.open_for(who.can, who.window, got.parts.setup),
+        what: plan.open_for(who.can, who.window, got.parts.on.setup),
     });
     let stages = plans.all.iter();
     gives(TodoGives {

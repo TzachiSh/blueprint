@@ -6,6 +6,7 @@
 
 use anyhow::Context;
 use serde::{Deserialize, de::IgnoredAny};
+use serde_json::{Map, Value, json};
 use std::{
     env,
     fs::{self, File},
@@ -53,44 +54,31 @@ pub struct Project {
     pub folder: PathBuf,
 }
 
-/// The table of docs/architecture.md, "Parts to try". The core has the defaults.
-/// Every field is named below, without `..`: one that is new and forgotten here doesn't compile.
+/// The table of docs/architecture.md, "Parts to try". The contract names them, and the core has the defaults.
+#[derive(Default, Deserialize)]
+#[serde(try_from = "Said")]
+pub struct Parts(blueprint_core::Parts, PathBuf);
+
+/// What the file says of them. The rest is as the core has it.
 #[derive(Deserialize)]
-#[serde(default, deny_unknown_fields)]
-pub struct Parts {
-    pub review: bool,
-    pub noticed: bool,
-    pub setup: bool,
-    pub stop: bool,
-    pub rewrite: bool,
-    pub cause: bool,
-    pub small_decisions: bool,
+struct Said {
     /// A file with another guide. Empty: the one of the contract.
-    pub guide: PathBuf,
+    #[serde(default)]
+    guide: PathBuf,
+    #[serde(flatten)]
+    on: Map<String, Value>,
 }
 
-impl Default for Parts {
-    fn default() -> Self {
-        let blueprint_core::Parts {
-            review,
-            noticed,
-            setup,
-            stop,
-            rewrite,
-            cause,
-            small_decisions,
-            guide: _,
-        } = blueprint_core::Parts::default();
-        Self {
-            review,
-            noticed,
-            setup,
-            stop,
-            rewrite,
-            cause,
-            small_decisions,
-            guide: PathBuf::new(),
+impl TryFrom<Said> for Parts {
+    type Error = String;
+    fn try_from(said: Said) -> Result<Self, String> {
+        let mut parts = blueprint_core::Parts::default();
+        for (name, value) in said.on {
+            let mut on = json!(parts.on);
+            on[&name] = value;
+            parts.on = serde_json::from_value(on).map_err(|e| format!("parts.{name}: {e}"))?;
         }
+        Ok(Self(parts, said.guide))
     }
 }
 
@@ -177,32 +165,12 @@ fn real(folder: &Path) -> PathBuf {
 
 impl Parts {
     pub fn load(self) -> anyhow::Result<blueprint_core::Parts> {
-        let Self {
-            review,
-            noticed,
-            setup,
-            stop,
-            rewrite,
-            cause,
-            small_decisions,
-            guide,
-        } = self;
-        let guide = if guide.as_os_str().is_empty() {
-            blueprint_core::Parts::default().guide
-        } else {
-            fs::read_to_string(&guide)
-                .with_context(|| format!("parts.guide: {}", guide.display()))?
-        };
-        Ok(blueprint_core::Parts {
-            review,
-            noticed,
-            setup,
-            stop,
-            rewrite,
-            cause,
-            small_decisions,
-            guide,
-        })
+        let Self(mut parts, guide) = self;
+        if !guide.as_os_str().is_empty() {
+            parts.guide = fs::read_to_string(&guide)
+                .with_context(|| format!("parts.guide: {}", guide.display()))?;
+        }
+        Ok(parts)
     }
 }
 
