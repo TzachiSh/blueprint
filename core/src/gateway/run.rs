@@ -91,7 +91,7 @@ impl<S: Store, E: Events> Core<S, E> {
         id: Option<&str>,
     ) -> Result<Value, No> {
         let (fields, name, shape) = self.shapes.outside(ask)?;
-        let table = self.table().await?.1;
+        let table = self.table().await.map_err(refused)?.1;
         let who = who_is(table.as_ref(), key)?;
         let Some(table) = table else {
             return no("connection", "nobody has this key", "the owner grants");
@@ -156,7 +156,7 @@ impl<S: Store, E: Events> Core<S, E> {
             }
             let _ = timeout_at(until, news.changed()).await;
             // The key may be another one by now, and what it may do too.
-            let newest = self.table().await?.1;
+            let newest = self.table().await.map_err(refused)?.1;
             who = who_is(newest.as_ref(), asked.key)?;
             table = newest.unwrap_or(table);
             may(asked, &table, &who)?;
@@ -269,7 +269,7 @@ impl<S: Store, E: Events> Core<S, E> {
             match *load {
                 Load::Access => got.access = table.cloned(),
                 Load::ChangeAccess => {
-                    let (n, table) = self.table().await?;
+                    let (n, table) = self.table().await.map_err(refused)?;
                     // Never write over one that can't be read.
                     if table.is_none() {
                         return no("connection", "nobody has this key", "the owner grants");
@@ -284,7 +284,9 @@ impl<S: Store, E: Events> Core<S, E> {
                     got.plan = Some(plan);
                     on.push((place, n));
                 }
-                Load::Plans { .. } => got.plans = self.plans(asked.project).await?,
+                Load::Plans { .. } => {
+                    got.plans = self.plans(asked.project).await.map_err(refused)?
+                }
                 Load::Project | Load::ChangeProject => return not_yet(),
             }
         }
@@ -312,11 +314,11 @@ impl<S: Store, E: Events> Core<S, E> {
     }
 
     /// All plans of a project. One that can't be read is named, and hides no other.
-    pub(super) async fn plans(&self, project: Option<&str>) -> Result<Plans, No> {
+    pub(super) async fn plans(&self, project: Option<&str>) -> Result<Plans, Refused> {
         let Some(project) = project else {
             return Ok(Plans::default());
         };
-        let mut found = self.store.list(PLANS, project).await.map_err(refused)?;
+        let mut found = self.store.list(PLANS, project).await?;
         found.sort_by(|a, b| a.0.cmp(&b.0));
         let marks: Vec<_> = found.iter().map(|(id, v)| json!([id, v.n])).collect();
         let mut plans = Plans {
@@ -334,12 +336,8 @@ impl<S: Store, E: Events> Core<S, E> {
     }
 
     /// The newest table and its number. Nothing when there is none, or when it can't be read.
-    pub(super) async fn table(&self) -> Result<(u64, Option<Table>), No> {
-        let version = self
-            .store
-            .get(&table_place(), None)
-            .await
-            .map_err(refused)?;
+    pub(super) async fn table(&self) -> Result<(u64, Option<Table>), Refused> {
+        let version = self.store.get(&table_place(), None).await?;
         Ok(match version {
             Some(version) => (version.n, version.value.as_ref().and_then(Table::read)),
             None => (0, None),
