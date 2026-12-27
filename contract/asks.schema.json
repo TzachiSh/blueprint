@@ -1430,6 +1430,10 @@
     "at": {
      "type": "integer",
      "minimum": 0
+    },
+    "mark": {
+     "type": "string",
+     "description": "The mark of the line as this sentence left it. Missing in a plan that was saved before"
     }
    }
   },
@@ -1474,6 +1478,10 @@
     },
     "words": {
      "type": "string"
+    },
+    "chosen": {
+     "const": true,
+     "description": "It is another way that the owner took"
     },
     "rev": {
      "type": "integer",
@@ -1735,6 +1743,9 @@
     "seen",
     "ready",
     "wrote",
+    "not_looked_at",
+    "not_ready",
+    "next",
     "stopped",
     "dropped",
     "gone",
@@ -1793,6 +1804,24 @@
      "type": "object",
      "additionalProperties": {
       "$ref": "#/$defs/Sentence"
+     }
+    },
+    "not_looked_at": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     }
+    },
+    "not_ready": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     }
+    },
+    "next": {
+     "type": "array",
+     "items": {
+      "type": "string"
      }
     },
     "stopped": {

@@ -280,12 +280,12 @@ impl Plan {
     }
 
     /// What this connection can do now, in this window. Nothing when it is the other side's turn.
-    /// `waits`: the build waits for what only the owner can set up.
+    /// `waits`: as in `unready`.
     pub fn open_for(&self, can: &[Capability], window: &str, waits: bool) -> Vec<Item> {
         if self.state == Stage::Dropped {
             return Vec::new();
         }
-        let unready = if waits { self.unready() } else { Vec::new() };
+        let unready = self.unready(waits);
         if can.contains(&Capability::Write) {
             return self.for_agent(window, unready);
         }
@@ -329,17 +329,9 @@ impl Plan {
                 open.push(write.into());
             }
             Stage::Approved => {
-                // No step is accepted before `report` comes with #10, so only those that need no other one begin.
-                let needs = |step: &Value| {
-                    step["depends_on"]
-                        .as_array()
-                        .is_some_and(|on| !on.is_empty())
-                };
-                let begin = self.entries("steps").filter(|(_, step)| !needs(step));
-                let begin = begin.filter(|_| unready.is_empty());
                 let build = ItemBuild {
                     rev: self.rev,
-                    build: begin.map(|(key, _)| key.to_string()).collect(),
+                    build: self.next(&unready),
                     have_another_agent_review: Vec::new(),
                     waits_for_the_setup: unready,
                     waits_for_the_owner: Vec::new(),
@@ -350,6 +342,21 @@ impl Plan {
             _ => {}
         }
         open
+    }
+
+    /// The steps that can be built now. No step is accepted before `report` comes with #10, so only those that need no
+    /// other one begin.
+    fn next(&self, unready: &[String]) -> Vec<String> {
+        if self.state != Stage::Approved || !unready.is_empty() {
+            return Vec::new();
+        }
+        let needs = |step: &Value| {
+            step["depends_on"]
+                .as_array()
+                .is_some_and(|on| !on.is_empty())
+        };
+        let begin = self.entries("steps").filter(|(_, step)| !needs(step));
+        begin.map(|(key, _)| key.to_string()).collect()
     }
 
     fn open_lines(&self, by: SaidBy) -> Vec<Item> {
@@ -388,8 +395,12 @@ impl Plan {
     }
 
     /// What only the owner can set up, and they didn't say of it as it is now that it is there.
-    fn unready(&self) -> Vec<String> {
-        self.unseen("setup", &self.ready)
+    /// `waits`: the build waits for that. Else it is nothing.
+    fn unready(&self, waits: bool) -> Vec<String> {
+        match waits {
+            true => self.unseen("setup", &self.ready),
+            false => Vec::new(),
+        }
     }
 
     fn unseen(&self, field: &str, seen: &BTreeMap<String, Look>) -> Vec<String> {
@@ -438,9 +449,14 @@ impl Plan {
     }
 
     /// All there is on it. What nobody can say yet is empty: the reports come with #10, and what is agreed already
-    /// with #11.
-    pub fn screen(&self, form: &Form) -> Screen {
+    /// with #11. `waits`: as in `unready`.
+    pub fn screen(&self, form: &Form, waits: bool) -> Screen {
         let lines = self.entries("contract");
+        let said = |line: &Line| Said {
+            chosen: line.chose.is_some().then_some(true),
+            ..line.said.clone()
+        };
+        let not_ready = self.unready(waits);
         let wrote = self.wrote.iter();
         Screen {
             plan: self.plan.clone(),
@@ -452,12 +468,15 @@ impl Plan {
             gone: self.gone.clone(),
             today: lines.map(|(key, _)| (key.to_string(), None)).collect(),
             holds: Default::default(),
-            lines: self.lines.iter().map(|line| line.said.clone()).collect(),
+            lines: self.lines.iter().map(said).collect(),
             seen: self.seen.clone(),
             ready: self.ready.clone(),
             wrote: wrote
                 .map(|(k, x)| (k.clone(), x.sentence.clone()))
                 .collect(),
+            not_looked_at: self.not_looked_at(),
+            next: self.next(&not_ready),
+            not_ready,
             stopped: self.stopped.clone(),
             dropped: self.dropped.clone(),
             approved: self.approved.clone(),

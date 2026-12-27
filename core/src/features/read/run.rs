@@ -45,8 +45,8 @@ pub fn list(got: &mut Loaded, _: &Value, who: &Who) -> Out {
 }
 
 pub fn read(got: &mut Loaded, _: &Value, _: &Who) -> Out {
-    let form = got.form;
-    let result = got.plan()?.screen(form);
+    let (form, waits) = (got.form, got.parts.setup);
+    let result = got.plan()?.screen(form, waits);
     gives(ReadGives { result })
 }
 

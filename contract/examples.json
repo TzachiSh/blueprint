@@ -546,6 +546,14 @@
     "reports": {},
     "told": [],
     "dropped": null,
+    "not_looked_at": [
+     "orders",
+     "ask"
+    ],
+    "not_ready": [
+     "mail"
+    ],
+    "next": [],
     "view": "a18633b083",
     "marks": {
      "decisions/orders": "2a4da673d5",

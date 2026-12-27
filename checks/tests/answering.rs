@@ -141,3 +141,9 @@ async fn the_owner_rewrites_a_line() {
     answering::the_owner_rewrites_a_line(|part| new(&format!("the_owner_rewrites_a_line-{part}")))
         .await;
 }
+
+#[tokio::test]
+async fn read_gives_what_it_knows() {
+    answering::read_gives_what_it_knows(|part| new(&format!("read_gives_what_it_knows-{part}")))
+        .await;
+}
