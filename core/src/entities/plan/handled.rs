@@ -44,19 +44,17 @@ impl Plan {
         {
             return no(
                 "handled",
-                format!(
-                    "line {n}: the owner chose \"{words}\", and {same} says the same as before"
-                ),
+                format!("line {n}: the owner took another way, and {same} says the same as before"),
                 "write it for that, or say why not",
             );
         }
         if line.said.rewritten.is_some() {
             let now = self.written_over(key(on));
             match (&now, one.done) {
-                (Some(now), true) => {
+                (Some(_), true) => {
                     return no(
                         "handled",
-                        format!("line {n}: the owner wrote \"{words}\", and {now}"),
+                        format!("line {n}: the owner's sentence was changed or taken out"),
                         "leave their sentence as it is, or `not` and why",
                     );
                 }
