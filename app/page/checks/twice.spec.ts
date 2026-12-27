@@ -48,11 +48,13 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
         first?: (page: Page) => Promise<unknown>;
         /** A link isn't pressed with Space. */
         isLink?: true;
+        /** A second press that comes too late for a double one is one of its own here. */
+        isNext?: true;
         after: (page: Page, got: State) => Promise<void>;
       };
       const seen = (got: State) => Object.keys(got.seen).sort();
       const cases: Case[] = [
-        { name: "Next", at: "/decide/orders", after: async (page, got) => {
+        { name: "Next", at: "/decide/orders", isNext: true, after: async (page, got) => {
           expect(seen(got)).toEqual(["orders"]);
           await expect(card(page).getByRole("heading", { level: 2 })).toHaveText("Only an admin");
         } },
@@ -64,7 +66,7 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
           expect(got.stage).toBe("with the owner");
           await expect(approve(page)).toBeEnabled();
         } },
-        { name: "Send, and next", at: "/decide/orders", first: async (page) => {
+        { name: "Send, and next", at: "/decide/orders", isNext: true, first: async (page) => {
           await page.getByRole("button", { name: /None of these/ }).click();
           await page.getByRole("textbox").fill("Ask me first");
         }, after: async (_, got) => {
@@ -84,11 +86,11 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
         } },
       ];
       const context = await browser.newContext({ viewport, hasTouch: true });
-      const gaps = (how: string) => (how === "Space" || how === "held" ? [150] : [80, 150, 250]);
+      const gaps = (how: string, isNext?: true) => (how === "Space" || how === "held" ? [150] : how === "Enter" || isNext ? [80, 150, 250] : [80, 250, 450, 700]);
       const all = cases.flatMap((one, n) =>
         Object.entries(hows)
           .filter(([how]) => !one.isLink || how !== "Space")
-          .flatMap(([how, press]) => gaps(how).map((gap) => ({ ...one, n, how, press, gap }))),
+          .flatMap(([how, press]) => gaps(how, one.isNext).map((gap) => ({ ...one, n, how, press, gap }))),
       );
       const one = async ({ name, at, isLink, first, after, n, how, press, gap }: (typeof all)[number]) => {
         const id = `twice-${n}-${how.toLowerCase()}-${gap}`;
@@ -114,7 +116,7 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
         const begun = Date.now() / 1000;
         await press(page, x + width / 2, y + height / 2, 1, begun);
         await page.waitForTimeout(gap);
-        await press(page, x + width / 2, y + height / 2, 2, begun + gap / 1000);
+        await press(page, x + width / 2, y + height / 2, gap > 400 ? 1 : 2, begun + gap / 1000);
         // Longer than the five seconds of an approval.
         await page.waitForTimeout(6500);
         // A slow Blueprint may still be saving the first press.

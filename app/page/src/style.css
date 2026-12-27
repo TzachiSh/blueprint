@@ -583,16 +583,31 @@ summary::after {
   color: #ffc2ae;
   font-weight: 500;
 }
+/* Each has a place of its own, also on another screen. So a late second press meets nothing. */
 .do {
-  display: flex;
-  gap: 10px;
+  display: grid;
+  grid-template-areas: "decide end next yes";
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-rows: 54px;
+  gap: 6px;
+}
+.to-decide {
+  grid-area: decide;
+}
+.to-end {
+  grid-area: end;
+}
+.to-next {
+  grid-area: next;
+}
+.yes {
+  grid-area: yes;
 }
 .do > * {
-  flex: 1;
-  min-height: 54px;
   border-radius: 16px;
-  padding: 8px 14px;
-  font-size: 17px;
+  padding: 0 4px;
+  font-size: 16px;
+  line-height: 1.25;
   font-weight: 500;
   display: grid;
   place-items: center;
@@ -604,7 +619,6 @@ summary::after {
   text-decoration: none;
 }
 .do .main {
-  flex: 2;
   background: #ffffff;
   color: #0e1b26;
 }
@@ -647,6 +661,6 @@ summary::after {
     height: 92px;
   }
   .do {
-    flex: 0 0 420px;
+    flex: 0 0 440px;
   }
 }

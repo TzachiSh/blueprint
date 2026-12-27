@@ -553,8 +553,9 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
 
       // A press with the old text is refused, and says so. The new one comes when they ask for it, and the words are still there.
       await page.getByRole("button", { name: /They are deleted too/ }).click();
-      await expect(page.getByRole("alert").filter({ hasText: "wrote this anew" })).toBeVisible();
-      await page.getByRole("button", { name: "Show the new one" }).click();
+      const bar = page.locator(".bar");
+      await expect(bar.getByRole("alert").filter({ hasText: "wrote this anew" })).toBeInViewport({ ratio: 1 });
+      await bar.getByRole("button", { name: "Show the new one" }).click();
       await expect(card(page).getByText("The tax office")).toBeVisible();
       await expect(field).toHaveValue("Keep them for a year");
       expect((await agent.read("typed")).lines).toEqual([]);

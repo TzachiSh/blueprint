@@ -13,6 +13,11 @@ function look(CAN: string) {
   const layers = new WeakMap<Element, Element | null>();
   let last = { top: 0, height: 0 };
   let fonts = 0;
+  /** What was pressed last in the bar, where the window had it, and whether it led to another screen. */
+  let left: { name: string; box: DOMRect; isGone: boolean } | undefined;
+  const nameOf = (one: Element) => (one.textContent ?? "").trim();
+  /** Next after Next is the only one that takes the place of the pressed one. It counts the presses. */
+  const isSame = (a: string, b: string) => a === b || (/next$/i.test(a) && /next$/i.test(b));
   const tell = (says: string) => void (window as unknown as { moved: (says: string) => void }).moved(`${location.hash}: ${says}`);
 
   /** What it scrolls with: nothing for the page itself. */
@@ -65,6 +70,15 @@ function look(CAN: string) {
         }
       }
     }
+    if (left?.isGone) {
+      for (const one of now.keys()) {
+        const [a, b] = [left.box, one.getBoundingClientRect()];
+        const [x, right, y, bottom] = [Math.max(a.x, b.x), Math.min(a.right, b.right), Math.max(a.y, b.y), Math.min(a.bottom, b.bottom)];
+        if (!one.matches(CAN) || right - x <= 1 || bottom - y <= 1 || isSame(left.name, nameOf(one))) continue;
+        // What the bar covers can't be pressed.
+        if (one.contains(document.elementFromPoint((x + right) / 2, (y + bottom) / 2))) tell(`"${nameOf(one)}" stands where "${left.name}" stood on the screen before`);
+      }
+    }
     for (const [by, [first, ...others]] of away) tell(`${first}${others.length > 0 ? ` and ${others.length} more` : ""} moved by ${by}`);
     for (const [one, is] of now) places.set(one, is);
     const { scrollHeight: height } = document.documentElement;
@@ -82,6 +96,8 @@ function look(CAN: string) {
   };
   addEventListener("click", ({ target }) => {
     const by = (target as Element).closest("button, summary");
+    const one = (target as Element).closest(CAN);
+    left = one && layerOf(one) ? { name: nameOf(one), box: one.getBoundingClientRect(), isGone: false } : undefined;
     // The owner goes on: they ask for another plan than the one that they see.
     if (by?.textContent === "Show the new one") return forget();
     if (by?.matches("summary, [aria-expanded]")) {
@@ -90,8 +106,11 @@ function look(CAN: string) {
     }
   }, true);
   addEventListener("input", ({ target }) => opens(target as Element), true);
-  // Or they go on to another screen.
-  addEventListener("hashchange", forget, true);
+  // Or they go on to another screen. The finger is still where it was.
+  addEventListener("hashchange", () => {
+    forget();
+    if (left) left.isGone = true;
+  }, true);
   addEventListener("resize", forget);
   requestAnimationFrame(frame);
 }

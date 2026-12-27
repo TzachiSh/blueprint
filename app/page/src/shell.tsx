@@ -47,10 +47,7 @@ export function Bar(props: { trouble?: string | undefined; show?: Does; jump?: D
             {more.map(([name, does]) => <Press key={name} isAway={!does} onClick={does}>{name}</Press>)}
           </div>
         </div>
-        {props.does && (
-          // Next leads to another screen, and what stands there in its place isn't for the second press of a double one.
-          <div className="do" onClickCapture={(e) => e.detail > 1 && (e.preventDefault(), e.stopPropagation())}>{props.does}</div>
-        )}
+        {props.does && <div className="do">{props.does}</div>}
       </div>
     </footer>
   );

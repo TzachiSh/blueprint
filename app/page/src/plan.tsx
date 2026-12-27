@@ -117,7 +117,7 @@ function Inside({ view, turn }: { view: string[]; turn: number }) {
           )}
         </Stays>
       </main>
-      {!deciding ? <ApproveBar key="plan" /> : decision ? <NextBar key={decision.key} decision={decision} /> : <PlanBar key="gone">{null}</PlanBar>}
+      {!deciding ? <ApproveBar key="plan" /> : decision ? <NextBar key={decision.key} decision={decision} /> : <PlanBar key="gone" does={<></>}>{null}</PlanBar>}
     </>
   );
 }
@@ -207,8 +207,9 @@ function NextBar({ decision }: { decision: Decision }) {
     <PlanBar
       does={
         <>
-          <a className="alt" href={whole}>To the end</a>
-          <Press className="main" isOff={busy} onClick={go}>{draft.trim() ? "Send, and next" : "Next"}</Press>
+          <a className="alt to-end" href={whole}>To the end</a>
+          {/* The next Next stands in the same place, and isn't for the second press of a double one. */}
+          <Press className="main to-next" isOff={busy} onClick={(e) => e.detail < 2 && go()}>{draft.trim() ? "Send, and next" : "Next"}</Press>
         </>
       }
     >
@@ -339,9 +340,9 @@ function ApproveBar() {
       stop={stage === "approved" && now.parts.stop && can.length > 0 && !busy ? () => say({ on: "plan", stop: true }) : undefined}
       does={
         <>
-          {first && !isBuilt(screen) && screen.stage !== "dropped" && <a className="alt" href={link(project, plan, "decide", first.key)}>Decisions</a>}
+          {first && !isBuilt(screen) && screen.stage !== "dropped" && <a className="alt to-decide" href={link(project, plan, "decide", first.key)}>Decisions</a>}
           <Press
-            className="main"
+            className="main yes"
             isAway={!mayApprove || !(isTheirs || stage === "approved")}
             isOff={!isTheirs || isWaiting || busy || why !== undefined}
             onClick={() => {
