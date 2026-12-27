@@ -3,7 +3,7 @@
 
 use crate::{CLI_MAY, PAGE_MAY};
 use blueprint_sdk::{
-    Client,
+    Client, Failed,
     contract::{CLI, PAGE, asks::Project, seal},
 };
 use serde_json::{Value, json};
@@ -78,7 +78,14 @@ pub async fn add(
         let args = json!({ "to": to, "can": can, "key": seal(key) });
         let given = owner
             .ask(json!({ "do": "grant", "project": name, "args": args }))
-            .await?;
+            .await;
+        let given = match given {
+            // Letting in twice is the same as once, and `add` takes no id.
+            Err(Failed::Lost(_) | Failed::Silent(..)) => anyhow::bail!(
+                "There was no answer whether {to} was let in. Run `blueprint add` here again"
+            ),
+            given => given?,
+        };
         if given["ok"] != true {
             println!("{}", serde_json::to_string_pretty(&given["why"])?);
             anyhow::bail!("{to} wasn't let in. Run `blueprint add` here again");
