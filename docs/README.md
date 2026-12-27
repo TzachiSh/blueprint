@@ -10,10 +10,8 @@
 | How an agent writes a plan | [../contract/guide.md](../contract/guide.md) |
 | What the page shows | [spec.md](spec.md), "The page", and [ui/index.html](ui/index.html), opened in a browser |
 
-An **ask** is one message to Blueprint, a **connection** is a way in with its own key, such as the page or the CLI, and a **window** is one session of an agent, such as one open Claude Code.
-
 ## Start it
-You need Docker with Compose, a C compiler, [rustup](https://rustup.rs), which fetches the right Rust by itself, Node 22 or newer, and pnpm (`npm install -g pnpm`). In the folder of the repository:
+You need Docker with Compose, a C compiler, [rustup](https://rustup.rs), which fetches the right Rust by itself, Node 22.19 or newer, and pnpm (`npm install -g pnpm`). In the folder of the repository:
 
 ```
 scripts/setup.sh                        # your settings, in ~/.blueprint, and the passwords, also in .env here
@@ -27,13 +25,13 @@ cargo run -- up                         # stays until Ctrl-C
 The page opens in your browser, at http://127.0.0.1:4780. It says that the server, the store and the events are up, and that the page hears when something changed. In a second terminal, `cargo run -- health` says the first three.
 
 - **`blueprint`** is the same as `cargo run --`, once it is installed as below.
-- **Without Dolt** `blueprint up` doesn't start. Without NATS it does, and the page hears of a change only when it asks by itself.
+- **Without Dolt** `blueprint up` doesn't start. Without NATS it does, and the page shows a change only after a reload.
 - **Use it in a project:** `blueprint add` in its folder, as below. A second folder of the same project, such as a git worktree, is another `[[project]]` with `name` and `folder` in the settings.
 - **What an agent types:** `blueprint --help`, and an example of each command in its own `--help`.
 - **The keys** of you, the page and the CLI are in `~/.blueprint/keys`, made at the first start. When yours is lost, `blueprint up --new-owner-key` makes a new one. After Dolt's data was deleted, run `blueprint add` in each project again.
 - **Work on the page:** `pnpm --filter page dev`, at http://127.0.0.1:4784, beside `cargo run -- up`.
 - **Change a setting:** in `~/.blueprint/config.toml`. [The code](../app/src/config/mod.rs) lists them all.
-- **A second copy on this computer:** in a folder of its own, such as a git worktree, `BLUEPRINT_HOME=<a folder for it> BLUEPRINT_PORTS=480 scripts/setup.sh`, with a start from 103 to 6553. It then has the ports 4800 to 4804, with the page at the first, and containers and data of its own: two copies can't run on one Dolt. Say the same `BLUEPRINT_HOME` before every `cargo run`.
+- **A second copy on this computer:** in a folder of its own, such as a git worktree, `BLUEPRINT_HOME=<a folder for it> BLUEPRINT_PORTS=480 scripts/setup.sh`, with a start from 103 to 6553. It then has the ports 4800 to 4804, with the page at the first, and containers and data of its own. Never run two copies on one Dolt: nothing stops you. Say the same `BLUEPRINT_HOME` before every `cargo run`.
 - **Stop it:** Ctrl-C, then `docker compose down`. The data stays. With `--volumes` it is gone for good, also for another folder of this repository on the same ports: they share one Dolt. The data opens only with its first password, so keep `.env` and the settings as long as the data.
 
 Blueprint sends nothing from your computer. Your agent sends what it reads to its model, as always. What Blueprint notes about what it did goes into `~/.blueprint/telemetry.jsonl`, which only your account can read, without the text of a plan or an answer.
