@@ -48,7 +48,7 @@ impl Form {
 
     /// Everything that is wrong, each with its place as `write` names it.
     pub fn faults(&self, plan: &Value) -> Vec<No> {
-        let one = |error: jsonschema::ValidationError| {
+        let of = |error: jsonschema::ValidationError| {
             let path = error.instance_path().as_str().trim_start_matches('/');
             let mut at: Vec<String> = path.split('/').map(plain).collect();
             if let [field, i, ..] = &at[..]
@@ -58,14 +58,15 @@ impl Form {
             {
                 at[1] = key.into();
             }
-            let place = at.join("/").chars().take(200).collect();
+            let place: String = at.join("/").chars().take(200).collect();
             let (names, says) = fault(&error);
-            match names[..] {
-                [] => (place, says),
-                _ => (place, format!("`{}`, {says}", names.join("`, `"))),
+            if names.is_empty() {
+                return vec![(place, says)];
             }
+            let one = |name| (place.clone(), format!("`{name}`, {says}"));
+            names.into_iter().map(one).collect()
         };
-        let mut all: Vec<_> = self.whole.iter_errors(plan).map(one).collect();
+        let mut all: Vec<_> = self.whole.iter_errors(plan).flat_map(of).collect();
         all.sort();
         let no = |(field, says)| No {
             field,

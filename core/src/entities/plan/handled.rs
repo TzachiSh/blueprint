@@ -4,7 +4,7 @@ use super::{
     Chose, Plan,
     answers::{key, says, settles},
 };
-use crate::{No, fault::listed, no};
+use crate::{No, no};
 use blueprint_contract::asks::{Press, SaidBy, SaidDid};
 use std::collections::BTreeSet;
 
@@ -33,15 +33,8 @@ impl Plan {
             let says = format!("not handled yet: {}", left.join(", "));
             wrong.extend(no::<()>("handled", says, "say how, for each").err());
         }
-        let mut all = Vec::new();
-        if !wrong.is_empty() {
-            let says: Vec<String> = wrong.iter().map(|no| no.says.clone()).collect();
-            let mut instead: Vec<&str> = wrong.iter().map(|no| no.instead.as_str()).collect();
-            instead.dedup();
-            all.extend(no::<()>("handled", listed(&says, ". "), &instead.join(". ")).err());
-        }
-        all.extend(self.tell_what_was_written_over(when));
-        all
+        wrong.extend(self.tell_what_was_written_over(when));
+        wrong
     }
 
     fn handle_one(&mut self, one: &Handled, is_twice: bool, when: &Press) -> Result<(), No> {

@@ -58,3 +58,8 @@ async fn thousands_of_faults_give_a_short_answer() {
     ))
     .await;
 }
+
+#[tokio::test]
+async fn many_bad_keys_are_refused_at_once() {
+    refusals::many_bad_keys_are_refused_at_once(&new("many_bad_keys_are_refused_at_once")).await;
+}

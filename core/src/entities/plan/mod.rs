@@ -12,12 +12,7 @@ mod handled;
 pub use form::Form;
 pub use handled::Handled;
 
-use crate::{
-    No,
-    fault::{listed, together},
-    mark::mark,
-    no,
-};
+use crate::{No, fault::together, mark::mark, no};
 use blueprint_contract::{
     asks::{
         Approved, Capability, Gone, Item, ItemApprove, ItemBuild, ItemElsewhere, ItemLine,
@@ -192,11 +187,12 @@ impl Plan {
         form: &Form,
         when: &Press,
     ) -> Result<Vec<String>, No> {
-        let mut wrong = Vec::new();
-        let unfit = self.unfit(form)?;
-        if !unfit.is_empty() {
-            wrong.extend(no::<()>("plan", listed(&unfit, "; "), "the form in `guide`").err());
-        }
+        let unfit = |says| No {
+            field: "plan".into(),
+            says,
+            instead: "the form in `guide`".into(),
+        };
+        let mut wrong: Vec<No> = self.unfit(form)?.into_iter().map(unfit).collect();
         wrong.extend(self.handle(handled, when));
         if self.state == Stage::Approved {
             wrong.extend(no::<()>("plan", "it is approved", "build, or write a change").err());

@@ -9,7 +9,7 @@ use crate::{
 };
 use jsonschema::{ValidationError, Validator, error::ValidationErrorKind};
 use serde_json::{Map, Value, json};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 
 const HELP: &str = "what this ask takes stands in the help of your tool";
 
@@ -221,12 +221,10 @@ fn all(validator: &Validator, ask: &Value) -> Result<(), No> {
         }
         _ => None,
     };
-    let bad_keys: Vec<String> = errors.iter().filter_map(bad_key).collect();
+    let bad_keys: HashSet<String> = errors.iter().filter_map(bad_key).collect();
     let under = |path: &str| {
-        let rests = bad_keys.iter().filter_map(|key| path.strip_prefix(key));
-        rests
-            .into_iter()
-            .any(|rest| rest.is_empty() || rest.starts_with('/'))
+        let above = path.match_indices('/').map(|(at, _)| &path[..at]);
+        above.chain([path]).any(|place| bad_keys.contains(place))
     };
     let named = errors
         .iter()

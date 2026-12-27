@@ -7,6 +7,7 @@ use crate::{
 };
 use blueprint_core::{VERSION, ports::Store};
 use serde_json::{Value, json};
+use std::time::{Duration, Instant};
 
 /// The text of a refusal, which has these parts in it.
 fn has(why: &Value, parts: &[&str]) {
@@ -163,6 +164,11 @@ pub async fn write_names_all_its_faults_at_once<H: Harness>(h: &H) {
 
 /// An ask with thousands of faults gets a short answer, and hears how many more there are.
 pub async fn thousands_of_faults_give_a_short_answer<H: Harness>(h: &H) {
+    let short = |what: &str, why: &Value| {
+        let long = why.to_string().len();
+        assert!(long < 20_000, "{what}: {long} characters");
+        has(why, &["and 1980 more"]);
+    };
     let plan = Plan::new(h).await;
     let many = 2000;
     let steps = |one: Value| {
@@ -172,12 +178,15 @@ pub async fn thousands_of_faults_give_a_short_answer<H: Harness>(h: &H) {
         set
     };
     let places = (0..many).map(|i| (format!("no/{i}"), json!(1)));
-    let handled = |n: Value| {
-        let one = json!({ "n": n, "did": "done", "how": "x" });
-        json!({ "rev": 1, "handled": vec![one; many] })
+    let handled = |n: &dyn Fn(usize) -> Value| {
+        let one = |i| json!({ "n": n(i), "did": "done", "how": "x" });
+        json!({ "rev": 1, "handled": (0..many).map(one).collect::<Vec<_>>() })
     };
-    let write = json!({ "rev": 0, "set": steps(step(&[])) });
-    plan.ok(AGENT, "write", write).await;
+    let unknown = (0..many).map(|i| (format!("u{i}"), json!(1)));
+    let mut unknown: Value = unknown.collect();
+    unknown["rev"] = json!(1);
+    let sound = json!({ "rev": 0, "set": full() });
+    plan.ok(AGENT, "write", sound).await;
     for (what, name, args) in [
         (
             "form",
@@ -189,13 +198,36 @@ pub async fn thousands_of_faults_give_a_short_answer<H: Harness>(h: &H) {
             "write",
             json!({ "rev": 1, "set": places.collect::<Value>() }),
         ),
-        ("shape", "send", handled(json!("x"))),
-        ("plan", "send", json!({ "rev": 1 })),
-        ("lines", "send", handled(json!(9))),
+        ("fields", "send", unknown),
+        ("shape", "send", handled(&|_| json!("x"))),
+        ("lines", "send", handled(&|_| json!(9))),
+        // Each one twice, so that two kinds of faults take turns.
+        ("lines in turn", "send", handled(&|i| json!(9 + i / 2))),
     ] {
-        let why = plan.no(AGENT, name, args).await;
-        let long = why.to_string().len();
-        assert!(long < 20_000, "{what}: {long} characters");
-        has(&why, &["and 1980 more"]);
+        short(what, &plan.no(AGENT, name, args).await);
+    }
+    // Each of these steps keeps no line of the contract.
+    let loose = json!({ "rev": 1, "set": steps(step(&[])) });
+    plan.ok(AGENT, "write", loose).await;
+    let why = plan.no(AGENT, "send", json!({ "rev": 2 })).await;
+    short("plan", &why);
+}
+
+/// Many keys that are written wrong take no longer than as many good ones. With the square of their number it was 14 s
+/// for a whole ask of them.
+pub async fn many_bad_keys_are_refused_at_once<H: Harness>(h: &H) {
+    let plan = Plan::sent(h).await;
+    for (field, of) in [("found", "B"), ("noticed", "B/")] {
+        let keys = (0..60_000).map(|i| (format!("{of}{i}"), json!(1)));
+        let mut args = json!({ field: keys.collect::<Value>() });
+        if field == "noticed" {
+            args["rev"] = json!(1);
+        }
+        let begin = Instant::now();
+        let why = plan.no(AGENT, "report", args).await;
+        let took = begin.elapsed();
+        has(&why, &["and 59980 more"]);
+        assert!(took < Duration::from_secs(30), "{field}: {took:?}");
+        println!("{field}: {took:?}");
     }
 }

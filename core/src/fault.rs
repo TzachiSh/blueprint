@@ -47,33 +47,38 @@ pub fn fault<'a>(error: &'a ValidationError) -> (Vec<&'a str>, String) {
 /// So many faults one refusal names, so that an ask with thousands gets no answer of megabytes.
 const MOST: usize = 20;
 
-/// The first of them in one text, and how many more there are.
-pub fn listed(says: &[String], between: &str) -> String {
-    let more = says.len().saturating_sub(MOST);
-    let mut named = says[..says.len() - more].to_vec();
-    if more > 0 {
-        named.push(format!("and {more} more"));
+/// All that is wrong as one refusal, so that it takes one round to repair it and not one for each. Whoever finds
+/// several faults gives each one by itself, and only this puts them together.
+/// `field` is of the first. When they are on several fields, each field stands before what is wrong with it.
+pub fn together(wrong: Vec<No>) -> Result<(), No> {
+    let Some(first) = wrong.first() else {
+        return Ok(());
+    };
+    let has_others = wrong.iter().any(|no| no.field != first.field);
+    let named = &wrong[..wrong.len().min(MOST)];
+    let of_one_field = named.chunk_by(|a, b| a.field == b.field);
+    let mut says: Vec<String> = of_one_field
+        .map(|all| {
+            let says: Vec<&str> = all.iter().map(|no| no.says.as_str()).collect();
+            let says = says.join(". ");
+            match has_others {
+                true => format!("{}: {says}", all[0].field),
+                false => says,
+            }
+        })
+        .collect();
+    if wrong.len() > MOST {
+        says.push(format!("and {} more", wrong.len() - MOST));
     }
-    named.join(between)
-}
-
-/// All that is wrong as one refusal, so that it takes one round to repair it and not one for each.
-/// `field` is of the first. One alone stays as it is, and of several each one says its own field.
-pub fn together(mut wrong: Vec<No>) -> Result<(), No> {
-    if wrong.len() < 2 {
-        return wrong.pop().map_or(Ok(()), Err);
-    }
-    let says = wrong.iter().map(|no| format!("{}: {}", no.field, no.says));
-    let says: Vec<String> = says.collect();
     let mut instead: Vec<&str> = Vec::new();
-    for no in wrong.iter().take(MOST) {
+    for no in named {
         if !instead.contains(&no.instead.as_str()) {
             instead.push(&no.instead);
         }
     }
     Err(No {
-        field: wrong[0].field.clone(),
-        says: listed(&says, "; "),
-        instead: instead.join("; "),
+        field: first.field.clone(),
+        says: says.join("; "),
+        instead: instead.join(". "),
     })
 }
