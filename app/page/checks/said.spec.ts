@@ -149,6 +149,74 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
       await expect(page.getByText("You wrote this and didn’t send it")).toHaveCount(0);
     });
 
+    const writes = async (page: Page, at: string, words: string) => {
+      await page.goto(`${at}/plan`);
+      await page.getByRole("button", { name: "Write to the agent about the whole plan" }).click();
+      await page.getByRole("textbox").fill(words);
+      await page.getByRole("button", { name: "Send it to the agent" }).last().click();
+    };
+    /** The plan has the words, and nothing says otherwise, also after a reload. */
+    const isSaved = async (page: Page) => {
+      for (const again of [false, true]) {
+        if (again) await page.reload();
+        await expect(page.getByText("The agent still works on 1 thing you said.")).toBeVisible({ timeout: 15_000 });
+        await expect(page.getByRole("alert")).toHaveCount(0);
+        await expect(page.locator(".unsent")).toHaveCount(0);
+      }
+    };
+
+    test("words that are saved and sent once more while Blueprint is away count once, and are told as saved", async ({ page }) => {
+      const at = await agent.sends("retry", plan());
+      let isAway = false;
+      await page.route("**/ask", async (route) => {
+        if (route.request().postDataJSON().do === "say" && !isAway) {
+          isAway = true;
+          await route.fetch();
+        }
+        await (isAway ? route.abort() : route.continue());
+      });
+      await writes(page, at, "Not on a Friday");
+      const alert = page.getByRole("alert").filter({ hasText: "Not saved: “Not on a Friday”" });
+      await expect(alert).toBeVisible({ timeout: 15_000 });
+      await page.getByRole("button", { name: "Send it to the agent" }).last().click();
+      await expect(alert).toHaveCount(0);
+      await expect(alert).toBeVisible({ timeout: 15_000 });
+      await page.unrouteAll({ behavior: "wait" });
+      await isSaved(page);
+      expect(await lines("retry")).toEqual(["Not on a Friday"]);
+    });
+
+    test("words whose answer got lost are told as saved, also when the clock of the browser is ahead", async ({ page }) => {
+      const at = await agent.sends("clock", plan());
+      await page.addInitScript(() => {
+        const real = Date.now;
+        Date.now = () => real() + 3000;
+      });
+      await loses(page);
+      await writes(page, at, "Not on a Friday");
+      await isSaved(page);
+      expect(await lines("clock")).toEqual(["Not on a Friday"]);
+    });
+
+    test("the same words said again aren't told as saved because the first ones are there", async ({ page }) => {
+      const at = await agent.sends("same", plan());
+      await writes(page, at, "Not on a Friday");
+      await isSaved(page);
+      await page.route("**/ask", (route) => (route.request().postDataJSON().do === "say" ? route.abort() : route.continue()));
+      await writes(page, at, "Not on a Friday");
+      const alert = page.getByRole("alert").filter({ hasText: "Not saved: “Not on a Friday”" });
+      await expect(alert).toBeVisible({ timeout: 15_000 });
+      // The first look after a reload is newer than all that was said, and the words still aren't there twice.
+      await page.reload();
+      await expect(alert).toBeVisible({ timeout: 15_000 });
+      await expect(page.getByRole("textbox")).toHaveValue("Not on a Friday");
+      expect(await lines("same")).toEqual(["Not on a Friday"]);
+      await page.unrouteAll({ behavior: "wait" });
+      await page.getByRole("button", { name: "Send it to the agent" }).last().click();
+      await expect.poll(() => lines("same")).toEqual(["Not on a Friday", "Not on a Friday"]);
+      await expect(alert).toHaveCount(0);
+    });
+
     for (const late of ["answer", "next look"]) {
       test(`a sentence that the new plan has doesn't stand in its field too, when the ${late} is late`, async ({ page }) => {
         const id = `late-${late === "answer" ? "answer" : "look"}`;

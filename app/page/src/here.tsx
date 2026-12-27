@@ -62,7 +62,10 @@ export function told(no: Refusal | "away" | "old"): string {
   return `This was refused: ${no.says}.`;
 }
 function named(one: Said): string | undefined {
-  const { choose, ready } = argsOf(one);
+  const { choose, ready, taken, stop } = argsOf(one);
+  if (stop) return "your Stop";
+  if (taken) return "your “All right”";
+  if (one.ask.do === "drop") return "that you drop the plan";
   if (choose !== undefined) return `“${choose}” for “${one.about}”`;
   if (ready !== undefined) return `${ready ? "your mark" : "that you took your mark away"} on “${one.about}”`;
   return textOf(one) && `“${textOf(one)}”`;
@@ -105,7 +108,7 @@ export function useSay(): (args: SayArgs | "approve" | "drop", field?: string) =
     const on = typeof args === "object" ? args.on : "";
     const { decisions, setup } = planOf(screen);
     const about = decisions?.find((one) => on === `decisions/${one.key}`)?.about ?? setup?.find((one) => on === `setup/${one.key}`)?.what;
-    say(at, ask, { rev: now.screen.rev, about, field });
+    say(at, ask, { rev: now.screen.rev, after: now.screen.lines.at(-1)?.n ?? 0, about, field });
   };
 }
 /** Whether something like this is on its way. */
