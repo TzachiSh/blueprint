@@ -10,6 +10,8 @@ import { drafts, version, watch } from "./kept.ts";
 import { arrive, hasChanged, newsOf, see } from "./saw.ts";
 import { Bar, NotIn, Press, Problem, Top, Waiting } from "./shell.tsx";
 
+/** A plan that is built is shown with where its steps stand. */
+const isBuilt = ({ stage }: Screen) => stage === "approved" || stage === "done";
 const agentHas = (screen: Screen) => screen.lines.filter((line) => line.by === "owner" && !line.closed).length;
 
 /** What somebody typed at a place where the whole plan has no field for it. */
@@ -171,7 +173,7 @@ function PlanBar({ children, ...others }: { children: ReactNode; trouble?: strin
   const { screen, now, trouble, show } = useHere();
   const isOld = hasChanged(screen, now.screen);
   return (
-    <Bar trouble={trouble} {...others} show={isOld || screen.stage !== now.screen.stage ? show : undefined}>
+    <Bar trouble={trouble} {...others} show={isOld || isBuilt(screen) !== isBuilt(now.screen) ? show : undefined}>
       {isOld ? <b>There is a newer plan. What you see is from before.</b> : children}
     </Bar>
   );
@@ -337,7 +339,7 @@ function ApproveBar() {
       stop={stage === "approved" && now.parts.stop && can.length > 0 ? () => say({ on: "plan", stop: true }) : undefined}
       does={
         <>
-          {first && screen.stage === "with the owner" && <a className="alt" href={link(project, plan, "decide", first.key)}>Decisions</a>}
+          {first && !isBuilt(screen) && screen.stage !== "dropped" && <a className="alt" href={link(project, plan, "decide", first.key)}>Decisions</a>}
           <Press
             className="main"
             isAway={!mayApprove || !(isTheirs || stage === "approved")}
