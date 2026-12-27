@@ -12,6 +12,8 @@ declare global {
 
 let key = kept("key", isText) ?? "";
 let client = new Client("", key);
+/** The owner hears soon of a server that hangs. The store may need five seconds to say that it is away. */
+const quick = new Client("", "", { longest: 9_000 });
 
 /** What everybody on the page looks at. */
 export type State = {
@@ -72,7 +74,7 @@ export function begin(): void {
     const before = state.health;
     let health: State["health"];
     try {
-      health = await client.health();
+      health = await quick.health();
       if (health.bell !== bell) {
         bell = health.bell;
         stop?.();
