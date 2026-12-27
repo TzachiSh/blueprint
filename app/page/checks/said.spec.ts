@@ -113,6 +113,126 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
       await expect(page.getByText("You approved this")).toBeVisible({ timeout: 15_000 });
     });
 
+    /** Whatever they say is saved, and no answer comes back. */
+    const loses = (page: Page) =>
+      page.route("**/ask", async (route) => {
+        if (route.request().postDataJSON().do !== "say") return route.continue();
+        await route.fetch();
+        await route.abort();
+      });
+
+    test("words whose answer got lost leave their field, and count once", async ({ page }) => {
+      const at = await agent.sends("words", plan());
+      await loses(page);
+      await page.goto(`${at}/plan`);
+      await page.getByRole("button", { name: "Write to the agent about the whole plan" }).click();
+      await page.getByRole("textbox").fill("Not on a Friday");
+      const send = page.getByRole("button", { name: "Send it to the agent" }).last();
+      await send.click();
+      await expect(send).toHaveAttribute("aria-pressed", "true", { timeout: 15_000 });
+      await expect(send).toBeDisabled();
+      await expect(page.getByRole("alert")).toHaveCount(0);
+      expect(await lines("words")).toEqual(["Not on a Friday"]);
+      await page.reload();
+      await expect(whole(page)).toBeVisible();
+      await expect(page.locator(".unsent")).toHaveCount(0);
+
+      // On a decision, with Next. The whole plan has no field for it, and lists only what wasn't sent.
+      await page.goto(`${at}/decide/orders`);
+      await page.getByRole("button", { name: /None of these/ }).click();
+      await page.getByRole("textbox").fill("Ask me first");
+      await page.getByRole("button", { name: "Send, and next" }).click();
+      await expect(page.getByRole("alert")).toHaveCount(0, { timeout: 15_000 });
+      await expect.poll(() => lines("words")).toEqual(["Not on a Friday", "Ask me first"]);
+      await expect.poll(() => page.evaluate(() => Object.keys(localStorage).filter((one) => /^blueprint\/(said|draft)\/.*\/words\//.test(one))), { timeout: 15_000 }).toEqual([]);
+      await page.goto(`${at}/plan`);
+      await expect(page.getByText("You wrote this and didn’t send it")).toHaveCount(0);
+    });
+
+    test("another open tab goes on when the one that sends closes", async ({ page, context }) => {
+      const at = await agent.sends("line", plan());
+      const other = await context.newPage();
+      await trial.known(other);
+      await other.goto(`${at}/plan`);
+      await expect(whole(other)).toBeVisible();
+      await stuck(page, "choose");
+      await page.goto(`${at}/decide/orders`);
+      await page.getByRole("button", { name: "They are deleted too" }).click();
+      await expect(other.getByText("What you said is on its way.")).toBeVisible();
+      await page.close();
+      await expect(other.getByText("Your way", { exact: true }).filter({ visible: true })).toHaveCount(1, { timeout: 15_000 });
+      expect(await lines("line")).toEqual(["They are deleted too"]);
+
+      // A yes stays with the tab that has the Undo. When that one is gone, the other one tells.
+      const yes = await agent.sends("line-yes", plan());
+      const third = await context.newPage();
+      await trial.known(third);
+      await stuck(third, "ready");
+      await other.goto(`${yes}/plan`);
+      await third.goto(`${yes}/plan`);
+      await expect(whole(other)).toBeVisible();
+      await approve(third).click();
+      await mail(third).click();
+      await expect(undo(third)).toBeVisible();
+      await third.close();
+      await expect(other.getByRole("alert").filter({ hasText: "it isn’t approved" })).toBeVisible({ timeout: 15_000 });
+      await expect(mail(other)).toBeChecked();
+      expect((await agent.read("line-yes")).stage).toBe("with the owner");
+
+      // Stop, on its way in one and told in the other.
+      await approve(other).click();
+      await expect(other.getByText("You approved this")).toBeVisible({ timeout: 15_000 });
+      const fourth = await context.newPage();
+      await trial.known(fourth);
+      await stuck(fourth, "stop");
+      await fourth.goto(`${yes}/plan`);
+      await fourth.getByRole("button", { name: "Stop", exact: true }).click();
+      await expect(other.getByText("What you said is on its way.")).toBeVisible();
+      await fourth.close();
+      await expect(other.getByText("You stopped the building")).toBeVisible({ timeout: 15_000 });
+    });
+
+    test("nothing moves in a tab when another one says something", async ({ page, context }) => {
+      const at = await agent.sends("moves", plan());
+      const other = await context.newPage();
+      await trial.known(other);
+      await other.goto(`${at}/plan`);
+      await expect(whole(other)).toBeVisible();
+      const { lets } = await holds(page, (ask) => "choose" in ask.args);
+      // still.ts looks at each frame of both.
+      await page.goto(`${at}/decide/orders`);
+      const going = other.getByText(/^On its way: /).filter({ visible: true });
+      await page.getByRole("button", { name: "A user who has orders can't be deleted" }).click();
+      await expect(going).toHaveCount(1);
+      await other.waitForTimeout(300);
+      lets();
+      await expect(other.getByText("Your way", { exact: true }).filter({ visible: true })).toHaveCount(1, { timeout: 15_000 });
+      await expect(going).toHaveCount(0);
+      await other.waitForTimeout(300);
+    });
+
+    test("what waited since before a newer approval is told, and doesn't go out by itself", async ({ page }) => {
+      const at = await agent.sends("older", plan());
+      const elsewhere = async (ask: object) => trial.ask("page", { project: agent.project, plan: "older", ...ask });
+      const approves = async () => elsewhere({ do: "approve", args: { saw: (await agent.read("older")).view } });
+      await stuck(page, "choose");
+      await page.goto(`${at}/decide/orders`);
+      await page.getByRole("button", { name: "They are deleted too" }).click();
+      await expect(page.getByText("What you said is on its way.")).toBeVisible();
+      await page.goto("about:blank");
+      await approves();
+      await page.goto(`${at}/plan`);
+      await expect(page.getByRole("alert")).toContainText("Not saved: “They are deleted too” for “The orders of a deleted user”. You approved the plan after that", { timeout: 15_000 });
+      expect((await agent.read("older")).stage).toBe("approved");
+      expect(await lines("older")).toEqual([]);
+      // Pressed again, it counts.
+      await page.goto(`${at}/decide/orders`);
+      await page.getByRole("button", { name: "They are deleted too" }).click();
+      await expect(card(page).getByText("You take this one")).toBeVisible();
+      await expect.poll(() => lines("older")).toEqual(["They are deleted too"]);
+      await expect(page.getByRole("alert")).toHaveCount(0);
+    });
+
     test("a choice that isn't saved on a decision that the agent took out can be left", async ({ page }) => {
       const at = await agent.sends("out", plan());
       await page.route("**/ask", async (route) => {
@@ -146,17 +266,13 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
       await page.goto(`${at}/decide/orders`);
       await other!.click();
       await expect(card(page).getByText("You take this one")).toBeVisible();
-      await page.route("**/ask", async (route) => {
-        if (route.request().postDataJSON().do !== "say") return route.continue();
-        await route.fetch();
-        await route.abort();
-      });
+      await loses(page);
       await own!.click();
       await expect(card(page).getByText("It stays as the agent decided.")).toBeVisible({ timeout: 15_000 });
       await page.getByRole("link", { name: "To the end" }).click();
       await expect(approve(page)).toBeEnabled({ timeout: 15_000 });
       await expect(page.getByRole("alert")).toHaveCount(0);
-      await expect(page.getByText(/^Not saved/)).toHaveCount(0);
+      await expect(page.getByText(/^Not saved/).filter({ visible: true })).toHaveCount(0);
     });
 
     test("a field that changed since it was sent keeps all that stands in it", async ({ page }) => {

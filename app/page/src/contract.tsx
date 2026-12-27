@@ -168,17 +168,20 @@ function OneDecided({ decision }: { decision: Decision }) {
   const isLooked = !!took || looked(decision) || screen.stage !== "with the owner";
   const isSaved = !!took || now.screen.seen[decision.key]?.saw === screen.marks[`decisions/${decision.key}`];
   const last = going.at(-1);
+  // Each way that they can take has its place, because it may be taken in another tab.
+  const others = decision.instead?.map((way) => way.says) ?? [];
+  const ways = others.length > 0 ? [decision.decided, ...others] : [];
   return (
     <li>
       <a className="go" href={link(project, plan, "decide", decision.key)}>
         <small dir="auto">{decision.about}</small>
-        <b><Swap all={[took ?? decision.decided, ...going]} is={took ?? decision.decided} /></b>
+        <b><Swap all={[decision.decided, ...others]} is={took ?? decision.decided} /></b>
         <span>
-          <Swap className="tag mine" all={going.length > 0 || took ? ["Your way"] : []} is={took && "Your way"} />
-          <Swap className="tag hot" all={going.flatMap((way) => [goes(way), not(way)])} is={last !== undefined ? goes(last) : failed !== undefined ? not(failed) : undefined} />
           {decision.lasting && <span className="tag hot">Can’t be undone</span>}
           {isAnew ? <span className="tag new">Written anew since you looked</span> : <NewsTag on={`decisions/${decision.key}`} />}
           <Swap className="tag" all={isSaved ? [] : ["Not looked at"]} is={isLooked ? undefined : "Not looked at"} />
+          <Swap className="tag mine" all={ways.length > 0 ? ["Your way"] : []} is={took && "Your way"} />
+          <Swap className="tag hot" all={ways.flatMap((way) => [goes(way), not(way)])} is={last !== undefined ? goes(last) : failed !== undefined ? not(failed) : undefined} />
         </span>
       </a>
     </li>

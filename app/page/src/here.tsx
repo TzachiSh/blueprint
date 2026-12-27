@@ -1,6 +1,6 @@
 // The plan that is on the screen, what the owner presses on it, and the small pieces that every part of it is made of.
 import type { Capability, Parts, Plan, Say, Screen } from "blueprint-sdk";
-import { createContext, type ReactNode, useCallback, useContext, useId, useRef, useState, useSyncExternalStore } from "react";
+import { createContext, type ReactNode, useCallback, useContext, useId, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { flushSync } from "react-dom";
 import type { Refusal } from "./blueprint.ts";
 import { fields, type News } from "./compare.ts";
@@ -53,8 +53,9 @@ export const many = (n: number, one: string, more = `${one}s`) => `${n} ${n === 
 
 // An answer that got lost looks the same as an ask that never arrived.
 export const AWAY = "Blueprint is away. If this isn’t sent yet, nothing is lost: press again when it is back, and it counts once.";
-export function told(no: Refusal | "away"): string {
+export function told(no: Refusal | "away" | "old"): string {
   if (no === "away") return AWAY;
+  if (no === "old") return "You approved the plan after that, so it doesn’t count any more. Press again if you still want it.";
   if (no.field === "saw") return "The agent wrote this anew since you looked.";
   if (no.field === "store") return "Blueprint can’t save right now. Press again in a moment.";
   if (no.field === "connection") return "Blueprint doesn’t know this page any more. Start it again: blueprint up.";
@@ -75,13 +76,13 @@ export function unsaved(at: string, said: Said[], began: number): string | undef
     const known = all.flatMap((one) => named(one) ?? []);
     if (known.length > 0) says.push(`Not saved: ${known.join(", ")}.`);
     says.push(told(last.why));
-    if (last.why !== "away" && last.why.field === "saw" && !argsOf(last).choose) says.push("So this didn’t count.");
+    if (typeof last.why === "object" && last.why.field === "saw" && !argsOf(last).choose) says.push("So this didn’t count.");
     if (names(`draft/${at}/`).some((name) => name.replace(/^says /, "") === argsOf(last).on)) says.push("What you typed is still here.");
   }
   const no = said.findLast((one) => isYes(one) && !isInDoubt(one, began))?.why;
   if (no === "past") says.push("Something that you said isn’t saved, so nothing is approved.");
   else if (no === "away") says.push("Your yes didn’t arrive: it isn’t approved. Press again.");
-  else if (no) says.push(no.field === "saw" ? "The plan changed since you looked, so nothing is approved. Look at the new one." : told(no));
+  else if (typeof no === "object") says.push(no.field === "saw" ? "The plan changed since you looked, so nothing is approved. Look at the new one." : told(no));
   return says.length > 0 ? says.join(" ") : undefined;
 }
 
@@ -186,10 +187,16 @@ export function Stays({ children }: { children: ReactNode }) {
     grows.observe(box);
     return () => grows.disconnect();
   };
-  // What is on its way from another screen, or from before a reload, stays in its field here too.
-  const goes = useHere().said.flatMap((one) => (one.field !== undefined && !one.why ? [[one.field, { text: textOf(one) ?? "", isSent: true }]] : []));
+  const [all, setAll] = useState<Record<string, Left>>({});
+  // Whatever is on its way, also from another screen or tab, stays in its field once it is saved.
+  const goes = useHere().said.filter((one) => one.field !== undefined && !one.why);
+  const ids = goes.map(({ id }) => id).join();
+  useLayoutEffect(() => {
+    if (ids) setAll((all) => ({ ...all, ...Object.fromEntries(goes.map((one) => [one.field, { text: textOf(one) ?? "", isSent: true }])) }));
+    // oxlint-disable-next-line react/exhaustive-deps
+  }, [ids]);
   return (
-    <Leaves.Provider value={useState<Record<string, Left>>(() => Object.fromEntries(goes))}>
+    <Leaves.Provider value={[all, setAll]}>
       <div className="stays" ref={useCallback(keeps, [])}>{children}</div>
     </Leaves.Provider>
   );
@@ -198,7 +205,7 @@ export function Stays({ children }: { children: ReactNode }) {
 export function useTyped(name: string) {
   const [draft, setDraft] = useDraft(name);
   const [all, setAll] = useContext(Leaves);
-  const leave = (isSent: boolean) => setAll((all) => ({ ...all, [name]: { text: draft, isSent } }));
+  const leave = () => setAll((all) => ({ ...all, [name]: { text: draft, isSent: false } }));
   return { draft, setDraft, left: draft ? undefined : all[name], leave };
 }
 
@@ -208,18 +215,14 @@ export function Sends({ name, send, args }: { name: string; send: string; args: 
   const { at } = useHere();
   const say = useSay();
   const busy = useOut((one) => one.field === name);
-  const goOut = () => {
-    leave(true);
-    say(args(draft.trim()), name);
-  };
   const throwAway = () => {
-    leave(false);
+    leave();
     leaveUnsaved(at, (one) => one.field === name);
     setDraft("");
   };
   return (
     <div className="row">
-      <Press className="main" aria-pressed={!busy && !!left?.isSent} isOff={busy || !draft} onClick={goOut}>{send}</Press>
+      <Press className="main" aria-pressed={!busy && !!left?.isSent} isOff={busy || !draft} onClick={() => say(args(draft.trim()), name)}>{send}</Press>
       <Press className="ghost" aria-pressed={left ? !left.isSent : false} isOff={busy || !draft} onClick={throwAway}>Throw it away</Press>
       <Press className="link" isAway={!left || left.isSent} onClick={() => left && setDraft(left.text)}>Put it back</Press>
     </div>

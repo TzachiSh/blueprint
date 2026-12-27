@@ -37,7 +37,7 @@ export function PlanPage({ project, plan, view }: { project: string; plan: strin
   const of = view.join("/");
   const known = got?.[1] as unknown as ListGives | undefined;
   const now = useMemo(() => known && { screen: got?.[0]?.result as Screen, parts: known.parts, can: known.can, began }, [got, known, began]);
-  const said = useSaid(at, now);
+  const [said, isSettled] = useSaid(at, now);
   // What became of it shows only in a look that begins after its end.
   const isBehind = said.some((one) => (one.ended ?? 0) > began);
   useEffect(() => {
@@ -52,7 +52,7 @@ export function PlanPage({ project, plan, view }: { project: string; plan: strin
     setKept({ of, turn: (kept?.turn ?? 0) + 1, screen, parts, can, news: newsOf(screen, base), isAll: base.baseAll, typed: typedElsewhere(at, now, said), first });
   };
   const still = kept?.of === of ? kept : undefined;
-  if (now && !still) take();
+  if (now && !still && isSettled) take();
 
   const title = kept ? (planOf(kept.screen).title ?? plan) : plan;
   useEffect(() => {
@@ -265,6 +265,7 @@ function ApproveBar() {
     if (stage === "done") return <b>This is done.</b>;
     if (stage === "dropped") return <b>You dropped this plan. Nobody goes on with it.</b>;
     if (stage === "approved") {
+      if (isGoing) return <b>What you said is on its way.</b>;
       const { approved } = now.screen;
       const unseen = approved?.not_looked_at.length ?? 0;
       return (

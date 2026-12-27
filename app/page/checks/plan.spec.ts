@@ -451,6 +451,9 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
         await page.goto(trial.page);
         await page.evaluate(([at, old]) => {
           for (const name of [`saw/${at}`, `draft/${at}/plan`, "sent"]) localStorage.setItem(`blueprint/${name}`, old!);
+          for (const ask of [old, '{"do":"say"}', '{"do":"say","project":"x","plan":"kept"}', '{"do":"say","project":"x","plan":"kept","args":{}}']) {
+            localStorage.setItem(`blueprint/said/${at}/${ask}`, `{"id":"x","by":"x","turn":1,"rev":1,"ask":${ask}}`);
+          }
         }, [`${agent.project}/kept`, old]);
         await page.goto(`${at}/plan`);
         await page.reload();
