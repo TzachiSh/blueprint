@@ -133,6 +133,15 @@ const checks = {
     }
   },
 
+  async "an ask that is too large is refused, and the next one on that connection arrives"() {
+    const large = JSON.stringify("x".repeat(3_000_000));
+    for (let n = 0; n < 60; n++) {
+      const got = await http("POST", "/ask", json, large);
+      assert.equal(got.status, 413, got.text);
+      assert.equal((await ask(key("owner"), { do: "list" })).ok, true);
+    }
+  },
+
   async "the page gets its key for the code, once"() {
     const code = /#code=(\w+)"/.exec(file("open.html"))[1];
     const enter = async (code) => JSON.parse((await http("POST", "/enter", json, JSON.stringify({ code }))).text);
@@ -195,7 +204,14 @@ const checks = {
     assert.equal(wrote.rev, 1);
     // The same id gets the same answer, and nothing is done twice.
     assert.deepEqual(await said(write, JSON.stringify({ rev: 0, set })), wrote);
-    // Each refusal of a connection has the hint that fits it.
+    // Each refusal of a connection has the hint that fits it. The home with the wrong key has all else of this one.
+    const stranger = join(home, "wrong key");
+    mkdirSync(join(stranger, "keys"), { recursive: true, mode: 0o700 });
+    writeFileSync(join(stranger, "config.toml"), file("config.toml"));
+    for (const name of ["owner", "page", "cli"]) writeFileSync(join(stranger, "keys", name), "made-up", { mode: 0o600 });
+    const unknown = await cli(["list"], "", { BLUEPRINT_HOME: stranger });
+    assert.equal(JSON.parse(unknown.out).why.field, "connection");
+    assert.match(unknown.err, /blueprint add/);
     const nameless = await cli(["write", "zebras", "-"], JSON.stringify({ rev: 1, set }), { CLAUDE_CODE_SESSION_ID: "" });
     assert.match(nameless.err, /CLAUDE_CODE_SESSION_ID/);
     assert.doesNotMatch(nameless.err, /blueprint add/);
@@ -236,6 +252,20 @@ const checks = {
     assert.ok((await cli(["todo", "--wait", "1"])).took >= 900);
     const another = await cli(["todo", "--wait", "1"], "", { CLAUDE_CODE_SESSION_ID: "w2" });
     assert.ok(another.took >= 900, another.out);
+  },
+
+  async "with a mark todo --wait comes back after any change, and without one only for work"() {
+    const { mark } = await said(["todo"]);
+    const began = Date.now();
+    const flags = said(["todo", "--wait", "30", "--mark", mark]).then(() => Date.now() - began);
+    const typed = said(["todo", JSON.stringify({ wait: 30, mark })]).then(() => Date.now() - began);
+    const work = [["--wait", "5"], ['{"wait":5}']].map((how) => cli(["todo", ...how]));
+    await pause(1500);
+    // Another window writes a plan: a change, and nothing for this one to do.
+    const other = { CLAUDE_CODE_SESSION_ID: "w2" };
+    assert.equal((await cli(["write", "of-another", "-"], JSON.stringify({ rev: 0, set: { title: "Another" } }), other)).code, 0);
+    for (const took of await Promise.all([flags, typed])) assert.ok(took > 1400 && took < 5000, `${took} ms`);
+    for (const got of await Promise.all(work)) assert.ok(got.took >= 4900, `${got.took} ms: ${got.out}`);
   },
 
   async "each command has an example in its help"() {

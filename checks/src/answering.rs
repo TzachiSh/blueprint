@@ -255,6 +255,9 @@ pub async fn answer_of_the_agent_is_announced<H: Harness>(h: &H) {
     let plan = Plan::sent(h).await;
     plan.look().await;
     let n = plan.words("plan", "does it delete files?").await;
+    // The same line twice in one round, also when it is written in another way.
+    let twice = [done(&n, "yes"), done(&json!(1.0), "no")];
+    plan.cant_send(&twice, "line 1 stands there twice").await;
     plan.send(&[done(&n, "yes, all")]).await;
     let approve = json!([{ "approve": 1, "handled": [1] }]);
     assert_eq!(plan.todo(OWNER).await, approve);

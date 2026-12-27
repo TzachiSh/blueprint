@@ -5,10 +5,13 @@
 
 use axum::{
     Json, Router,
-    extract::{Request, State, rejection::JsonRejection},
+    body::{Body, HttpBody},
+    extract::{DefaultBodyLimit, Request, State, rejection::JsonRejection},
     http::{
         HeaderMap, HeaderName, HeaderValue, StatusCode,
-        header::{AUTHORIZATION, CONTENT_SECURITY_POLICY, HOST, ORIGIN, X_FRAME_OPTIONS},
+        header::{
+            AUTHORIZATION, CONTENT_LENGTH, CONTENT_SECURITY_POLICY, HOST, ORIGIN, X_FRAME_OPTIONS,
+        },
     },
     middleware::{self, Next},
     response::{IntoResponse, Response},
@@ -21,7 +24,9 @@ use blueprint_core::{
 };
 use serde_json::{Value, json};
 use std::{
+    future::poll_fn,
     path::Path,
+    pin::Pin,
     sync::{Arc, Mutex},
     time::{Duration, Instant},
 };
@@ -29,7 +34,7 @@ use tokio::{
     net::TcpListener,
     signal::unix::{SignalKind, signal},
     sync::oneshot,
-    time::sleep,
+    time::{sleep, timeout},
 };
 use tower_http::services::ServeDir;
 use tracing::Instrument;
@@ -39,6 +44,9 @@ pub const CODE: Duration = Duration::from_secs(60);
 
 /// So long what is still running may take to end when Blueprint stops.
 const END: Duration = Duration::from_secs(5);
+
+/// So many bytes an ask can have.
+const MOST: usize = 2 * 1024 * 1024;
 
 /// What the page gets for the code, once.
 pub struct Enter {
@@ -75,6 +83,7 @@ where
         .route(ENTER_PATH, post(open).with_state(door))
         .route(HEALTH_PATH, get(health))
         .fallback_service(ServeDir::new(page))
+        .layer(DefaultBodyLimit::max(MOST))
         // Around every route, also one that isn't there.
         .layer(middleware::from_fn_with_state(address.clone(), ours));
     let mut ended = signal(SignalKind::terminate())?;
@@ -110,15 +119,29 @@ fn only(headers: &HeaderMap, name: &HeaderName, right: &str) -> bool {
     all.all(|one| one.as_bytes() == right.as_bytes())
 }
 
+/// Reads what is refused to its end, and throws it away. Otherwise the connection closes while somebody still sends, and
+/// the next ask on it gets lost.
+async fn throw_away(mut body: Body) {
+    let all =
+        async { while let Some(Ok(_)) = poll_fn(|cx| Pin::new(&mut body).poll_frame(cx)).await {} };
+    let _ = timeout(END, all).await;
+}
+
 /// Only what is meant for this address, and comes from no other page. A program says no `Origin`, and may ask.
 async fn ours(State(address): State<Arc<str>>, request: Request, next: Next) -> Response {
     let page = format!("http://{address}");
     let host = request.headers().contains_key(HOST) && only(request.headers(), &HOST, &address);
     let origin = only(request.headers(), &ORIGIN, &page);
-    let mut response = if host && origin {
+    let long = request.headers().get(CONTENT_LENGTH);
+    let long = long.and_then(|long| long.to_str().ok()?.parse::<usize>().ok());
+    let mut response = if host && origin && long.is_none_or(|long| long <= MOST) {
         next.run(request).await
+    } else if host && origin {
+        throw_away(request.into_body()).await;
+        too_large()
     } else {
         tracing::warn!(host, origin, "refused: it comes from elsewhere");
+        throw_away(request.into_body()).await;
         let instead = format!("open {page}");
         refusal(
             StatusCode::FORBIDDEN,
@@ -135,11 +158,18 @@ async fn ours(State(address): State<Arc<str>>, request: Request, next: Next) -> 
     response
 }
 
+fn too_large() -> Response {
+    let (says, instead) = ("it is too large", "contract/messages.md has the form");
+    refusal(StatusCode::PAYLOAD_TOO_LARGE, "ask", says, instead)
+}
+
 fn body(body: Result<Json<Value>, JsonRejection>) -> Result<Value, Box<Response>> {
     body.map(|Json(body)| body).map_err(|e| {
         let status = e.status();
+        if status == StatusCode::PAYLOAD_TOO_LARGE {
+            return Box::new(too_large());
+        }
         let says = match status {
-            StatusCode::PAYLOAD_TOO_LARGE => "it is too large",
             StatusCode::UNSUPPORTED_MEDIA_TYPE => "its content-type isn't application/json",
             _ => "it isn't JSON",
         };

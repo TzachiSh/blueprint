@@ -1,4 +1,5 @@
-//! The asks of the contract as commands: each that the key of the CLI may do. No list of names stands here.
+//! The asks of the contract as commands: each that the key of the CLI may do. They come from the
+//! schema. Only what the core can't do yet stands here by name.
 
 use crate::{CLI_MAY, object};
 use anyhow::Context;
@@ -142,7 +143,7 @@ impl Shape {
                     let what = match name.as_str() {
                         "wait" => {
                             "Come back once there is work for this window, or after so many seconds. \
-                             In ARGS it comes back after any change"
+                             With `mark` it comes back after any change"
                         }
                         _ => help,
                     };
@@ -151,9 +152,7 @@ impl Shape {
                         .help(what)
                 }
                 false => arg.value_name("TEXT").help(match name.as_str() {
-                    "mark" => {
-                        "The `mark` of the last answer. With `wait` it comes back once anything changed since then"
-                    }
+                    "mark" => "The `mark` of the last answer",
                     _ => help,
                 }),
             });
