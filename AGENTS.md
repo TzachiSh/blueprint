@@ -3,7 +3,9 @@
 [docs/README.md](docs/README.md) says how to start it, and which document answers what.
 
 - **Before every push** run `scripts/check.sh`. It needs no Docker, so it says nothing about Dolt, NATS or the browser. After a change to something that runs, also run `scripts/up.sh`: it tries the real thing, with data of its own.
-- **How work goes in:** one task, one branch, one pull request into `dev`. When it's finished, have the agent `reviewer` compare it with its issue, and a new one after each round of fixes, because whoever wrote it no longer sees what is missing. Merge it into `dev` yourself when the check is green and nothing has to change. When it comes back a third time, stop and ask the owner.
+- **How work goes in:** one task, one branch, one pull request into `dev`. When it's finished, have the agent `reviewer` compare it with its issue, and a new one after each round of fixes, because whoever wrote it no longer sees what is missing. Merge it into `dev` yourself when the check is green and nothing has to change.
+- **A fix starts with its cause:** one sentence on why this could happen at all. Change the design so that the whole kind can't happen, and take out what is no longer needed. A delay, a retry, a special case or one more guard means that the cause is still there.
+- **When the same kind of fault comes back a second time,** don't fix that code again. A new agent that hasn't seen the fixes gets what goes wrong and how to see it, finds the cause, and writes that part anew. If it still comes back, stop and ask the owner.
 - **`staging` and `main`** move only when the owner asks for it, even if GitHub would let you.
 - **Settled and open** are parts of [docs/spec.md](docs/spec.md). Ask the owner before you build against the first or on the second.
 - **Parts will be taken out and exchanged** once we see what works. So keep to the rules in [docs/architecture.md](docs/architecture.md), and build only what the task needs.
