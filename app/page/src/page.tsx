@@ -21,8 +21,21 @@ function useAddress(): string[] {
   const [address, setAddress] = useState(read);
   useEffect(() => {
     const look = () => setAddress(read());
+    // The second click of a double one is for the screen where the first one was. It does nothing on the one that it led to.
+    let first = location.hash;
+    const press = (e: MouseEvent) => {
+      if (e.detail < 2) first = location.hash;
+      else if (first !== location.hash) {
+        e.preventDefault();
+        e.stopPropagation();
+      }
+    };
     addEventListener("hashchange", look);
-    return () => removeEventListener("hashchange", look);
+    addEventListener("click", press, true);
+    return () => {
+      removeEventListener("hashchange", look);
+      removeEventListener("click", press, true);
+    };
   }, []);
   return address;
 }

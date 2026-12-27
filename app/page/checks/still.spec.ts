@@ -47,6 +47,24 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
       return at;
     };
 
+    const go = async (page: Page, at: string, screen: string) => {
+      await page.goto(`${at}/${screen}`);
+      await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+    };
+    /** Every screen that a link leads to from another one. */
+    const screensOf = async (page: Page, at: string) => {
+      const mine = `#/${agent.project}/${at.split("/").at(-1)}/`;
+      const screens = ["plan"];
+      for (const screen of screens) {
+        await go(page, at, screen);
+        for (const to of await page.locator(`a[href^="${mine}"]`).evaluateAll((all) => all.map((one) => one.getAttribute("href") ?? ""))) {
+          if (!screens.includes(to.slice(mine.length))) screens.push(to.slice(mine.length));
+        }
+      }
+      expect([...screens].sort()).toEqual(["decide/ask", "decide/orders", "decide/who", "plan"]);
+      return screens;
+    };
+
     /** Presses each thing once. `between` runs after each tenth press. */
     const walk = async (page: Page, at: string, between: () => Promise<unknown>) => {
       const asks = new Set<object>();
@@ -58,25 +76,12 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
         await expect.poll(() => asks.size, { timeout: 20_000 }).toBe(0);
         await page.waitForTimeout(80);
       };
-      const go = async (screen: string) => {
-        await page.goto(`${at}/${screen}`);
-        await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
-      };
-      // Every screen that a link leads to from another one.
-      const mine = `#/${agent.project}/${at.split("/").at(-1)}/`;
-      const screens = ["plan"];
-      for (const screen of screens) {
-        await go(screen);
-        for (const to of await page.locator(`a[href^="${mine}"]`).evaluateAll((all) => all.map((one) => one.getAttribute("href") ?? ""))) {
-          if (!screens.includes(to.slice(mine.length))) screens.push(to.slice(mine.length));
-        }
-      }
-      expect([...screens].sort()).toEqual(["decide/ask", "decide/orders", "decide/who", "plan"]);
+      const screens = await screensOf(page, at);
       const pressed: string[] = [];
       // The whole plan is the last, because there it is dropped.
       for (const screen of screens.reverse()) {
         const here = `${at}/${screen}`;
-        await go(screen);
+        await go(page, at, screen);
         for (;;) {
           await settles();
           const found = await page.evaluate(({ CAN, pressed }) => {
@@ -150,6 +155,71 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
         isAway = false;
         await expect(away).toHaveCount(0, { timeout: 25_000 });
       });
+    });
+
+    test("a double click on a link opens its screen, and presses nothing there", async ({ page }) => {
+      test.setTimeout(400_000);
+      const at = await full(page, "links");
+      // Whatever the page would tell Blueprint: only looks may go out.
+      const said: object[] = [];
+      page.on("request", (one) => {
+        const ask = one.url().endsWith("/ask") ? one.postDataJSON() : undefined;
+        if (ask && !["read", "list", "todo"].includes(ask.do)) said.push(ask.args);
+      });
+      const before = await agent.read("links");
+      const wrong: string[] = [];
+      for (const screen of [...(await screensOf(page, at)), ""]) {
+        // Without a name it is the list of the projects, and there only the plan of this check.
+        const here = screen ? `${at}/${screen}` : `${trial.page}/#/`;
+        const links = page.locator(screen ? "a[href^='#']" : `a[href="#/${agent.project}/links"]`);
+        const opens = async () => {
+          await page.goto(here);
+          await expect(links.first()).toBeAttached();
+          // A link in a closed fold is one too.
+          await page.evaluate(() => { for (const one of document.querySelectorAll("details")) if (!one.open) one.querySelector("summary")?.click(); });
+        };
+        await opens();
+        const all = await links.count();
+        for (let nth = 0; nth < all; nth++) {
+          // What stands under the finger afterwards depends on where the link was in the window.
+          const stood = new Set<string>();
+          for (const [part, side] of [0.1, 0.25, 0.4, 0.55, 0.7].flatMap((part) => [[part, 0.2], [part, 0.8]] as const)) {
+            await opens();
+            const link = links.nth(nth);
+            await link.evaluate((one, part) => scrollBy(0, one.getBoundingClientRect().y - part * innerHeight), part);
+            const { x, y, width, height } = (await link.boundingBox())!;
+            const [X, Y] = [x + width * side, y + height / 2];
+            // The page may not scroll that far, and the bar may cover it there.
+            if (stood.has(`${X} ${Y}`) || !(await link.evaluate((one, [x, y]) => one.contains(document.elementFromPoint(x!, y!)), [X, Y]))) continue;
+            stood.add(`${X} ${Y}`);
+            const name = `${screen || "projects"}: ${(await link.getAttribute("aria-label")) ?? (await link.textContent())} (at ${Math.round(X)}, ${Math.round(Y)})`;
+            await page.mouse.move(X, Y);
+            await page.mouse.down({ clickCount: 1 });
+            await page.mouse.up({ clickCount: 1 });
+            // The address of a plan alone leads on to one of its screens.
+            await expect(page).not.toHaveURL(/\/links$/);
+            await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+            await page.waitForTimeout(120);
+            const on = page.url();
+            // What a click could have done there without a word to Blueprint.
+            const looks = () => page.evaluate(() => [...document.querySelectorAll("details, input, [aria-expanded], [aria-pressed]")].map((one) => `${one.textContent?.slice(0, 30)} ${(one as HTMLDetailsElement).open} ${(one as HTMLInputElement).checked} ${one.ariaExpanded} ${one.ariaPressed}`));
+            const was = await looks();
+            await page.mouse.down({ clickCount: 2 });
+            await page.mouse.up({ clickCount: 2 });
+            await page.waitForTimeout(120);
+            if (on !== here) {
+              if (page.url() !== on) wrong.push(`${name}: went on to ${page.url()}`);
+              const is = await looks();
+              wrong.push(...is.filter((one) => !was.includes(one)).map((one) => `${name}: ${one}`));
+            }
+            if (said.length > 0) wrong.push(`${name}: ${JSON.stringify(said.splice(0))}`);
+          }
+          if (stood.size === 0) wrong.push(`${screen}: link ${nth} was never pressed`);
+          expect(wrong).toEqual([]);
+        }
+      }
+      const { seen, lines, ready, wrote, stage } = await agent.read("links");
+      expect({ seen, lines, ready, wrote, stage }).toEqual({ seen: before.seen, lines: before.lines, ready: before.ready, wrote: before.wrote, stage: before.stage });
     });
 
     test("on the projects, when there is another plan", async ({ page }) => {

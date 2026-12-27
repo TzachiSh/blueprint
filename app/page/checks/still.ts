@@ -16,7 +16,7 @@ function look(CAN: string) {
   /** What was pressed last in the bar, where the window had it, and whether it led to another screen. */
   let left: { name: string; box: DOMRect; isGone: boolean } | undefined;
   const nameOf = (one: Element) => (one.textContent ?? "").trim();
-  /** Next after Next is the only one that takes the place of the pressed one. It counts the presses. */
+  /** Next after Next is the only one that takes the place of the pressed one. page.tsx ignores the second click of a double one. */
   const isSame = (a: string, b: string) => a === b || (/next$/i.test(a) && /next$/i.test(b));
   const tell = (says: string) => void (window as unknown as { moved: (says: string) => void }).moved(`${location.hash}: ${says}`);
 

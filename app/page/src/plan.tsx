@@ -208,8 +208,7 @@ function NextBar({ decision }: { decision: Decision }) {
       does={
         <>
           <a className="alt to-end" href={whole}>To the end</a>
-          {/* The next Next stands in the same place, and isn't for the second press of a double one. */}
-          <Press className="main to-next" isOff={busy} onClick={(e) => e.detail < 2 && go()}>{draft.trim() ? "Send, and next" : "Next"}</Press>
+          <Press className="main to-next" isOff={busy} onClick={go}>{draft.trim() ? "Send, and next" : "Next"}</Press>
         </>
       }
     >
