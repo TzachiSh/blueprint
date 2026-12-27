@@ -127,7 +127,7 @@ button {
   background: none;
   min-height: 44px;
 }
-button:disabled {
+button:is(:disabled, [aria-disabled]) {
   cursor: default;
 }
 .link {
@@ -146,7 +146,7 @@ button:disabled {
   background: var(--ink);
   color: var(--card);
 }
-.main:disabled {
+.main:is(:disabled, [aria-disabled]) {
   background: var(--line);
   color: var(--sub);
 }
@@ -158,6 +158,7 @@ button:disabled {
   flex-wrap: wrap;
   gap: 8px 16px;
   align-items: center;
+  min-height: 44px;
   margin-top: 8px;
 }
 .row > .pen {
@@ -362,7 +363,7 @@ button:disabled {
   border-color: var(--mine);
   box-shadow: 0 0 0 2px var(--mine);
 }
-.way:hover:enabled {
+.way:hover:not(:disabled, [aria-disabled]) {
   border-color: var(--ink);
 }
 
@@ -401,12 +402,13 @@ button:disabled {
 .changes {
   background: var(--soft);
   border-radius: 16px;
+  border: 2px solid #0000;
   padding: 10px 14px;
   margin: 10px 0;
 }
 .talk.hot {
   color: inherit;
-  border: 2px solid var(--hot);
+  border-color: var(--hot);
 }
 
 /* The whole plan */
@@ -471,10 +473,16 @@ summary::after {
   font-size: 14px;
 }
 .ends,
-.gone s {
+.gone s,
+.pen s,
+.talk s {
   color: var(--sub);
   text-decoration: line-through;
   overflow-wrap: anywhere;
+}
+.pen s {
+  display: block;
+  min-height: 80px;
 }
 .gone {
   border-top: 1px solid var(--line);
@@ -610,18 +618,15 @@ summary::after {
   justify-content: space-between;
   gap: 8px 16px;
 }
-.going .undo {
+.going button {
+  flex: none;
   color: #0e1b26;
   background: #ffffff;
   border-radius: 14px;
   padding: 8px 22px;
   font-weight: 500;
 }
-.bar [aria-disabled]:not([data-off]) {
-  opacity: 0.65;
-}
-.do .main:disabled,
-.do .main[data-off] {
+.do .main:is(:disabled, [aria-disabled]) {
   background: #ffffff40;
   color: #ffffff;
 }

@@ -1,10 +1,10 @@
 // One plan. It holds what is on the screen still while the owner decides, leads them through the decisions, and has the one Approve.
 import { APPROVES, type Asked, type ListGives, type Screen } from "blueprint-sdk";
-import { type ComponentProps, createContext, type ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { isOut, press, refusal, useBlueprint, useLook } from "./blueprint.ts";
 import { Whole } from "./contract.tsx";
 import { DecisionCard, useDecisions } from "./decision.tsx";
-import { type Decision, type Here, link, many, planOf, told, Trouble, useDraft, useHere, usePress, Where } from "./here.tsx";
+import { type Decision, type Here, isSecond, link, many, planOf, Press, Stays, To, told, Trouble, useDraft, useHere, usePress, Where } from "./here.tsx";
 import { drafts, version, watch } from "./kept.ts";
 import { arrive, type Base, hasChanged, newsOf, see } from "./saw.ts";
 import { NotIn, Problem, Top, Waiting } from "./shell.tsx";
@@ -128,7 +128,7 @@ function Inside({ view, fresh, show }: { view: string[]; fresh: boolean; show: (
   const news = fresh && (
     <div className="fresh" role="status">
       <span>This plan changed. What you see is from before.</span>
-      <button type="button" className="main" onClick={show}>Show the new one</button>
+      <Press className="main" onClick={show}>Show the new one</Press>
     </div>
   );
   return (
@@ -146,12 +146,12 @@ function Inside({ view, fresh, show }: { view: string[]; fresh: boolean; show: (
         {decision && (
           <>
             <Way decision={decision} />
-            <DecisionCard key={decision.key} decision={decision} />
+            <Stays key={decision.key}><DecisionCard decision={decision} /></Stays>
           </>
         )}
-        {!deciding && <Whole />}
+        {!deciding && <Stays><Whole /></Stays>}
       </main>
-      {decision ? <NextBar decision={decision} /> : !deciding && <ApproveBar first={first} />}
+      {decision ? <NextBar key={decision.key} decision={decision} /> : !deciding && <ApproveBar first={first} />}
     </>
   );
 }
@@ -185,14 +185,14 @@ function Way({ decision }: { decision: Decision }) {
       <ol>
         {led.map((d, n) => (
           <li key={d.key}>
-            <a
+            <To
               href={link(project, plan, "decide", d.key)}
               aria-current={n === at ? "step" : undefined}
               className={looked(d) || chosen(d) ? "seen" : undefined}
               aria-label={`${n + 1}. ${d.about}${looked(d) || chosen(d) ? ", looked at" : ""}`}
             >
               <i />
-            </a>
+            </To>
           </li>
         ))}
       </ol>
@@ -201,77 +201,29 @@ function Way({ decision }: { decision: Decision }) {
   );
 }
 
-/** So long after the bar or the plan changed no press in the bar counts: it may be the second one of a double press. */
-const STILL = 800;
-/** And so long after such a press. */
-const AGAIN = 600;
-const IsStill = createContext(false);
-/** The last press was in a bar, also in one that is gone. */
-let wasInBar = false;
-/** Nobody pressed anything since the page was opened, so there is no second press that could come. */
-let isUntouched = true;
-for (const kind of ["pointerdown", "keydown"]) addEventListener(kind, () => (isUntouched = false), { capture: true, once: true });
-
-/** `is` says which buttons are there, and what they are for. */
-function Bar({ is, children, says }: { is: unknown[]; children: ReactNode; says: ReactNode }) {
-  const { at, screen } = useHere();
-  const now = JSON.stringify([at, screen.view, is]);
-  const [open, setOpen] = useState<string>();
-  const [first] = useState(() => (isUntouched ? now : undefined));
-  const isStill = open !== now && first !== now;
-  const until = useRef(0);
-  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
-  const footer = useRef<HTMLElement>(null);
+/** What the owner does now. Its buttons stay in one place on purpose. */
+function Bar({ children, says }: { children: ReactNode; says: ReactNode }) {
   const text = useRef<HTMLDivElement>(null);
-  const rest = (ms: number) => {
-    until.current = Math.max(until.current, performance.now() + ms);
-    clearTimeout(timer.current);
-    timer.current = setTimeout(() => setOpen(now), until.current - performance.now());
-  };
-  useEffect(() => {
-    if (first === now) setOpen(now);
-    else rest(STILL);
-    // Whoever pressed here by keyboard goes on at the sentence, and not on a button that wasn't there.
-    const active = document.activeElement;
-    const isLost = wasInBar && (!active || active === document.body);
-    if (isLost || footer.current?.contains(active)) text.current?.focus({ preventScroll: true });
-    wasInBar = false;
-    return () => clearTimeout(timer.current);
-  }, [now, first]);
+  const [isTwice, setTwice] = useState(false);
   return (
     <footer
       className="bar"
-      ref={footer}
-      // Such a press doesn't move the keyboard there either.
-      onMouseDownCapture={(e) => isStill && e.preventDefault()}
-      onClickCapture={(e) => {
-        if (!isStill) {
-          wasInBar = true;
-          return;
-        }
-        e.preventDefault();
-        e.stopPropagation();
-        rest(AGAIN);
+      onClick={(e) => {
+        if (!(e.target as Element).closest("a, button")) return;
+        setTwice(isSecond(e));
+        // The keyboard goes on at the sentence that says what the press did.
+        text.current?.focus({ preventScroll: true });
       }}
     >
-      <IsStill.Provider value={isStill}>
-        <div>
-          <div className="says" role="status" ref={text} tabIndex={-1}>{says}</div>
-          <div className="do">{children}</div>
+      <div>
+        <div className="says" role="status" ref={text} tabIndex={-1}>
+          {says}
+          {isTwice && <small>You pressed twice, and it counted once.</small>}
         </div>
-      </IsStill.Provider>
+        <div className="do">{children}</div>
+      </div>
     </footer>
   );
-}
-
-/** A button of the bar. `isOff`: it stays there, and does nothing now. */
-function Press({ isOff, onClick, ...others }: ComponentProps<"button"> & { isOff?: boolean }) {
-  const isStill = useContext(IsStill);
-  return <button type="button" {...others} data-off={isOff || undefined} aria-disabled={isStill || isOff || undefined} onClick={isOff ? undefined : onClick} />;
-}
-/** A link of the bar. */
-function To({ to, children }: { to: string; children: ReactNode }) {
-  return <a className="alt" href={to} aria-disabled={useContext(IsStill) || undefined}>{children}</a>;
 }
 
 /** Next leaves the decision as it is. When something is typed, it is sent first. */
@@ -304,9 +256,9 @@ function NextBar({ decision }: { decision: Decision }) {
     if (location.hash === from) location.hash = to;
   };
   return (
-    <Bar is={["next", decision.key, !!draft.trim(), !!took]} says={trouble ? <Trouble text={trouble} /> : says}>
-      <To key="end" to={whole}>To the end</To>
-      <Press key="next" className="main" isOff={busy} onClick={go}>{draft.trim() ? "Send, and next" : "Next"}</Press>
+    <Bar says={trouble ? <Trouble text={trouble} /> : says}>
+      <To className="alt" href={whole}>To the end</To>
+      <Press className="main" isOff={busy} onClick={go}>{draft.trim() ? "Send, and next" : "Next"}</Press>
     </Bar>
   );
 }
@@ -320,8 +272,8 @@ function ApproveBar({ first }: { first: Decision | undefined }) {
   const { busy, trouble, say } = usePress();
   const [problem, setProblem] = useState<string>();
   const [saw, setSaw] = useState<string>();
-  /** The yes was refused, or its answer got lost. What is so stands in the plan, in a look that began after `at`. */
-  const [doubt, setDoubt] = useState<{ at: number; says: string }>();
+  /** The yes is out. `says` is there when it was refused, or its answer got lost. What is so stands in the plan, in a look that began after `at`. */
+  const [doubt, setDoubt] = useState<{ at: number; says?: string }>();
   useSyncExternalStore(watch, version);
 
   // The page sends it after five seconds, and at once when it closes or the owner goes elsewhere: they did press.
@@ -336,7 +288,7 @@ function ApproveBar({ first }: { first: Decision | undefined }) {
       own.start();
       const ends = (says?: string, wasRefused = false) => {
         setSaw(undefined);
-        if (says) setDoubt({ at: performance.now(), says });
+        setDoubt({ at: performance.now(), says });
         own.end(wasRefused);
       };
       press(ask, saw, last).then(
@@ -380,16 +332,26 @@ function ApproveBar({ first }: { first: Decision | undefined }) {
     const by = screen.approved && new Date(screen.approved.at).toLocaleString();
     const unseen = screen.approved?.not_looked_at.length ?? 0;
     return (
-      <Bar is={["approved"]} says={failed || <><b>You approved this. {missing ? "The building waits for you." : "The agent builds it."}</b><small>{by}{unseen > 0 && `. You didn’t look at ${many(unseen, "decision")}`}</small></>}>
-        {parts.stop && can.length > 0 && (
-          <Press key="stop" className="alt" isOff={busy} onClick={() => say({ on: "plan", stop: true })}>Stop</Press>
-        )}
+      <Bar
+        says={
+          <div className="going">
+            <div>
+              {failed}
+              <b>You approved this. {missing ? "The building waits for you." : "The agent builds it."}</b>
+              <small>{by}{unseen > 0 && `. You didn’t look at ${many(unseen, "decision")}`}</small>
+            </div>
+            {/* Not where Approve was: somebody may still press there. */}
+            {parts.stop && can.length > 0 && <Press key="stop" isOff={busy} onClick={() => say({ on: "plan", stop: true })}>Stop</Press>}
+          </div>
+        }
+      >
+        {can.includes(APPROVES) && <Press key="yes" className="main" isOff>Approved</Press>}
       </Bar>
     );
   }
   if (screen.stage !== "with the owner") {
     const says = { writing: "The agent is writing. You approve when it sends the plan.", done: "This is done.", dropped: "You dropped this plan. Nobody goes on with it." }[screen.stage];
-    return <Bar is={[screen.stage]} says={failed || <b>{says}</b>}>{null}</Bar>;
+    return <Bar says={failed || <b>{says}</b>}>{null}</Bar>;
   }
   const theirs = agentHas(screen);
   const open = screen.lines.filter((line) => line.by === "agent" && !line.closed).length;
@@ -419,12 +381,12 @@ function ApproveBar({ first }: { first: Decision | undefined }) {
     </div>
   );
   const says = going
-    || (doubt && <b>Blueprint didn’t say yes or no. The page looks whether it is approved.</b>)
+    || (doubt?.says && <b>Blueprint didn’t say yes or no. The page looks whether it is approved.</b>)
     || failed || why || (mayApprove ? yes : <b>This page may answer here, and not approve.</b>);
   const isWaiting = saw !== undefined || !!doubt;
   return (
-    <Bar is={["yes", isWaiting, !!why, !!first, unsent]} says={says}>
-      {first && <To key="decisions" to={link(project, plan, "decide", first.key)}>Decisions</To>}
+    <Bar says={says}>
+      {first && <To key="decisions" className="alt" href={link(project, plan, "decide", first.key)}>Decisions</To>}
       {mayApprove && (
         <Press
           key="yes"

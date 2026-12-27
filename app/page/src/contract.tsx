@@ -3,7 +3,7 @@ import type { Agreed, Gone } from "blueprint-sdk";
 import { APPROVES } from "blueprint-sdk";
 import { useState, useSyncExternalStore } from "react";
 import { fields, headField, headOf, kindOf, type News } from "./compare.ts";
-import { type Decision, Fold, type Line, link, many, NewsTag, OneLine, Pen, planOf, Rest, Talk, Text, type Thing, Trouble, useCan, useDraft, useHere, useNews, usePress, Was } from "./here.tsx";
+import { type Decision, Fold, isSecond, type Line, link, many, NewsTag, OneLine, Pen, planOf, Press, Rest, Talk, Text, type Thing, ThrownAway, To, Trouble, useAllLeft, useCan, useDraft, useHere, useLeft, useNews, usePress, Was } from "./here.tsx";
 import { useDecisions } from "./decision.tsx";
 import { drafts, version, watch } from "./kept.ts";
 
@@ -12,7 +12,9 @@ export function Whole() {
   const { screen } = here;
   const plan = planOf(screen);
   const can = useCan();
-  const said = screen.lines.filter((line) => !line.closed && line.by === "agent");
+  // One that got its answer here stays in its place.
+  const [asked] = useState(() => new Set<number>());
+  for (const line of screen.lines) if (!line.closed && line.by === "agent") asked.add(line.n);
   const answers = screen.lines.filter((line) => line.by === "owner" && line.how);
   const known = ["v", "id", "title", "about", "why", "today", "decisions", "things", "contract", "steps", "setup", "assumes", "build", "extensions"];
   return (
@@ -21,10 +23,10 @@ export function Whole() {
         {screen.stage === "with the owner" ? "This is what you approve" : screen.stage === "writing" ? "What the agent wrote so far" : "What you agreed on"}
       </h2>
       <Changes />
-      {said.length > 0 && (
+      {asked.size > 0 && (
         <section id="waits">
           <h3 className="hot">The agent says</h3>
-          {said.map((line) => <OneLine key={line.n} n={line.n} />)}
+          {[...asked].map((n) => <OneLine key={n} n={n} />)}
         </section>
       )}
       <Unsent />
@@ -105,7 +107,7 @@ function OneChange({ news }: { news: News }) {
     <li dir="auto" data-on={on}>
       {kind && <small>{kind}: </small>}
       {now === undefined ? <><span className="tag hot">Taken out</span> <s>{head}</s></>
-        : on.startsWith("decisions/") ? <a href={link(project, plan, "decide", on.slice("decisions/".length))}>{head}</a>
+        : on.startsWith("decisions/") ? <To href={link(project, plan, "decide", on.slice("decisions/".length))}>{head}</To>
         : head}
       {inside && <small> ({inside})</small>}
     </li>
@@ -116,7 +118,9 @@ function OneChange({ news }: { news: News }) {
 function Unsent() {
   useSyncExternalStore(watch, version);
   const { at } = useHere();
-  const all = drafts(at);
+  const left = useAllLeft();
+  // By name: what the browser keeps has no order.
+  const all = [...new Set([...drafts(at), ...Object.keys(left)])].sort();
   if (all.length === 0) return null;
   return (
     <section id="unsent">
@@ -127,21 +131,27 @@ function Unsent() {
 }
 
 function OneUnsent({ name }: { name: string }) {
-  const [text, setText] = useDraft(name);
+  const [text] = useDraft(name);
+  const { left, leave } = useLeft(name);
   const { busy, trouble, say } = usePress();
   const can = useCan();
   const on = name.replace(/^says /, "");
+  if (left) {
+    return (
+      <div className="talk" tabIndex={-1}>
+        {left.isSent ? <><Text>{left.text}</Text><p className="quiet row">You sent this to the agent.</p></> : <ThrownAway name={name} text={left.text} />}
+      </div>
+    );
+  }
   return (
-    <div className="talk">
+    <div className="talk" tabIndex={-1}>
       <Text>{text}</Text>
       <Trouble text={trouble} />
       <div className="row">
         {can && (
-          <button type="button" className="main" disabled={busy} onClick={async () => (await say({ on, words: text })) && setText("")}>
-            Send it as words
-          </button>
+          <Press className="main" isOff={busy} onClick={async () => (await say({ on, words: text })) && leave(true)}>Send it as words</Press>
         )}
-        <button type="button" className="ghost" onClick={() => setText("")}>Throw it away</button>
+        <Press className="ghost" onClick={() => leave(false)}>Throw it away</Press>
       </div>
     </div>
   );
@@ -177,7 +187,7 @@ function OneDecided({ decision }: { decision: Decision }) {
   const took = chosen(decision);
   return (
     <li>
-      <a className="go" href={link(project, plan, "decide", decision.key)}>
+      <To className="go" href={link(project, plan, "decide", decision.key)}>
         <small dir="auto">{decision.about}</small>
         <b dir="auto">{took ?? decision.decided}</b>
         <span>
@@ -186,7 +196,7 @@ function OneDecided({ decision }: { decision: Decision }) {
           {anew(decision) ? <span className="tag new">Written anew since you looked</span> : <NewsTag on={`decisions/${decision.key}`} />}
           {!took && !looked(decision) && screen.stage === "with the owner" && <span className="tag">Not looked at</span>}
         </span>
-      </a>
+      </To>
     </li>
   );
 }
@@ -274,11 +284,14 @@ function OneOfContract({ line }: { line: Line }) {
   const open = screen.lines.some((one) => one.on === on && !one.closed);
   const [typed] = useDraft(`says ${on}`);
   const [words] = useDraft(on);
+  // It doesn't close under the finger when that is answered, sent or thrown away.
+  const [stays] = useState({ open: false });
+  stays.open ||= open || !!typed || !!words;
   const { setting } = line;
   const was = (news?.was as Line | undefined)?.says;
   return (
     <li id={on}>
-      <details className="line" open={open || !!typed || !!words || undefined}>
+      <details className="line" open={stays.open || undefined}>
         <summary>
           <span dir="auto" className={line.ends ? "text ends" : "text"}>{line.says}</span>
           <span>
@@ -352,9 +365,19 @@ function Setup() {
           const saw = screen.marks[on] ?? "";
           const ready = screen.ready[one.key]?.saw === saw;
           return (
-            <li key={one.key}>
+            <li key={one.key} tabIndex={-1}>
               <label className="need">
-                <input type="checkbox" checked={ready} disabled={!can || busy} onChange={() => say({ on, ready: !ready, saw })} />
+                <input
+                  type="checkbox"
+                  checked={ready}
+                  disabled={!can}
+                  onChange={(e) => {
+                    if (busy || isSecond(e.nativeEvent as UIEvent)) return;
+                    // As with every button: the next key doesn't take it back.
+                    e.target.closest("li")?.focus({ preventScroll: true });
+                    void say({ on, ready: !ready, saw });
+                  }}
+                />
                 <span dir="auto" className="text">{one.what}</span>
                 <NewsTag on={on} />
               </label>
@@ -445,14 +468,14 @@ function Drop() {
   const [sure, setSure] = useState(false);
   const { busy, trouble, drop } = usePress();
   if (!can.includes(APPROVES) || screen.stage === "dropped") return null;
-  if (!sure) return <p><button type="button" className="link" onClick={() => setSure(true)}>Drop this plan</button></p>;
+  if (!sure) return <div tabIndex={-1}><Press className="link" onClick={() => setSure(true)}>Drop this plan</Press></div>;
   return (
-    <div className="talk">
+    <div className="talk" tabIndex={-1}>
       <p>Dropping is for good. The plan stays to read, and nobody can go on with it.</p>
       <Trouble text={trouble} />
       <div className="row">
-        <button type="button" className="main" disabled={busy} onClick={() => drop()}>Drop it for good</button>
-        <button type="button" className="ghost" onClick={() => setSure(false)}>Keep it</button>
+        <Press className="main" isOff={busy} onClick={drop}>Drop it for good</Press>
+        <Press className="ghost" onClick={() => setSure(false)}>Keep it</Press>
       </div>
     </div>
   );

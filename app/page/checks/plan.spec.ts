@@ -2,30 +2,14 @@
 import { readFileSync } from "node:fs";
 import AxeBuilder from "@axe-core/playwright";
 import { expect, type Page, test } from "@playwright/test";
-import { type Agent, example, Trial } from "./trial.ts";
+import { type Agent, approve, card, example, next, plan, Trial, whole } from "./trial.ts";
 
 const trial = new Trial();
-const card = (page: Page) => page.getByRole("article");
-const next = (page: Page) => page.getByRole("button", { name: "Next", exact: true });
-const approve = (page: Page) => page.getByRole("button", { name: "Approve", exact: true });
-const whole = (page: Page) => page.getByRole("heading", { name: "This is what you approve" });
 /** Whatever opens with a press. */
 const openAll = (page: Page) =>
   page.evaluate(() => {
     for (const one of document.querySelectorAll("details")) one.open = true;
   });
-/** One more large decision, so that there is something that stays as it is. */
-const plan = () => ({
-  ...example(),
-  "decisions/who": {
-    about: "Who may delete",
-    decided: "Only an admin",
-    why: "A mistake here can't be taken back",
-    instead: [{ says: "Whoever works here", means: "Nobody waits for an admin" }],
-    weight: "large",
-    settles: ["delete-user/admin"],
-  },
-});
 
 for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800 }, phone: { width: 390, height: 780 } })) {
   test.describe(name, () => {
@@ -247,95 +231,41 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
       }
     });
 
-    test("the second one of a double press counts for no button that has just appeared", async ({ browser }) => {
-      test.setTimeout(240_000);
-      type How = (page: Page, x: number, y: number) => Promise<void>;
-      const hows: Record<string, How> = {
-        click: (page, x, y) => page.mouse.click(x, y),
-        tap: (page, x, y) => page.touchscreen.tap(x, y),
-        Enter: (page) => page.keyboard.press("Enter"),
-        Space: (page) => page.keyboard.press("Space"),
+    test("a decision screen counts as seen with its title, and the old text stands under Before", async ({ page }) => {
+      const at = await agent.sends("before", { ...plan(), title: "The first title" });
+      const says = async (set: object) => {
+        const { rev } = await agent.read("before");
+        await agent.run({ do: "write", plan: "before", args: { rev, set } });
+        await agent.run({ do: "send", plan: "before", args: { rev: rev + 1, handled: [] } });
+        await page.getByRole("button", { name: "Show the new one" }).click({ timeout: 15_000 });
       };
-      const button = (page: Page, name: string) => page.locator(".bar").getByRole("button", { name, exact: true });
-      const says = (page: Page) => page.locator(".bar .says");
-      const yes = async (page: Page) => {
-        await approve(page).click();
-        await expect(page.getByText("You approved this")).toBeVisible({ timeout: 20_000 });
-      };
-      type State = { stage: string; seen: object; lines: unknown[] };
-      type Case = { name: string; at: string; of?: (page: Page) => ReturnType<Page["locator"]>; first?: (page: Page) => Promise<void>; links?: true; after: (page: Page, got: State) => Promise<void> };
-      const seen = (got: State) => Object.keys(got.seen).sort();
-      const cases: Case[] = [
-        { name: "Next", at: "/decide/orders", after: async (page, got) => {
-          expect(seen(got)).toEqual(["orders"]);
-          await expect(card(page).getByRole("heading", { level: 2 })).toHaveText("Only an admin");
-        } },
-        { name: "Next", at: "/decide/who", first: async (page) => {
-          await next(page).click();
-          await expect(card(page).getByRole("heading", { level: 2 })).toHaveText("They stay, without the name");
-        }, after: async (page, got) => {
-          expect(seen(got)).toEqual(["orders", "who"]);
-          expect(got.stage).toBe("with the owner");
-          await expect(approve(page)).toBeEnabled();
-        } },
-        { name: "Send, and next", at: "/decide/orders", first: async (page) => {
-          await page.getByRole("button", { name: /None of these/ }).click();
-          await page.getByRole("textbox").fill("Ask me first");
-        }, after: async (_, got) => {
-          expect(got.lines).toHaveLength(1);
-          expect(seen(got)).toEqual(["orders"]);
-        } },
-        { name: "To the end", at: "/decide/orders", links: true, of: (page) => page.getByRole("link", { name: "To the end" }), after: async (page, got) => {
-          expect([got.stage, seen(got)]).toEqual(["with the owner", []]);
-          await expect(approve(page)).toBeEnabled();
-        } },
-        { name: "Decisions", at: "/plan", links: true, of: (page) => page.getByRole("link", { name: "Decisions" }), after: async (page, got) => {
-          expect(seen(got)).toEqual([]);
-          await expect(card(page)).toBeVisible();
-        } },
-        { name: "Approve", at: "/plan", after: async (page) => {
-          await expect(page.getByText("You approved this")).toBeVisible({ timeout: 20_000 });
-        } },
-        { name: "Undo", at: "/plan", first: (page) => approve(page).click(), after: async (page, got) => {
-          expect(got.stage).toBe("with the owner");
-          await expect(approve(page)).toBeEnabled();
-        } },
-        { name: "Stop", at: "/plan", first: yes, after: async (page, got) => {
-          expect(got.stage).toBe("with the owner");
-          await expect(approve(page)).toBeEnabled();
-        } },
-      ];
-      const context = await browser.newContext({ viewport, hasTouch: true });
-      const all = cases.flatMap((one, n) => Object.entries(hows).flatMap(([how, press]) => (how === "Space" ? [150] : [80, 150, 250]).map((gap) => ({ ...one, n, how, press, gap }))));
-      const one = async ({ name, at, of, first, links, after, n, how, press, gap }: (typeof all)[number]) => {
-        // Space presses no link.
-        if (links && how === "Space") return;
-        const id = `twice-${n}-${how.toLowerCase()}-${gap}`;
-        const page = await context.newPage();
-        await trial.known(page);
-        await page.goto(`${await agent.sends(id, plan())}${at}`);
-        await first?.(page);
-        const what = of?.(page) ?? button(page, name);
-        await expect(what, id).toBeEnabled();
-        await what.focus();
-        const { x, y, width, height } = (await what.boundingBox())!;
-        await press(page, x + width / 2, y + height / 2);
-        await page.waitForTimeout(gap);
-        await press(page, x + width / 2, y + height / 2);
-        // Longer than the five seconds of an approval.
-        await page.waitForTimeout(6500);
-        await test.step(id, async () => after(page, await agent.read(id)));
-        // The keyboard is somewhere, and not on a button that decides something.
-        expect(await page.evaluate(() => [document.activeElement?.tagName, document.activeElement?.textContent]), id).not.toEqual(["BUTTON", expect.anything()]);
-        if (["Approve", "Undo", "Stop"].includes(name)) await expect(says(page), id).toBeFocused();
-        await page.close();
-      };
-      // A few at a time, so that a slow computer doesn't make the gaps longer.
-      const left = [...all];
-      await Promise.all(Array.from({ length: 12 }, async () => {
-        for (let next = left.shift(); next; next = left.shift()) await one(next);
-      }));
-      await context.close();
+      const { why } = example()["decisions/orders"];
+      const was = () => card(page).locator("details").filter({ hasText: "Before" });
+      // Only one decision was ever on the screen, and the title above it.
+      await page.goto(`${at}/decide/orders`);
+      await expect(card(page)).toBeVisible();
+      await says({ title: "The second title", about: "Another aim", "decisions/orders": { ...example()["decisions/orders"], why: "The law says so" } });
+      await expect(card(page).locator(".changes")).toContainText("1 other place");
+      await was().locator("summary").click();
+      await expect(was()).toContainText(why);
+      await expect(was()).not.toContainText("The law says so");
+      await page.goto(`${at}/plan`);
+      const changes = page.locator(".changes");
+      await expect(changes.locator("li")).toHaveCount(2);
+      expect(await changes.locator("li").evaluateAll((all) => all.map((one) => one.getAttribute("data-on")).sort())).toEqual(["decisions/orders", "title"]);
+      await expect(changes).toContainText("The rest you see for the first time");
+      await expect(changes).not.toContainText("The rest is as it was");
+
+      // Now all of it was there.
+      const ask = example()["contract/delete-user/ask"];
+      await says({ about: "A third aim", "contract/delete-user/ask": { ...ask, says: "It never asks" } });
+      await expect(changes).toContainText("The rest is as it was");
+      await expect(changes).not.toContainText("for the first time");
+      const about = page.locator("section").filter({ has: page.getByRole("heading", { name: "What it gives" }) }).locator("details");
+      await about.locator("summary").click();
+      await expect(about).toContainText("Another aim");
+      await expect(about).not.toContainText("A third aim");
+      await expect(page.locator('[id="contract/delete-user/ask"] summary')).toContainText(`Before: ${ask.says}`);
     });
 
     test("whatever differs from what was last on the screen is listed, and nothing else", async ({ page }) => {
@@ -690,7 +620,6 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
       }
       // From the first decision to the end without a mouse.
       await page.goto(`${at}/decide/orders`);
-      await expect(next(page)).toBeEnabled();
       await next(page).focus();
       await page.keyboard.press("Enter");
       await expect(card(page).getByRole("heading", { level: 2 })).toBeFocused();

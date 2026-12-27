@@ -127,3 +127,20 @@ export class Agent {
 export function example(): Record<string, Got> {
   return examples.find((one) => one.ask.do === "write" && one.ask.args.set.build).ask.args.set;
 }
+/** One more large decision, so that there is something that stays as it is. */
+export const plan = () => ({
+  ...example(),
+  "decisions/who": {
+    about: "Who may delete",
+    decided: "Only an admin",
+    why: "A mistake here can't be taken back",
+    instead: [{ says: "Whoever works here", means: "Nobody waits for an admin" }],
+    weight: "large",
+    settles: ["delete-user/admin"],
+  },
+});
+
+export const card = (page: Page) => page.getByRole("article");
+export const next = (page: Page) => page.getByRole("button", { name: "Next", exact: true });
+export const approve = (page: Page) => page.getByRole("button", { name: "Approve", exact: true });
+export const whole = (page: Page) => page.getByRole("heading", { name: "This is what you approve" });

@@ -1,6 +1,6 @@
 // One decision on a screen: what the agent decided and why, and the other ways. The owner leaves it with Next, takes another way, or writes.
 import { useEffect, useRef } from "react";
-import { type Decision, Fold, link, many, NewsTag, Pen, planOf, Rest, Talk, Text, Trouble, useCan, useHere, useNews, usePress, Was } from "./here.tsx";
+import { type Decision, Fold, link, many, NewsTag, Pen, planOf, Press, Rest, Talk, Text, To, Trouble, useCan, useHere, useNews, usePress, Was } from "./here.tsx";
 
 /** They looked at it as it is written now. */
 export function useDecisions() {
@@ -41,7 +41,7 @@ export function DecisionCard({ decision }: { decision: Decision }) {
     <article className="card one">
       {others > 0 && (
         <p className="changes">
-          {many(others, "other place")} of this plan {others === 1 ? "is" : "are"} new since you saw it. <a href={link(project, plan, "plan")}>The whole plan</a>
+          {many(others, "other place")} of this plan {others === 1 ? "is" : "are"} new since you saw it. <To href={link(project, plan, "plan")}>The whole plan</To>
         </p>
       )}
       <p className="about" dir="auto">
@@ -55,33 +55,31 @@ export function DecisionCard({ decision }: { decision: Decision }) {
         <p className="quiet">You approved this. Another way opens the plan again, and nobody builds until you approve once more.</p>
       )}
       <div className={ways.length > 0 ? "two" : undefined}>
-        <section className={took ? "decided left" : "decided"}>
+        <section className={took ? "decided left" : "decided"} tabIndex={-1}>
           <p className="quiet">The agent decided</p>
           <h2 ref={title} tabIndex={-1} dir="auto">{decision.decided}</h2>
           <Text>{decision.why}</Text>
           {took && can && (
-            <button type="button" className="ghost" disabled={busy} onClick={() => say({ on, seen: true, saw })}>
-              Leave it like this after all
-            </button>
+            <Press className="ghost" isOff={busy} onClick={() => say({ on, seen: true, saw })}>Leave it like this after all</Press>
           )}
         </section>
         {ways.length > 0 && (
           <section className="ways">
             <h3>{ways.length === 1 ? "The other way" : "Other ways"}</h3>
             {ways.map((way) => (
-              <button
+              <Press
                 key={way.says}
-                type="button"
                 className="way"
                 aria-pressed={took === way.says}
-                disabled={!can || busy}
+                disabled={!can}
+                isOff={busy}
                 onClick={() => took !== way.says && say({ on, choose: way.says, saw })}
               >
                 <b dir="auto">{way.says}</b>
                 <span dir="auto" className="text">{way.means}</span>
                 <Rest of={way} but={["says", "means"]} />
                 {took === way.says && <em>You take this one. The agent writes the plan for it.</em>}
-              </button>
+              </Press>
             ))}
           </section>
         )}
