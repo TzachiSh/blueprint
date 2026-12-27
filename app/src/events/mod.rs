@@ -5,7 +5,9 @@
 use async_nats::connection::State;
 use blueprint_contract::BELL;
 use blueprint_core::ports::Events;
+use std::time::Duration;
 
+#[derive(Clone)]
 pub struct Nats {
     client: async_nats::Client,
 }
@@ -19,10 +21,17 @@ impl Nats {
         // Blueprint also runs without NATS, and finds it when it comes.
         let client = client.retry_on_initial_connect();
         let client = client.connect(at).await;
-        let client = client.map_err(|e| {
-            anyhow::anyhow!("NATS doesn't answer: {e}. Is it started? docs/README.md says how")
-        })?;
-        Ok(Self { client })
+        let client = client
+            .map_err(|e| anyhow::anyhow!("NATS: {e}. `events` in config.toml is its address"))?;
+        let nats = Self { client };
+        // It connects beside this. A moment, so that whoever starts Blueprint hears when it is away.
+        for _ in 0..20 {
+            if nats.up().await {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+        Ok(nats)
     }
 
     pub async fn up(&self) -> bool {

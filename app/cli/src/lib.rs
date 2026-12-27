@@ -2,27 +2,186 @@
 //! In: words in a terminal. Out: JSON on standard output, and an exit code that isn't 0 for a refusal.
 //! Check: scripts/up.sh
 
-use blueprint_sdk::Client;
-use clap::Subcommand;
+mod add;
+mod asks;
+
+pub use add::{Folder, add, at_a_terminal};
+
+use anyhow::Context;
+use asks::OneAsk;
+use blueprint_sdk::{Client, contract::asks::Capability};
+use clap::{ArgMatches, FromArgMatches, Subcommand};
+use serde_json::{Map, Value, json};
+use std::io::Read;
+use tokio::time::{Duration, Instant};
+
+/// The names of the first two connections, and what each may do. Whoever writes doesn't decide.
+pub const PAGE: &str = "page";
+pub const CLI: &str = "cli";
+const PAGE_MAY: &[Capability] = &[
+    Capability::Read,
+    Capability::Search,
+    Capability::Answer,
+    Capability::Approve,
+];
+const CLI_MAY: &[Capability] = &[Capability::Read, Capability::Search, Capability::Write];
+
+pub enum Command {
+    Fixed(Fixed),
+    /// One of the contract.
+    One(OneAsk),
+}
 
 #[derive(Subcommand)]
-pub enum Command {
+pub enum Fixed {
     /// Which parts are up
     Health,
-    /// Send one ask, as JSON
-    Ask { json: String },
+    /// Send one ask, whole, as contract/messages.md has it
+    Ask {
+        /// The ask as JSON, or `-` to read it from standard input
+        json: String,
+    },
+}
+
+impl FromArgMatches for Command {
+    fn from_arg_matches(said: &ArgMatches) -> Result<Self, clap::Error> {
+        match said.subcommand() {
+            Some((name, said)) if asks::is_one(name) => {
+                Ok(Self::One(OneAsk::from_words(name, said)?))
+            }
+            _ => Fixed::from_arg_matches(said).map(Self::Fixed),
+        }
+    }
+
+    fn update_from_arg_matches(&mut self, said: &ArgMatches) -> Result<(), clap::Error> {
+        *self = Self::from_arg_matches(said)?;
+        Ok(())
+    }
+}
+
+impl Subcommand for Command {
+    fn augment_subcommands(all: clap::Command) -> clap::Command {
+        Fixed::augment_subcommands(all.subcommands(asks::commands()))
+    }
+
+    fn augment_subcommands_for_update(all: clap::Command) -> clap::Command {
+        Self::augment_subcommands(all)
+    }
+
+    fn has_subcommand(name: &str) -> bool {
+        asks::is_one(name) || Fixed::has_subcommand(name)
+    }
+}
+
+impl Command {
+    pub fn needs_key(&self) -> bool {
+        !matches!(self, Self::Fixed(Fixed::Health))
+    }
 }
 
 pub fn client(address: &str, key: &str, window: &str) -> anyhow::Result<Client> {
     Ok(Client::new(address, key, window)?)
 }
 
-/// `true` when it went well.
-pub async fn run(command: Command, client: Client) -> anyhow::Result<bool> {
+/// `project` is the one of the folder that somebody stands in. `true` when it went well.
+pub async fn run(command: Command, client: &Client, project: Option<&str>) -> anyhow::Result<bool> {
     let answer = match command {
-        Command::Health => client.health().await?,
-        Command::Ask { json } => client.ask(serde_json::from_str(&json)?).await?,
+        Command::Fixed(Fixed::Health) => client.health().await?,
+        Command::Fixed(Fixed::Ask { json }) => {
+            client.ask(Value::Object(object(&json, "the ask")?)).await?
+        }
+        Command::One(one) => {
+            let name = one.name.clone();
+            let (ask, longest) = one.ask(project)?;
+            let mut answer = match longest {
+                Some(longest) => wait(client, &ask, longest).await?,
+                None => client.ask(ask.clone()).await?,
+            };
+            if let (true, "guide", Some(text)) =
+                (answer["ok"] == true, name.as_str(), answer["text"].as_str())
+            {
+                println!("{}\n", text.trim_end());
+                println!(
+                    "The commands are in `blueprint --help`, each with an example in its own."
+                );
+                return Ok(true);
+            }
+            if answer["ok"] == true && name == "send" {
+                answer["page"] = json!(plan_on_the_page(client, &ask));
+            }
+            answer
+        }
     };
     println!("{}", serde_json::to_string_pretty(&answer)?);
+    if answer["why"]["field"] == "connection" {
+        eprintln!("The owner lets the CLI in: `blueprint add`, in the folder of the project.");
+    }
     Ok(answer["ok"] == true)
+}
+
+/// What somebody typed, or with `-` what comes on standard input.
+fn object(typed: &str, what: &str) -> anyhow::Result<Map<String, Value>> {
+    let mut text = typed.to_owned();
+    if typed == "-" {
+        text.clear();
+        std::io::stdin().read_to_string(&mut text)?;
+    }
+    let read: Value = serde_json::from_str(&text).with_context(|| format!("{what}: no JSON"))?;
+    match read {
+        Value::Object(object) => Ok(object),
+        _ => anyhow::bail!("{what}: an object, such as {{ \"rev\": 1 }}"),
+    }
+}
+
+/// What stands in an item of `todo` and is no work for this window: it waits for somebody else, or is there to know.
+const NO_WORK: &[&str] = &[
+    "rev",
+    "accepted",
+    "waits for the owner",
+    "waits for the setup",
+    "with another window",
+];
+
+fn is_work(answer: &Value) -> bool {
+    let plans = answer["result"].as_array().into_iter().flatten();
+    let items = plans.flat_map(|plan| plan["what"].as_array().into_iter().flatten());
+    let mut names = items.flat_map(|item| item.as_object().into_iter().flat_map(Map::keys));
+    names.any(|name| !NO_WORK.contains(&name.as_str()))
+}
+
+/// Comes back as soon as there is work, also at once, or when the time is over.
+async fn wait(client: &Client, ask: &Value, longest: u64) -> anyhow::Result<Value> {
+    let until = Instant::now() + Duration::from_secs(longest);
+    let mut ask = ask.clone();
+    ask["args"] = json!({});
+    loop {
+        let answer = client.ask(ask.clone()).await?;
+        // Rounded up, so that it doesn't end before its time.
+        let left = until.saturating_duration_since(Instant::now());
+        let left = left.as_millis().div_ceil(1000) as u64;
+        if answer["ok"] != true || is_work(&answer) || left == 0 {
+            return Ok(answer);
+        }
+        ask["args"] = json!({ "wait": left, "mark": answer["mark"] });
+    }
+}
+
+/// Where the owner sees it.
+fn plan_on_the_page(client: &Client, ask: &Value) -> String {
+    let part = |name: &str| -> String {
+        let text = ask[name].as_str().unwrap_or_default();
+        let escaped = |byte: u8| match byte {
+            b'a'..=b'z' | b'A'..=b'Z' | b'0'..=b'9' | b'-' | b'_' | b'.' => {
+                char::from(byte).to_string()
+            }
+            _ => format!("%{byte:02X}"),
+        };
+        text.bytes().map(escaped).collect()
+    };
+    format!(
+        "{}/#/{}/{}",
+        client.address(),
+        part("project"),
+        part("plan")
+    )
 }

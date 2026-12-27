@@ -9,10 +9,11 @@ config="$home/config.toml"
 # The first digits of the five ports: 4780 to 4784. This is the one place where another copy says other ones.
 default=478
 ports="${BLUEPRINT_PORTS:-$default}"
-case "$ports" in
-  [0-9][0-9][0-9] | [0-9][0-9][0-9][0-9]) ;;
-  *) echo "BLUEPRINT_PORTS is the first three or four digits of the ports, such as 480 for 4800 to 4804." >&2; exit 1 ;;
-esac
+# From 1030, because those below 1024 need an administrator, to 65534, because there are none above 65535.
+if ! [[ "$ports" =~ ^[1-9][0-9]{2,3}$ ]] || [ "$ports" -lt 103 ] || [ "$ports" -gt 6553 ]; then
+  echo "BLUEPRINT_PORTS is the start of the ports, from 103 to 6553, such as 480 for 4800 to 4804. $ports isn't. Nothing was changed." >&2
+  exit 1
+fi
 of_env=$([ ! -e .env ] || sed -n 's/^BLUEPRINT_PORTS=//p' .env)
 of_env="${of_env:-$default}"
 if [ -e .env ] && [ "$of_env" != "$ports" ]; then

@@ -5,10 +5,9 @@
 //! One record, the table. It never holds a key, only its hash.
 
 use crate::{No, no};
-use blueprint_contract::asks::Capability;
+use blueprint_contract::{asks::Capability, seal};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use sha2::{Digest, Sha256};
 use std::{collections::BTreeMap, fmt};
 
 /// The name of whoever holds the owner's key. It may only grant, in every project, and can't lose that.
@@ -76,15 +75,6 @@ struct Connection {
 pub struct Changed {
     pub by: String,
     pub at: u64,
-}
-
-/// What `grant` gets in place of a key: `sha256:` and its SHA-256 in hex.
-pub fn seal(key: &str) -> String {
-    let hex: String = Sha256::digest(key.as_bytes())
-        .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect();
-    format!("sha256:{hex}")
 }
 
 impl Table {

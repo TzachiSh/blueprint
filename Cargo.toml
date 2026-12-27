@@ -18,7 +18,7 @@ blueprint-cli = { path = "app/cli" }
 anyhow = "1"
 async-nats = "0.53"
 axum = "0.8"
-clap = { version = "4.6", features = ["derive"] }
+clap = { version = "4.6", features = ["derive", "string"] }
 getrandom = "0.4"
 json-serde = "1.1"
 jsonschema = { version = "0.67", default-features = false }

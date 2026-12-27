@@ -1,11 +1,18 @@
 //! Every setting, once. Nobody else reads the environment or the settings file.
 //! In: one file for each person, ~/.blueprint/config.toml, and never one from the folder that somebody stands in.
-//! Also the window's name from Claude Code. Out: the settings, which main hands to each part.
+//! Also the window's name from Claude Code, and the folder that somebody stands in, to find its project.
+//! Out: the settings, which main hands to each part.
 //! Check: scripts/rules.sh
 
 use anyhow::Context;
-use serde::Deserialize;
-use std::{env, fs, net::SocketAddr, path::PathBuf};
+use serde::{Deserialize, de::IgnoredAny};
+use std::{
+    env,
+    fs::{self, File},
+    io::Write,
+    net::SocketAddr,
+    path::{Path, PathBuf},
+};
 
 #[derive(Deserialize)]
 #[serde(default, deny_unknown_fields)]
@@ -20,11 +27,30 @@ pub struct Config {
     pub page: PathBuf,
     /// One file on this computer. Nothing is sent anywhere.
     pub telemetry: PathBuf,
-    pub key: String,
+    /// Which folder is which project. `blueprint add` puts them here.
+    pub project: Vec<Project>,
     /// What is tried with and without.
     pub parts: Parts,
+    /// The key stood here once. Now the keys are in files.
+    key: Option<IgnoredAny>,
+    /// The folder of all this. The keys are in `keys` under it.
+    #[serde(skip)]
+    pub home: PathBuf,
     #[serde(skip)]
     pub window: String,
+    /// Claude Code started this, so nobody sits at the terminal.
+    #[serde(skip)]
+    pub claude_code: bool,
+    /// Where somebody stands.
+    #[serde(skip)]
+    pub folder: PathBuf,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Project {
+    pub name: String,
+    pub folder: PathBuf,
 }
 
 /// The table of docs/architecture.md, "Parts to try". The core has the defaults.
@@ -65,6 +91,8 @@ impl Default for Parts {
     }
 }
 
+const FILE: &str = "config.toml";
+
 /// The first digits of the ports. scripts/rules.sh holds it to the other files that say it.
 const PORTS: u16 = 478;
 
@@ -77,11 +105,56 @@ impl Default for Config {
             bell: format!("ws://page:local@127.0.0.1:{PORTS}3"),
             page: "app/page/dist".into(),
             telemetry: PathBuf::new(),
-            key: String::new(),
+            project: Vec::new(),
             parts: Parts::default(),
+            key: None,
+            home: PathBuf::new(),
             window: String::new(),
+            claude_code: false,
+            folder: PathBuf::new(),
         }
     }
+}
+
+impl Config {
+    pub fn path(&self) -> PathBuf {
+        self.home.join(FILE)
+    }
+
+    /// The project of the folder that somebody stands in, or of the nearest one above it.
+    pub fn project_here(&self) -> Option<&Project> {
+        let here = |project: &&Project| self.folder.starts_with(real(&project.folder));
+        let all = self.project.iter().filter(here);
+        all.max_by_key(|project| real(&project.folder).components().count())
+    }
+
+    /// The project of exactly this folder.
+    pub fn project_of_folder(&self) -> Option<&Project> {
+        let here = self.project_here()?;
+        (real(&here.folder) == self.folder).then_some(here)
+    }
+
+    /// Puts the folder that somebody stands in into the settings. The rest of the file stays as it is.
+    pub fn add_project(&self, name: &str) -> anyhow::Result<()> {
+        let folder = self.folder.to_str();
+        let folder = folder.context("the name of this folder isn't text")?;
+        let [name, folder] = [name, folder].map(|text| toml::Value::String(text.into()));
+        let block = format!("\n[[project]]\nname = {name}\nfolder = {folder}\n");
+        let path = self.path();
+        let text = fs::read_to_string(&path)?;
+        // At the end of the file this is right whatever stands above it. So look before writing.
+        toml::from_str::<Config>(&format!("{text}{block}"))
+            .with_context(|| format!("{} would be wrong with it", path.display()))?;
+        let mut file = File::options().append(true).open(&path)?;
+        file.write_all(block.as_bytes())?;
+        file.sync_all()?;
+        Ok(())
+    }
+}
+
+/// Without links, where it is there.
+fn real(folder: &Path) -> PathBuf {
+    fs::canonicalize(folder).unwrap_or_else(|_| folder.into())
 }
 
 impl Parts {
@@ -120,11 +193,17 @@ pub fn read() -> anyhow::Result<Config> {
             .context("no home folder")?
             .join(".blueprint"),
     };
-    let path = home.join("config.toml");
+    let path = home.join(FILE);
     let text = fs::read_to_string(&path)
         .with_context(|| format!("{} isn't there. Run scripts/setup.sh", path.display()))?;
     let mut config: Config =
         toml::from_str(&text).with_context(|| format!("{}", path.display()))?;
+    anyhow::ensure!(
+        config.key.is_none(),
+        "{}: take the line `key` out. The keys are in {} now, and `blueprint up` makes them",
+        path.display(),
+        home.join("keys").display()
+    );
     anyhow::ensure!(
         config.address.ip().is_loopback(),
         "address: only this computer"
@@ -133,5 +212,8 @@ pub fn read() -> anyhow::Result<Config> {
         config.telemetry = home.join("telemetry.jsonl");
     }
     config.window = env::var("CLAUDE_CODE_SESSION_ID").unwrap_or_default();
+    config.claude_code = !config.window.is_empty() || env::var_os("CLAUDECODE").is_some();
+    config.folder = env::current_dir().unwrap_or_default();
+    config.home = home;
     Ok(config)
 }

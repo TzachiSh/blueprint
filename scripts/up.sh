@@ -47,12 +47,18 @@ cargo build --quiet
 bin="$(cargo metadata --format-version 1 --no-deps | sed -n 's/.*"target_directory":"\([^"]*\)".*/\1/p')/debug/blueprint"
 pnpm --fail-if-no-match --filter blueprint-sdk types >/dev/null
 pnpm --fail-if-no-match --filter page build >/dev/null
-"$bin" up &
+"$bin" up --no-open >"$BLUEPRINT_HOME/up.log" 2>&1 &
 up=$!
 for _ in $(seq 40); do
-  kill -0 "$up" 2>/dev/null || { echo "Blueprint didn't stay up" >&2; exit 1; }
+  kill -0 "$up" 2>/dev/null || { cat "$BLUEPRINT_HOME/up.log" >&2; echo "Blueprint didn't stay up" >&2; exit 1; }
   "$bin" health >/dev/null 2>&1 && break
   sleep 0.25
 done
 "$bin" health
+# Through the CLI and over HTTP. What it wrote is still there after another restart of Dolt.
+node scripts/outside.mjs "$bin" before
+docker compose restart dolt
+docker compose up --detach --wait
+node scripts/outside.mjs "$bin" after
 pnpm --fail-if-no-match --filter page exec playwright test
+node scripts/outside.mjs "$bin" stop "$up"
