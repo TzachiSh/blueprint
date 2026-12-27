@@ -147,3 +147,8 @@ async fn records_without_their_time() {
 async fn times_go_up_at_once() {
     answering::times_go_up_at_once(&new("times_go_up_at_once")).await;
 }
+
+#[tokio::test]
+async fn each_line_of_one_send_has_its_time() {
+    answering::each_line_of_one_send_has_its_time(&new("each_line_of_one_send_has_its_time")).await;
+}

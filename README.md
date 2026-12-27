@@ -7,7 +7,7 @@ Blueprint is a shared place where you and your coding agents plan, build and kee
 </p>
 
 > [!NOTE]
-> Blueprint is in early development and can't be installed yet. The pictures show the design. Claude Code is the first agent it will work with.
+> Blueprint is in early development. There is no release yet, but you can [start it from this repository](docs/README.md#start-it). The pictures show the design, and not all of it is built. Claude Code is the first agent it works with.
 
 ## Features
 
@@ -46,6 +46,10 @@ A small, clear fix doesn't need a plan, but anything that changes what a feature
 
 ## Documentation
 
-- [How Blueprint is built](docs/)
+- [How to start Blueprint, and how it is built](docs/README.md)
 - [What an agent can send to Blueprint](contract/messages.md)
 - [Guide for agents that work on this repository](AGENTS.md)
+
+## Licence
+
+There is none yet, so nobody else may use the code.

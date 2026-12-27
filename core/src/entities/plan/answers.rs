@@ -2,7 +2,7 @@
 //! What they say is a line with a number. It never changes, and it is open until the agent handled exactly that number.
 
 use super::{Chose, Line, Plan, Wrote};
-use crate::{No, mark::mark, no};
+use crate::{No, clock::By, mark::mark, no};
 use blueprint_contract::asks::{Approved, Look, Press, Said, SaidBy, SaidDid, Sentence, Stage};
 use serde_json::{Value, json};
 
@@ -21,18 +21,14 @@ impl Plan {
     }
 
     /// They looked at a decision. It says nothing about what they chose there.
-    pub fn looked(&mut self, on: &str, saw: &str, when: &Press) {
-        let look = Look {
-            saw: saw.into(),
-            by: when.by.clone(),
-            at: when.at,
-        };
+    pub fn looked(&mut self, on: &str, saw: &str, by: &By) {
+        let look = look(saw, by);
         self.seen.insert(key(on).into(), look);
     }
 
     /// The newest choice counts. Another way than the agent decided is a line, and the agent writes it into the contract.
     /// For the agent's own way there is nothing to do, so it only takes back what they chose before.
-    pub fn choose(&mut self, on: &str, way: &str, when: &Press) -> Result<Option<u64>, No> {
+    pub fn choose(&mut self, on: &str, way: &str, by: &By) -> Result<Option<u64>, No> {
         let decision = self.find("decisions", key(on)).cloned().unwrap_or_default();
         let own = decision["decided"] == way;
         let mut others = decision["instead"].as_array().into_iter().flatten();
@@ -51,7 +47,7 @@ impl Plan {
             settles: settles(&decision),
             contract: contract.map(|(key, x)| (key.into(), says(x))).collect(),
         };
-        let line = self.line(SaidBy::Owner, on, way, when);
+        let line = self.line(SaidBy::Owner, on, way, by);
         line.chose = Some(chose);
         let n = line.said.n;
         self.opens();
@@ -59,17 +55,17 @@ impl Plan {
     }
 
     /// Their own words, on any place. On a line of the agent they answer it.
-    pub fn words(&mut self, on: &str, words: &str, when: &Press) -> u64 {
+    pub fn words(&mut self, on: &str, words: &str, by: &By) -> u64 {
         if let Some(line) = self.asked(on) {
             line.said.closed = true;
         }
-        let n = self.line(SaidBy::Owner, on, words, when).said.n;
+        let n = self.line(SaidBy::Owner, on, words, by).said.n;
         self.opens();
         n
     }
 
     /// Their own sentence stands at once, and the agent looks whether the rest still fits.
-    pub fn rewrite(&mut self, on: &str, sentence: &str, when: &Press) -> Result<u64, No> {
+    pub fn rewrite(&mut self, on: &str, sentence: &str, by: &By) -> Result<u64, No> {
         let line = self.find_mut("contract", key(on));
         let Some(line) = line.and_then(Value::as_object_mut) else {
             return no("on", "that isn't in this plan", "words");
@@ -84,15 +80,15 @@ impl Plan {
         self.rev += 1;
         let before = self.lines.iter_mut();
         take_back(before.filter(|line| line.said.on == on && line.said.rewritten.is_some()));
-        let sentence = Sentence {
-            says: sentence.into(),
-            by: when.by.clone(),
-            at: when.at,
-            mark: Some(left),
-        };
-        let line = self.line(SaidBy::Owner, on, &sentence.says, when);
+        let line = self.line(SaidBy::Owner, on, sentence, by);
         line.said.rewritten = Some(true);
         let n = line.said.n;
+        let sentence = Sentence {
+            says: sentence.into(),
+            by: line.said.name.clone(),
+            at: line.said.at,
+            mark: Some(left),
+        };
         let told = None;
         self.wrote.insert(key(on).into(), Wrote { sentence, told });
         self.opens();
@@ -100,12 +96,8 @@ impl Plan {
     }
 
     /// What only they can set up is there, or isn't after all.
-    pub fn set_up(&mut self, on: &str, ready: bool, saw: &str, when: &Press) {
-        let look = Look {
-            saw: saw.into(),
-            by: when.by.clone(),
-            at: when.at,
-        };
+    pub fn set_up(&mut self, on: &str, ready: bool, saw: &str, by: &By) {
+        let look = look(saw, by);
         match ready {
             true => self.ready.insert(key(on).into(), look),
             false => self.ready.remove(key(on)),
@@ -113,13 +105,13 @@ impl Plan {
     }
 
     /// Nobody builds until they approve again.
-    pub fn stop(&mut self, when: &Press) -> Result<(), No> {
+    pub fn stop(&mut self, by: &By) -> Result<(), No> {
         if self.state != Stage::Approved {
             let says = format!("nobody builds it: it is {}", self.state);
             return no("plan", says, "nothing: there is no building to stop");
         }
         self.state = Stage::WithTheOwner;
-        self.stopped = Some(when.clone());
+        self.stopped = Some(by.press());
         Ok(())
     }
 
@@ -133,7 +125,7 @@ impl Plan {
     }
 
     /// Of exactly what is on the screen, and for the whole.
-    pub fn approve(&mut self, saw: &str, when: &Press) -> Result<(), No> {
+    pub fn approve(&mut self, saw: &str, by: &By) -> Result<(), No> {
         if saw != self.view() {
             return no("saw", "something is new since you looked", "read it again");
         }
@@ -152,14 +144,15 @@ impl Plan {
             return no("plan", says, "todo");
         }
         let not_looked_at = self.not_looked_at();
+        let Press { by, at } = by.press();
         self.rev += 1;
         self.state = Stage::Approved;
         self.stopped = None;
         self.gone.clear();
         self.approved = Some(Approved {
             rev: self.rev,
-            by: when.by.clone(),
-            at: when.at,
+            by,
+            at,
             plan: self.plan.clone(),
             not_looked_at,
         });
@@ -167,18 +160,19 @@ impl Plan {
     }
 
     /// Over, for good.
-    pub fn drop(&mut self, when: &Press) {
+    pub fn drop(&mut self, by: &By) {
         self.state = Stage::Dropped;
-        self.dropped = Some(when.clone());
+        self.dropped = Some(by.press());
     }
 
     /// A new line, of either side. Its number is one more than the last.
-    pub(super) fn line(&mut self, by: SaidBy, on: &str, words: &str, when: &Press) -> &mut Line {
+    pub(super) fn line(&mut self, side: SaidBy, on: &str, words: &str, by: &By) -> &mut Line {
+        let Press { by: name, at } = by.press();
         let said = Said {
             n: self.lines.len() as u64 + 1,
-            by,
-            name: when.by.clone(),
-            at: when.at,
+            by: side,
+            name,
+            at,
             on: on.into(),
             closed: false,
             words: words.into(),
@@ -208,6 +202,12 @@ impl Plan {
             self.state = Stage::WithTheOwner;
         }
     }
+}
+
+fn look(saw: &str, by: &By) -> Look {
+    let Press { by, at } = by.press();
+    let saw = saw.into();
+    Look { saw, by, at }
 }
 
 /// `decisions/<key>`, `contract/<thing>/<line>` or `setup/<key>`, without its first part.

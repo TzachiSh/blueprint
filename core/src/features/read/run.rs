@@ -23,7 +23,7 @@ pub fn guide(got: &mut Loaded, _: &Value, _: &Who) -> Out {
 /// The plans of a project. Without one, the projects that this connection sees.
 pub fn list(got: &mut Loaded, _: &Value, who: &Who) -> Out {
     if who.project.is_none() {
-        let projects = got.table()?.projects(who.name);
+        let projects = got.table()?.projects(who.by.name);
         return Ok(Map::from_iter([("projects".into(), json!(projects))]));
     }
     let mut can = who.can.to_vec();
