@@ -37,6 +37,8 @@ enum Command {
     },
     /// Use Blueprint in this folder. It asks the owner, at a terminal
     Add,
+    /// For the start of a session: in a project, the sentence that sends an agent to the guide. Elsewhere nothing
+    Hello,
     #[command(flatten)]
     Client(blueprint_cli::Command),
 }
@@ -44,6 +46,14 @@ enum Command {
 #[tokio::main]
 async fn main() -> anyhow::Result<ExitCode> {
     let args = Args::parse();
+    if let Command::Hello = args.command {
+        // It runs in every session, also where nobody uses Blueprint. So whatever is wrong, it says nothing and is well.
+        let config = config::read().ok();
+        if config.is_some_and(|config| config.project_here().is_some()) {
+            blueprint_cli::hello();
+        }
+        return Ok(ExitCode::SUCCESS);
+    }
     let config = config::read()?;
     let keys = Keys::new(&config.home);
     let address = format!("http://{}", config.address);
@@ -55,6 +65,7 @@ async fn main() -> anyhow::Result<ExitCode> {
             up(config, &keys, !no_open, new_owner_key).await?;
             true
         }
+        Command::Hello => true,
         Command::Add => {
             // Before anything else, and before a key is read.
             blueprint_cli::at_a_terminal(config.claude_code)?;

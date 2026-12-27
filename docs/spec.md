@@ -113,7 +113,7 @@ What comes after that is in the issues with the label `epic`. They have the labe
 - **How the page gets its key:** `blueprint up` writes a small file that only the owner's account can read, and opens it in the browser. The file sends the browser on to the page with a code after the `#`. The code works once, for a minute. The page gives it to `POST /enter`, keeps the key it gets, and takes the code out of the address. A wrong code doesn't replace a key that is there. The key itself is never in an address, in a list of programs, or printed.
 - **Settings, keys and telemetry** are in `~/.blueprint`, or all together where `BLUEPRINT_HOME` says. They are never read from the folder somebody stands in, because a project could send the key elsewhere.
 - **Dolt and NATS** have a password each, which `scripts/setup.sh` makes. Whoever can write to Dolt can write an approval.
-- **The plugin** puts the sentence of [hello.txt](../contract/hello.txt) into each session, with a SessionStart hook that runs `blueprint hello`. Outside a project it prints nothing. The skill `/blueprint` is only for a person who types it.
+- **The plugin** puts the sentence of [hello.txt](../contract/hello.txt) into each session, with a SessionStart hook that runs `blueprint hello`, and under it what is so only in Claude Code, such as how to wait in the background. Outside a project it prints nothing. The skill `/blueprint` is only for a person who types it.
 - **A known limit:** a program that listens on the port of Blueprint, Dolt or NATS while that one is stopped may get a key or a password. Only a program that is already on this computer and means harm can do that.
 
 ## To be found out on real projects

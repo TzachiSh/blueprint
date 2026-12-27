@@ -1,0 +1,6 @@
+{
+  "name": "blueprint",
+  "version": "0.0.0",
+  "description": "In a project that uses Blueprint, each session hears that a plan comes before the code. Elsewhere it does nothing",
+  "author": { "name": "Blueprint" }
+}

@@ -1,0 +1,8 @@
+{
+  "description": "At the start of each session, also after /clear and a compaction: one sentence, and what is so only in Claude Code. Without `blueprint`, or outside a project, nothing",
+  "hooks": {
+    "SessionStart": [
+      { "hooks": [{ "type": "command", "command": "blueprint hello 2>/dev/null | grep . && cat \"${CLAUDE_PLUGIN_ROOT}/hooks/claude-code.txt\" || true", "timeout": 5 }] }
+    ]
+  }
+}
