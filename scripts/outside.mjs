@@ -326,8 +326,8 @@ const checks = {
     const idle = { result: [], stages: {}, mark: "m" };
     const slow = await listen("slow", (one, answer) => setTimeout(() => answer(idle), one.do === "todo" ? (one.args.wait ?? 0) * 1000 + (one.args.wait ? 26_000 : 0) : 25_000));
     try {
-      const looks = [["health"], ["guide"], ["list"], ["read", "zebras"], ["todo"], ["todo", "--wait", "600"]];
-      const changes = [["write", "zebras", '{"rev":0}'], ["send", "zebras", '{"rev":1}'], ["take", "zebras"]];
+      const looks = [["health"], ["guide"], ["list"], ["read", "zebras"], ["todo"], ["todo", "--wait", "600"], ["ask", JSON.stringify({ do: "list", project })]];
+      const changes = [["write", "zebras", '{"rev":0}'], ["send", "zebras", '{"rev":1}'], ["take", "zebras"], ["ask", JSON.stringify({ do: "write", project, plan: "zebras", args: { rev: 0 } })]];
       const waits = slow.run(["todo", "--wait", "8"]);
       const answered = slow.run(["list"]);
       const gaveUp = async (args) => {
@@ -341,17 +341,21 @@ const checks = {
       await Promise.all([
         ...looks.map(async (args) => assert.doesNotMatch(await gaveUp(args), /saved|--id/, args[0])),
         ...changes.map(async (args) => {
-          const how = /exactly as it was, with the old `rev`, and add `--id (\w+)`/;
+          // `ask` has no `--id`: there it stands in the JSON.
+          const isWhole = args[0] === "ask";
+          const how = isWhole ? /exactly as it was, with the old `rev`, and put `"id":"(\w+)"` into its JSON/ : /exactly as it was, with the old `rev`, and add `--id (\w+)`/;
+          const sent = isWhole ? "write" : args[0];
           const [, id] = how.exec(await gaveUp(args)) ?? [];
           // It is the id of that ask, and it went out once.
-          assert.deepEqual(got.filter((one) => one.id === id).map((one) => one.do), [args[0]]);
+          assert.deepEqual(got.filter((one) => one.id === id).map((one) => one.do), [sent]);
           // A connection that breaks each time says the same.
           const { err } = await lost.run(args);
           assert.match(err, /connection was lost/);
-          assert.equal(got.find((one) => one.id === how.exec(err)?.[1])?.do, args[0], err);
+          assert.equal(got.find((one) => one.id === how.exec(err)?.[1])?.do, sent, err);
+          if (isWhole) assert.doesNotMatch(err, /--id/);
         }),
       ]);
-      assert.doesNotMatch((await lost.run(["list"])).err, /saved|--id/);
+      for (const args of [["list"], looks.at(-1)]) assert.match((await lost.run(args)).err, /saves nothing/);
       assert.equal((await answered).code, 0, (await answered).err);
       // As long as it was told, and then as long as anybody may take for an answer.
       assert.equal((await waits).code, 0, (await waits).err);

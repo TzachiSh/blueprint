@@ -32,38 +32,35 @@ pub enum Failed {
     Unsent(String),
 }
 
-impl fmt::Display for Failed {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+impl Failed {
+    /// In words, and `repeat` says how somebody gives the id when they ask again.
+    pub fn says(&self, repeat: impl Fn(&str) -> String) -> String {
+        let again = |id: &Option<String>| match id {
+            Some(id) => format!(
+                "The ask may have been saved. Repeat it exactly as it was, with the old `rev`, and {}: \
+                 that gives its answer, and does nothing twice",
+                repeat(id)
+            ),
+            None => "This ask saves nothing, so just repeat it".into(),
+        };
         match self {
-            Self::Away(at) => write!(f, "Blueprint isn't up at {at}. `blueprint up` starts it"),
-            Self::Stranger(at) => write!(f, "What listens at {at} isn't Blueprint"),
-            Self::Lost(id) => {
-                f.write_str("The connection was lost")?;
-                again(f, id.as_deref())
-            }
-            Self::Silent(at, id) => {
-                let longest = LONGEST.as_secs();
-                write!(
-                    f,
-                    "There was no answer from {at} within {longest} seconds. \
-                     Whoever runs `blueprint up` stops it and starts it again"
-                )?;
-                again(f, id.as_deref())
-            }
-            Self::Unsent(why) => write!(f, "The ask can't be sent: {why}"),
+            Self::Away(at) => format!("Blueprint isn't up at {at}. `blueprint up` starts it"),
+            Self::Stranger(at) => format!("What listens at {at} isn't Blueprint"),
+            Self::Lost(id) => format!("The connection was lost. {}", again(id)),
+            Self::Silent(at, id) => format!(
+                "There was no answer from {at} within {} seconds. \
+                 Whoever runs `blueprint up` stops it and starts it again. {}",
+                LONGEST.as_secs(),
+                again(id)
+            ),
+            Self::Unsent(why) => format!("The ask can't be sent: {why}"),
         }
     }
 }
 
-/// How to go on when nobody knows whether the ask arrived.
-fn again(f: &mut fmt::Formatter<'_>, id: Option<&str>) -> fmt::Result {
-    match id {
-        Some(id) => write!(
-            f,
-            ". The ask may have been saved. Repeat it exactly as it was, with the old `rev`, and add `--id {id}`: \
-             that gives its answer, and does nothing twice"
-        ),
-        None => f.write_str(". This ask saves nothing, so just repeat it"),
+impl fmt::Display for Failed {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.says(|id| format!("add `--id {id}`")))
     }
 }
 
