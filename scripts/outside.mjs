@@ -190,8 +190,15 @@ const checks = {
     assert.match(guide.out, /`blueprint --help`/);
 
     const set = { ...whole().ask.args.set, why: sentence };
-    const wrote = await said(["write", "zebras", "-"], JSON.stringify({ rev: 0, set }));
+    const write = ["write", "zebras", "-", "--id", randomUUID()];
+    const wrote = await said(write, JSON.stringify({ rev: 0, set }));
     assert.equal(wrote.rev, 1);
+    // The same id gets the same answer, and nothing is done twice.
+    assert.deepEqual(await said(write, JSON.stringify({ rev: 0, set })), wrote);
+    // Each refusal of a connection has the hint that fits it.
+    const nameless = await cli(["write", "zebras", "-"], JSON.stringify({ rev: 1, set }), { CLAUDE_CODE_SESSION_ID: "" });
+    assert.match(nameless.err, /CLAUDE_CODE_SESSION_ID/);
+    assert.doesNotMatch(nameless.err, /blueprint add/);
     const refused = await cli(["send", "zebras", "--rev", "9"]);
     assert.equal(refused.code, 1);
     assert.equal(JSON.parse(refused.out).why.field, "rev");
@@ -237,6 +244,13 @@ const checks = {
     for (const name of names) {
       assert.match(all, new RegExp(`^  ${name} `, "m"));
       assert.match((await cli([name, "--help"])).out, new RegExp(`Examples:\\n  # .+\\n  blueprint ${name}`));
+    }
+    // What the core can't do yet is said there, and only there.
+    const args = { guide: [], list: [], todo: [], things: [], search: ['{"words":"x"}'], report: ["zebras", '{"rev":1,"step":"list","state":"built","text":"x","change":"x"}'] };
+    for (const [name, more] of Object.entries(args)) {
+      const says = new RegExp(`^  ${name} +Not yet`, "m").test(all);
+      const cant = (await cli([name, ...more])).out.includes("can't do that yet");
+      assert.equal(says, cant, name);
     }
     // What its key may not do isn't offered.
     for (const name of ["say", "approve", "drop", "grant", "revoke"]) assert.notEqual((await cli([name])).code, 0);

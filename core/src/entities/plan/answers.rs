@@ -130,7 +130,11 @@ impl Plan {
             return no("saw", "something is new since you looked", "read it again");
         }
         if self.state != Stage::WithTheOwner {
-            return no("plan", format!("it is {}", self.state), "-");
+            let instead = match self.state {
+                Stage::Writing => "wait until the agent sends it",
+                _ => "-",
+            };
+            return no("plan", format!("it is {}", self.state), instead);
         }
         let open = self.lines.iter().filter(|line| !line.said.closed);
         let open: Vec<String> = open.map(|line| line.said.n.to_string()).collect();
