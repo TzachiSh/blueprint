@@ -86,7 +86,10 @@ pub async fn run(command: Command, client: &Client, project: Option<&str>) -> an
     let answer = match command {
         Command::Fixed(Fixed::Health) => client.health().await?,
         Command::Fixed(Fixed::Ask { json }) => {
-            client.ask(Value::Object(object(&json, "the ask")?)).await?
+            let answer = client.ask(Value::Object(object(&json, "the ask")?)).await;
+            // Here the id stands in the JSON, and there is no `--id`.
+            let in_json = |id: &str| format!("put `\"id\":\"{id}\"` into its JSON");
+            answer.map_err(|failed| anyhow::Error::msg(failed.says(in_json)))?
         }
         Command::One(one) => {
             let name = one.name.clone();
