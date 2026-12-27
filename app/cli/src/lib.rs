@@ -111,12 +111,7 @@ pub async fn run(command: Command, client: &Client, project: Option<&str>) -> an
             {
                 println!("{}\n", text.trim_end());
                 println!(
-                    "The commands are in `blueprint --help`, each with an example in its own. Give the JSON in the \
-                     command, without indentation, in single quotes and with each ' in it as '\\''. A heredoc, a file, or \
-                     a command over 10,000 characters needs the owner's permission: give a longer plan in parts, \
-                     each with `blueprint write` and its places in order. To wait for the owner, run \
-                     `blueprint todo --wait 3600` in the background if you can, and end your turn. When it comes back \
-                     with nothing that you can do now, run it again with `--mark` and the `mark` that it gave."
+                    "The commands are in `blueprint --help`, each with an example in its own."
                 );
                 return Ok(true);
             }

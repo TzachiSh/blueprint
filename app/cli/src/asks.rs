@@ -204,7 +204,7 @@ impl Shape {
             }
             let some = args.as_object().is_some_and(|args| !args.is_empty());
             if some {
-                // Claude Code asks the owner about a heredoc with JSON, and about this one not.
+                // As a shell takes it.
                 line += &format!(" '{}'", args.to_string().replace('\'', r"'\''"));
             }
             examples.push((example.what.clone(), line));

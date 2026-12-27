@@ -1,8 +1,14 @@
 {
-  "description": "One sentence at the start of each session, also after /clear and a compaction. Without `blueprint`, or outside a project, nothing",
+  "description": "One sentence at the start of each session, also after /clear and a compaction. Without `blueprint`, or outside a project, nothing. After `blueprint guide`: what is so only in Claude Code",
   "hooks": {
     "SessionStart": [
       { "hooks": [{ "type": "command", "command": "blueprint hello 2>/dev/null || true", "timeout": 5 }] }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [{ "type": "command", "if": "Bash(blueprint guide *)", "command": "cat", "args": ["${CLAUDE_PLUGIN_ROOT}/hooks/after-guide.json"], "timeout": 5 }]
+      }
     ]
   }
 }

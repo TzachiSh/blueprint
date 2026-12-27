@@ -9,6 +9,7 @@ import { request } from "node:http";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { createServer } from "node:http";
+import { fileURLToPath } from "node:url";
 
 const [bin, part, pid] = process.argv.slice(2);
 const home = process.env.BLUEPRINT_HOME;
@@ -228,6 +229,17 @@ const checks = {
     assert.deepEqual(await run("none"), [0, "", ""]);
     assert.deepEqual(await run("old"), [0, "", ""]);
     assert.match((await run("new"))[1], /blueprint guide/);
+  },
+
+  /** Claude Code takes only this form after a tool, and drops anything else without a word. */
+  "what the plugin adds to the guide has the form that Claude Code takes"() {
+    const plugin = new URL("../app/plugin/", import.meta.url);
+    const [{ matcher, hooks: [hook] }] = JSON.parse(readFileSync(new URL("hooks/hooks.json", plugin), "utf8")).hooks.PostToolUse;
+    assert.deepEqual([matcher, hook.if], ["Bash", "Bash(blueprint guide *)"]);
+    const args = hook.args.map((one) => one.replace("${CLAUDE_PLUGIN_ROOT}", fileURLToPath(plugin)));
+    const { hookSpecificOutput: gives } = JSON.parse(execFileSync(hook.command, args, { encoding: "utf8" }));
+    assert.equal(gives.hookEventName, "PostToolUse");
+    assert.match(gives.additionalContext, /blueprint todo --wait/);
   },
 
   async "outside a project the CLI says what to do"() {
