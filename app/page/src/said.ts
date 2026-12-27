@@ -88,14 +88,21 @@ const isWaiting = (one: Said) => isYes(one) && one.by === ME && !one.isOut && on
 
 /** What is so now, from a look that began then. */
 type Now = { screen: Screen; began: number };
-/** The plan has it. That is the one end of whatever is saved, also when its answer got lost. */
-const isThere = (one: Said, now: Now) => one.ended !== undefined && now.began >= one.ended && (!one.why || has(now.screen, one));
+/**
+ * The plan has it. That is the one end of whatever is saved, also when its answer is late or got lost. Words show that by
+ * themselves, so no look has them both in the plan and in their field. A press may only repeat what stood there before it.
+ */
+const isThere = (one: Said, now: Now) =>
+  (!!one.isOut && textOf(one) !== undefined && has(now.screen, one)) ||
+  (one.ended !== undefined && now.began >= one.ended && (!one.why || has(now.screen, one)));
 /** Nobody has to be told of it any more. Whoever empties the field throws the words away. */
 const isOver = (at: string, one: Said, now: Now) =>
   isThere(one, now) || (!!one.why && (now.screen.stage === "dropped" || (one.field !== undefined && !kept(draftOf(at, one), isText))));
 function settle(at: string, one: Said, now: Now): void {
   forget(at, one);
   if (!isThere(one, now)) return;
+  const { on, says } = argsOf(one);
+  if (on && says !== undefined) wrote(at, on, says);
   // It leaves its field, unless they went on writing there. Words that aren't saved come back into it.
   if (one.field === undefined || kept(draftOf(at, one), isText)?.trim() !== textOf(one)) return;
   const lost = saidOn(at).find((other) => other.why && other.field === one.field);
@@ -111,12 +118,7 @@ export function useSaid(at: string, now: Now | undefined): [Said[], boolean] {
   const all = useMemo(() => saidOn(at), [at, news]);
   const over = now ? all.filter((one) => isOver(at, one, now)) : [];
   useLayoutEffect(() => {
-    for (const one of now ? all : []) {
-      const { on, says } = argsOf(one);
-      // Their own sentence is nothing new to them, from the first look that has it.
-      if (now && on && says !== undefined && (isThere(one, now) || has(now.screen, one))) wrote(at, on, says);
-      if (now && over.includes(one)) settle(at, one, now);
-    }
+    if (now) for (const one of over) settle(at, one, now);
   });
   const waits = now && all.filter((one) => one.ended === undefined).map(({ id }) => id).join();
   useEffect(() => {
@@ -160,7 +162,7 @@ const run = (at: string): Promise<void> =>
       if (isYes(one) && one.by !== ME) {
         // Only the page with the Undo sends a yes. When that page is gone, the yes didn't go out.
         void navigator.locks.request(one.by, () => {
-          if (saidOn(at).some(({ id, ended }) => id === one.id && ended === undefined)) end(at, one, "away");
+          end(at, one, "away");
           void run(at);
         });
         return;
@@ -182,12 +184,15 @@ const run = (at: string): Promise<void> =>
           continue;
         }
       }
-      put(at, { ...one, isOut: true });
-      end(at, one, await send({ ...one.ask, id: one.id }).then(refusal, () => "away" as const));
+      const out = { ...one, isOut: true };
+      put(at, out);
+      end(at, out, await send({ ...one.ask, id: one.id }).then(refusal, () => "away" as const));
     }
   });
 
 function end(at: string, one: Said, why: Said["why"]): void {
+  // A look may have ended it before its answer came.
+  if (!saidOn(at).some(({ id, ended }) => id === one.id && ended === undefined)) return;
   // What isn't saved stands in its field.
   if (why && one.field !== undefined && !kept(draftOf(at, one), isText)) keep(draftOf(at, one), textOf(one));
   // Of the presses on one place only the last counts. Each of their words does.

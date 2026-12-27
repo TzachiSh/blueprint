@@ -149,6 +149,44 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
       await expect(page.getByText("You wrote this and didn’t send it")).toHaveCount(0);
     });
 
+    for (const late of ["answer", "next look"]) {
+      test(`a sentence that the new plan has doesn't stand in its field too, when the ${late} is late`, async ({ page }) => {
+        const id = `late-${late === "answer" ? "answer" : "look"}`;
+        const at = await agent.sends(id, plan());
+        const [has, lets] = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
+        let isOver = false;
+        await page.route("**/ask", async (route) => {
+          const ask: Ask = route.request().postDataJSON();
+          if (ask.do === "read" && isOver) await lets.promise;
+          const response = await route.fetch();
+          if ("says" in (ask.args ?? {})) {
+            // The look that the bell brings has the sentence before its answer is there.
+            await (late === "answer" ? lets : has).promise;
+            isOver = late !== "answer";
+          }
+          await route.fulfill({ response });
+          if (ask.do === "read" && (await response.text()).includes("It asks twice")) has.resolve();
+        });
+        await page.goto(`${at}/plan`);
+        await page.getByText("It asks once before it deletes", { exact: true }).click();
+        const line = page.locator('[id="contract/delete-user/ask"]');
+        await line.getByRole("button", { name: "Write this line anew" }).click();
+        await line.getByRole("textbox").fill("It asks twice");
+        await line.getByRole("button", { name: "This is how it should be" }).click();
+        await has.promise;
+        await expect.poll(() => isOver || late === "answer").toBe(true);
+        await page.getByRole("button", { name: "Show the new one" }).click();
+        await expect(line.locator("summary > .text").first()).toHaveText("It asks twice");
+        await expect(line.getByRole("textbox")).toHaveCount(0);
+        lets.resolve();
+        await page.unrouteAll({ behavior: "wait" });
+        await expect(page.getByText("The agent still works on 1 thing you said.")).toBeVisible({ timeout: 15_000 });
+        await expect(line.getByRole("textbox")).toHaveCount(0);
+        await expect(page.locator(".changes")).toHaveCount(0);
+        expect(await lines(id)).toEqual(["It asks twice"]);
+      });
+    }
+
     test("another open tab goes on when the one that sends closes", async ({ page, context }) => {
       const at = await agent.sends("line", plan());
       const other = await context.newPage();

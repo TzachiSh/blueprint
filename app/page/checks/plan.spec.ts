@@ -717,6 +717,9 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
       await expect(page.getByRole("button", { name: "Send it to the agent" })).toBeEnabled({ timeout: 9000 });
       await expect(field).toHaveValue("Ask me first");
       expect(await words()).toEqual(["First words", "First words and more", "Ask me"]);
+      // The last answer is still under way: a look that has the words doesn't wait for it.
+      await page.unrouteAll({ behavior: "wait" });
+      await expect(field).toHaveValue("Ask me first");
     });
 
     test("a line of the contract is written anew", async ({ page }) => {
