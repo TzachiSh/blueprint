@@ -12,7 +12,13 @@ use blueprint_core::{
     ports::{Done, Place, Refused, Store, Version},
 };
 use serde_json::{Value, json};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::{
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
+    time::{SystemTime, UNIX_EPOCH},
+};
 
 const P: &str = "contract/new-one/p";
 const M: &str = "contract/new-one/m";
@@ -790,4 +796,154 @@ pub async fn ready_stop_and_drop<H: Harness>(h: &H) {
         (plan.todo(AGENT).await, plan.todo(OWNER).await),
         (Value::Null, Value::Null)
     );
+}
+
+/// The time of each line, in the order of their numbers.
+fn times(seen: &Value) -> Vec<u64> {
+    let lines = seen["lines"].as_array().unwrap().iter();
+    lines.map(|line| line["at"].as_u64().unwrap()).collect()
+}
+
+/// Behind Blueprint's back: the newest plan `x`, or the table of connections, is saved once more with this change.
+async fn behind<H: Harness>(h: &H, kind: &'static str, change: impl FnOnce(&mut Value)) {
+    let (project, key) = match kind {
+        "plan" => ("p", "x"),
+        _ => ("", ""),
+    };
+    let place = Place {
+        kind,
+        project: project.into(),
+        key: key.into(),
+    };
+    let store = open(h).await;
+    let kept = store.get(&place, None).await.unwrap().unwrap();
+    let mut record = kept.value.unwrap();
+    change(&mut record);
+    let done = Done {
+        who: "nobody".into(),
+        id: kind.into(),
+        mark: String::new(),
+        answer: json!({}),
+    };
+    store
+        .add(done, vec![(place, kept.n, record)])
+        .await
+        .unwrap();
+}
+
+/// Records from before they said when they were last changed: they open, and everything goes on.
+pub async fn records_without_their_time<H: Harness>(h: &H) {
+    let plan = Plan::sent(h).await;
+    plan.words(P, "before").await;
+    let before = plan.see().await;
+    let without = |record: &mut Value| {
+        let at = record.as_object_mut().unwrap().remove("at");
+        assert!(at.is_some(), "it says no time: {record}");
+    };
+    let old = async {
+        behind(h, "plan", without).await;
+        behind(h, "access", without).await;
+    };
+    let plan = plan.again(h, old).await;
+    assert_eq!(plan.see().await, before);
+    plan.words(P, "after").await;
+    let plan = plan.again(h, async {}).await;
+    let all = times(&plan.see().await);
+    assert_eq!(all.len(), 2);
+    assert!(all[0] < all[1], "{all:?}");
+}
+
+/// The clock was a day ahead, and was set right. From then on every start has to go on from what is in the store.
+pub async fn times_go_on_after_a_restart<H: Harness>(h: &H) {
+    const DAY: u64 = 24 * 60 * 60 * 1000;
+    let plan = Plan::sent(h).await;
+    let clock = SystemTime::now().duration_since(UNIX_EPOCH).unwrap();
+    let ahead = clock.as_millis() as u64 + DAY;
+    let set_ahead = behind(h, "plan", |record| record["at"] = json!(ahead));
+    let plan = plan.again(h, set_ahead).await;
+
+    // After each of these the plan is changed no more before the next start.
+    plan.approve().await;
+    let approved = plan.see().await["approved"]["at"].clone();
+    assert!(
+        approved.as_u64() > Some(ahead),
+        "{approved} isn't after {ahead}"
+    );
+    let plan = plan.later_than(h, &approved).await;
+
+    // The time of a stop goes away when the agent sends again.
+    let how = plan.see().await["lines"][0]["n"].clone();
+    plan.send(&[done(&how, "so")]).await;
+    plan.approve().await;
+    plan.ok(OWNER, "say", json!({ "on": "plan", "stop": true }))
+        .await;
+    let stopped = plan.see().await["stopped"]["at"].clone();
+    plan.send(&[]).await;
+    assert_eq!(plan.see().await["stopped"], Value::Null);
+    let plan = plan.later_than(h, &stopped).await;
+
+    // And so does the time of a setup that is taken back.
+    let key = json!({ "setup/key": { "what": "a key", "why": "w", "how": "h" } });
+    plan.write(key).await;
+    let say = |ready: bool, saw: Value| json!({ "on": "setup/key", "ready": ready, "saw": saw });
+    let saw = plan.mark("setup/key").await;
+    plan.ok(OWNER, "say", say(true, saw.clone())).await;
+    let ready = plan.see().await["ready"]["key"]["at"].clone();
+    plan.ok(OWNER, "say", say(false, saw)).await;
+    assert_eq!(plan.see().await["ready"], json!({}));
+    let plan = plan.later_than(h, &ready).await;
+
+    // Nobody has anything in the project any more, and gets it back after the start.
+    for name in ["page", "cli"] {
+        let from = json!({ "from": name });
+        plan.world.own("revoke", Some("p"), from).await;
+    }
+    let plan = plan.again(h, async {}).await;
+    for (name, can) in [
+        ("page", json!(["read", "answer"])),
+        ("cli", json!(["read", "write"])),
+    ] {
+        let args = json!({ "to": name, "can": can });
+        plan.world.own("grant", Some("p"), args).await;
+    }
+    plan.words(P, "here again").await;
+    let all = times(&plan.see().await);
+    assert_eq!(all.len(), 4);
+    assert!(all.is_sorted_by(|a, b| a < b), "{all:?}");
+}
+
+impl<S: Store> Plan<S> {
+    /// Another start on the same data, after something was done to it.
+    async fn again<H: Harness<Store = S>>(self, h: &H, between: impl Future<Output = ()>) -> Self {
+        let Self { world, n } = self;
+        let world = world.again(h, between).await;
+        Self { world, n }
+    }
+
+    /// After another start the owner's next line is later than this.
+    async fn later_than<H: Harness<Store = S>>(self, h: &H, before: &Value) -> Self {
+        let plan = self.again(h, async {}).await;
+        plan.words(P, "after a start").await;
+        let last = times(&plan.see().await).pop();
+        assert!(before.is_u64(), "{before}");
+        assert!(last > before.as_u64(), "{last:?} isn't after {before}");
+        plan
+    }
+}
+
+/// Of asks at the same moment, on a runtime of several threads, a later line has a later time.
+pub async fn times_go_up_at_once<H: Harness>(h: &H) {
+    let plan = Arc::new(Plan::sent(h).await);
+    let all: Vec<_> = (0..24)
+        .map(|i| {
+            let plan = plan.clone();
+            tokio::spawn(async move { plan.words(P, &format!("words {i}")).await })
+        })
+        .collect();
+    for words in all {
+        words.await.expect("an ask ends");
+    }
+    let times = times(&plan.see().await);
+    assert_eq!(times.len(), 24);
+    assert!(times.is_sorted_by(|a, b| a < b), "{times:?}");
 }
