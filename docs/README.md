@@ -49,7 +49,7 @@ Then, while `blueprint up` runs:
 2. Start a new session of Claude Code there and say what you want. The agent hears that the project uses Blueprint and writes a plan. Or type `/blueprint` and what you want.
 3. The agent gives you the address of the plan. Decide and approve there. The agent waits in the background and goes on by itself, as long as its session is open.
 
-- **It asks whether it may run `blueprint`.** To allow it once and for all, put these lines into `.claude/settings.json` of your project. Leave out `up` and `add`, which are yours, `ask`, which can do all that the others do, and `blueprint *`, which is all of them:
+- **It asks whether it may run `blueprint`.** To allow it once and for all, put these lines into `.claude/settings.json` of your project. Leave out `up` and `add`, which are yours, `ask`, which can do all that the others do, and `blueprint *`, which is all of them. It still asks about a command of more than 10,000 characters, so the guide has the agent write a long plan in parts:
 
   ```
   { "permissions": { "allow": [
