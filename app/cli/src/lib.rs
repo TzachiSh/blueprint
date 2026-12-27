@@ -9,10 +9,13 @@ pub use add::{Folder, add, at_a_terminal};
 
 use anyhow::Context;
 use asks::OneAsk;
-use blueprint_sdk::{Client, contract::asks::Capability};
+use blueprint_sdk::{
+    Client,
+    contract::{HELLO, asks::Capability},
+};
 use clap::{ArgMatches, FromArgMatches, Subcommand};
 use serde_json::{Map, Value, json};
-use std::io::Read;
+use std::io::{Read, Write};
 use tokio::time::{Duration, Instant};
 
 /// What the page and the CLI may do. Whoever writes doesn't decide.
@@ -75,6 +78,11 @@ impl Command {
     pub fn needs_key(&self) -> bool {
         !matches!(self, Self::Fixed(Fixed::Health))
     }
+}
+
+/// It needs no server. When nobody reads it any more, that is no fault.
+pub fn hello() {
+    let _ = std::io::stdout().write_all(HELLO.as_bytes());
 }
 
 pub fn client(address: &str, key: &str, window: &str) -> anyhow::Result<Client> {

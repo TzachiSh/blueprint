@@ -2,13 +2,14 @@
 // settings, keys and data of its own, and runs the three parts of this in order.
 // Usage: BLUEPRINT_HOME=<a folder for the trial> node scripts/outside.mjs <blueprint> before | after | stop <pid>
 import assert from "node:assert/strict";
-import { execFile } from "node:child_process";
+import { execFile, execFileSync } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
-import { appendFileSync, existsSync, mkdirSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readFileSync, realpathSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { request } from "node:http";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { createServer } from "node:http";
+import { fileURLToPath } from "node:url";
 
 const [bin, part, pid] = process.argv.slice(2);
 const home = process.env.BLUEPRINT_HOME;
@@ -49,10 +50,10 @@ async function ok(whose, one) {
 }
 
 /** The real CLI, in the folder of the project. `code` is its exit code. */
-function cli(args, stdin = "", env = { CLAUDE_CODE_SESSION_ID: "w1" }) {
+function cli(args, stdin = "", env = { CLAUDE_CODE_SESSION_ID: "w1" }, cwd = folder) {
   return new Promise((resolve) => {
     const began = Date.now();
-    const run = execFile(bin, args, { cwd: folder, env: { ...process.env, ...env } }, (e, out, err) =>
+    const run = execFile(bin, args, { cwd, env: { ...process.env, ...env } }, (e, out, err) =>
       resolve({ code: e ? e.code : 0, out, err, took: Date.now() - began }),
     );
     run.stdin.on("error", () => {});
@@ -181,6 +182,64 @@ const checks = {
     assert.deepEqual(projects, {});
   },
 
+  /** Each session of Claude Code begins with this, so it never fails, and needs nothing that runs. */
+  async "hello says its sentence in a project, and nothing elsewhere"() {
+    const sentence = readFileSync(new URL("../contract/hello.txt", import.meta.url), "utf8");
+    const all = join(home, "hello");
+    const at = (...names) => join(all, ...names);
+    for (const name of [["settings"], ["shop", "src", "deep"], ["shop-2"], ["real"], ["empty"]]) mkdirSync(at(...name), { recursive: true });
+    symlinkSync(at("shop", "src"), at("link-into"));
+    symlinkSync(at("real"), at("link-to-real"));
+    // Nobody listens on that port.
+    const settings = `address = "127.0.0.1:1"\n[[project]]\nname = "shop"\nfolder = ${JSON.stringify(at("shop"))}\n[[project]]\nname = "real"\nfolder = ${JSON.stringify(at("link-to-real"))}\n`;
+    writeFileSync(at("settings", "config.toml"), settings);
+    const hello = async (from, where = at("settings")) => {
+      const got = await cli(["hello"], "", { BLUEPRINT_HOME: where }, from);
+      assert.deepEqual([got.code, got.err], [0, ""], from);
+      assert.ok(got.took < 1000, `${got.took} ms`);
+      return got.out;
+    };
+    for (const inside of [at("shop"), at("shop", "src", "deep"), at("link-into"), at("link-into", "deep"), at("real")])
+      assert.equal(await hello(inside), sentence, inside);
+    for (const beside of [at("shop-2"), all, at("settings"), "/"]) assert.equal(await hello(beside), "", beside);
+    // Without settings, and with every kind of broken ones.
+    assert.equal(await hello(at("shop"), at("empty")), "");
+    assert.equal(await hello(at("shop"), at("nowhere")), "");
+    for (const broken of [`${settings}x = `, `${settings}\nunknown = 1`, "\0\xff", `address = "0.0.0.0:1"\n${settings.split("\n").slice(1).join("\n")}`]) {
+      writeFileSync(at("empty", "config.toml"), broken);
+      assert.equal(await hello(at("shop"), at("empty")), "", broken);
+    }
+  },
+
+  /** Whatever hooks the plugin has, as Claude Code runs them, through `sh`. */
+  async "the plugin speaks in a project, and nowhere else, also without blueprint or with an old one"() {
+    const plugin = new URL("../app/plugin/", import.meta.url);
+    const { hooks } = JSON.parse(readFileSync(new URL("hooks/hooks.json", plugin), "utf8"));
+    // At every start: also after /clear and a compaction.
+    assert.equal(hooks.SessionStart[0].matcher, undefined);
+    const commands = Object.values(hooks).flat().flatMap((one) => one.hooks.map((hook) => hook.command));
+    const all = join(home, "hook");
+    for (const name of ["none", "old", "new"]) mkdirSync(join(all, name), { recursive: true });
+    writeFileSync(join(all, "old", "blueprint"), "#!/bin/sh\necho unknown command >&2; exit 2\n", { mode: 0o755 });
+    symlinkSync(realpathSync(bin), join(all, "new", "blueprint"));
+    const run = async (path, folder) => {
+      const env = { ...process.env, CLAUDE_PLUGIN_ROOT: fileURLToPath(plugin), BLUEPRINT_HOME: join(home, "hello", "settings"), PATH: `${join(all, path)}:/usr/bin:/bin` };
+      const one = (command) =>
+        new Promise((resolve) => {
+          execFile("/bin/sh", ["-c", command], { cwd: join(home, "hello", folder), env }, (e, out, err) => resolve([e ? e.code : 0, out, err]));
+        });
+      const got = await Promise.all(commands.map(one));
+      for (const [code, , err] of got) assert.deepEqual([code, err], [0, ""]);
+      return got.map(([, out]) => out).join("");
+    };
+    assert.equal(await run("none", "shop"), "");
+    assert.equal(await run("old", "shop"), "");
+    assert.equal(await run("new", "shop-2"), "");
+    const said = await run("new", "shop");
+    assert.match(said, /blueprint guide/);
+    assert.match(said, /blueprint todo --wait .*run_in_background/);
+  },
+
   async "outside a project the CLI says what to do"() {
     const got = await cli(["todo"]);
     assert.notEqual(got.code, 0);
@@ -274,7 +333,11 @@ const checks = {
     const names = ["guide", "list", "read", "todo", "things", "search", "write", "send", "take", "report"];
     for (const name of names) {
       assert.match(all, new RegExp(`^  ${name} `, "m"));
-      assert.match((await cli([name, "--help"])).out, new RegExp(`Examples:\\n  # .+\\n  blueprint ${name}`));
+      const help = (await cli([name, "--help"])).out;
+      assert.match(help, new RegExp(`Examples:\\n  # .+\\n  blueprint ${name}`));
+      // Claude Code asks the owner about a heredoc. So the JSON is in the command, as a shell takes it.
+      for (const [, line] of help.matchAll(/\n  (blueprint .+'\{.*)/g)) JSON.parse(execFileSync("bash", ["-c", `blueprint() { printf %s "\${@: -1}"; }; ${line}`], { encoding: "utf8" }));
+      assert.doesNotMatch(help, /<</);
     }
     // What the core can't do yet is said there, and only there.
     const args = { guide: [], list: [], todo: [], things: [], search: ['{"words":"x"}'], report: ["zebras", '{"rev":1,"step":"list","state":"built","text":"x","change":"x"}'] };

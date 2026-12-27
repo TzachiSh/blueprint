@@ -24,17 +24,44 @@ cargo run -- up                         # stays until Ctrl-C
 
 The page opens in your browser, at http://127.0.0.1:4780. It says that the server, the store and the events are up, and that the page hears when something changed. In a second terminal, `cargo run -- health` says the first three.
 
-- **Use it in a project:** `blueprint add` in its folder. It asks you, so run it in a terminal of your own and not through an agent. A second folder of the same project, such as a git worktree, is another `[[project]]` with `name` and `folder` in the settings.
+- **Use it in a project:** `blueprint add` in its folder, as below. A second folder of the same project, such as a git worktree, is another `[[project]]` with `name` and `folder` in the settings.
 - **What an agent types:** `blueprint --help`, and an example of each command in its own `--help`.
 - **The keys** of you, the page and the CLI are in `~/.blueprint/keys`, made at the first start. When yours is lost, `blueprint up --new-owner-key` makes a new one. After Dolt's data was deleted, run `blueprint add` in each project again.
-
-- **Use it from other folders:** `cargo install --path app --locked` puts `blueprint` on your PATH. Run it again after a change.
 - **Work on the page:** `pnpm --filter page dev`, at http://127.0.0.1:4784, beside `cargo run -- up`.
 - **Change a setting:** in `~/.blueprint/config.toml`. [The code](../app/src/config/mod.rs) lists them all.
 - **A second copy on this computer:** in a folder of its own, such as a git worktree, `BLUEPRINT_HOME=<a folder for it> BLUEPRINT_PORTS=480 scripts/setup.sh`, with a start from 103 to 6553. It then has the ports 4800 to 4804 and containers and data of its own. Say the same `BLUEPRINT_HOME` before every `cargo run`.
 - **Stop it:** Ctrl-C, then `docker compose down`. The data stays. With `--volumes` it is gone for good, also for another copy of this repository on the same ports: they share one Dolt.
 
 Blueprint sends nothing from your computer. Your agent sends what it reads to its model, as always. What Blueprint notes about what it did goes into `~/.blueprint/telemetry.jsonl`, which only your account can read, without the text of a plan or an answer.
+
+## Use it with Claude Code
+In the folder of the repository, once:
+
+```
+cargo install --path app --locked       # puts `blueprint` on your PATH. Again after a change
+claude plugin marketplace add "$PWD"    # Claude Code reads the plugin from this folder
+claude plugin install blueprint@blueprint
+```
+
+Then, while `blueprint up` runs:
+
+1. In the folder of your project: `blueprint add`. It asks you, so run it in a terminal of your own and not through an agent.
+2. Start a new session of Claude Code there and say what you want. The agent hears that the project uses Blueprint and writes a plan. Or type `/blueprint` and what you want.
+3. The agent gives you the address of the plan. Decide and approve there. The agent waits in the background and goes on by itself, as long as its session is open.
+
+- **It asks whether it may run `blueprint`.** To allow it once and for all, put these lines into `.claude/settings.json` of your project. Leave out `up` and `add`, which are yours, `ask`, which can do all that the others do, and `blueprint *`, which is all of them. It still asks about a command of more than 10,000 characters, so the plugin has the agent write a long plan in parts. What the building needs, such as changing files and running tests, it asks as in any project:
+
+  ```
+  { "permissions": { "allow": [
+    "Bash(blueprint --help)", "Bash(blueprint guide *)", "Bash(blueprint list *)", "Bash(blueprint read *)",
+    "Bash(blueprint todo *)", "Bash(blueprint write *)", "Bash(blueprint send *)", "Bash(blueprint take *)",
+    "Bash(blueprint things *)", "Bash(blueprint search *)", "Bash(blueprint report *)"
+  ] } }
+  ```
+
+  Every command that the guide names is among them, and none of them can answer, approve or add for you. `things`, `search` and `report` come with the next epic: until then they only answer that this Blueprint can't do that yet.
+- **After `/clear`** the session has a new name, and the plan is still with the old one. Tell the agent to take it.
+- **In other folders** the plugin says nothing. Take it away: `claude plugin uninstall blueprint@blueprint`.
 
 ## Check it
 - **Before every push:** `scripts/check.sh`. The same runs on every pull request. It needs no Docker.

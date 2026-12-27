@@ -126,7 +126,7 @@ impl Shape {
             );
         }
         if !self.forms().is_empty() {
-            let help = "The arguments as JSON, or `-` to read them from standard input";
+            let help = r"The arguments as JSON in single quotes, with each ' in it as '\'', or `-` for standard input";
             command = command.arg(Arg::new("args").value_name("ARGS").help(help));
         }
         if self.changes() {
@@ -204,10 +204,8 @@ impl Shape {
             }
             let some = args.as_object().is_some_and(|args| !args.is_empty());
             if some {
-                line += &match args.to_string() {
-                    short if short.len() < 200 && !short.contains('\'') => format!(" '{short}'"),
-                    long => format!(" - <<'JSON'\n{long}\nJSON"),
-                };
+                // As a shell takes it.
+                line += &format!(" '{}'", args.to_string().replace('\'', r"'\''"));
             }
             examples.push((example.what.clone(), line));
         }

@@ -1,0 +1,8 @@
+{
+  "name": "blueprint",
+  "description": "Blueprint, from the folder of its repository",
+  "owner": { "name": "Blueprint" },
+  "plugins": [
+    { "name": "blueprint", "source": "./app/plugin", "description": "A plan in the browser before anything is built" }
+  ]
+}
