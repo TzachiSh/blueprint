@@ -9,10 +9,13 @@ pub use add::{Folder, add, at_a_terminal};
 
 use anyhow::Context;
 use asks::OneAsk;
-use blueprint_sdk::{Client, contract::asks::Capability};
+use blueprint_sdk::{
+    Client,
+    contract::{HELLO, asks::Capability},
+};
 use clap::{ArgMatches, FromArgMatches, Subcommand};
 use serde_json::{Map, Value, json};
-use std::io::Read;
+use std::io::{Read, Write};
 use tokio::time::{Duration, Instant};
 
 /// What the page and the CLI may do. Whoever writes doesn't decide.
@@ -77,6 +80,11 @@ impl Command {
     }
 }
 
+/// It needs no server. When nobody reads it any more, that is no fault.
+pub fn hello() {
+    let _ = std::io::stdout().write_all(HELLO.as_bytes());
+}
+
 pub fn client(address: &str, key: &str, window: &str) -> anyhow::Result<Client> {
     Ok(Client::new(address, key, window)?)
 }
@@ -100,7 +108,9 @@ pub async fn run(command: Command, client: &Client, project: Option<&str>) -> an
             {
                 println!("{}\n", text.trim_end());
                 println!(
-                    "The commands are in `blueprint --help`, each with an example in its own."
+                    "The commands are in `blueprint --help`, each with an example in its own. To wait for the owner, \
+                     run `blueprint todo --wait 3600` in the background if you can, and end your turn. When it comes \
+                     back with nothing that you can do now, run it again with `--mark` and the `mark` that it gave."
                 );
                 return Ok(true);
             }

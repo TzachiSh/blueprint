@@ -4,7 +4,7 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
-import { appendFileSync, existsSync, mkdirSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readFileSync, realpathSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { request } from "node:http";
 import { homedir } from "node:os";
 import { join } from "node:path";
@@ -48,10 +48,10 @@ async function ok(whose, one) {
 }
 
 /** The real CLI, in the folder of the project. `code` is its exit code. */
-function cli(args, stdin = "", env = { CLAUDE_CODE_SESSION_ID: "w1" }) {
+function cli(args, stdin = "", env = { CLAUDE_CODE_SESSION_ID: "w1" }, cwd = folder) {
   return new Promise((resolve) => {
     const began = Date.now();
-    const run = execFile(bin, args, { cwd: folder, env: { ...process.env, ...env } }, (e, out, err) =>
+    const run = execFile(bin, args, { cwd, env: { ...process.env, ...env } }, (e, out, err) =>
       resolve({ code: e ? e.code : 0, out, err, took: Date.now() - began }),
     );
     run.stdin.on("error", () => {});
@@ -178,6 +178,55 @@ const checks = {
     assert.equal(file("config.toml"), before);
     const { projects } = await ok(key("owner"), { do: "list" });
     assert.deepEqual(projects, {});
+  },
+
+  /** Each session of Claude Code begins with this, so it never fails, and needs nothing that runs. */
+  async "hello says its sentence in a project, and nothing elsewhere"() {
+    const sentence = readFileSync(new URL("../contract/hello.txt", import.meta.url), "utf8");
+    const all = join(home, "hello");
+    const at = (...names) => join(all, ...names);
+    for (const name of [["settings"], ["shop", "src", "deep"], ["shop-2"], ["real"], ["empty"]]) mkdirSync(at(...name), { recursive: true });
+    symlinkSync(at("shop", "src"), at("link-into"));
+    symlinkSync(at("real"), at("link-to-real"));
+    // Nobody listens on that port.
+    const settings = `address = "127.0.0.1:1"\n[[project]]\nname = "shop"\nfolder = ${JSON.stringify(at("shop"))}\n[[project]]\nname = "real"\nfolder = ${JSON.stringify(at("link-to-real"))}\n`;
+    writeFileSync(at("settings", "config.toml"), settings);
+    const hello = async (from, where = at("settings")) => {
+      const got = await cli(["hello"], "", { BLUEPRINT_HOME: where }, from);
+      assert.deepEqual([got.code, got.err], [0, ""], from);
+      assert.ok(got.took < 1000, `${got.took} ms`);
+      return got.out;
+    };
+    for (const inside of [at("shop"), at("shop", "src", "deep"), at("link-into"), at("link-into", "deep"), at("real")])
+      assert.equal(await hello(inside), sentence, inside);
+    for (const beside of [at("shop-2"), all, at("settings"), "/"]) assert.equal(await hello(beside), "", beside);
+    // Without settings, and with every kind of broken ones.
+    assert.equal(await hello(at("shop"), at("empty")), "");
+    assert.equal(await hello(at("shop"), at("nowhere")), "");
+    for (const broken of [`${settings}x = `, `${settings}\nunknown = 1`, "\0\xff", `address = "0.0.0.0:1"\n${settings.split("\n").slice(1).join("\n")}`]) {
+      writeFileSync(at("empty", "config.toml"), broken);
+      assert.equal(await hello(at("shop"), at("empty")), "", broken);
+    }
+  },
+
+  /** The command of the plugin as Claude Code runs it, through `sh`. */
+  async "the plugin's hook is quiet without blueprint, and with an old one"() {
+    const { hooks } = JSON.parse(readFileSync(new URL("../app/plugin/hooks/hooks.json", import.meta.url), "utf8"));
+    const [{ matcher, hooks: [hook] }] = hooks.SessionStart;
+    // At every start: also after /clear and a compaction.
+    assert.equal(matcher, undefined);
+    const all = join(home, "hook");
+    for (const name of ["none", "old", "new"]) mkdirSync(join(all, name), { recursive: true });
+    writeFileSync(join(all, "old", "blueprint"), "#!/bin/sh\necho unknown command >&2; exit 2\n", { mode: 0o755 });
+    symlinkSync(realpathSync(bin), join(all, "new", "blueprint"));
+    const run = (path) =>
+      new Promise((resolve) => {
+        const env = { ...process.env, BLUEPRINT_HOME: join(home, "hello", "settings"), PATH: join(all, path) };
+        execFile("/bin/sh", ["-c", hook.command], { cwd: join(home, "hello", "shop"), env }, (e, out, err) => resolve([e ? e.code : 0, out, err]));
+      });
+    assert.deepEqual(await run("none"), [0, "", ""]);
+    assert.deepEqual(await run("old"), [0, "", ""]);
+    assert.match((await run("new"))[1], /blueprint guide/);
   },
 
   async "outside a project the CLI says what to do"() {

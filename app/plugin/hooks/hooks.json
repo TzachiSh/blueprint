@@ -1,0 +1,8 @@
+{
+  "description": "One sentence at the start of each session, also after /clear and a compaction. Without `blueprint`, or outside a project, nothing",
+  "hooks": {
+    "SessionStart": [
+      { "hooks": [{ "type": "command", "command": "blueprint hello 2>/dev/null || true", "timeout": 5 }] }
+    ]
+  }
+}

@@ -36,7 +36,7 @@ blueprint/
     telemetry/       notes what the core did in a file on this computer. `blueprint trace <id>` reads them
     cli/             what the agent and the owner type
     page/            React
-    plugin/          for Claude Code
+    plugin/          for Claude Code: a hook and a skill. .claude-plugin/ at the root says where it is
   scripts/         the short check, the rules, and starting everything for real
   try/             trials on the owner's computer, not a part of the product
 ```
