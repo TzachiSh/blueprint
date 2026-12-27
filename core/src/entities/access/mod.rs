@@ -4,10 +4,11 @@
 //!
 //! One record, the table. It never holds a key, only its hash.
 
+use super::newest;
 use crate::{No, no};
 use blueprint_contract::{asks::Capability, seal};
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
+use serde_json::{Value, json};
 use std::{collections::BTreeMap, fmt};
 
 /// The name of whoever holds the owner's key. It may only grant, in every project, and can't lose that.
@@ -91,6 +92,11 @@ impl Table {
     pub fn read(record: &Value) -> Option<Self> {
         let table: Self = serde_json::from_value(record.clone()).ok()?;
         (table.v == 1).then_some(table)
+    }
+
+    /// The newest time in it.
+    pub fn newest(&self) -> u64 {
+        newest(&json!(self))
     }
 
     /// The old owner's key stops, and nothing else is touched.
@@ -252,7 +258,7 @@ impl Table {
 
     /// Everybody, with what each may do and where. No key and no hash.
     pub fn connections(&self) -> Vec<Value> {
-        let line = |(name, known): (&String, &Connection)| serde_json::json!({ "name": name, "can": known.can, "changed": known.changed });
+        let line = |(name, known): (&String, &Connection)| json!({ "name": name, "can": known.can, "changed": known.changed });
         self.connections.iter().map(line).collect()
     }
 }

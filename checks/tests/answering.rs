@@ -130,3 +130,13 @@ async fn the_owner_rewrites_a_line() {
     answering::the_owner_rewrites_a_line(|part| new(&format!("the_owner_rewrites_a_line-{part}")))
         .await;
 }
+
+#[tokio::test]
+async fn times_go_on_after_a_restart() {
+    answering::times_go_on_after_a_restart(&new("times_go_on_after_a_restart")).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn times_go_up_at_once() {
+    answering::times_go_up_at_once(&new("times_go_up_at_once")).await;
+}

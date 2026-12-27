@@ -12,6 +12,7 @@ mod handled;
 pub use form::Form;
 pub use handled::Handled;
 
+use super::newest;
 use crate::{No, fault::together, mark::mark, no};
 use blueprint_contract::{
     asks::{
@@ -117,6 +118,16 @@ impl Plan {
         let approved = &record["approved"];
         let fits = approved.is_null() || form.fits(&approved["plan"]);
         (fits && form.fits(&record["plan"]) && plan.typed().is_ok()).then_some(plan)
+    }
+
+    /// The newest time in it. What the agent wrote may have an `at` of its own, which is no time of Blueprint's.
+    pub fn newest(&self) -> u64 {
+        let mut known = self.clone();
+        known.plan.clear();
+        if let Some(approved) = &mut known.approved {
+            approved.plan.clear();
+        }
+        newest(&json!(known))
     }
 
     /// What the agent wrote, by its type.

@@ -6,13 +6,19 @@ mod run;
 mod shape;
 
 use crate::{
-    Parts,
-    entities::{access::Table, plan::Form},
+    No, Parts,
+    entities::{
+        access::{OWNER, Table},
+        plan::{Form, Plan},
+    },
     ports::{Done, Events, Place, Refused, Store},
 };
 use blueprint_contract::seal;
 use serde_json::json;
-use std::sync::atomic::AtomicU64;
+use std::{
+    collections::BTreeSet,
+    sync::atomic::{AtomicU64, Ordering},
+};
 use tokio::sync::watch;
 
 pub struct Core<S: Store, E: Events> {
@@ -61,7 +67,29 @@ impl<S: Store, E: Events> Core<S, E> {
             last: AtomicU64::new(0),
         };
         let key = core.owner_key(false).await?;
+        let newest = core.newest().await;
+        let newest = newest.map_err(|no| format!("{} {}", no.field, no.says))?;
+        core.last.store(newest + 1, Ordering::SeqCst);
         Ok((core, key))
+    }
+
+    /// The newest time in the store. The old tables name the projects too that nobody has any more.
+    async fn newest(&self) -> Result<u64, No> {
+        let (n, _) = self.table(None).await?;
+        let mut newest = 0;
+        let mut projects = BTreeSet::new();
+        for at in 1..=n {
+            let Some(table) = self.table(Some(at)).await?.1 else {
+                continue;
+            };
+            newest = newest.max(table.newest());
+            projects.extend(table.projects(OWNER).into_keys().map(str::to_string));
+        }
+        for project in projects {
+            let plans = self.plans(Some(&project)).await?.all;
+            newest = plans.iter().map(Plan::newest).fold(newest, u64::max);
+        }
+        Ok(newest)
     }
 
     /// Blueprint stops: whoever waits gets an answer now, and nobody waits any more.

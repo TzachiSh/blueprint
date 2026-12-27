@@ -12,7 +12,10 @@ use blueprint_core::{
     ports::{Done, Place, Refused, Store, Version},
 };
 use serde_json::{Value, json};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{
+    Arc,
+    atomic::{AtomicBool, Ordering},
+};
 
 const P: &str = "contract/new-one/p";
 const M: &str = "contract/new-one/m";
@@ -790,4 +793,88 @@ pub async fn ready_stop_and_drop<H: Harness>(h: &H) {
         (plan.todo(AGENT).await, plan.todo(OWNER).await),
         (Value::Null, Value::Null)
     );
+}
+
+/// The time of each line, in the order of their numbers.
+fn times(seen: &Value) -> Vec<u64> {
+    let lines = seen["lines"].as_array().unwrap().iter();
+    lines.map(|line| line["at"].as_u64().unwrap()).collect()
+}
+
+/// The clock was a day ahead when the owner wrote, and was set right before the next start.
+/// Meanwhile nobody had anything in the project any more, and got it back after the start.
+pub async fn times_go_on_after_a_restart<H: Harness>(h: &H) {
+    const DAY: u64 = 24 * 60 * 60 * 1000;
+    let plan = Plan::sent(h).await;
+    // A number that the agent wrote is no time of Blueprint's.
+    let own = json!({ "extensions/client": { "at": 9_000_000_000_000_000_u64 } });
+    plan.write(own).await;
+    plan.words(P, "before").await;
+    let Plan { world, n } = plan;
+    for name in ["page", "cli"] {
+        let from = json!({ "from": name });
+        world.own("revoke", Some("p"), from).await;
+    }
+    let ahead = async {
+        let store = open(h).await;
+        let place = Place {
+            kind: "plan",
+            project: "p".into(),
+            key: "x".into(),
+        };
+        let kept = store.get(&place, None).await.unwrap().unwrap();
+        let mut record = kept.value.unwrap();
+        let at = &mut record["lines"][0]["said"]["at"];
+        *at = json!(at.as_u64().unwrap() + DAY);
+        let done = Done {
+            who: "the clock".into(),
+            id: "ahead".into(),
+            mark: String::new(),
+            answer: json!({}),
+        };
+        let records = vec![(place, kept.n, record)];
+        store.add(done, records).await.unwrap();
+    };
+    let world = world.again(h, ahead).await;
+    for (name, can) in [
+        ("page", json!(["read", "answer"])),
+        ("cli", json!(["read", "write"])),
+    ] {
+        let args = json!({ "to": name, "can": can });
+        world.own("grant", Some("p"), args).await;
+    }
+    let plan = Plan { world, n };
+    plan.words(P, "after").await;
+    // Another plan, which knows nothing of the first one.
+    let set = json!({ "rev": 0, "set": full() });
+    let ask = |by: (&'static str, &'static str), name: &'static str, args: Value| json!({ "v": VERSION, "id": format!("other-{name}-{}", by.1), "do": name, "project": "p", "plan": "y", "args": args });
+    let core = &plan.world.core;
+    core.ask(AGENT.0, AGENT.1, ask(AGENT, "write", set)).await;
+    let words = json!({ "on": P, "words": "there" });
+    core.ask(OWNER.0, OWNER.1, ask(OWNER, "say", words)).await;
+    let other = core
+        .ask(OWNER.0, OWNER.1, ask(OWNER, "read", json!({})))
+        .await;
+    let mut all = times(&plan.see().await);
+    all.extend(times(&other["result"]));
+    assert_eq!(all.len(), 3, "{other}");
+    assert!(all.is_sorted_by(|a, b| a < b), "{all:?}");
+    assert!(all[2] < all[0] + DAY, "too far ahead: {all:?}");
+}
+
+/// Of asks at the same moment, on a runtime of several threads, a later line has a later time.
+pub async fn times_go_up_at_once<H: Harness>(h: &H) {
+    let plan = Arc::new(Plan::sent(h).await);
+    let all: Vec<_> = (0..24)
+        .map(|i| {
+            let plan = plan.clone();
+            tokio::spawn(async move { plan.words(P, &format!("words {i}")).await })
+        })
+        .collect();
+    for words in all {
+        words.await.expect("an ask ends");
+    }
+    let times = times(&plan.see().await);
+    assert_eq!(times.len(), 24);
+    assert!(times.is_sorted_by(|a, b| a < b), "{times:?}");
 }
