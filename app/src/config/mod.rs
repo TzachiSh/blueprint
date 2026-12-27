@@ -5,10 +5,13 @@
 //! Check: scripts/rules.sh
 
 use anyhow::Context;
-use serde::{Deserialize, de::IgnoredAny};
+use serde::{
+    Deserialize, Deserializer,
+    de::{self, DeserializeSeed, IgnoredAny, MapAccess, Visitor},
+};
 use serde_json::json;
 use std::{
-    env,
+    env, fmt,
     fs::{self, File},
     io::Write,
     net::SocketAddr,
@@ -55,35 +58,64 @@ pub struct Project {
 }
 
 /// The table of docs/architecture.md, "Parts to try". The contract names them, and the core has the defaults.
-#[derive(Default, Deserialize)]
-#[serde(try_from = "toml::Table")]
+#[derive(Default)]
 pub struct Parts(blueprint_core::Parts, PathBuf);
 
 /// A file with another guide. Empty: the one of the contract.
 const GUIDE: &str = "guide";
 
-impl TryFrom<toml::Table> for Parts {
-    type Error = String;
+impl<'de> Deserialize<'de> for Parts {
+    fn deserialize<D: Deserializer<'de>>(file: D) -> Result<Self, D::Error> {
+        file.deserialize_map(OfFile)
+    }
+}
+
+struct OfFile;
+
+impl<'de> Visitor<'de> for OfFile {
+    type Value = Parts;
+
+    fn expecting(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        f.write_str("a table")
+    }
+
     /// What the file says. The rest is as the core has it.
-    fn try_from(said: toml::Table) -> Result<Self, String> {
+    fn visit_map<A: MapAccess<'de>>(self, mut said: A) -> Result<Parts, A::Error> {
         let mut parts = blueprint_core::Parts::default();
         let mut guide = PathBuf::new();
         let mut on = json!(parts.on);
-        for (name, value) in said {
-            let wrong = |e: toml::de::Error| format!("parts.{name}: {}", e.message());
-            if name == GUIDE {
-                guide = value.try_into().map_err(wrong)?;
-            } else if let Some(part) = on.get_mut(&name) {
-                *part = json!(value.try_into::<bool>().map_err(wrong)?);
-            } else {
-                let all = on.as_object().into_iter().flat_map(|all| all.keys());
-                let all: Vec<&str> = all.map(String::as_str).chain([GUIDE]).collect();
-                let all = all.join(", ");
-                return Err(format!("parts.{name} isn't a setting. There are {all}"));
-            }
+        while let Some(name) = said.next_key::<String>()? {
+            said.next_value_seed(Part(|value: toml::Value| {
+                let wrong = |e: toml::de::Error| format!("parts.{name}: {}", e.message());
+                if name == GUIDE {
+                    // It would pass for a text.
+                    if value.is_datetime() {
+                        return Err(format!("parts.{name}: a date, and no path in quotes"));
+                    }
+                    guide = value.try_into().map_err(wrong)?;
+                } else if let Some(part) = on.get_mut(&name) {
+                    *part = json!(value.try_into::<bool>().map_err(wrong)?);
+                } else {
+                    let all = on.as_object().into_iter().flat_map(|all| all.keys());
+                    let all: Vec<&str> = all.map(String::as_str).chain([GUIDE]).collect();
+                    let all = all.join(", ");
+                    return Err(format!("parts.{name} isn't a setting. There are {all}"));
+                }
+                Ok(())
+            }))?;
         }
-        parts.on = serde_json::from_value(on).map_err(|e| e.to_string())?;
-        Ok(Self(parts, guide))
+        parts.on = serde_json::from_value(on).map_err(de::Error::custom)?;
+        Ok(Parts(parts, guide))
+    }
+}
+
+/// One line under `parts`. What is wrong with it is told while toml still knows where it stands.
+struct Part<F>(F);
+
+impl<'de, F: FnOnce(toml::Value) -> Result<(), String>> DeserializeSeed<'de> for Part<F> {
+    type Value = ();
+    fn deserialize<D: Deserializer<'de>>(self, value: D) -> Result<(), D::Error> {
+        (self.0)(toml::Value::deserialize(value)?).map_err(de::Error::custom)
     }
 }
 
@@ -147,7 +179,7 @@ impl Config {
     }
 }
 
-/// What is wrong, and on which line. For a part it is the line where `parts` begins, and the name of the part.
+/// What is wrong, and on which line.
 /// Never the line itself: a password may stand in it, and an agent may read this.
 fn parse(path: &Path, text: &str) -> anyhow::Result<Config> {
     toml::from_str(text).map_err(|e| {
