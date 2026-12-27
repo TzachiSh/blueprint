@@ -19,18 +19,19 @@ pub fn write(got: &mut Loaded, args: &Value, who: &Who) -> Out {
     let set = args["set"].as_object().into_iter().flatten();
     let remove = args["remove"].as_array().into_iter().flatten();
     let mut places = 0;
+    let mut wrong = Vec::new();
     for (place, value) in set {
-        plan.set(place, value, form)?;
+        wrong.extend(plan.set(place, value, form).err());
         places += 1;
     }
     for place in remove.filter_map(Value::as_str) {
-        plan.remove(place, form)?;
+        wrong.extend(plan.remove(place, form).err());
         places += 1;
     }
     if places == 0 {
         return no("args", "nothing to write", "set or remove");
     }
-    let words = plan.written(form)?;
+    let words = plan.written(wrong, form)?;
     Ok(Map::from_iter([
         ("rev".into(), json!(plan.rev)),
         ("words".into(), json!(words)),

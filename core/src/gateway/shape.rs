@@ -1,8 +1,13 @@
 //! What an ask has to look like: the limits, and the part of the schema that its `do` names.
 //! It knows the asks only from contract/asks.schema.json.
 
-use crate::{No, entities::access::Need, fault::fault, no};
-use jsonschema::{ValidationError, Validator};
+use crate::{
+    No,
+    entities::access::Need,
+    fault::{fault, together},
+    no,
+};
+use jsonschema::{ValidationError, Validator, error::ValidationErrorKind};
 use serde_json::{Map, Value, json};
 use std::collections::BTreeMap;
 
@@ -124,7 +129,7 @@ impl Shapes {
         let Some((name, shape)) = name.and_then(|name| self.asks.get_key_value(name)) else {
             return no("do", "there is no such ask", HELP);
         };
-        first(&shape.envelope, ask)?;
+        all(&shape.envelope, ask)?;
         Ok((fields, name.as_str(), shape))
     }
 
@@ -133,7 +138,7 @@ impl Shapes {
         let Ok(whole) = validator(&pick(&shape.whole, ask), &self.defs) else {
             return no("blueprint", "it broke here", "tell whoever runs Blueprint");
         };
-        first(&whole, ask)
+        all(&whole, ask)
     }
 }
 
@@ -204,31 +209,54 @@ fn pick(schema: &Value, at: &Value) -> Value {
     picked
 }
 
-/// The first fault as a refusal. It names the field and never repeats a value that somebody wrote.
-fn first(validator: &Validator, ask: &Value) -> Result<(), No> {
-    match validator.iter_errors(ask).next() {
-        Some(error) => Err(refusal(&error)),
-        None => Ok(()),
-    }
+/// All faults as one refusal. It names the fields and never repeats a value that somebody wrote.
+/// Nor a key that is written wrong: it may be anything, so what is wrong under it isn't named.
+fn all(validator: &Validator, ask: &Value) -> Result<(), No> {
+    let errors: Vec<ValidationError> = validator.iter_errors(ask).collect();
+    let bad_key = |error: &ValidationError| match error.kind() {
+        ValidationErrorKind::PropertyNames { error: of_key } => {
+            let key = of_key.instance().as_str()?;
+            let key = key.replace('~', "~0").replace('/', "~1");
+            Some(format!("{}/{key}", error.instance_path().as_str()))
+        }
+        _ => None,
+    };
+    let bad_keys: Vec<String> = errors.iter().filter_map(bad_key).collect();
+    let under = |path: &str| {
+        let rests = bad_keys.iter().filter_map(|key| path.strip_prefix(key));
+        rests
+            .into_iter()
+            .any(|rest| rest.is_empty() || rest.starts_with('/'))
+    };
+    let named = errors
+        .iter()
+        .filter(|error| !under(error.instance_path().as_str()));
+    together(named.flat_map(refusals).collect())
 }
 
-fn refusal(error: &ValidationError) -> No {
+/// One for each field that is missing or that nobody knows, and else one for the place.
+fn refusals(error: &ValidationError) -> Vec<No> {
     let path = error.instance_path().as_str().trim_start_matches('/');
-    let mut field: String = path.chars().take(200).collect();
-    let (name, says) = fault(error);
-    if let Some(name) = name {
-        let name: String = name.chars().take(64).collect();
-        field = match field.is_empty() {
-            true => name,
-            false => format!("{field}/{name}"),
-        };
-    }
-    if field.is_empty() {
-        field = "ask".into();
-    }
-    No {
-        field,
-        says,
+    let path: String = path.chars().take(200).collect();
+    let (names, says) = fault(error);
+    let no = |field: String| No {
+        field: if field.is_empty() {
+            "ask".into()
+        } else {
+            field
+        },
+        says: says.clone(),
         instead: HELP.into(),
+    };
+    if names.is_empty() {
+        return vec![no(path)];
     }
+    let field = |name: &str| {
+        let name: String = name.chars().take(64).collect();
+        match path.is_empty() {
+            true => name,
+            false => format!("{path}/{name}"),
+        }
+    };
+    names.into_iter().map(|name| no(field(name))).collect()
 }

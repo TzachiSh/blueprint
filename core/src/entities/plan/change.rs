@@ -1,7 +1,7 @@
 //! The agent writes: place by place, and then the whole has to fit.
 
 use super::{Form, Plan};
-use crate::{No, no};
+use crate::{No, fault::together, no};
 use blueprint_contract::asks::{Gone, GoneDecision, GoneLine, Stage};
 use serde_json::{Value, json};
 use std::collections::HashMap;
@@ -88,19 +88,13 @@ impl Plan {
     }
 
     /// After all places: the whole has to fit, and then it is a new version. Gives how long the plan is, in words.
-    pub fn written(&mut self, form: &Form) -> Result<usize, No> {
-        let faults = form.faults(&json!(self.plan));
-        if let Some((place, _)) = faults.first() {
-            let says: Vec<String> = faults
-                .iter()
-                .take(20)
-                .map(|(place, says)| format!("{place}: {says}"))
-                .collect();
-            return no(place, says.join("; "), "the form in `guide`");
-        }
+    /// `wrong` is what was refused of the places. It is named together with what is wrong with the whole.
+    pub fn written(&mut self, mut wrong: Vec<No>, form: &Form) -> Result<usize, No> {
+        wrong.extend(form.faults(&json!(self.plan)));
+        wrong.extend(self.secrets(form));
+        wrong.extend(self.circle().err());
+        together(wrong)?;
         self.typed()?;
-        self.secrets(form)?;
-        self.circle()?;
         self.rev += 1;
         self.state = Stage::Writing;
         let texts = self.plan.iter();
@@ -109,7 +103,8 @@ impl Plan {
     }
 
     /// A password or a key is named and never held. No refusal repeats what stands there.
-    fn secrets(&self, form: &Form) -> Result<(), No> {
+    fn secrets(&self, form: &Form) -> Vec<No> {
+        let mut wrong = Vec::new();
         for (key, line) in self.entries("contract") {
             let Some(setting) = line["setting"].as_object() else {
                 continue;
@@ -122,11 +117,8 @@ impl Plan {
             more.sort();
             if setting.get("secret") == Some(&json!(true)) && !more.is_empty() {
                 let more: String = more.join(", ").chars().take(100).collect();
-                return no(
-                    &place,
-                    "a secret has only its name and type in a plan",
-                    &format!("without {more}"),
-                );
+                let says = "a secret has only its name and type in a plan";
+                wrong.extend(refuse(&place, says, &format!("without {more}")).err());
             }
             let sounds = |text: &str| form.sounds_like_a_secret.is_match(text);
             let suspect = |(field, value): (&String, &Value)| match (field.as_str(), value) {
@@ -135,14 +127,12 @@ impl Plan {
                 _ => sounds(field) || sounds(&value.to_string()),
             };
             if !setting.contains_key("secret") && setting.iter().any(suspect) {
-                return no(
-                    &place,
-                    "it sounds like a password or a key",
-                    "say `secret`: true, and then nothing but its name and type. Or false, when it is none",
-                );
+                let says = "it sounds like a password or a key";
+                let instead = "say `secret`: true, and then nothing but its name and type. Or false, when it is none";
+                wrong.extend(refuse(&place, says, instead).err());
             }
         }
-        Ok(())
+        wrong
     }
 
     /// Steps that wait for one another would never be built.
