@@ -73,11 +73,14 @@ export function see(at: string, screen: Screen, only?: string[]): void {
   save(at, { ...saw, seen, all: saw.all || !only, rev: Math.max(saw.rev, screen.rev) });
 }
 
-/** The owner wrote this place themselves, and it was saved. */
-export function wrote(at: string, on: string, value: unknown): void {
+/** The owner wrote this line of the contract themselves, and it was saved. */
+export function wrote(at: string, on: string, says: string): void {
   const saw = load(at);
-  if (!saw) return;
-  const is = { [on]: value };
+  const line = saw?.seen[on];
+  if (!saw || !isObject(line)) return;
+  // It holds then, and is new.
+  const { already: _, ends: __, ...others } = line;
+  const is = { [on]: { ...others, says } };
   save(at, { ...saw, seen: { ...saw.seen, ...is }, content: { ...saw.content, ...is }, base: { ...saw.base, ...is } });
 }
 

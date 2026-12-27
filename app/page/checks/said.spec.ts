@@ -1,0 +1,210 @@
+// Whatever the owner said arrives, or they see that it didn't: when the tab closes, when Blueprint is slow, and when an answer gets lost.
+import { expect, type Page } from "@playwright/test";
+import { test } from "./still.ts";
+import { type Agent, approve, card, next, plan, showSent, Trial, whole } from "./trial.ts";
+
+const trial = new Trial();
+type Ask = { id: string; do: string; args: Record<string, unknown> };
+
+/** Holds back what `fits` until the check lets it go. `came` has what the page sent, in that order. */
+async function holds(page: Page, fits: (ask: Ask) => boolean) {
+  const { promise, resolve } = Promise.withResolvers<void>();
+  const came: Ask[] = [];
+  await page.route("**/ask", async (route) => {
+    const ask: Ask = route.request().postDataJSON();
+    if (["read", "list", "todo"].includes(ask.do)) return route.continue();
+    came.push(ask);
+    if (fits(ask)) await promise;
+    await route.continue();
+  });
+  return { came, lets: resolve };
+}
+/** Asks with this field never leave the first page that this tab shows. A route can't do that: it lets them go when the tab closes. */
+const stuck = (page: Page, field: string) =>
+  page.addInitScript((field) => {
+    if (sessionStorage.stuck) return;
+    sessionStorage.stuck = "yes";
+    const real = window.fetch;
+    window.fetch = (to, init) => (`${init?.body}`.includes(`"${field}":`) ? new Promise(() => {}) : real(to, init));
+  }, field);
+
+for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800 }, phone: { width: 390, height: 780 } })) {
+  test.describe(name, () => {
+    test.use({ viewport });
+    let agent: Agent;
+    test.beforeAll(async () => {
+      agent = await trial.project(`said-${name}`);
+    });
+    test.beforeEach(({ page }) => trial.known(page));
+    const lines = async (id: string) => (await agent.read(id)).lines.map((line: { words: string }) => line.words);
+    const mail = (page: Page) => page.getByRole("checkbox", { name: /The mail service/ });
+    const undo = (page: Page) => page.getByRole("button", { name: "Undo" });
+
+    for (const goes of ["closes", "reloads"]) {
+      /** The owner goes before anything is answered, and comes back. */
+      const comesBack = async (page: Page, at: string) => {
+        if (goes === "reloads") {
+          await page.reload();
+          return page;
+        }
+        const other = await page.context().newPage();
+        await page.close();
+        await trial.known(other);
+        await other.goto(`${at}/plan`);
+        return other;
+      };
+
+      test(`two choices arrive in their order when the tab ${goes} before the first is answered`, async ({ page }) => {
+        const id = `two-${goes}`;
+        const at = await agent.sends(id, plan());
+        await stuck(page, "choose");
+        await page.goto(`${at}/decide/orders`);
+        await page.getByRole("button", { name: "They are deleted too" }).click();
+        await next(page).click();
+        await page.getByRole("button", { name: "Whoever works here" }).click();
+        await page.getByRole("link", { name: "To the end" }).click();
+        await expect(whole(page)).toBeVisible();
+        const back = await comesBack(page, at);
+        await expect(back.getByText("Your way", { exact: true }).filter({ visible: true })).toHaveCount(2, { timeout: 15_000 });
+        expect(await lines(id)).toEqual(["They are deleted too", "Whoever works here"]);
+      });
+
+      test(`a yes that didn't go out is told when the tab ${goes}, and what was pressed after it arrives`, async ({ page }) => {
+        const id = `yes-${goes}`;
+        const at = await agent.sends(id, plan());
+        await stuck(page, "ready");
+        await page.goto(`${at}/plan`);
+        await approve(page).click();
+        await mail(page).click();
+        await expect(undo(page)).toBeVisible();
+        const back = await comesBack(page, at);
+        await expect(back.getByRole("alert").filter({ hasText: "it isn’t approved" })).toBeVisible({ timeout: 15_000 });
+        await expect(mail(back)).toBeChecked({ timeout: 15_000 });
+        expect((await agent.read(id)).stage).toBe("with the owner");
+        // Pressed again, it counts, and nothing is left to tell.
+        await approve(back).click();
+        await expect(back.getByText("You approved this")).toBeVisible({ timeout: 15_000 });
+        await expect(back.getByRole("alert")).toHaveCount(0);
+      });
+    }
+
+    test("Undo works for as long as it is there, and is there only for as long as it works", async ({ page }) => {
+      const at = await agent.sends("undo", plan());
+      const { lets } = await holds(page, (ask) => "ready" in ask.args);
+      await page.goto(`${at}/plan`);
+      await approve(page).click();
+      await mail(page).click();
+      // Longer than the five seconds: the yes still waits for the box.
+      await page.waitForTimeout(5700);
+      await undo(page).click();
+      lets();
+      await expect(mail(page)).toBeChecked({ timeout: 15_000 });
+      await page.waitForTimeout(1500);
+      expect((await agent.read("undo")).stage).toBe("with the owner");
+      await page.unrouteAll({ behavior: "wait" });
+
+      const { came, lets: letsYes } = await holds(page, (ask) => ask.do === "approve");
+      await approve(page).click();
+      await expect(undo(page)).toBeVisible();
+      await expect.poll(() => came.length, { timeout: 9000 }).toBe(1);
+      await expect(undo(page)).toHaveCount(0);
+      await expect(page.getByText("Your yes is on its way.")).toBeVisible();
+      letsYes();
+      await expect(page.getByText("You approved this")).toBeVisible({ timeout: 15_000 });
+    });
+
+    test("a choice that isn't saved on a decision that the agent took out can be left", async ({ page }) => {
+      const at = await agent.sends("out", plan());
+      await page.route("**/ask", async (route) => {
+        const ask: Ask = route.request().postDataJSON();
+        if (ask.do !== "say") return route.continue();
+        await route.fulfill({ json: { id: ask.id, ok: false, why: { field: "store", says: "it is away", instead: "again" } } });
+      });
+      await page.goto(`${at}/decide/who`);
+      await page.getByRole("button", { name: "Whoever works here" }).click();
+      await expect(card(page).getByText("isn’t saved")).toBeVisible();
+      await page.getByRole("link", { name: "To the end" }).click();
+      await expect(whole(page)).toBeVisible();
+      await agent.run({ do: "write", plan: "out", args: { rev: 1, set: {}, remove: ["decisions/who"] } });
+      await agent.run({ do: "send", plan: "out", args: { rev: 2, handled: [] } });
+      await showSent(page);
+      // It is still told, with its decision and the choice.
+      await expect(page.getByRole("alert")).toContainText("Not saved: “Whoever works here” for “Who may delete”.");
+      await expect(approve(page)).toBeDisabled();
+      await page.getByRole("button", { name: "Show it" }).click();
+      await expect(page.getByText("This decision isn’t in the plan any more")).toBeVisible();
+      await next(page).click();
+      await page.getByRole("link", { name: "To the end" }).click();
+      await expect(whole(page)).toBeVisible();
+      await expect(page.getByRole("alert")).toHaveCount(0);
+      await expect(approve(page)).toBeEnabled();
+    });
+
+    test("going back to the agent's own way counts when only its answer got lost", async ({ page }) => {
+      const at = await agent.sends("own", plan());
+      const [own, other] = ["They stay, without the name", "They are deleted too"].map((name) => page.getByRole("button", { name }));
+      await page.goto(`${at}/decide/orders`);
+      await other!.click();
+      await expect(card(page).getByText("You take this one")).toBeVisible();
+      await page.route("**/ask", async (route) => {
+        if (route.request().postDataJSON().do !== "say") return route.continue();
+        await route.fetch();
+        await route.abort();
+      });
+      await own!.click();
+      await expect(card(page).getByText("It stays as the agent decided.")).toBeVisible({ timeout: 15_000 });
+      await page.getByRole("link", { name: "To the end" }).click();
+      await expect(approve(page)).toBeEnabled({ timeout: 15_000 });
+      await expect(page.getByRole("alert")).toHaveCount(0);
+      await expect(page.getByText(/^Not saved/)).toHaveCount(0);
+    });
+
+    test("a field that changed since it was sent keeps all that stands in it", async ({ page }) => {
+      const at = await agent.sends("field", plan());
+      await page.goto(`${at}/plan`);
+      await page.getByText("It asks once before it deletes", { exact: true }).click();
+      const line = page.locator('[id="contract/delete-user/ask"]');
+      const field = line.getByRole("textbox", { name: "How it should be" });
+      const send = line.getByRole("button", { name: "This is how it should be" });
+      await line.getByRole("button", { name: "Write this line anew" }).click();
+      const says = async () => (await agent.read("field")).wrote["delete-user/ask"]?.says;
+      let before = await holds(page, (ask) => "says" in ask.args);
+      await field.fill("It asks twice");
+      await send.click();
+      await field.pressSequentially(" before it deletes");
+      before.lets();
+      await expect(send).toBeEnabled({ timeout: 15_000 });
+      expect(await says()).toBe("It asks twice");
+      await expect(field).toHaveValue("It asks twice before it deletes");
+      await send.click();
+      await expect.poll(says).toBe("It asks twice before it deletes");
+
+      // Also when it isn't only longer.
+      await page.unrouteAll({ behavior: "wait" });
+      before = await holds(page, (ask) => "says" in ask.args);
+      await expect(send).toHaveAttribute("aria-pressed", "true");
+      await field.fill("Ask");
+      await send.click();
+      await field.fill("Asking twice");
+      before.lets();
+      await expect(send).toBeEnabled({ timeout: 15_000 });
+      await expect(field).toHaveValue("Asking twice");
+    });
+
+    test("Next sends what they typed since, also while the words before it are on their way", async ({ page }) => {
+      const at = await agent.sends("more", plan());
+      const { lets } = await holds(page, (ask) => "words" in ask.args);
+      await page.goto(`${at}/decide/orders`);
+      await page.getByRole("button", { name: /None of these/ }).click();
+      await page.getByRole("textbox").fill("Ask me");
+      await page.getByRole("button", { name: "Send it to the agent" }).click();
+      await page.getByRole("textbox").pressSequentially(" first");
+      await page.getByRole("button", { name: "Send, and next" }).click();
+      await expect(card(page).getByRole("heading", { level: 2 })).toHaveText("Only an admin");
+      lets();
+      await expect.poll(() => lines("more"), { timeout: 15_000 }).toEqual(["Ask me", "Ask me first"]);
+      await page.getByRole("link", { name: "To the end" }).click();
+      await expect(page.getByText("You wrote this and didn’t send it")).toHaveCount(0);
+    });
+  });
+}

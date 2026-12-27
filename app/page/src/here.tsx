@@ -1,12 +1,11 @@
 // The plan that is on the screen, what the owner presses on it, and the small pieces that every part of it is made of.
-import type { Asked, Capability, Parts, Plan, Say, Screen } from "blueprint-sdk";
+import type { Capability, Parts, Plan, Say, Screen } from "blueprint-sdk";
 import { createContext, type ReactNode, useCallback, useContext, useId, useRef, useState, useSyncExternalStore } from "react";
 import { flushSync } from "react-dom";
 import type { Refusal } from "./blueprint.ts";
-import { fields, isObject, type News, places, same } from "./compare.ts";
-import { drafts, isText, keep, kept, version, watch } from "./kept.ts";
-import { isOut, leave as leaveUnsaved, type Said, say } from "./said.ts";
-import { wrote } from "./saw.ts";
+import { fields, type News } from "./compare.ts";
+import { isText, keep, kept, names, version, watch } from "./kept.ts";
+import { argsOf, isInDoubt, isYes, leave as leaveUnsaved, type Press as Pressed, type Said, say, textOf } from "./said.ts";
 import { Press } from "./shell.tsx";
 
 /** What is on the screen. It stays as it is until the owner goes on, so nothing in it moves by itself. */
@@ -30,9 +29,8 @@ export type Here = Still & {
   at: string;
   /** What is so now, from a look that began then. Whatever shows something of it keeps its size. */
   now: Pick<Still, "screen" | "parts" | "can"> & { began: number };
-  again: () => void;
-  /** What they said in this tab and isn't saved yet, or couldn't be. */
-  said: readonly Said[];
+  /** What they said and the plan doesn't have yet. */
+  said: Said[];
   /** What went wrong. It stands in the bar, on whichever screen they are by then. */
   trouble: string | undefined;
   show: () => void;
@@ -62,48 +60,55 @@ export function told(no: Refusal | "away"): string {
   if (no.field === "connection") return "Blueprint doesn’t know this page any more. Start it again: blueprint up.";
   return `This was refused: ${no.says}.`;
 }
-/** What isn't saved, in one text. The choices are named, because they may be on another screen by then. */
-export function unsaved(at: string, said: readonly Said[]): string | undefined {
-  const all = said.filter((one) => one.why);
-  const last = all.findLast((one) => one.way) ?? all.at(-1);
-  if (!last?.why) return undefined;
-  const choices = all.filter((one) => one.way).map((one) => `“${one.way}” for “${one.about}”`);
-  const typed = drafts(at).some((name) => name.replace(/^says /, "") === last.on);
-  return `${choices.length > 0 ? `Not saved: ${choices.join(", ")}. ` : ""}${told(last.why)}${last.way === undefined && last.why !== "away" && last.why.field === "saw" ? " So this didn’t count." : ""}${typed ? " What you typed is still here." : ""}`;
+function named(one: Said): string | undefined {
+  const { choose, ready } = argsOf(one);
+  if (choose !== undefined) return `“${choose}” for “${one.about}”`;
+  if (ready !== undefined) return `${ready ? "your mark" : "that you took your mark away"} on “${one.about}”`;
+  return textOf(one) && `“${textOf(one)}”`;
+}
+/** What isn't saved, in one text. All of it is named, because it may be on another screen by then. */
+export function unsaved(at: string, said: Said[], began: number): string | undefined {
+  const says: string[] = [];
+  const all = said.filter((one) => one.why && !isYes(one));
+  const last = all.findLast((one) => argsOf(one).choose) ?? all.at(-1);
+  if (last?.why && last.why !== "past") {
+    const known = all.flatMap((one) => named(one) ?? []);
+    if (known.length > 0) says.push(`Not saved: ${known.join(", ")}.`);
+    says.push(told(last.why));
+    if (last.why !== "away" && last.why.field === "saw" && !argsOf(last).choose) says.push("So this didn’t count.");
+    if (names(`draft/${at}/`).some((name) => name.replace(/^says /, "") === argsOf(last).on)) says.push("What you typed is still here.");
+  }
+  const no = said.findLast((one) => isYes(one) && !isInDoubt(one, began))?.why;
+  if (no === "past") says.push("Something that you said isn’t saved, so nothing is approved.");
+  else if (no === "away") says.push("Your yes didn’t arrive: it isn’t approved. Press again.");
+  else if (no) says.push(no.field === "saw" ? "The plan changed since you looked, so nothing is approved. Look at the new one." : told(no));
+  return says.length > 0 ? says.join(" ") : undefined;
 }
 
-/** The plan as the page has it when the owner wrote this line: it holds, and is new. */
-function written(screen: Screen, on: string, says: string): unknown {
-  const line = places(screen.plan)[on];
-  const { already: _, ends: __, ...others } = isObject(line) ? line : {};
-  return { ...others, says };
-}
 /** The mark of a line as the owner knows it: as it is on the screen, or as their own sentence left it since. */
 export function markOf({ screen, now }: Pick<Here, "screen" | "now">, on: string): string {
-  const says = now.screen.wrote[on.slice("contract/".length)]?.says;
-  const isTheirs = says !== undefined && same(places(now.screen.plan)[on], written(screen, on, says));
-  return (isTheirs ? now.screen : screen).marks[on] ?? "";
+  const { marks, wrote } = now.screen;
+  const isTheirs = wrote[on.slice("contract/".length)]?.mark === marks[on];
+  return (isTheirs ? marks : screen.marks)[on] ?? "";
 }
 
 export type SayArgs = Say["args"];
-/** Says something to Blueprint, and gives `true` when it is saved. `field` is where its words stand. */
-export function useSay(): (args: SayArgs | "drop", field?: string) => Promise<boolean> {
-  const { project, plan, at, screen, now, again } = useHere();
-  return async (args, field) => {
-    const ask: Asked = args === "drop" ? { do: "drop", project, plan } : { do: "say", project, plan, args };
-    const about = args !== "drop" && planOf(screen).decisions?.find((d) => args.on === `decisions/${d.key}`)?.about || undefined;
-    const text = field === undefined ? "" : (kept(`draft/${at}/${field}`, isText) ?? "");
-    const isSaved = await say(at, ask, now.screen.view, now.began, { about, field, text });
-    if (isSaved && args !== "drop" && "says" in args) wrote(at, args.on, written(screen, args.on, args.says));
-    again();
-    return isSaved;
+/** Says something to Blueprint. What becomes of it is in `said`. `field` is where its words stand. */
+export function useSay(): (args: SayArgs | "approve" | "drop", field?: string) => void {
+  const { project, plan, at, screen, now } = useHere();
+  return (args, field) => {
+    const ask: Pressed =
+      args === "drop" ? { do: args, project, plan }
+      : args === "approve" ? { do: args, project, plan, args: { saw: now.screen.view } }
+      : { do: "say", project, plan, args };
+    const on = typeof args === "object" ? args.on : "";
+    const { decisions, setup } = planOf(screen);
+    const about = decisions?.find((one) => on === `decisions/${one.key}`)?.about ?? setup?.find((one) => on === `setup/${one.key}`)?.what;
+    say(at, ask, { rev: now.screen.rev, about, field });
   };
 }
 /** Whether something like this is on its way. */
-export function useOut(fits: (one: Said) => boolean): boolean {
-  const { said, now } = useHere();
-  return said.some((one) => fits(one) && isOut(one, now.began));
-}
+export const useOut = (fits: (one: Said) => boolean): boolean => useHere().said.some((one) => !one.why && fits(one));
 
 /** Whether the owner can say something here. */
 export function useCan(): boolean {
@@ -133,7 +138,7 @@ export function useNews(on: string): News | undefined {
 }
 /** One of these texts, in the room of the longest of those that may come. So nothing around it moves when it changes. */
 export function Swap({ all, is, className }: { all: (string | undefined)[]; is: string | undefined; className?: string }) {
-  const [first] = useState(all);
+  const [first] = useState([...all, is]);
   const texts = [...new Set([...first, is])].filter((one) => one !== undefined);
   if (texts.length === 0) return null;
   return (
@@ -181,8 +186,10 @@ export function Stays({ children }: { children: ReactNode }) {
     grows.observe(box);
     return () => grows.disconnect();
   };
+  // What is on its way from another screen, or from before a reload, stays in its field here too.
+  const goes = useHere().said.flatMap((one) => (one.field !== undefined && !one.why ? [[one.field, { text: textOf(one) ?? "", isSent: true }]] : []));
   return (
-    <Leaves.Provider value={useState<Record<string, Left>>({})}>
+    <Leaves.Provider value={useState<Record<string, Left>>(() => Object.fromEntries(goes))}>
       <div className="stays" ref={useCallback(keeps, [])}>{children}</div>
     </Leaves.Provider>
   );
@@ -201,6 +208,10 @@ export function Sends({ name, send, args }: { name: string; send: string; args: 
   const { at } = useHere();
   const say = useSay();
   const busy = useOut((one) => one.field === name);
+  const goOut = () => {
+    leave(true);
+    say(args(draft.trim()), name);
+  };
   const throwAway = () => {
     leave(false);
     leaveUnsaved(at, (one) => one.field === name);
@@ -208,7 +219,7 @@ export function Sends({ name, send, args }: { name: string; send: string; args: 
   };
   return (
     <div className="row">
-      <Press className="main" aria-pressed={left?.isSent ?? false} isOff={busy || !draft} onClick={async () => (await say(args(draft.trim()), name)) && leave(true)}>{send}</Press>
+      <Press className="main" aria-pressed={!busy && !!left?.isSent} isOff={busy || !draft} onClick={goOut}>{send}</Press>
       <Press className="ghost" aria-pressed={left ? !left.isSent : false} isOff={busy || !draft} onClick={throwAway}>Throw it away</Press>
       <Press className="link" isAway={!left || left.isSent} onClick={() => left && setDraft(left.text)}>Put it back</Press>
     </div>
@@ -281,7 +292,7 @@ export function OneLine({ n }: { n: number }) {
   const { screen, now } = useHere();
   const can = useCan();
   const say = useSay();
-  const busy = useOut((one) => one.on === `line/${n}`);
+  const busy = useOut((one) => argsOf(one).on === `line/${n}`);
   const line = screen.lines.find((x) => x.n === n);
   if (!line) return null;
   const mine = line.by === "owner";

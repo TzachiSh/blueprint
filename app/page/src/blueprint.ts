@@ -1,7 +1,6 @@
 // The asks of the page, and whether the parts of Blueprint are there.
 import { type Answer, type Asked, Client, type Health, listen } from "blueprint-sdk";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { isObject } from "./compare.ts";
 import { isText, keep, kept } from "./kept.ts";
 
 declare global {
@@ -138,11 +137,11 @@ export function useLook(asks: Asked[]): Look {
   useEffect(() => {
     if (entered === "not yet") return;
     // One that takes this long doesn't come back.
-    if (now.current?.of === what && performance.now() - now.current.began < 30_000) {
+    if (now.current?.of === what && Date.now() - now.current.began < 30_000) {
       now.current.hasNews = true;
       return;
     }
-    const began = performance.now();
+    const began = Date.now();
     const me = { of: what, hasNews: false, began };
     now.current = me;
     const end = (isAway: boolean) => {
@@ -171,29 +170,5 @@ export function useLook(asks: Asked[]): Look {
   return look.of === what ? { ...look, again } : { away: false, began: 0, again };
 }
 
-type Sent = { id: string; at: number; on: string };
-const isAllSent = (all: unknown): all is Record<string, Sent> =>
-  isObject(all) && Object.values(all).every((one) => isObject(one) && isText(one.id) && isText(one.on) && typeof one.at === "number");
-/** So long the same words on the same place are the ones that got lost, and not said once more. */
-const LOST = 10 * 60_000;
-
-/**
- * Something that the owner says. An ask whose answer never came keeps its `id`, also over a reload: pressed again, it
- * counts once. `view` is what stood on the screen: another press on another state is a new one. Words keep their `id`
- * also when the state is another, because they may be what changed it. An answer to a later press on the same place
- * settles the lost ones there. It throws when Blueprint is away.
- */
-export async function press(ask: Asked, view: string, last = false): Promise<Answer> {
-  const words = ask.do === "say" && "words" in ask.args;
-  const what = JSON.stringify(words ? ask : [ask, view]);
-  const on = JSON.stringify([ask.do, "project" in ask && ask.project, "plan" in ask && ask.plan, ask.do === "say" && ask.args.on, words]);
-  const now = Date.now();
-  const all = () => Object.entries(kept("sent", isAllSent) ?? {}).filter(([, sent]) => now - sent.at < LOST);
-  const id = Object.fromEntries(all())[what]?.id ?? crypto.randomUUID();
-  keep("sent", { ...Object.fromEntries(all()), [what]: { id, at: now, on } });
-  const answer = await client.ask({ ...ask, id }, last);
-  if (isAnswered(answer)) keep("sent", Object.fromEntries(all().filter(([, sent]) => sent.on !== on)));
-  return answer;
-}
-/** After these two refusals nobody knows whether it was saved. Only the same `id` tells. */
-export const isAnswered = (answer: Answer) => !["store", "blueprint"].includes(refusal(answer)?.field ?? "");
+/** Something that the owner says. It throws when Blueprint is away. */
+export const ask = (ask: Asked, last?: boolean): Promise<Answer> => client.ask(ask, last);

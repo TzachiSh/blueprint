@@ -1,4 +1,4 @@
-// What this browser keeps: the key, what somebody typed and didn't send yet, and what they saw before the agent wrote.
+// What this browser keeps: the key, what somebody typed, what they said and the plan doesn't have yet, and what they saw before the agent wrote.
 // In a browser that keeps nothing, all of it is there until the page closes.
 
 const memory = new Map<string, string>();
@@ -67,9 +67,9 @@ export function keep(key: string, value: unknown): void {
   tellAll();
 }
 
-/** The places of a plan where somebody typed something that isn't sent. */
-export function drafts(at: string): string[] {
-  const start = name(`draft/${at}/`);
+/** What is kept under this, without it. */
+export function names(under: string): string[] {
+  const start = name(under);
   let all = [...memory.keys()].map(name);
   try {
     all = [...all, ...Object.keys(localStorage)];

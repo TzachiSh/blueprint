@@ -7,6 +7,7 @@ import { isOut, useBlueprint, useLook } from "./blueprint.ts";
 import { same } from "./compare.ts";
 import { link } from "./here.tsx";
 import { PlanPage } from "./plan.tsx";
+import { resume } from "./said.ts";
 import { Bar, NotIn, Problem, State, Top, Waiting } from "./shell.tsx";
 
 /** The address: #/<project>/<plan>, and what of it. */
@@ -42,6 +43,10 @@ function useAddress(): string[] {
 
 export function Page() {
   const [project, plan, ...view] = useAddress();
+  const { entered } = useBlueprint();
+  useEffect(() => {
+    if (entered !== "not yet") resume();
+  }, [entered]);
   if (project && plan) return <PlanPage key={`${project}/${plan}`} project={project} plan={plan} view={view} />;
   return <Projects />;
 }

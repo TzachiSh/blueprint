@@ -347,12 +347,12 @@ function Setup() {
           const saw = screen.marks[on] ?? "";
           const ready = now.screen.ready[one.key]?.saw === saw;
           return (
-            <li key={one.key}>
+            <li key={one.key} id={on}>
               <label className="need">
                 <input
                   type="checkbox"
                   checked={ready}
-                  disabled={!can}
+                  disabled={!can || !now.parts.setup}
                   onChange={() => say({ on, ready: !ready, saw })}
                 />
                 <span dir="auto" className="text">{one.what}</span>

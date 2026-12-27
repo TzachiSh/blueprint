@@ -466,7 +466,10 @@ summary::after {
   font-size: 14px;
 }
 .ends,
-.gone s,
+.gone s {
+  color: var(--sub);
+  text-decoration: line-through;
+}
 .gone {
   border-top: 1px solid var(--line);
   padding: 10px 0;

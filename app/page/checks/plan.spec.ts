@@ -520,15 +520,22 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
     test("the same press later counts, also when an answer got lost before", async ({ page }) => {
       await page.goto(`${await agent.sends("again", plan())}/plan`);
       const mail = page.getByRole("checkbox", { name: /The mail service/ });
+      // The looks come after the page said that the answer is lost: they show that the plan has it all the same.
+      const told = Promise.withResolvers<void>();
+      await expect(whole(page)).toBeVisible();
       await page.route("**/ask", async (route) => {
-        const isLost = route.request().postDataJSON().do === "say";
+        const ask = route.request().postDataJSON();
+        const isLost = ask.do === "say";
         if (isLost) await route.fetch();
+        if (ask.do === "read") await told.promise;
         await (isLost ? route.abort() : route.continue());
       });
       await mail.click();
       await expect(page.getByRole("alert").filter({ hasText: "away" })).toBeVisible();
+      told.resolve();
       await page.unrouteAll({ behavior: "wait" });
       await expect(mail).toBeChecked({ timeout: 15_000 });
+      await expect(page.getByRole("alert")).toHaveCount(0);
       await mail.click();
       await expect(mail).not.toBeChecked();
       await mail.click();
@@ -621,11 +628,14 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
     test("what they press reaches Blueprint in that order", async ({ page }) => {
       const at = await agent.sends("order", plan());
       const came: string[] = [];
+      let isFirst = true;
       await page.route("**/ask", async (route) => {
         const ask = route.request().postDataJSON();
         if (["read", "list", "todo"].includes(ask.do)) return route.continue();
-        // The first one is slow.
-        if (came.length === 0) await page.waitForTimeout(1500);
+        // Only the first one is slow, so without an order the second one is there before it.
+        const isSlow = isFirst;
+        isFirst = false;
+        if (isSlow) await page.waitForTimeout(1500);
         came.push(ask.args.choose ?? ask.args.words ?? (ask.args.seen ? "seen" : ask.do));
         await route.continue();
       });
@@ -685,11 +695,13 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
       await field.fill("First words");
       await page.getByRole("button", { name: "Send it to the agent" }).last().click();
       await field.pressSequentially(" and more");
-      await expect(field).toHaveValue("and more");
+      // All of it stays, because what they typed may belong to what is sent already.
+      await expect(page.getByRole("button", { name: "Send it to the agent" }).last()).toBeEnabled();
+      await expect(field).toHaveValue("First words and more");
       expect(await words()).toEqual(["First words"]);
       await page.getByRole("button", { name: "Send it to the agent" }).last().click();
-      await expect(field).toHaveValue("and more");
-      await expect.poll(words).toEqual(["First words", "and more"]);
+      await expect(field).toHaveValue("First words and more");
+      await expect.poll(words).toEqual(["First words", "First words and more"]);
 
       // On a decision they go on at once. When they come back and write, that stays too.
       await page.goto(`${at}/decide/orders`);
@@ -699,8 +711,9 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
       await expect(card(page).getByRole("heading", { level: 2 })).toHaveText("Only an admin");
       await page.goBack();
       await field.fill("Ask me first");
-      await expect(field).toHaveValue("first", { timeout: 9000 });
-      expect(await words()).toEqual(["First words", "and more", "Ask me"]);
+      await expect(page.getByRole("button", { name: "Send it to the agent" })).toBeEnabled({ timeout: 9000 });
+      await expect(field).toHaveValue("Ask me first");
+      expect(await words()).toEqual(["First words", "First words and more", "Ask me"]);
     });
 
     test("a line of the contract is written anew", async ({ page }) => {
