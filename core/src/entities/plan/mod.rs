@@ -4,19 +4,25 @@
 //!
 //! What the agent writes is kept as it came, with the fields that nobody knows. What it says is read by its type.
 
+mod answers;
 mod change;
 mod form;
+mod handled;
 
 pub use form::Form;
+pub use handled::Handled;
 
 use crate::{No, mark::mark, no};
 use blueprint_contract::{
-    asks::{Capability, Gone, Item, ItemApprove, ItemElsewhere, ItemWrite, Listed, Screen, Stage},
+    asks::{
+        Approved, Capability, Gone, Item, ItemApprove, ItemBuild, ItemElsewhere, ItemLine,
+        ItemSetUp, ItemWrite, Listed, Look, Press, Said, SaidBy, Screen, Sentence, Stage,
+    },
     plan::{self, PlanThingsItemState as State},
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 /// One record: the agent's part, and what Blueprint knows about it.
 /// With a field that this version doesn't know it can't be read, so that nothing in it gets lost.
@@ -30,6 +36,57 @@ pub struct Plan {
     has: String,
     /// What the agent took out since the last approval.
     gone: Vec<Gone>,
+    /// The words of both sides, by their number.
+    #[serde(default)]
+    lines: Vec<Line>,
+    /// Which decisions the owner looked at, by key.
+    #[serde(default)]
+    seen: BTreeMap<String, Look>,
+    /// What the owner said is set up, by key.
+    #[serde(default)]
+    ready: BTreeMap<String, Look>,
+    /// The lines of the contract that the owner wrote themselves, by key.
+    #[serde(default)]
+    wrote: BTreeMap<String, Wrote>,
+    #[serde(default)]
+    stopped: Option<Press>,
+    #[serde(default)]
+    dropped: Option<Press>,
+    #[serde(default)]
+    approved: Option<Approved>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Line {
+    said: Said,
+    /// There when the owner took another way with it.
+    chose: Option<Chose>,
+}
+
+impl Line {
+    fn open_of(&self, by: SaidBy) -> bool {
+        self.said.by == by && !self.said.closed
+    }
+}
+
+/// How it was when the owner took another way. By that Blueprint knows whether the agent wrote it.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Chose {
+    /// What the agent had decided.
+    was: String,
+    settles: Vec<String>,
+    /// What each line of the contract said, as a mark.
+    contract: BTreeMap<String, String>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Wrote {
+    sentence: Sentence,
+    /// What the owner heard last about what stands there now.
+    told: Option<String>,
 }
 
 impl Plan {
@@ -44,13 +101,22 @@ impl Plan {
             state: Stage::Writing,
             has: window.into(),
             gone: Vec::new(),
+            lines: Vec::new(),
+            seen: BTreeMap::new(),
+            ready: BTreeMap::new(),
+            wrote: BTreeMap::new(),
+            stopped: None,
+            dropped: None,
+            approved: None,
         }
     }
 
     /// Nothing when it isn't a plan that this version knows. There is no older version to bring up yet.
     pub fn read(record: &Value, form: &Form) -> Option<Self> {
         let plan: Self = serde_json::from_value(record.clone()).ok()?;
-        (form.fits(&record["plan"]) && plan.typed().is_ok()).then_some(plan)
+        let approved = &record["approved"];
+        let fits = approved.is_null() || form.fits(&approved["plan"]);
+        (fits && form.fits(&record["plan"]) && plan.typed().is_ok()).then_some(plan)
     }
 
     /// What the agent wrote, by its type.
@@ -76,6 +142,24 @@ impl Plan {
         all.map(|one| (one["key"].as_str().unwrap_or_default(), one))
     }
 
+    fn find(&self, field: &str, key: &str) -> Option<&Value> {
+        let mut entries = self.entries(field);
+        entries.find(|(k, _)| *k == key).map(|(_, one)| one)
+    }
+
+    fn find_mut(&mut self, field: &str, key: &str) -> Option<&mut Value> {
+        let mut all = self.plan.get_mut(field)?.as_array_mut()?.iter_mut();
+        all.find(|one| one["key"] == key)
+    }
+
+    /// Dropping is final.
+    pub fn living(&self) -> Result<(), No> {
+        match self.state {
+            Stage::Dropped => no("plan", "the owner dropped it", "write a new plan"),
+            _ => Ok(()),
+        }
+    }
+
     pub fn stage(&self) -> Stage {
         self.state
     }
@@ -97,13 +181,23 @@ impl Plan {
     }
 
     /// To the owner. Gives the lines that are new in the contract: all of them, until #11 knows what is in it.
-    pub fn send(&mut self, form: &Form) -> Result<Vec<String>, No> {
+    pub fn send(
+        &mut self,
+        handled: &[Handled],
+        form: &Form,
+        when: &Press,
+    ) -> Result<Vec<String>, No> {
         let missing = self.missing(form)?;
         if !missing.is_empty() {
             let says = format!("missing: {}", missing.join(", "));
             return no("plan", says, "the form in `guide`");
         }
+        self.handle(handled, when)?;
+        if self.state == Stage::Approved {
+            return no("plan", "it is approved", "build, or write a change");
+        }
         self.state = Stage::WithTheOwner;
+        self.stopped = None;
         let lines = self.entries("contract");
         let lines = lines.filter(|(_, line)| line["ends"] != true);
         Ok(lines.map(|(key, _)| key.to_string()).collect())
@@ -183,42 +277,149 @@ impl Plan {
     }
 
     /// What this connection can do now, in this window. Nothing when it is the other side's turn.
-    pub fn open_for(&self, can: &[Capability], window: &str) -> Vec<Item> {
-        if can.contains(&Capability::Write) {
-            if self.has != window {
-                let with_another_window = self.has.clone();
-                return vec![
-                    ItemElsewhere {
-                        with_another_window,
-                    }
-                    .into(),
-                ];
-            }
-            if self.state == Stage::Writing {
-                let write_and_send = self.rev;
-                let because = Vec::new();
-                return vec![
-                    ItemWrite {
-                        because,
-                        write_and_send,
-                    }
-                    .into(),
-                ];
-            }
+    /// `waits`: the build waits for what only the owner can set up.
+    pub fn open_for(&self, can: &[Capability], window: &str, waits: bool) -> Vec<Item> {
+        if self.state == Stage::Dropped {
             return Vec::new();
         }
-        if self.state == Stage::WithTheOwner && can.contains(&Capability::Approve) {
-            let decisions = self.entries("decisions");
-            return vec![
-                ItemApprove {
-                    approve: self.rev,
-                    handled: Vec::new(),
-                    not_looked_at: decisions.map(|(key, _)| key.to_string()).collect(),
-                }
-                .into(),
-            ];
+        let unready = if waits { self.unready() } else { Vec::new() };
+        if can.contains(&Capability::Write) {
+            return self.for_agent(window, unready);
         }
-        Vec::new()
+        let mut open = self.open_lines(SaidBy::Agent);
+        if self.state == Stage::WithTheOwner && open.is_empty() {
+            let waits = self.lines.iter().any(|x| x.open_of(SaidBy::Owner));
+            if waits || !can.contains(&Capability::Approve) {
+                return Vec::new();
+            }
+            let approve = ItemApprove {
+                approve: self.rev,
+                handled: self.handled(),
+                not_looked_at: self.not_looked_at(),
+            };
+            return vec![approve.into()];
+        }
+        if !can.contains(&Capability::Answer) {
+            return Vec::new();
+        }
+        if self.state == Stage::Approved && !unready.is_empty() {
+            open.push(ItemSetUp { set_up: unready }.into());
+        }
+        open
+    }
+
+    fn for_agent(&self, window: &str, unready: Vec<String>) -> Vec<Item> {
+        if self.has != window {
+            let with_another_window = self.has.clone();
+            let taken = ItemElsewhere {
+                with_another_window,
+            };
+            return vec![taken.into()];
+        }
+        let mut open = self.open_lines(SaidBy::Owner);
+        match self.state {
+            Stage::Writing => {
+                let write = ItemWrite {
+                    because: Vec::new(),
+                    write_and_send: self.rev,
+                };
+                open.push(write.into());
+            }
+            Stage::Approved => {
+                // No step is accepted before `report` comes with #10, so only those that need no other one begin.
+                let needs = |step: &Value| {
+                    step["depends_on"]
+                        .as_array()
+                        .is_some_and(|on| !on.is_empty())
+                };
+                let begin = self.entries("steps").filter(|(_, step)| !needs(step));
+                let begin = begin.filter(|_| unready.is_empty());
+                let build = ItemBuild {
+                    rev: self.rev,
+                    build: begin.map(|(key, _)| key.to_string()).collect(),
+                    have_another_agent_review: Vec::new(),
+                    waits_for_the_setup: unready,
+                    waits_for_the_owner: Vec::new(),
+                    accepted: Vec::new(),
+                };
+                open.push(build.into());
+            }
+            _ => {}
+        }
+        open
+    }
+
+    fn open_lines(&self, by: SaidBy) -> Vec<Item> {
+        let open = self.lines.iter().filter(|line| line.open_of(by));
+        let item = |line: &Line| {
+            let about = line.said.on.strip_prefix("line/");
+            let about = about.and_then(|n| n.parse().ok());
+            let about = about.filter(|n| by == SaidBy::Owner && *n < line.said.n);
+            let about = about.and_then(|n: u64| self.lines.iter().find(|x| x.said.n == n));
+            // Only of the owner's: to the owner the words say it.
+            let owners = |is: bool| (is && by == SaidBy::Owner).then_some(true);
+            ItemLine {
+                line: line.said.n,
+                on: line.said.on.clone(),
+                words: line.said.words.clone(),
+                about: about.map(|about| about.said.on.clone()),
+                chosen: owners(line.chose.is_some()),
+                rewritten: owners(line.said.rewritten.is_some()),
+            }
+            .into()
+        };
+        open.map(item).collect()
+    }
+
+    /// The lines of the owner that the agent handled since the last approval.
+    fn handled(&self) -> Vec<u64> {
+        let since = self.approved.as_ref().map_or(0, |approved| approved.rev);
+        let new = |line: &&Line| line.said.handled_rev.is_some_and(|rev| rev >= since);
+        let new = self.lines.iter().filter(new);
+        new.map(|line| line.said.n).collect()
+    }
+
+    /// The decisions that the owner didn't look at as they are now. It stops nothing.
+    fn not_looked_at(&self) -> Vec<String> {
+        self.unseen("decisions", &self.seen)
+    }
+
+    /// What only the owner can set up, and they didn't say of it as it is now that it is there.
+    fn unready(&self) -> Vec<String> {
+        self.unseen("setup", &self.ready)
+    }
+
+    fn unseen(&self, field: &str, seen: &BTreeMap<String, Look>) -> Vec<String> {
+        let new = |(key, one): &(&str, &Value)| seen.get(*key).is_none_or(|x| x.saw != mark(one));
+        let new = self.entries(field).filter(new);
+        new.map(|(key, _)| key.to_string()).collect()
+    }
+
+    /// One for each place that the owner presses on.
+    fn marks(&self) -> BTreeMap<String, String> {
+        let places = ["decisions", "contract", "setup"].into_iter();
+        let marks = places.flat_map(|field| {
+            let entries = self.entries(field);
+            entries.map(move |(key, one)| (format!("{field}/{key}"), mark(one)))
+        });
+        marks.collect()
+    }
+
+    /// The mark of the whole screen. With #11 also of what is agreed already.
+    fn view(&self) -> String {
+        let lines: Vec<&Said> = self.lines.iter().map(|line| &line.said).collect();
+        mark(&json!([self.rev, self.state, self.plan, lines, self.gone]))
+    }
+
+    /// The places that aren't as in the last approved one.
+    fn changed(&self, form: &Form) -> Vec<String> {
+        let Some(approved) = &self.approved else {
+            return Vec::new();
+        };
+        let (old, new) = (places(&approved.plan, form), places(&self.plan, form));
+        let all: BTreeSet<&String> = old.keys().chain(new.keys()).collect();
+        let changed = all.into_iter().filter(|at| old.get(*at) != new.get(*at));
+        changed.cloned().collect()
     }
 
     pub fn listed(&self) -> Listed {
@@ -233,39 +434,55 @@ impl Plan {
         }
     }
 
-    /// All there is on it. What nobody can say yet is empty: the owner's side comes with #6, the reports with #10,
-    /// and what is agreed already with #11.
-    pub fn screen(&self) -> Screen {
-        let places = ["decisions", "contract", "setup"].into_iter();
-        let marks = places.flat_map(|field| {
-            let entries = self.entries(field);
-            entries.map(move |(key, one)| (format!("{field}/{key}"), mark(one)))
-        });
+    /// All there is on it. What nobody can say yet is empty: the reports come with #10, and what is agreed already
+    /// with #11.
+    pub fn screen(&self, form: &Form) -> Screen {
         let lines = self.entries("contract");
+        let wrote = self.wrote.iter();
         Screen {
             plan: self.plan.clone(),
             rev: self.rev,
             has: self.has.clone(),
             stage: self.stage(),
-            view: mark(&json!([self.rev, self.state, self.plan, self.gone])),
-            marks: marks.collect(),
+            view: self.view(),
+            marks: self.marks(),
             gone: self.gone.clone(),
             today: lines.map(|(key, _)| (key.to_string(), None)).collect(),
             holds: Default::default(),
-            lines: Vec::new(),
-            seen: Default::default(),
-            ready: Default::default(),
-            wrote: Default::default(),
-            stopped: None,
-            dropped: None,
-            approved: None,
-            changed: Vec::new(),
+            lines: self.lines.iter().map(|line| line.said.clone()).collect(),
+            seen: self.seen.clone(),
+            ready: self.ready.clone(),
+            wrote: wrote
+                .map(|(k, x)| (k.clone(), x.sentence.clone()))
+                .collect(),
+            stopped: self.stopped.clone(),
+            dropped: self.dropped.clone(),
+            approved: self.approved.clone(),
+            changed: self.changed(form),
             outdated: Vec::new(),
             reports: Default::default(),
             told: Vec::new(),
             bugs: Vec::new(),
         }
     }
+}
+
+/// Everything in a plan by its place, as `write` names it.
+fn places<'a>(plan: &'a Map<String, Value>, form: &Form) -> BTreeMap<String, &'a Value> {
+    let mut all = BTreeMap::new();
+    for (field, value) in plan {
+        match value {
+            Value::Array(list) if form.one_by_one(field) => {
+                let key = |one: &Value| one["key"].as_str().unwrap_or_default().to_string();
+                all.extend(list.iter().map(|x| (format!("{field}/{}", key(x)), x)));
+            }
+            Value::Object(clients) if field == "extensions" => {
+                all.extend(clients.iter().map(|(k, x)| (format!("{field}/{k}"), x)));
+            }
+            _ => _ = all.insert(field.clone(), value),
+        }
+    }
+    all
 }
 
 /// In the place of a thing, it stands for the whole project.

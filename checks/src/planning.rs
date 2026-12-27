@@ -17,26 +17,26 @@ use std::{
 };
 
 /// Who asks: the key and the window.
-type By = (&'static str, &'static str);
-const AGENT: By = (CLI, "w1");
-const ANOTHER: By = (CLI, "w2");
-const OWNER: By = (PAGE, "");
+pub(crate) type By = (&'static str, &'static str);
+pub(crate) const AGENT: By = (CLI, "w1");
+pub(crate) const ANOTHER: By = (CLI, "w2");
+pub(crate) const OWNER: By = (PAGE, "");
 
-fn decision(decided: Value, instead: Value) -> Value {
+pub(crate) fn decision(decided: Value, instead: Value) -> Value {
     json!({ "about": "d", "decided": decided, "why": "w", "today": "t", "instead": [{ "says": instead, "means": "-" }],
         "weight": "large", "settles": ["new-one/p"] })
 }
 
-fn step(on: &[&str]) -> Value {
+pub(crate) fn step(on: &[&str]) -> Value {
     json!({ "title": "t", "depends_on": on })
 }
 
-fn line(says: &str, step: &str) -> Value {
+pub(crate) fn line(says: &str, step: &str) -> Value {
     json!({ "says": says, "step": step, "check": { "does": "d", "gives": "g" } })
 }
 
 /// A plan with everything that `send` needs.
-fn full() -> Map<String, Value> {
+pub(crate) fn full() -> Map<String, Value> {
     let plan = json!({
         "title": "t", "about": "a", "why": "w", "today": "t", "build": "b",
         "things/new-one": { "name": "n", "label": "feature", "about": "a", "state": "new", "uses": [] },
@@ -50,13 +50,13 @@ fn full() -> Map<String, Value> {
 }
 
 /// Plan `x` in project `p`, with the page and the CLI.
-struct Plan<S: Store> {
-    world: World<S>,
-    n: AtomicU64,
+pub(crate) struct Plan<S: Store> {
+    pub world: World<S>,
+    pub n: AtomicU64,
 }
 
 impl<S: Store> Plan<S> {
-    async fn new<H: Harness<Store = S>>(h: &H) -> Self {
+    pub async fn new<H: Harness<Store = S>>(h: &H) -> Self {
         Self {
             world: World::with_both(h).await,
             n: AtomicU64::new(0),
@@ -64,7 +64,7 @@ impl<S: Store> Plan<S> {
     }
 
     /// Written whole, and with the owner.
-    async fn sent<H: Harness<Store = S>>(h: &H) -> Self {
+    pub async fn sent<H: Harness<Store = S>>(h: &H) -> Self {
         let plan = Self::new(h).await;
         plan.ok(AGENT, "write", json!({ "rev": 0, "set": full() }))
             .await;
@@ -73,36 +73,36 @@ impl<S: Store> Plan<S> {
     }
 
     /// One ask with a new id, about plan `x` where the ask is about a plan.
-    async fn ask(&self, (key, window): By, name: &str, args: Value) -> Value {
+    pub async fn ask(&self, (key, window): By, name: &str, args: Value) -> Value {
         let id = format!("plan-{}", self.n.fetch_add(1, Ordering::SeqCst));
         let mut ask = json!({ "v": VERSION, "id": id, "do": name, "project": "p", "args": args });
-        if ["write", "send", "take", "read"].contains(&name) {
+        if !["list", "todo"].contains(&name) {
             ask["plan"] = json!("x");
         }
         self.world.core.ask(key, window, ask).await
     }
 
-    async fn ok(&self, by: By, name: &str, args: Value) -> Value {
+    pub async fn ok(&self, by: By, name: &str, args: Value) -> Value {
         let answer = self.ask(by, name, args).await;
         assert_eq!(answer["ok"], true, "{name}: {answer}");
         answer
     }
 
     /// The refusal that this ask gets.
-    async fn no(&self, by: By, name: &str, args: Value) -> Value {
+    pub async fn no(&self, by: By, name: &str, args: Value) -> Value {
         let answer = self.ask(by, name, args).await;
         assert_eq!(answer["ok"], false, "{name} should be refused: {answer}");
         answer["why"].clone()
     }
 
     /// The same, and it says this.
-    async fn says(&self, by: By, name: &str, args: Value, what: &str) {
+    pub async fn says(&self, by: By, name: &str, args: Value, what: &str) {
         let why = self.no(by, name, args).await;
         let says = why["says"].as_str().unwrap_or_default();
         assert!(says.contains(what), "{what:?} isn't in {why}");
     }
 
-    async fn see(&self) -> Value {
+    pub async fn see(&self) -> Value {
         self.ok(OWNER, "read", json!({})).await["result"].clone()
     }
 }
@@ -151,6 +151,46 @@ pub async fn guide<H: Harness>(h: &H) {
     assert_eq!(plan.ok(AGENT, "write", set).await["words"], 21);
     let sent = plan.ok(AGENT, "send", json!({ "rev": 1 })).await;
     assert_eq!(sent["stage"], "with the owner");
+}
+
+/// Rule 1: one window has a plan, from the first `write`, and another one only after `take`.
+/// And whoever writes or sends it does so on the newest `rev`.
+pub async fn only_the_window_that_has_it<H: Harness>(h: &H) {
+    let plan = Plan::sent(h).await;
+    let before = plan.see().await;
+    let write = |rev: u64| json!({ "rev": rev, "set": { "title": "mine" } });
+    plan.says(ANOTHER, "write", write(1), "another window has it: w1")
+        .await;
+    plan.says(
+        ANOTHER,
+        "send",
+        json!({ "rev": 1 }),
+        "another window has it: w1",
+    )
+    .await;
+    assert_eq!(plan.see().await, before);
+    plan.ok(ANOTHER, "take", json!({})).await;
+    plan.ok(ANOTHER, "write", write(1)).await;
+    plan.says(AGENT, "write", write(2), "another window has it: w2")
+        .await;
+}
+
+pub async fn an_old_rev_is_refused<H: Harness>(h: &H) {
+    let plan = Plan::sent(h).await;
+    let write = |rev: Value, title: &str| json!({ "rev": rev, "set": { "title": title } });
+    plan.ok(AGENT, "write", write(json!(1), "second")).await;
+    let before = plan.see().await;
+    // Older, not there yet, and as if it were a new plan.
+    for rev in [1, 3, 0] {
+        let why = plan.no(AGENT, "write", write(json!(rev), "lost")).await;
+        assert_eq!(why["field"], "rev", "{why}");
+        let why = plan.no(AGENT, "send", json!({ "rev": rev })).await;
+        assert_eq!(why["field"], "rev", "{why}");
+    }
+    assert_eq!(plan.see().await, before);
+    // For JSON 2.0 is the same whole number.
+    plan.ok(AGENT, "write", write(json!(2.0), "third")).await;
+    assert_eq!(plan.see().await["plan"]["title"], "third");
 }
 
 pub async fn plans_that_dont_hold_together<H: Harness>(h: &H) {
@@ -341,8 +381,19 @@ pub async fn malformed<H: Harness>(h: &H) {
             assert_ne!(why["field"], "blueprint", "{ask}: {answer}");
         }
     }
-    // Only `send` of what is there was right in one of them, and it says nothing new.
-    assert_eq!(plan.see().await, before);
+    // Two of them were right: `send` of what is there, which says nothing new, and the owner's words on `//`,
+    // since words go on any place.
+    let mut after = plan.see().await;
+    let lines = after["lines"].as_array().unwrap();
+    assert_eq!(lines.len(), 1, "{lines:?}");
+    assert_eq!(
+        (&lines[0]["on"], &lines[0]["words"]),
+        (&json!("//"), &json!("x"))
+    );
+    for field in ["lines", "view"] {
+        after[field] = before[field].clone();
+    }
+    assert_eq!(after, before);
 }
 
 /// The rest of `grants` in way_in: what a key may do on a plan, and what `list` and `todo` show it.

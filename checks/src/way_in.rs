@@ -70,6 +70,20 @@ impl<S: Store> World<S> {
         world.own("grant", Some("p"), cli).await;
         world
     }
+
+    /// Another start on the same data, after something was done to it.
+    pub async fn again<H: Harness<Store = S>>(
+        self,
+        h: &H,
+        between: impl Future<Output = ()>,
+    ) -> Self {
+        let Self { core, owner, n } = self;
+        drop(core);
+        between.await;
+        let (core, _) = start(h).await;
+        Self { core, owner, n }
+    }
+
     /// One ask with a new id.
     async fn ask(&self, key: &str, name: &str, project: Option<&str>, args: Value) -> Value {
         let id = self.n.fetch_add(1, Ordering::SeqCst).to_string();
@@ -303,7 +317,7 @@ pub async fn a_refusal_names_the_field_and_not_what_was_written<H: Harness>(h: &
     );
     assert!(field.len() < 300, "{} characters", field.len());
     // `say` and `report` have several forms. The fields that are there pick one, and the refusal is about that one.
-    // Both are turned on by a later task: a well formed one is refused with `do` until then.
+    // `report` is turned on by a later task: a well formed one is refused with `do` until then. There is no plan `x`.
     let say = |args: Value| {
         let ask = json!({ "v": VERSION, "id": "s", "do": "say", "project": "p", "plan": "x", "args": args });
         async { world.core.ask(PAGE, "", ask).await["why"]["field"].clone() }
@@ -328,7 +342,7 @@ pub async fn a_refusal_names_the_field_and_not_what_was_written<H: Harness>(h: &
         say(json!({ "on": "plan", "stop": true, "words": "w" })).await,
         "args/stop"
     );
-    assert_eq!(say(json!({ "on": "plan", "words": "w" })).await, "do");
+    assert_eq!(say(json!({ "on": "plan", "words": "w" })).await, "plan");
     let report = |args: Value| {
         let ask = json!({ "v": VERSION, "id": "r", "do": "report", "project": "p", "plan": "x", "args": args });
         async { world.core.ask(CLI, "w1", ask).await["why"]["field"].clone() }

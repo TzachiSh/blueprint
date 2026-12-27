@@ -74,3 +74,13 @@ async fn wait_hears_a_quick_change() {
 async fn key_replaced_in_a_wait() {
     planning::key_replaced_in_a_wait(&new("key_replaced_in_a_wait")).await;
 }
+
+#[tokio::test]
+async fn only_the_window_that_has_it() {
+    planning::only_the_window_that_has_it(&new("only_the_window_that_has_it")).await;
+}
+
+#[tokio::test]
+async fn an_old_rev_is_refused() {
+    planning::an_old_rev_is_refused(&new("an_old_rev_is_refused")).await;
+}

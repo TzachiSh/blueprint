@@ -8,7 +8,7 @@ use crate::{
         access::{Need, Table, who_is},
         plan::Plan,
     },
-    features::{Ask, Load, Loaded, ON, Plans, Who},
+    features::{Ask, Load, Loaded, ON, Plans, Who, whole},
     mark::mark,
     no,
     ports::{Done, Events, Place, Refused, Store},
@@ -39,6 +39,12 @@ const FIELDS: &[&str] = &[
     "key",
     "rev",
     "handled",
+    "on",
+    "saw",
+    "choose",
+    "says",
+    "ready",
+    "stop",
 ];
 
 /// So long a bell that nobody answers may hold up what is saved already.
@@ -136,7 +142,7 @@ impl<S: Store, E: Events> Core<S, E> {
         mut who: String,
     ) -> Result<Value, No> {
         let wait = match waits(feature) {
-            true => asked.args["wait"].as_u64(),
+            true => whole(&asked.args["wait"]),
             false => None,
         };
         let until = Instant::now() + Duration::from_secs(wait.unwrap_or_default());
@@ -265,6 +271,7 @@ impl<S: Store, E: Events> Core<S, E> {
                 Load::Plan => got.plan = Some(self.plan(asked, false).await?.2),
                 Load::ChangePlan { begins } => {
                     let (place, n, plan) = self.plan(asked, begins).await?;
+                    plan.living()?;
                     got.plan = Some(plan);
                     on.push((place, n));
                 }

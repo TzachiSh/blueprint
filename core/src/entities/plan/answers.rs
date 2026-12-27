@@ -1,0 +1,226 @@
+//! The owner answers: a press, words, or a sentence of their own. And the one approval at the end.
+//! What they say is a line with a number. It never changes, and it is open until the agent handled exactly that number.
+
+use super::{Chose, Line, Plan, Wrote};
+use crate::{No, mark::mark, no};
+use blueprint_contract::asks::{Approved, Look, Press, Said, SaidBy, SaidDid, Sentence, Stage};
+use serde_json::{Value, json};
+
+impl Plan {
+    /// Whatever they press counts only for the text that they saw.
+    pub fn saw(&self, on: &str, saw: &str) -> Result<(), No> {
+        match self.marks().get(on) {
+            Some(now) if now == saw => Ok(()),
+            Some(_) => no("saw", "it was written anew meanwhile", "read it again"),
+            None => no(
+                "on",
+                "that isn't in this plan",
+                "words. What else holds is changed by a plan that has the line",
+            ),
+        }
+    }
+
+    /// They looked at a decision. Whatever they chose there before is taken back.
+    pub fn looked(&mut self, on: &str, saw: &str, when: &Press) {
+        let look = Look {
+            saw: saw.into(),
+            by: when.by.clone(),
+            at: when.at,
+        };
+        self.seen.insert(key(on).into(), look);
+        let lines = self.lines.iter_mut().filter(|line| line.chose.is_some());
+        take_back(lines.filter(|line| line.said.on == on));
+    }
+
+    /// Another way than the agent decided. The agent writes it into the contract.
+    pub fn choose(&mut self, on: &str, way: &str, when: &Press) -> Result<u64, No> {
+        let decision = self.find("decisions", key(on)).cloned().unwrap_or_default();
+        let ways = decision["instead"].as_array().into_iter().flatten();
+        if !ways.into_iter().any(|other| other["says"] == way) {
+            return no("choose", "no such way there", "one of `instead`, or words");
+        }
+        let contract = self.entries("contract");
+        let chose = Chose {
+            was: decision["decided"].as_str().unwrap_or_default().into(),
+            settles: settles(&decision),
+            contract: contract.map(|(key, x)| (key.into(), says(x))).collect(),
+        };
+        let line = self.line(SaidBy::Owner, on, way, when);
+        line.chose = Some(chose);
+        let n = line.said.n;
+        self.opens();
+        Ok(n)
+    }
+
+    /// Their own words, on any place. On a line of the agent they answer it.
+    pub fn words(&mut self, on: &str, words: &str, when: &Press) -> u64 {
+        if let Some(line) = self.asked(on) {
+            line.said.closed = true;
+        }
+        let n = self.line(SaidBy::Owner, on, words, when).said.n;
+        self.opens();
+        n
+    }
+
+    /// Their own sentence stands at once, and the agent looks whether the rest still fits.
+    pub fn rewrite(&mut self, on: &str, sentence: &str, when: &Press) -> Result<u64, No> {
+        let line = self.find_mut("contract", key(on));
+        let Some(line) = line.and_then(Value::as_object_mut) else {
+            return no("on", "that isn't in this plan", "words");
+        };
+        if line.get("says").is_some_and(|now| now == sentence) {
+            return no("says", "it says that already", "another sentence, or words");
+        }
+        line.insert("says".into(), json!(sentence));
+        line.shift_remove("already");
+        line.shift_remove("ends");
+        self.rev += 1;
+        let before = self.lines.iter_mut();
+        take_back(before.filter(|line| line.said.on == on && line.said.rewritten.is_some()));
+        let sentence = Sentence {
+            says: sentence.into(),
+            by: when.by.clone(),
+            at: when.at,
+        };
+        let line = self.line(SaidBy::Owner, on, &sentence.says, when);
+        line.said.rewritten = Some(true);
+        let n = line.said.n;
+        let told = None;
+        self.wrote.insert(key(on).into(), Wrote { sentence, told });
+        self.opens();
+        Ok(n)
+    }
+
+    /// What only they can set up is there, or isn't after all.
+    pub fn set_up(&mut self, on: &str, ready: bool, saw: &str, when: &Press) {
+        let look = Look {
+            saw: saw.into(),
+            by: when.by.clone(),
+            at: when.at,
+        };
+        match ready {
+            true => self.ready.insert(key(on).into(), look),
+            false => self.ready.remove(key(on)),
+        };
+    }
+
+    /// Nobody builds until they approve again.
+    pub fn stop(&mut self, when: &Press) -> Result<(), No> {
+        if self.state != Stage::Approved {
+            let says = format!("nobody builds it: it is {}", self.state);
+            return no("plan", says, "-");
+        }
+        self.state = Stage::WithTheOwner;
+        self.stopped = Some(when.clone());
+        Ok(())
+    }
+
+    /// They take what the agent said.
+    pub fn taken(&mut self, on: &str) -> Result<(), No> {
+        match self.asked(on) {
+            Some(line) => line.said.closed = true,
+            None => return no("on", "no open line of the agent has that number", "todo"),
+        }
+        Ok(())
+    }
+
+    /// Of exactly what is on the screen, and for the whole.
+    pub fn approve(&mut self, saw: &str, when: &Press) -> Result<(), No> {
+        if saw != self.view() {
+            return no("saw", "something is new since you looked", "read it again");
+        }
+        if self.state != Stage::WithTheOwner {
+            return no("plan", format!("it is {}", self.state), "-");
+        }
+        let open = self.lines.iter().filter(|line| !line.said.closed);
+        let open: Vec<String> = open.map(|line| line.said.n.to_string()).collect();
+        if !open.is_empty() {
+            let says = format!("still open: line {}", open.join(", "));
+            return no("plan", says, "todo");
+        }
+        let not_looked_at = self.not_looked_at();
+        self.rev += 1;
+        self.state = Stage::Approved;
+        self.stopped = None;
+        self.gone.clear();
+        self.approved = Some(Approved {
+            rev: self.rev,
+            by: when.by.clone(),
+            at: when.at,
+            plan: self.plan.clone(),
+            not_looked_at,
+        });
+        Ok(())
+    }
+
+    /// Over, for good.
+    pub fn drop(&mut self, when: &Press) {
+        self.state = Stage::Dropped;
+        self.dropped = Some(when.clone());
+    }
+
+    /// A new line, of either side. Its number is one more than the last.
+    pub(super) fn line(&mut self, by: SaidBy, on: &str, words: &str, when: &Press) -> &mut Line {
+        let said = Said {
+            n: self.lines.len() as u64 + 1,
+            by,
+            name: when.by.clone(),
+            at: when.at,
+            on: on.into(),
+            closed: false,
+            words: words.into(),
+            rev: self.rev,
+            did: None,
+            how: None,
+            handled_rev: None,
+            rewritten: None,
+            offers: None,
+        };
+        self.lines.push(Line { said, chose: None });
+        let last = self.lines.len() - 1;
+        &mut self.lines[last]
+    }
+
+    /// The open line of the agent that `line/<n>` names.
+    fn asked(&mut self, on: &str) -> Option<&mut Line> {
+        let n: u64 = on.strip_prefix("line/")?.parse().ok()?;
+        let mut lines = self.lines.iter_mut();
+        lines.find(|line| line.said.n == n && line.open_of(SaidBy::Agent))
+    }
+
+    /// There is something for the agent to do, so nobody builds.
+    fn opens(&mut self) {
+        if self.state == Stage::Approved {
+            self.state = Stage::WithTheOwner;
+        }
+    }
+}
+
+/// `decisions/<key>`, `contract/<thing>/<line>` or `setup/<key>`, without its first part.
+pub(super) fn key(on: &str) -> &str {
+    on.split_once('/').map_or("", |(_, key)| key)
+}
+
+/// The lines of the contract that say what was decided.
+pub(super) fn settles(decision: &Value) -> Vec<String> {
+    let all = decision["settles"].as_array().into_iter().flatten();
+    all.filter_map(Value::as_str).map(str::to_string).collect()
+}
+
+/// The mark of what a line of the contract says, and whether it ends. Its example and its step may change without that.
+pub(super) fn says(line: &Value) -> String {
+    let ends = line["ends"] == true;
+    mark(&json!([
+        line["says"],
+        line["detail"],
+        line["setting"],
+        ends
+    ]))
+}
+
+fn take_back<'a>(lines: impl Iterator<Item = &'a mut Line>) {
+    for line in lines.filter(|line| !line.said.closed) {
+        line.said.closed = true;
+        line.said.did = Some(SaidDid::TakenBack);
+    }
+}

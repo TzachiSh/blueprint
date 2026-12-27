@@ -6,6 +6,7 @@
 //!
 //! The app runs all of it again on Dolt.
 
+pub mod answering;
 pub mod passes;
 pub mod planning;
 pub mod store;
