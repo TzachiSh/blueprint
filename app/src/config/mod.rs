@@ -6,7 +6,7 @@
 
 use anyhow::Context;
 use serde::{Deserialize, de::IgnoredAny};
-use serde_json::{Map, Value, json};
+use serde_json::json;
 use std::{
     env,
     fs::{self, File},
@@ -56,29 +56,34 @@ pub struct Project {
 
 /// The table of docs/architecture.md, "Parts to try". The contract names them, and the core has the defaults.
 #[derive(Default, Deserialize)]
-#[serde(try_from = "Said")]
+#[serde(try_from = "toml::Table")]
 pub struct Parts(blueprint_core::Parts, PathBuf);
 
-/// What the file says of them. The rest is as the core has it.
-#[derive(Deserialize)]
-struct Said {
-    /// A file with another guide. Empty: the one of the contract.
-    #[serde(default)]
-    guide: PathBuf,
-    #[serde(flatten)]
-    on: Map<String, Value>,
-}
+/// A file with another guide. Empty: the one of the contract.
+const GUIDE: &str = "guide";
 
-impl TryFrom<Said> for Parts {
+impl TryFrom<toml::Table> for Parts {
     type Error = String;
-    fn try_from(said: Said) -> Result<Self, String> {
+    /// What the file says. The rest is as the core has it.
+    fn try_from(said: toml::Table) -> Result<Self, String> {
         let mut parts = blueprint_core::Parts::default();
-        for (name, value) in said.on {
-            let mut on = json!(parts.on);
-            on[&name] = value;
-            parts.on = serde_json::from_value(on).map_err(|e| format!("parts.{name}: {e}"))?;
+        let mut guide = PathBuf::new();
+        let mut on = json!(parts.on);
+        for (name, value) in said {
+            let wrong = |e: toml::de::Error| format!("parts.{name}: {}", e.message());
+            if name == GUIDE {
+                guide = value.try_into().map_err(wrong)?;
+            } else if let Some(part) = on.get_mut(&name) {
+                *part = json!(value.try_into::<bool>().map_err(wrong)?);
+            } else {
+                let all = on.as_object().into_iter().flat_map(|all| all.keys());
+                let all: Vec<&str> = all.map(String::as_str).chain([GUIDE]).collect();
+                let all = all.join(", ");
+                return Err(format!("parts.{name} isn't a setting. There are {all}"));
+            }
         }
-        Ok(Self(parts, said.guide))
+        parts.on = serde_json::from_value(on).map_err(|e| e.to_string())?;
+        Ok(Self(parts, guide))
     }
 }
 

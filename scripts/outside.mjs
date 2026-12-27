@@ -166,6 +166,24 @@ const checks = {
     }
   },
 
+  async "a mistake under parts says what there is"() {
+    const wrong = join(home, "wrong parts");
+    mkdirSync(wrong, { recursive: true });
+    const { parts } = JSON.parse(readFileSync(new URL("../contract/examples.json", import.meta.url), "utf8")).find((one) => one.answer?.parts).answer;
+    const says = async (line) => {
+      writeFileSync(join(wrong, "config.toml"), `${line}\n`);
+      const got = await cli(["health"], "", { BLUEPRINT_HOME: wrong });
+      assert.notEqual(got.code, 0);
+      assert.match(got.err, /config\.toml, line 1: /);
+      return got.err;
+    };
+    const unknown = await says('parts = { gude = "/x" }');
+    for (const name of ["gude", "guide", ...Object.keys(parts)]) assert.ok(new RegExp(`\\b${name}\\b`).test(unknown), `${name}: ${unknown}`);
+    assert.match(await says("parts = { review = 5 }"), /parts\.review: .*5.*boolean/);
+    assert.match(await says("parts = { guide = 5 }"), /parts\.guide: .*5/);
+    assert.match(await says('parts = "x"'), /expected a (map|table)/);
+  },
+
   async "a second start says that one is running"() {
     const second = await cli(["up", "--no-open"]);
     assert.notEqual(second.code, 0);
