@@ -1,15 +1,11 @@
 // For whoever connects to Blueprint from a browser: `ask`, and hearing the bell. Nothing here decides.
 import { type NatsConnection, wsconnect } from "@nats-io/nats-core";
-import type { Answer, Ask, Capability } from "./contract/asks.ts";
+import type { Answer, Ask } from "./contract/asks.ts";
 
 export type * from "./contract/asks.ts";
 export type { Plan } from "./contract/plan.ts";
 
 const VERSION = "0.9" satisfies Ask["v"];
-
-/** Whoever has these is the owner. The type is the contract's, so another name there doesn't build here. */
-export const ANSWERS: Capability = "answer";
-export const APPROVES: Capability = "approve";
 
 type WithoutVersion<A> = A extends unknown ? Omit<A, "v" | "id"> & { id?: string } : never;
 

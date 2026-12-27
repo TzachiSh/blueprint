@@ -113,7 +113,9 @@ export const isOut = (entered: State["entered"], no?: Refusal) =>
   (!hasKey() && (entered === "wrong" || no !== undefined)) || no?.field === "connection";
 
 export type Look = {
-  got?: Answer;
+  /** The last answers that were none of them a refusal. They stay when a later look is refused. */
+  got?: Answer[];
+  no?: Refusal;
   away: boolean;
   /** When this look began. */
   began: number;
@@ -121,14 +123,14 @@ export type Look = {
 };
 
 /**
- * Asks, and again whenever there is news. While Blueprint is away the last answer stays. News that comes during a look
+ * Asks all of these together, and again whenever there is news. While Blueprint is away the last answer stays. News that comes during a look
  * waits for its end: when each one began the look anew, many of them at once would leave the page without any.
  */
-export function useLook(ask: Asked): Look {
+export function useLook(asks: Asked[]): Look {
   const { news, entered } = useBlueprint();
   const [mine, setMine] = useState(0);
-  const [look, setLook] = useState<{ of: string; got?: Answer; away: boolean; began: number }>({ of: "", away: false, began: 0 });
-  const what = JSON.stringify(ask);
+  const [look, setLook] = useState<Omit<Look, "again"> & { of: string }>({ of: "", away: false, began: 0 });
+  const what = JSON.stringify(asks);
   /** The look that is under way, and whether there was news since it began. */
   const now = useRef<{ of: string; hasNews: boolean; began: number }>(undefined);
   const again = useCallback(() => setMine((n) => n + 1), []);
@@ -148,12 +150,15 @@ export function useLook(ask: Asked): Look {
       if (isAway) setTimeout(again, 3000);
       else if (me.hasNews) again();
     };
-    client.ask(JSON.parse(what) as Asked).then(
-      (got) => {
+    Promise.all((JSON.parse(what) as Asked[]).map((ask) => client.ask(ask))).then(
+      (all) => {
         if (now.current !== me) return;
-        // A store that is away for a moment takes nothing off the screen.
-        const busy = refusal(got)?.field === "store";
-        setLook((old) => (busy && old.of === what && old.got ? { ...old, away: true } : { of: what, got, away: busy, began }));
+        const no = all.map(refusal).find((one) => one);
+        const busy = no?.field === "store";
+        setLook((old) => {
+          const got = no ? (old.of === what ? old.got : undefined) : all;
+          return busy && got ? { ...old, away: true } : { of: what, got, no, away: busy, began };
+        });
         end(busy);
       },
       () => {

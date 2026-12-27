@@ -1,32 +1,28 @@
 // The whole plan, which the owner approves: what was decided, the contract line by line, what only they can set up, and the rest.
 import type { Agreed, Gone } from "blueprint-sdk";
-import { APPROVES } from "blueprint-sdk";
-import { useState, useSyncExternalStore } from "react";
+import { useState } from "react";
 import { fields, headField, headOf, kindOf, type News } from "./compare.ts";
-import { type Decision, Fold, isSecond, type Line, link, many, NewsTag, OneLine, Pen, planOf, Press, Rest, Talk, Text, type Thing, ThrownAway, To, Trouble, useAllLeft, useCan, useDraft, useHere, useLeft, useNews, usePress, Was } from "./here.tsx";
-import { useDecisions } from "./decision.tsx";
-import { drafts, version, watch } from "./kept.ts";
+import { type Decision, Fold, type Line, link, many, NewsTag, OneLine, Pen, planOf, Rest, Sends, Talk, Text, type Thing, useCan, useDraft, useHere, useNews, usePress, useTyped, Was } from "./here.tsx";
+import { decisionsOf } from "./decision.tsx";
+import { Press } from "./shell.tsx";
 
 export function Whole() {
-  const here = useHere();
-  const { screen } = here;
+  const { screen, now } = useHere();
   const plan = planOf(screen);
   const can = useCan();
-  // One that got its answer here stays in its place.
-  const [asked] = useState(() => new Set<number>());
-  for (const line of screen.lines) if (!line.closed && line.by === "agent") asked.add(line.n);
+  const asked = screen.lines.filter((line) => !line.closed && line.by === "agent");
   const answers = screen.lines.filter((line) => line.by === "owner" && line.how);
   const known = ["v", "id", "title", "about", "why", "today", "decisions", "things", "contract", "steps", "setup", "assumes", "build", "extensions"];
   return (
     <div className="card whole">
       <h2 id="whole">
-        {screen.stage === "with the owner" ? "This is what you approve" : screen.stage === "writing" ? "What the agent wrote so far" : "What you agreed on"}
+        {now.screen.stage === "with the owner" ? "This is what you approve" : now.screen.stage === "writing" ? "What the agent wrote so far" : "What you agreed on"}
       </h2>
       <Changes />
-      {asked.size > 0 && (
+      {asked.length > 0 && (
         <section id="waits">
           <h3 className="hot">The agent says</h3>
-          {[...asked].map((n) => <OneLine key={n} n={n} />)}
+          {asked.map(({ n }) => <OneLine key={n} n={n} />)}
         </section>
       )}
       <Unsent />
@@ -107,52 +103,31 @@ function OneChange({ news }: { news: News }) {
     <li dir="auto" data-on={on}>
       {kind && <small>{kind}: </small>}
       {now === undefined ? <><span className="tag hot">Taken out</span> <s>{head}</s></>
-        : on.startsWith("decisions/") ? <To href={link(project, plan, "decide", on.slice("decisions/".length))}>{head}</To>
+        : on.startsWith("decisions/") ? <a href={link(project, plan, "decide", on.slice("decisions/".length))}>{head}</a>
         : head}
       {inside && <small> ({inside})</small>}
     </li>
   );
 }
 
-/** Also when the place where they typed it is gone. */
+/** What they typed at a place that isn't on this screen, or is gone. */
 function Unsent() {
-  useSyncExternalStore(watch, version);
-  const { at } = useHere();
-  const left = useAllLeft();
-  // By name: what the browser keeps has no order.
-  const all = [...new Set([...drafts(at), ...Object.keys(left)])].sort();
-  if (all.length === 0) return null;
+  const { typed } = useHere();
+  if (typed.length === 0) return null;
   return (
-    <section id="unsent">
+    <section>
       <h3 className="hot">You wrote this and didn’t send it</h3>
-      {all.map((name) => <OneUnsent key={name} name={name} />)}
+      {typed.map((name) => <OneUnsent key={name} name={name} />)}
     </section>
   );
 }
 
 function OneUnsent({ name }: { name: string }) {
-  const [text] = useDraft(name);
-  const { left, leave } = useLeft(name);
-  const { busy, trouble, say } = usePress();
-  const can = useCan();
-  const on = name.replace(/^says /, "");
-  if (left) {
-    return (
-      <div className="talk" tabIndex={-1}>
-        {left.isSent ? <><Text>{left.text}</Text><p className="quiet row">You sent this to the agent.</p></> : <ThrownAway name={name} text={left.text} />}
-      </div>
-    );
-  }
+  const { draft, left } = useTyped(name);
   return (
-    <div className="talk" tabIndex={-1}>
-      <Text>{text}</Text>
-      <Trouble text={trouble} />
-      <div className="row">
-        {can && (
-          <Press className="main" isOff={busy} onClick={async () => (await say({ on, words: text })) && leave(true)}>Send it as words</Press>
-        )}
-        <Press className="ghost" onClick={() => leave(false)}>Throw it away</Press>
-      </div>
+    <div className={draft ? "talk unsent" : "talk"}>
+      <Text>{draft || left?.text}</Text>
+      {useCan() && <Sends name={name} send="Send it as words" args={(words) => ({ on: name.replace(/^says /, ""), words })} />}
     </div>
   );
 }
@@ -164,7 +139,7 @@ function Before({ on }: { on: string }) {
 
 function Decided() {
   const { screen } = useHere();
-  const { led, small } = useDecisions();
+  const { led, small } = decisionsOf(useHere());
   const gone = screen.gone.filter((one) => "decision" in one);
   if (led.length + small.length + gone.length === 0) return null;
   return (
@@ -182,21 +157,24 @@ function Decided() {
 }
 
 function OneDecided({ decision }: { decision: Decision }) {
-  const { project, plan, screen } = useHere();
-  const { looked, chosen, anew } = useDecisions();
-  const took = chosen(decision);
+  const here = useHere();
+  const { project, plan, screen } = here;
+  const [{ took, isLooked, isAnew }] = useState(() => {
+    const { looked, chosen, anew } = decisionsOf(here);
+    return { took: chosen(decision), isLooked: looked(decision), isAnew: anew(decision) };
+  });
   return (
     <li>
-      <To className="go" href={link(project, plan, "decide", decision.key)}>
+      <a className="go" href={link(project, plan, "decide", decision.key)}>
         <small dir="auto">{decision.about}</small>
         <b dir="auto">{took ?? decision.decided}</b>
         <span>
           {took && <span className="tag mine">Your way</span>}
           {decision.lasting && <span className="tag hot">Can’t be undone</span>}
-          {anew(decision) ? <span className="tag new">Written anew since you looked</span> : <NewsTag on={`decisions/${decision.key}`} />}
-          {!took && !looked(decision) && screen.stage === "with the owner" && <span className="tag">Not looked at</span>}
+          {isAnew ? <span className="tag new">Written anew since you looked</span> : <NewsTag on={`decisions/${decision.key}`} />}
+          {!took && !isLooked && screen.stage === "with the owner" && <span className="tag">Not looked at</span>}
         </span>
-      </To>
+      </a>
     </li>
   );
 }
@@ -284,14 +262,12 @@ function OneOfContract({ line }: { line: Line }) {
   const open = screen.lines.some((one) => one.on === on && !one.closed);
   const [typed] = useDraft(`says ${on}`);
   const [words] = useDraft(on);
-  // It doesn't close under the finger when that is answered, sent or thrown away.
-  const [stays] = useState({ open: false });
-  stays.open ||= open || !!typed || !!words;
+  const [isOpen] = useState(open || !!typed || !!words);
   const { setting } = line;
   const was = (news?.was as Line | undefined)?.says;
   return (
     <li id={on}>
-      <details className="line" open={stays.open || undefined}>
+      <details className="line" open={isOpen}>
         <summary>
           <span dir="auto" className={line.ends ? "text ends" : "text"}>{line.says}</span>
           <span>
@@ -349,34 +325,28 @@ function OneOfContract({ line }: { line: Line }) {
 }
 
 function Setup() {
-  const { screen, parts } = useHere();
+  const { screen, parts, now } = useHere();
   const can = useCan();
-  const { busy, trouble, say } = usePress();
+  const { say } = usePress();
   const { setup = [] } = planOf(screen);
   if (setup.length === 0) return null;
   return (
     <section id="setup">
       <h3>Only you can set this up</h3>
       <p className="quiet">{parts.setup ? "Mark it when it is there. The building waits for it." : "The building doesn’t wait for it."}</p>
-      <Trouble text={trouble} />
       <ul className="plain">
         {setup.map((one) => {
           const on = `setup/${one.key}`;
           const saw = screen.marks[on] ?? "";
-          const ready = screen.ready[one.key]?.saw === saw;
+          const ready = now.screen.ready[one.key]?.saw === saw;
           return (
-            <li key={one.key} tabIndex={-1}>
+            <li key={one.key}>
               <label className="need">
                 <input
                   type="checkbox"
                   checked={ready}
                   disabled={!can}
-                  onChange={(e) => {
-                    if (busy || isSecond(e.nativeEvent as UIEvent)) return;
-                    // As with every button: the next key doesn't take it back.
-                    e.target.closest("li")?.focus({ preventScroll: true });
-                    void say({ on, ready: !ready, saw });
-                  }}
+                  onChange={() => say({ on, ready: !ready, saw })}
                 />
                 <span dir="auto" className="text">{one.what}</span>
                 <NewsTag on={on} />
@@ -395,12 +365,12 @@ function Setup() {
 }
 
 function Steps() {
-  const { screen } = useHere();
+  const { screen, now } = useHere();
   const { steps = [], build } = planOf(screen);
   const can = useCan();
   if (steps.length === 0 && !build) return null;
   const building = screen.stage === "approved" || screen.stage === "done";
-  const state = (key: string) => screen.reports[`steps/${key}`];
+  const state = (key: string) => now.screen.reports[`steps/${key}`];
   const stands = (step: (typeof steps)[number]) => {
     const now = state(step.key);
     if (now === "accepted") return "Accepted";
@@ -464,19 +434,21 @@ function Steps() {
 }
 
 function Drop() {
-  const { screen, can } = useHere();
+  const { screen, can, now } = useHere();
   const [sure, setSure] = useState(false);
-  const { busy, trouble, drop } = usePress();
-  if (!can.includes(APPROVES) || screen.stage === "dropped") return null;
-  if (!sure) return <div tabIndex={-1}><Press className="link" onClick={() => setSure(true)}>Drop this plan</Press></div>;
+  const { busy, drop } = usePress();
+  if (!can.includes("approve") || screen.stage === "dropped") return null;
   return (
-    <div className="talk" tabIndex={-1}>
-      <p>Dropping is for good. The plan stays to read, and nobody can go on with it.</p>
-      <Trouble text={trouble} />
-      <div className="row">
-        <Press className="main" isOff={busy} onClick={drop}>Drop it for good</Press>
-        <Press className="ghost" onClick={() => setSure(false)}>Keep it</Press>
-      </div>
-    </div>
+    <>
+      <Press className="link" aria-expanded={sure} isOff={sure} onClick={() => setSure(true)}>Drop this plan</Press>
+      {sure && (
+        <div className="talk">
+          <p>Dropping is for good. The plan stays to read, and nobody can go on with it.</p>
+          <div className="row">
+            <Press className="main" isOff={busy || now.screen.stage === "dropped"} onClick={drop}>Drop it for good</Press>
+          </div>
+        </div>
+      )}
+    </>
   );
 }

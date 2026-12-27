@@ -1,0 +1,110 @@
+// Nothing moves under the finger. Whatever a check does, this looks at each frame where everything stands that can be
+// pressed. It knows no button by its name, so one that somebody adds later is looked at too.
+import { test as base, expect } from "@playwright/test";
+
+/** Whatever can be pressed. */
+export const CAN = "button, a[href], input, textarea, select, summary, label, [role=button]";
+
+/** Runs in the page. `moved` tells. */
+function look(CAN: string) {
+  type Place = { name: string; x: number; y: number; width: number; height: number; layer: Element | null };
+  /** Since the owner went on: where each one stood, also one that is gone. */
+  const places = new Map<Element, Place>();
+  const layers = new WeakMap<Element, Element | null>();
+  let last = { top: 0, height: 0 };
+  let fonts = 0;
+  const tell = (says: string) => void (window as unknown as { moved: (says: string) => void }).moved(`${location.hash}: ${says}`);
+
+  /** What it scrolls with: nothing for the page itself. */
+  const layerOf = (one: Element): Element | null => {
+    if (!layers.has(one)) {
+      let at: Element | null = one;
+      while (at && !["sticky", "fixed"].includes(getComputedStyle(at).position)) at = at.parentElement;
+      layers.set(one, at);
+    }
+    return layers.get(one) ?? null;
+  };
+  const placeOf = (one: Element): Place => {
+    const { x, y, width, height } = one.getBoundingClientRect();
+    const layer = layerOf(one);
+    const name = `${one.tagName.toLowerCase()} "${(one.getAttribute("aria-label") ?? one.textContent ?? "").trim().slice(0, 50)}"`;
+    // Scrolling moves the page, and not what stands in it.
+    return { name, x: x + (layer ? 0 : scrollX), y: y + (layer ? 0 : scrollY), width, height, layer };
+  };
+  const meet = (a: Place, b: Place) =>
+    a.layer === b.layer && Math.min(a.x + a.width, b.x + b.width) - Math.max(a.x, b.x) > 1 && Math.min(a.y + a.height, b.y + b.height) - Math.max(a.y, b.y) > 1;
+  const forget = () => {
+    places.clear();
+    last = { top: 0, height: 0 };
+  };
+
+  const frame = () => {
+    requestAnimationFrame(frame);
+    // A letter in its own font is a little wider. That is over before somebody presses.
+    const loaded = [...document.fonts].filter((font) => font.status === "loaded").length;
+    if (loaded !== fonts) forget();
+    fonts = loaded;
+    const now = new Map<Element, Place>();
+    const away = new Map<string, string[]>();
+    for (const one of document.querySelectorAll(CAN)) {
+      if (!one.checkVisibility({ visibilityProperty: true })) continue;
+      now.set(one, placeOf(one));
+      // What covers the page may not grow over it.
+      const layer = layerOf(one);
+      if (layer && layer !== one) now.set(layer, { ...placeOf(layer), name: `the ${layer.className}`, layer });
+    }
+    for (const [one, is] of now) {
+      const was = places.get(one);
+      const by = was && [Math.round(is.x - was.x), Math.round(is.y - was.y)];
+      if (by && by.some((n) => Math.abs(n) > 1)) away.set(`${by}`, [...(away.get(`${by}`) ?? []), was.name]);
+      else if (was && layers.get(one) === one && Math.abs(is.height - was.height) > 1) tell(`${was.name} is ${is.height - was.height} higher`);
+      else {
+        for (const [other, stood] of places) {
+          if (other === one || other.contains(one) || one.contains(other) || !meet(is, stood) || (was && meet(was, stood))) continue;
+          tell(`${is.name} stands where ${stood.name} stood`);
+        }
+      }
+    }
+    for (const [by, [first, ...others]] of away) tell(`${first}${others.length > 0 ? ` and ${others.length} more` : ""} moved by ${by}`);
+    for (const [one, is] of now) places.set(one, is);
+    const { scrollHeight: height } = document.documentElement;
+    if (height < last.height && scrollY < last.top) tell(`the page got shorter by ${last.height - height}, and moved by ${last.top - scrollY}`);
+    last = { top: scrollY, height };
+  };
+
+  /** What somebody opens, and a box that grows while they type, may push away what stands below. */
+  const opens = (by: Element) => {
+    const { bottom } = by.getBoundingClientRect();
+    for (const [one, { layer, y }] of places) {
+      const isAfter = one.isConnected ? by.compareDocumentPosition(one) & Node.DOCUMENT_POSITION_FOLLOWING : y >= bottom + scrollY - 1;
+      if (!layer && isAfter) places.delete(one);
+    }
+  };
+  addEventListener("click", ({ target }) => {
+    const by = (target as Element).closest("button, summary");
+    // The owner goes on: they ask for another plan than the one that they see.
+    if (by?.textContent === "Show the new one") return forget();
+    if (by?.matches("summary, [aria-expanded]")) {
+      opens(by);
+      last.height = 0;
+    }
+  }, true);
+  addEventListener("input", ({ target }) => opens(target as Element), true);
+  // Or they go on to another screen.
+  addEventListener("hashchange", forget, true);
+  addEventListener("resize", forget);
+  requestAnimationFrame(frame);
+}
+
+/** Every check that uses this `test` also fails when something moved in it, in any of its tabs. */
+export const test = base.extend<{ moved: string[] }>({
+  // Playwright wants the empty braces.
+  // oxlint-disable-next-line no-empty-pattern
+  moved: async ({}, use) => use([]),
+  context: async ({ context, moved }, use) => {
+    await context.exposeFunction("moved", (says: string) => moved.push(says));
+    await context.addInitScript(look, CAN);
+    await use(context);
+    expect([...new Set(moved)], "nothing moves under the finger").toEqual([]);
+  },
+});

@@ -1,5 +1,6 @@
 // How a browser gets in, and what the page says while something isn't there. It has a Blueprint of its own, which it stops.
-import { expect, test } from "@playwright/test";
+import { expect } from "@playwright/test";
+import { test } from "./still.ts";
 import { example, Trial } from "./trial.ts";
 
 const trial = Trial.another();
@@ -85,11 +86,8 @@ test("the page tells when Blueprint goes and comes back, and nothing typed is lo
   await expect(field).toHaveValue("Ask me first");
   await trial.start();
   await send.click();
-  await expect(card()).toContainText("Ask me first");
-  await expect(field).toHaveCount(0);
+  // The form stays where it is, and says that it was sent.
+  await expect(send).toHaveAttribute("aria-pressed", "true", { timeout: 15_000 });
+  await expect(field).toHaveValue("Ask me first");
   expect((await agent.read("gone")).lines).toHaveLength(1);
-
-  function card() {
-    return page.getByRole("article");
-  }
 });

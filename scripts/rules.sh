@@ -71,6 +71,7 @@ FILES
 
 # A capability is the type that the contract makes, and not its name in quotes. Some asks have the same name:
 # where a feature names its asks, and after `do` in the app, it is the ask. `grant` can't be given, so it has no type.
+# In the page a wrong name doesn't build, so it isn't looked at here.
 schema=contract/asks.schema.json
 capabilities=$(perl -MJSON::PP -0777 -ne 'print join "|", @{ decode_json($_)->{q($defs)}{Capability}{enum} // [] }' "$schema")
 needs=$(perl -0777 -ne 'my %n; $n{$1} = 1 while /"x-needs":\s*"(\w+)"/g; print join "|", sort keys %n' "$schema")
@@ -82,14 +83,9 @@ else
       if ($ENV{FILE} =~ m{^core/src/features/\w+/mod\.rs$}) { s/(\bname:\s*|\(\s*)"\w+"(?=\s*,)/$1/g }
       if ($ENV{FILE} eq "core/src/entities/access/mod.rs") { s/"grant"//g }
       if ($ENV{FILE} =~ m{^app/}) { s/\bdo"?\s*:\s*(["\x27`])\w+\1//g }
-      # In the page also: block comments, `do` compared with a name, and the type of an input.
-      if ($ENV{FILE} =~ m{^app/page/}) {
-        s{("(?:\\.|[^"\\\n])*"|\x27(?:\\.|[^\x27\\\n])*\x27)|/\*.*?\*/}{$1 // " "}gse;
-        s/\.do\s*[!=]==?\s*(["\x27`])\w+\1//g; s/(<input\b[^<>]*?)\btype="search"/$1/g;
-      }
       my %found; $found{$2} = 1 while /(["\x27`])($ENV{NAMES})\1/g; print join " ", sort keys %found' "$file")
     [ -z "$found" ] || say "$file writes a capability as text: $found. Use blueprint_contract::asks::Capability"
-  done < <(find core/src app -type f \( -name '*.rs' -o -name '*.ts' -o -name '*.tsx' \) -not -path '*/node_modules/*' -not -path '*/dist/*')
+  done < <(find core/src app -type f -name '*.rs')
 fi
 
 # No part without a check: a line in it names a file that is there.

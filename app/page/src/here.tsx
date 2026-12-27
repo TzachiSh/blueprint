@@ -1,17 +1,15 @@
 // The plan that is on the screen, what the owner presses on it, and the small pieces that every part of it is made of.
-import type { Approve, Asked, Capability, Parts, Say, Screen } from "blueprint-sdk";
-import { ANSWERS, type Plan } from "blueprint-sdk";
-import { type ComponentProps, createContext, type ReactNode, useContext, useEffect, useId, useRef, useState, useSyncExternalStore } from "react";
+import type { Asked, Capability, Parts, Plan, Say, Screen } from "blueprint-sdk";
+import { createContext, type ReactNode, useCallback, useContext, useId, useRef, useState, useSyncExternalStore } from "react";
+import { flushSync } from "react-dom";
 import { press, type Refusal, refusal } from "./blueprint.ts";
 import { fields, isObject, type News, places } from "./compare.ts";
 import { isText, keep, kept, version, watch } from "./kept.ts";
 import { wrote } from "./saw.ts";
+import { Press } from "./shell.tsx";
 
-export type Here = {
-  project: string;
-  plan: string;
-  /** The name of the plan among what this browser keeps. */
-  at: string;
+/** What is on the screen. It stays as it is until the owner goes on, so nothing in it moves by itself. */
+export type Still = {
   screen: Screen;
   parts: Parts;
   can: Capability[];
@@ -19,15 +17,30 @@ export type Here = {
   news: News[];
   /** They saw the whole plan before, so whatever isn't in `news` is as it was. */
   isAll: boolean;
-  /** Until then a press may be meant for what stood there a moment ago. */
-  quiet: { current: number };
-  /** The owner's own presses in this tab, so that what they lead to isn't taken for something that moved by itself. */
-  own: { start: () => void; end: (refused: boolean) => void };
-  /** The marks of the decisions that Next left in this tab. The plan that says so may come a moment later. */
-  passed: Set<string>;
-  /** The newest that this page got, and when that look began. It isn't on the screen when the agent changed the plan. */
-  newest: Screen;
-  began: number;
+  /** Where they had typed something that wasn't sent. */
+  typed: string[];
+  /** The first decision that they didn't look at. */
+  first: Decision | undefined;
+};
+export type Here = Still & {
+  project: string;
+  plan: string;
+  /** The name of the plan among what this browser keeps. */
+  at: string;
+  /** What is so now, from a look that began then. Whatever shows something of it keeps its size. */
+  now: Pick<Still, "screen" | "parts" | "can"> & { began: number };
+  again: () => void;
+  pressed: Pressed;
+  /** What went wrong with the last press. It stands in the bar, on whichever screen they are by then. */
+  trouble: string | undefined;
+  setTrouble: (text: string | undefined) => void;
+  show: () => void;
+};
+/** What they pressed on a decision in this tab, by its mark. The plan that says so comes a moment later. */
+export type Pressed = {
+  looked: Set<string>;
+  /** The way that they took. It counts here until a look that began after `at`. */
+  took: Map<string, { way: string; at: number }>;
 };
 export const Where = createContext<Here | undefined>(undefined);
 export function useHere(): Here {
@@ -48,103 +61,67 @@ export const many = (n: number, one: string, more = `${one}s`) => `${n} ${n === 
 // An answer that got lost looks the same as an ask that never arrived.
 export const AWAY = "Blueprint is away. If this isn’t sent yet, nothing is lost: press again when it is back, and it counts once.";
 export function told(no: Refusal): string {
-  if (no.field === "saw") return "The agent wrote this anew since you looked. This is the new text. What you typed is still here.";
+  if (no.field === "saw") return "The agent wrote this anew since you looked. So this didn’t count. Look at the new one: what you typed is still here.";
   if (no.field === "store") return "Blueprint can’t save right now. Nothing is lost: press again in a moment.";
   if (no.field === "connection") return "Blueprint doesn’t know this page any more. Start it again: blueprint up.";
   return `This was refused: ${no.says}.`;
 }
 
-/** The browser counts how often somebody pressed the same spot. A second press was meant for what the first one found there. */
-export const isSecond = (e: { detail: number }) => e.detail > 1;
-
-/**
- * Every button of a plan. `isOff`: it stays there, and does nothing now. The keyboard goes on at the block around it,
- * if that has a `tabIndex`, so the next key never meets a button that took the place of this one.
- */
-export function Press({ isOff, onClick, ...others }: ComponentProps<"button"> & { isOff?: boolean }) {
-  return (
-    <button
-      type="button"
-      {...others}
-      aria-disabled={isOff || undefined}
-      // It doesn't take the keyboard either.
-      onMouseDown={(e) => isSecond(e) && e.preventDefault()}
-      onClick={(e) => {
-        if (isOff || isSecond(e)) return e.preventDefault();
-        e.currentTarget.closest<HTMLElement>("[tabindex='-1']")?.focus({ preventScroll: true });
-        onClick?.(e);
-      }}
-    />
-  );
-}
-/** Every link inside a plan. */
-export function To(props: ComponentProps<"a">) {
-  return <a {...props} onClick={(e) => isSecond(e) && e.preventDefault()} />;
-}
-
 export type SayArgs = Say["args"];
 export function usePress() {
-  const here = useHere();
+  const { project, plan, at, screen, now, again, pressed, setTrouble } = useHere();
   const [isSending, setSending] = useState(false);
   const [answered, setAnswered] = useState(0);
   // Until the page shows what the press led to.
-  const busy = isSending || here.began < answered;
-  const [trouble, setTrouble] = useState<string>();
+  const busy = isSending || now.began < answered;
   /** `true` when it is saved. */
   const go = async (ask: Asked): Promise<boolean> => {
     if (busy) return false;
-    if (performance.now() < here.quiet.current) {
-      setTrouble("This changed just now. Look again, and press once more.");
-      return false;
-    }
     setSending(true);
     setTrouble(undefined);
-    here.own.start();
-    let wasRefused = false;
+    const args = ask.do === "say" ? ask.args : undefined;
+    const mark = args && "saw" in args && args.on.startsWith("decisions/") ? args.saw : undefined;
+    const took = args && "choose" in args ? { way: args.choose, at: Infinity } : undefined;
+    if (mark && took) pressed.took.set(mark, took);
+    let isSaved = false;
     try {
-      const answer = await press(ask, here.screen.view);
+      const no = refusal(await press(ask, now.screen.view));
       setAnswered(performance.now());
-      const no = refusal(answer);
       if (no) {
         setTrouble(told(no));
-        wasRefused = true;
         return false;
       }
-      if (ask.do === "say" && "says" in ask.args) {
+      isSaved = true;
+      if (mark) pressed.looked.add(mark);
+      if (took) took.at = performance.now();
+      if (args && "says" in args) {
         // As the core writes it: a line that the owner writes holds, and is new.
-        const { on, says } = ask.args;
-        const line = places(here.screen.plan)[on];
+        const { on, says } = args;
+        const line = places(screen.plan)[on];
         const { already: _, ends: __, ...others } = isObject(line) ? line : {};
-        wrote(here.at, on, { ...others, says });
+        wrote(at, on, { ...others, says });
       }
       return true;
     } catch {
       setTrouble(AWAY);
       return false;
     } finally {
-      here.own.end(wasRefused);
+      if (mark && !isSaved) pressed.took.delete(mark);
       setSending(false);
+      again();
     }
   };
-  const of = { project: here.project, plan: here.plan };
   return {
     busy,
-    trouble,
-    say: (args: SayArgs) => go({ do: "say", ...of, args }),
-    approve: (args: Approve["args"]) => go({ do: "approve", ...of, args }),
-    drop: () => go({ do: "drop", ...of }),
+    say: (args: SayArgs) => go({ do: "say", project, plan, args }),
+    drop: () => go({ do: "drop", project, plan }),
   };
 }
 
 /** Whether the owner can say something here. */
 export function useCan(): boolean {
   const { can, screen } = useHere();
-  return can.includes(ANSWERS) && screen.stage !== "dropped";
-}
-
-/** What went wrong with a press. It is read out. */
-export function Trouble({ text }: { text: string | undefined }) {
-  return <p role="alert" className="trouble">{text}</p>;
+  return can.includes("answer") && screen.stage !== "dropped";
 }
 
 /** A text of the plan: as text, in the direction of its own language. */
@@ -198,36 +175,45 @@ export function useDraft(name: string): [string, (text: string) => void] {
 
 type Left = { text: string; isSent: boolean };
 const Leaves = createContext<[Record<string, Left>, (change: (all: Record<string, Left>) => Record<string, Left>) => void]>([{}, () => {}]);
-/** What the owner threw away on this screen, or sent from the list, stays in its place until they leave the screen. */
+/** What the owner sent or threw away on this screen stays in its place until they go on. */
 export function Stays({ children }: { children: ReactNode }) {
-  return <Leaves.Provider value={useState<Record<string, Left>>({})}>{children}</Leaves.Provider>;
-}
-export const useAllLeft = () => useContext(Leaves)[0];
-export function useLeft(name: string) {
-  const [text, setText] = useDraft(name);
-  const [all, setAll] = useContext(Leaves);
-  return {
-    left: text ? undefined : all[name],
-    leave: (isSent: boolean) => {
-      setAll((all) => ({ ...all, [name]: { text, isSent } }));
-      setText("");
-    },
+  // It gets no shorter either: when a fold is closed at the end of the page, the browser would push all of it down.
+  const keeps = (box: HTMLDivElement) => {
+    const grows = new ResizeObserver(() => void (box.style.minHeight = `${box.offsetHeight}px`));
+    grows.observe(box);
+    return () => grows.disconnect();
   };
-}
-export function ThrownAway({ name, text }: { name: string; text: string }) {
-  const [, setText] = useDraft(name);
   return (
-    <>
-      <s dir="auto" className="text">{text}</s>
-      <div className="row">
-        <Press className="ghost" onClick={() => setText(text)}>Put it back</Press>
-        <span role="status">You threw this away.</span>
-      </div>
-    </>
+    <Leaves.Provider value={useState<Record<string, Left>>({})}>
+      <div className="stays" ref={useCallback(keeps, [])}>{children}</div>
+    </Leaves.Provider>
+  );
+}
+/** What stands typed at a place, and what became of it. */
+export function useTyped(name: string) {
+  const [draft, setDraft] = useDraft(name);
+  const [all, setAll] = useContext(Leaves);
+  const leave = (isSent: boolean) => {
+    setAll((all) => ({ ...all, [name]: { text: draft, isSent } }));
+    setDraft("");
+  };
+  return { draft, setDraft, left: draft ? undefined : all[name], leave };
+}
+
+/** The buttons under what somebody typed. All of them stay, whichever was pressed. */
+export function Sends({ name, send, args }: { name: string; send: string; args: (text: string) => SayArgs }) {
+  const { draft, setDraft, left, leave } = useTyped(name);
+  const { busy, say } = usePress();
+  return (
+    <div className="row">
+      <Press className="main" aria-pressed={left?.isSent ?? false} isOff={busy || !draft} onClick={async () => (await say(args(draft.trim()))) && leave(true)}>{send}</Press>
+      <Press className="ghost" aria-pressed={left ? !left.isSent : false} isOff={busy || !draft} onClick={() => leave(false)}>Throw it away</Press>
+      <Press className="link" isAway={!left || left.isSent} onClick={() => left && setDraft(left.text)}>Put it back</Press>
+    </div>
   );
 }
 
-/** Where the owner writes. It is open when something stands in it already. */
+/** Where the owner writes. It opens below its button, and is open when something stands in it already. */
 export function Pen(props: {
   /** The name of what is kept. */
   name: string;
@@ -239,67 +225,39 @@ export function Pen(props: {
   hint?: string;
   args: (text: string) => SayArgs;
 }) {
-  const [draft, setDraft] = useDraft(props.name);
-  const [opened, setOpened] = useState(false);
-  const { busy, trouble, say } = usePress();
-  const field = useRef<HTMLTextAreaElement>(null);
-  const { left, leave } = useLeft(props.name);
-  const id = useId();
-  useEffect(() => {
-    if (opened) field.current?.focus();
-  }, [opened]);
+  const { draft, setDraft, left } = useTyped(props.name);
+  const [isOpen, setOpen] = useState(!!draft);
   /** What stands in the field when nobody wrote anything: only spaces, or what stood there at first. */
   const [blank, setBlank] = useState<string>();
-  if (!opened && !draft) {
-    const isThrown = left && !left.isSent;
-    return (
-      <div className={isThrown ? "pen" : undefined} tabIndex={-1}>
-        <Press className="link" onClick={() => setOpened(true)}>{props.open}</Press>
-        {isThrown && <ThrownAway name={props.name} text={left.text} />}
-      </div>
-    );
-  }
-  const text = draft || (blank ?? props.first ?? "");
-  const close = () => {
-    setBlank(undefined);
-    setOpened(false);
-  };
-  const send = async () => {
-    if (!(await say(props.args(text.trim())))) return;
-    setDraft("");
-    close();
+  const field = useRef<HTMLTextAreaElement>(null);
+  const id = useId();
+  const open = () => {
+    flushSync(() => setOpen(true));
+    field.current?.focus({ preventScroll: true });
   };
   return (
-    <div className="pen" tabIndex={-1}>
-      <label htmlFor={id}>{props.label}</label>
-      {props.hint && <p className="quiet">{props.hint}</p>}
-      <textarea
-        id={id}
-        ref={field}
-        dir="auto"
-        value={text}
-        onChange={(e) => {
-          const { value } = e.target;
-          const isBlank = ["", props.first?.trim()].includes(value.trim());
-          setBlank(isBlank ? value : undefined);
-          setDraft(isBlank ? "" : value);
-          setOpened(true);
-        }}
-      />
-      <Trouble text={trouble} />
-      <div className="row">
-        <Press className="main" disabled={!draft} isOff={busy} onClick={send}>{props.send}</Press>
-        <Press
-          className="ghost"
-          onClick={() => {
-            if (draft) leave(false);
-            close();
-          }}
-        >
-          {draft ? "Throw it away" : "Close"}
-        </Press>
-      </div>
-    </div>
+    <>
+      <Press className="link" aria-expanded={isOpen} isOff={isOpen} onClick={open}>{props.open}</Press>
+      {isOpen && (
+        <div className={draft ? "pen unsent" : "pen"}>
+          <label htmlFor={id}>{props.label}</label>
+          {props.hint && <p className="quiet">{props.hint}</p>}
+          <textarea
+            id={id}
+            ref={field}
+            dir="auto"
+            value={draft || (left?.text ?? blank ?? props.first ?? "")}
+            onChange={(e) => {
+              const { value } = e.target;
+              const isBlank = ["", props.first?.trim()].includes(value.trim());
+              setBlank(isBlank ? value : undefined);
+              setDraft(isBlank ? "" : value);
+            }}
+          />
+          <Sends name={props.name} send={props.send} args={props.args} />
+        </div>
+      )}
+    </>
   );
 }
 
@@ -316,17 +274,19 @@ export function Talk({ on }: { on: string }) {
   return lines.map((line) => <OneLine key={line.n} n={line.n} />);
 }
 
-/** One line of either side. One of the agent that is open has two answers. After that it says which one it got. */
+/** One line of either side. One of the agent that is open has two answers. */
 export function OneLine({ n }: { n: number }) {
-  const { screen } = useHere();
+  const { screen, now } = useHere();
   const can = useCan();
-  const { busy, trouble, say } = usePress();
+  const { busy, say } = usePress();
   const line = screen.lines.find((x) => x.n === n);
   if (!line) return null;
   const mine = line.by === "owner";
   const open = !line.closed;
+  const isClosed = !!now.screen.lines.find((x) => x.n === n)?.closed;
+  const isAnswered = now.screen.lines.some((x) => x.on === `line/${n}`);
   return (
-    <div className={open && !mine ? "talk hot" : "talk"} id={`line-${n}`} tabIndex={-1}>
+    <div className={open && !mine ? "talk hot" : "talk"} id={`line-${n}`}>
       <p dir="auto" className="text">
         <b>{mine ? "You" : "The agent"}: </b>
         {line.words}
@@ -339,21 +299,12 @@ export function OneLine({ n }: { n: number }) {
       )}
       {mine && open && <p className="quiet">The agent has this now.</p>}
       {!mine && open && can && (
-        <>
-          <Trouble text={trouble} />
-          <div className="row">
-            <Press className="main" isOff={busy} onClick={() => say({ on: `line/${n}`, taken: true })}>All right</Press>
-            <Pen
-              name={`line/${n}`}
-              open="Answer it"
-              label="Your answer"
-              send="Send it"
-              args={(words) => ({ on: `line/${n}`, words })}
-            />
-          </div>
-        </>
+        <div className="row">
+          <Press className="main" aria-pressed={isClosed && !isAnswered} isOff={busy || isClosed} onClick={() => say({ on: `line/${n}`, taken: true })}>All right</Press>
+          <Pen name={`line/${n}`} open="Answer it" label="Your answer" send="Send it" args={(words) => ({ on: `line/${n}`, words })} />
+        </div>
       )}
-      {!mine && !open && <p className="quiet row">{screen.lines.some((x) => x.on === `line/${n}`) ? "You answered this." : "You said: all right."}</p>}
+      {!mine && !open && <p className="quiet">{isAnswered ? "You answered this." : "You said: all right."}</p>}
     </div>
   );
 }

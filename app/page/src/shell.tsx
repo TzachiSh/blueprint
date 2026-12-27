@@ -1,22 +1,58 @@
 // What stands around every screen: where somebody is, whether the parts are there, and what to say when something isn't.
-import type { ReactNode } from "react";
+import type { ComponentProps, ReactNode } from "react";
 import { hasKey, useBlueprint } from "./blueprint.ts";
 
 export function Top({ path }: { path: { name: string; to?: string | undefined }[] }) {
-  const { health } = useBlueprint();
   return (
-    <>
-      <nav className="top" aria-label="Where you are">
-        <a href="#/">Blueprint</a>
-        {path.map((one) => (one.to ? <a key={one.name} href={one.to} dir="auto">{one.name}</a> : <b key={one.name} aria-current="page" dir="auto">{one.name}</b>))}
-      </nav>
-      <div role="status">
-        {health === "away" && <p className="banner">Blueprint is away. What you see is from before, and what you type stays here. It is asked again and again.</p>}
-        {health !== undefined && health !== "away" && !health.store && (
-          <p className="banner">The store is away, so nothing can be saved right now. What you type stays here.</p>
+    <nav className="top" aria-label="Where you are">
+      <a href="#/">Blueprint</a>
+      {path.map((one, n) => (one.to ? <a key={n} href={one.to} dir="auto">{one.name}</a> : <b key={n} aria-current="page" dir="auto">{one.name}</b>))}
+    </nav>
+  );
+}
+
+/** Every button of a plan. `isOff`: it does nothing now. `isAway`: nobody sees it. In both its place is kept. */
+export function Press({ isOff, isAway, onClick, ...others }: ComponentProps<"button"> & { isOff?: boolean; isAway?: boolean }) {
+  return (
+    <button
+      type="button"
+      {...others}
+      style={isAway ? { visibility: "hidden" } : undefined}
+      aria-disabled={isOff || undefined}
+      onClick={(e) => !isOff && onClick?.(e)}
+    />
+  );
+}
+
+type Does = (() => void) | undefined;
+/**
+ * What is so now, and what the owner does. Only here something appears by itself, because the bar has one size, and
+ * each of its buttons a place of its own.
+ */
+export function Bar(props: { trouble?: string | undefined; show?: Does; jump?: Does; undo?: Does; stop?: Does; children: ReactNode; does?: ReactNode }) {
+  const { health } = useBlueprint();
+  const { trouble, show, jump, undo, stop } = props;
+  const more = Object.entries({ "Show the new one": show, "Show it": jump, Undo: undo, Stop: stop });
+  return (
+    <footer className="bar">
+      <div>
+        <div className="now">
+          <div className="says" role="status" tabIndex={0}>
+            {trouble && <p role="alert" className="trouble">{trouble}</p>}
+            {health === "away" && <p className="trouble">Blueprint is away. What you see is from before, and what you type stays here.</p>}
+            {health !== undefined && health !== "away" && !health.store && <p className="trouble">The store is away, so nothing can be saved right now. What you type stays here.</p>}
+            {props.children}
+          </div>
+          <div className="more" hidden={more.every(([, does]) => !does)}>
+            {more.map(([name, does]) => <Press key={name} isAway={!does} onClick={does}>{name}</Press>)}
+          </div>
+        </div>
+        {props.does && (
+          // Next leads to another screen, and what stands there in its place isn't for the second press of a double one.
+          <div className="do" onClickCapture={(e) => e.detail > 1 && (e.preventDefault(), e.stopPropagation())}>{props.does}</div>
         )}
       </div>
-    </>
+    </footer>
   );
 }
 

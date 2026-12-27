@@ -1,14 +1,15 @@
 // The owner at the page, in a real browser and at the width of a phone, with plans that an agent wrote in a terminal.
 import { readFileSync } from "node:fs";
 import AxeBuilder from "@axe-core/playwright";
-import { expect, type Page, test } from "@playwright/test";
+import { expect, type Page } from "@playwright/test";
+import { test } from "./still.ts";
 import { type Agent, approve, card, example, next, plan, Trial, whole } from "./trial.ts";
 
 const trial = new Trial();
-/** Whatever opens with a press. */
+/** Whatever opens with a press, by that press. */
 const openAll = (page: Page) =>
   page.evaluate(() => {
-    for (const one of document.querySelectorAll("details")) one.open = true;
+    for (const one of document.querySelectorAll<HTMLElement>("details:not([open]) > summary")) one.click();
   });
 
 for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800 }, phone: { width: 390, height: 780 } })) {
@@ -85,10 +86,6 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
       await page.getByText("A deleted user can't sign in", { exact: true }).click();
       await expect(detail).toBeVisible();
       await expect(page.getByText("DELETE_UNDO_DAYS")).toBeVisible();
-
-      // The first second after the plan changed by itself no press counts: it may be meant for what stood there.
-      await expect(approve(page)).toBeEnabled();
-      await page.waitForTimeout(1100);
 
       // Five seconds to take it back, and then it counts.
       await approve(page).click();
@@ -372,13 +369,14 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
         if (view !== "plan") await go("plan");
         const on = pick(Object.keys(now).filter((on) => on.startsWith("contract/")));
         const mine = pick([`Mine ${steps.length}`, ...(old[on] ?? []).map((one) => one.says).filter((says) => says !== now[on].says)]);
-        await page.waitForTimeout(1050);
         const line = page.locator(`[id="${on}"]`);
         // A line that the agent says something about is open already.
-        await line.evaluate((one) => one.querySelector("details")?.setAttribute("open", ""));
+        if (!(await line.getByRole("button", { name: "Write this line anew" }).isVisible())) await line.locator("summary").first().click();
         await line.getByRole("button", { name: "Write this line anew" }).click();
         await line.getByRole("textbox", { name: "How it should be" }).fill(mine);
         await line.getByRole("button", { name: "This is how it should be" }).click();
+        // Their sentence is in the plan at once. The page shows it there when they go on.
+        await page.getByRole("button", { name: "Show the new one" }).click({ timeout: 15_000 });
         await expect(line.getByRole("textbox")).toHaveCount(0);
         await expect(line.locator("summary > .text").first()).toHaveText(mine);
         await expect(line.getByText("Your words")).toBeVisible();
@@ -479,9 +477,11 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
       await line(page).getByRole("button", { name: "Write this line anew" }).click();
       await line(page).getByRole("textbox", { name: "How it should be" }).fill("It asks twice before it deletes");
       await line(page).getByRole("button", { name: "This is how it should be" }).click();
-      await expect(line(other).getByText("Your words")).toBeVisible({ timeout: 15_000 });
-      await expect(other.getByText("This plan changed")).toHaveCount(0);
-      await expect(other.locator(".changes")).toHaveCount(0);
+      for (const tab of [page, other]) {
+        await tab.getByRole("button", { name: "Show the new one" }).click({ timeout: 15_000 });
+        await expect(line(tab).getByText("Your words")).toBeVisible();
+        await expect(tab.locator(".changes")).toHaveCount(0);
+      }
 
       // Approved in one while the yes of the other is on its way.
       const both = `${await agent.sends("both", plan())}/plan`;
@@ -555,9 +555,10 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
       await expect(field).toHaveValue("Keep them for a year");
       await expect(card(page).getByText("The tax office")).toHaveCount(0);
 
-      // A press with the old text is refused. The new one is shown, and the words are still there.
+      // A press with the old text is refused, and says so. The new one comes when they ask for it, and the words are still there.
       await page.getByRole("button", { name: /They are deleted too/ }).click();
       await expect(page.getByRole("alert").filter({ hasText: "wrote this anew" })).toBeVisible();
+      await page.getByRole("button", { name: "Show the new one" }).click();
       await expect(card(page).getByText("The tax office")).toBeVisible();
       await expect(field).toHaveValue("Keep them for a year");
       expect((await agent.read("typed")).lines).toEqual([]);
@@ -573,6 +574,7 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
       await line.getByRole("button", { name: "Write this line anew" }).click();
       await line.getByRole("textbox", { name: "How it should be" }).fill("It asks twice before it deletes");
       await line.getByRole("button", { name: "This is how it should be" }).click();
+      await page.getByRole("button", { name: "Show the new one" }).click();
       await expect(line.getByText("Your words")).toBeVisible();
       const { plan: now } = await agent.read("line");
       expect(now.contract.find((one: { key: string }) => one.key === "delete-user/ask").says).toBe("It asks twice before it deletes");
@@ -623,6 +625,8 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
       await next(page).focus();
       await page.keyboard.press("Enter");
       await expect(card(page).getByRole("heading", { level: 2 })).toBeFocused();
+      await page.keyboard.press("Tab");
+      await expect(page.getByRole("button", { name: /Only an admin/ })).toBeFocused();
       await page.keyboard.press("Tab");
       await expect(page.getByRole("button", { name: /Whoever works here/ })).toBeFocused();
       await page.keyboard.press("Space");

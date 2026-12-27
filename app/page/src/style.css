@@ -20,7 +20,7 @@
   margin: 0;
 }
 html {
-  scroll-padding: 16px 0 170px;
+  scroll-padding: 16px 0 210px;
 }
 body {
   color: var(--ink);
@@ -161,8 +161,16 @@ button:is(:disabled, [aria-disabled]) {
   min-height: 44px;
   margin-top: 8px;
 }
+/* What opens stands below the buttons, and none of them goes to another line. */
 .row > .pen {
   flex-basis: 100%;
+  order: 1;
+}
+/* It was pressed, and stays there. */
+.row > [aria-pressed="true"]::before {
+  content: "✓" / "";
+  position: absolute;
+  translate: -15px;
 }
 
 .top {
@@ -189,24 +197,9 @@ button:is(:disabled, [aria-disabled]) {
 .head h1 {
   overflow-wrap: anywhere;
 }
-.banner,
-.fresh {
-  background: var(--card);
-  border: 2px solid var(--hot);
-  border-radius: 14px;
-  padding: 10px 14px;
-  margin-bottom: 10px;
-}
-.fresh {
-  position: sticky;
-  top: 8px;
-  z-index: 2;
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px 16px;
-  border-color: var(--new);
+/* On a phone the longest of these sentences needs two lines. */
+.head p {
+  min-height: 2lh;
 }
 
 .card {
@@ -260,6 +253,11 @@ button:is(:disabled, [aria-disabled]) {
 .tag.mine {
   color: var(--mine);
   border-color: var(--mine);
+}
+
+/* With the margins of what stands in it, so that its height is all of it. */
+.stays {
+  display: flow-root;
 }
 
 /* One decision */
@@ -325,13 +323,6 @@ button:is(:disabled, [aria-disabled]) {
   margin: 2px 0 8px;
   overflow-wrap: anywhere;
 }
-.decided.left h2 {
-  color: var(--sub);
-  text-decoration: line-through;
-}
-.decided .ghost {
-  margin-top: 12px;
-}
 .ways h3 {
   font-size: 14px;
   font-weight: 400;
@@ -352,12 +343,6 @@ button:is(:disabled, [aria-disabled]) {
 .way span {
   color: var(--sub);
   font-size: 15px;
-}
-.way em {
-  font-style: normal;
-  font-weight: 500;
-  color: var(--mine);
-  margin-top: 4px;
 }
 .way[aria-pressed="true"] {
   border-color: var(--mine);
@@ -391,12 +376,9 @@ button:is(:disabled, [aria-disabled]) {
   padding: 8px 10px;
   margin: 8px 0;
 }
-.trouble {
-  color: var(--hot);
-  font-weight: 500;
-}
-.trouble:empty {
-  display: none;
+.took {
+  margin-top: 8px;
+  min-height: 2lh;
 }
 .talk,
 .changes {
@@ -530,11 +512,6 @@ summary::after {
   padding-inline-start: 36px;
 }
 
-.state {
-  margin-top: auto;
-  padding: 8px 2px 16px;
-  font-size: 14px;
-}
 .state ul {
   display: flex;
   flex-wrap: wrap;
@@ -547,14 +524,14 @@ summary::after {
   content: "✓ ";
 }
 .state .hot {
-  color: light-dark(#7c1d04, #ffb59c);
+  color: #ffc2ae;
   font-weight: 500;
 }
 .state .hot::before {
   content: "✗ ";
 }
 
-/* What the owner does now, always under the thumb */
+/* What is so now, and what the owner does, always under the thumb. It has one size, whatever it says. */
 .bar {
   position: sticky;
   bottom: 0;
@@ -571,25 +548,44 @@ summary::after {
   gap: 8px;
   padding-block: 10px calc(10px + env(safe-area-inset-bottom, 0px));
 }
-.bar .says {
+.now {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  height: 112px;
+}
+.says {
+  flex: 1;
+  overflow: auto;
   font-size: 15px;
+}
+.more {
+  display: flex;
+  gap: 6px;
+}
+.more[hidden] {
+  display: none;
+}
+.more button {
+  flex: none;
+  color: #0e1b26;
+  background: #ffffff;
+  border-radius: 14px;
+  padding: 8px 10px;
+  font-size: 15px;
+  font-weight: 500;
 }
 .bar small {
   display: block;
   color: #d3e2ec;
 }
-.bar .trouble {
+.trouble {
   color: #ffc2ae;
-}
-.bar .link {
-  margin-inline-start: 10px;
+  font-weight: 500;
 }
 .do {
   display: flex;
   gap: 10px;
-}
-.do:empty {
-  display: none;
 }
 .do > * {
   flex: 1;
@@ -612,20 +608,6 @@ summary::after {
   background: #ffffff;
   color: #0e1b26;
 }
-.going {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px 16px;
-}
-.going button {
-  flex: none;
-  color: #0e1b26;
-  background: #ffffff;
-  border-radius: 14px;
-  padding: 8px 22px;
-  font-weight: 500;
-}
 .do .main:is(:disabled, [aria-disabled]) {
   background: #ffffff40;
   color: #ffffff;
@@ -633,24 +615,12 @@ summary::after {
 .bar :focus-visible {
   outline-color: #ff9470;
 }
-@media (prefers-reduced-motion: no-preference) {
-  .undo {
-    background: linear-gradient(#ffffff, #ffffff) no-repeat #b9cad6;
-    animation: drain 5s linear forwards;
-  }
-  @keyframes drain {
-    from {
-      background-size: 100% 100%;
-    }
-    to {
-      background-size: 0 100%;
-    }
-  }
-}
-
 @media (min-width: 820px) {
   h1 {
     font-size: 30px;
+  }
+  .head p {
+    min-height: 1lh;
   }
   .card {
     padding: 24px 28px;
@@ -672,10 +642,11 @@ summary::after {
     align-items: center;
     justify-content: space-between;
   }
+  .now {
+    flex: 1;
+    height: 92px;
+  }
   .do {
     flex: 0 0 420px;
-  }
-  .do:empty {
-    display: none;
   }
 }
