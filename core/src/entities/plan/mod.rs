@@ -12,7 +12,7 @@ mod handled;
 pub use form::Form;
 pub use handled::Handled;
 
-use crate::{No, mark::mark, no};
+use crate::{No, fault::together, mark::mark, no};
 use blueprint_contract::{
     asks::{
         Approved, Capability, Gone, Item, ItemApprove, ItemBuild, ItemElsewhere, ItemLine,
@@ -187,15 +187,17 @@ impl Plan {
         form: &Form,
         when: &Press,
     ) -> Result<Vec<String>, No> {
-        let missing = self.missing(form)?;
-        if !missing.is_empty() {
-            let says = format!("missing: {}", missing.join(", "));
-            return no("plan", says, "the form in `guide`");
-        }
-        self.handle(handled, when)?;
+        let unfit = |says| No {
+            field: "plan".into(),
+            says,
+            instead: "the form in `guide`".into(),
+        };
+        let mut wrong: Vec<No> = self.unfit(form)?.into_iter().map(unfit).collect();
+        wrong.extend(self.handle(handled, when));
         if self.state == Stage::Approved {
-            return no("plan", "it is approved", "build, or write a change");
+            wrong.extend(no::<()>("plan", "it is approved", "build, or write a change").err());
         }
+        together(wrong)?;
         self.state = Stage::WithTheOwner;
         self.stopped = None;
         let lines = self.entries("contract");
@@ -204,13 +206,14 @@ impl Plan {
     }
 
     /// What the owner can't decide without, and what doesn't hang together.
-    fn missing(&self, form: &Form) -> Result<Vec<String>, No> {
-        let empty = |field: &&String| match self.plan.get(*field) {
-            Some(Value::String(text)) => text.is_empty(),
-            Some(Value::Array(all)) => all.is_empty(),
-            other => other.is_none(),
+    fn unfit(&self, form: &Form) -> Result<Vec<String>, No> {
+        let gap = |field: &String| match self.plan.get(field) {
+            Some(Value::String(text)) if text.is_empty() => Some(format!("{field} is empty")),
+            Some(Value::Array(all)) if all.is_empty() => Some(format!("{field} is empty")),
+            None => Some(format!("{field} is missing")),
+            _ => None,
         };
-        let mut out: Vec<String> = form.to_send.iter().filter(empty).cloned().collect();
+        let mut out: Vec<String> = form.to_send.iter().filter_map(gap).collect();
         let plan = self.typed()?;
         let steps: HashSet<&str> = plan.steps.iter().map(|x| x.key.as_str()).collect();
         let lines: HashSet<&str> = plan.contract.iter().map(|x| x.key.as_str()).collect();

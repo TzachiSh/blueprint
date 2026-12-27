@@ -1,6 +1,6 @@
 //! What contract/plan.schema.json says of a plan: what fits, what is written one by one, and the form in the guide.
 
-use crate::fault::fault;
+use crate::{No, fault::fault};
 use jsonschema::Validator;
 use regex::Regex;
 use serde_json::{Map, Value};
@@ -47,8 +47,8 @@ impl Form {
     }
 
     /// Everything that is wrong, each with its place as `write` names it.
-    pub fn faults(&self, plan: &Value) -> Vec<(String, String)> {
-        let one = |error: jsonschema::ValidationError| {
+    pub fn faults(&self, plan: &Value) -> Vec<No> {
+        let of = |error: jsonschema::ValidationError| {
             let path = error.instance_path().as_str().trim_start_matches('/');
             let mut at: Vec<String> = path.split('/').map(plain).collect();
             if let [field, i, ..] = &at[..]
@@ -58,15 +58,22 @@ impl Form {
             {
                 at[1] = key.into();
             }
-            let place = at.join("/").chars().take(200).collect();
-            match fault(&error) {
-                (Some(name), says) => (place, format!("`{name}`, {says}")),
-                (None, says) => (place, says),
+            let place: String = at.join("/").chars().take(200).collect();
+            let (names, says) = fault(&error);
+            if names.is_empty() {
+                return vec![(place, says)];
             }
+            let one = |name| (place.clone(), format!("`{name}`, {says}"));
+            names.into_iter().map(one).collect()
         };
-        let mut all: Vec<_> = self.whole.iter_errors(plan).map(one).collect();
+        let mut all: Vec<_> = self.whole.iter_errors(plan).flat_map(of).collect();
         all.sort();
-        all
+        let no = |(field, says)| No {
+            field,
+            says,
+            instead: "the form in `guide`".into(),
+        };
+        all.into_iter().map(no).collect()
     }
 
     /// The plan as `write` takes it, in the order of the schema.
