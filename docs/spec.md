@@ -64,6 +64,7 @@ A small, clear fix needs no plan. [The guide](../contract/guide.md) says when th
 8. One window builds a plan at a time. Nothing is built while something is missing that only the owner can set up. A step isn't built on one that isn't accepted, and a feature is done only when all steps are accepted, every line of the contract is kept, and the owner saw what nobody agreed on.
 9. What is planned is never shown as if it were there, and no plan changes a contract before the owner saw the old text beside the new one.
 10. No text of a plan or an answer, and no key, is in the telemetry.
+11. A second press never does something else than the first: no button takes the place of one that was just pressed, and where one has to, it ignores that press.
 
 **How it is checked:** from outside, through the CLI and the page, on a real Dolt, a real NATS and a real browser. The core is also checked on the smallest real store, without Docker. No tests of the code itself. Random games look that no rule breaks: a short sample with the same seeds in `scripts/check.sh`, and a long run with new ones after a change to the rules in the core and before a release. `scripts/check.sh` runs on each pull request, and `scripts/up.sh` runs everything for real after a merge. Before a release the owner goes through all three loops with a real Claude Code.
 
