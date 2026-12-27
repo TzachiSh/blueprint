@@ -60,8 +60,9 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
       await expect(whole(page)).toBeVisible();
       await expect(page.getByText("1 small decision")).toBeVisible();
       await expect(approve(page)).toBeDisabled();
+      // Next waits for nothing, so what it says may come a moment later.
+      await expect.poll(async () => Object.keys((await agent.read("story")).seen)).toEqual(["orders", "who"]);
       let screen = await agent.read("story");
-      expect(Object.keys(screen.seen)).toEqual(["orders", "who"]);
       expect(screen.lines).toHaveLength(1);
       const [said] = screen.lines;
       expect(said.words).toBe("They are deleted too");
@@ -561,7 +562,7 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
       expect((await agent.read("typed")).lines).toEqual([]);
       await page.getByRole("button", { name: "Send, and next" }).click();
       await expect(card(page).getByRole("heading", { level: 2 })).toHaveText("Only an admin");
-      expect((await agent.read("typed")).lines.map((line: { words: string }) => line.words)).toEqual(["Keep them for a year"]);
+      await expect.poll(async () => (await agent.read("typed")).lines.map((line: { words: string }) => line.words)).toEqual(["Keep them for a year"]);
     });
 
     test("what they said counts as saved only when it is, and no yes goes past it", async ({ page }) => {
