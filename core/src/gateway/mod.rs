@@ -7,6 +7,7 @@ mod shape;
 
 use crate::{
     No, Parts,
+    clock::Clock,
     entities::{
         access::{OWNER, Table},
         plan::Form,
@@ -15,7 +16,6 @@ use crate::{
 };
 use blueprint_contract::seal;
 use serde_json::json;
-use std::sync::atomic::{AtomicU64, Ordering};
 use tokio::sync::watch;
 
 pub struct Core<S: Store, E: Events> {
@@ -26,8 +26,7 @@ pub struct Core<S: Store, E: Events> {
     form: Form,
     /// Wakes whoever waits: something was saved, or, with `true`, Blueprint stops.
     news: watch::Sender<bool>,
-    /// The next free time, so that no two asks have the same.
-    last: AtomicU64,
+    clock: Clock,
 }
 
 /// Where a plan stands: one record each.
@@ -61,12 +60,12 @@ impl<S: Store, E: Events> Core<S, E> {
             shapes: shape::Shapes::read()?,
             form: Form::read()?,
             news: watch::Sender::new(false),
-            last: AtomicU64::new(0),
+            clock: Clock::default(),
         };
         // Before the key: it is given only once, so nothing may fail after it.
         let newest = core.newest().await;
         let newest = newest.map_err(|no| format!("{} {}", no.field, no.says))?;
-        core.last.store(newest + 1, Ordering::SeqCst);
+        core.clock.after(newest);
         let key = core.owner_key(false).await?;
         Ok((core, key))
     }
