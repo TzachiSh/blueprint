@@ -151,20 +151,27 @@ export function useLook(ask: Asked): Look {
   return look.of === what ? { ...look, again } : { away: false, began: 0, again };
 }
 
+type Sent = { id: string; at: number; on: string };
+/** So long the same words on the same place are the ones that got lost, and not said once more. */
+const LOST = 10 * 60_000;
+
 /**
- * Something that the owner says. An ask whose answer never came keeps its `id`, also over a reload: pressed again,
- * it counts once. It throws when Blueprint is away.
+ * Something that the owner says. An ask whose answer never came keeps its `id`, also over a reload: pressed again, it
+ * counts once. `view` is what stood on the screen: another press on another state is a new one. Words keep their `id`
+ * also when the state is another, because they may be what changed it. An answer to a later press on the same place
+ * settles the lost ones there. It throws when Blueprint is away.
  */
-export async function press(ask: Asked, last = false): Promise<Answer> {
-  const what = JSON.stringify(ask);
-  const ids = () => kept<Record<string, string>>("ids") ?? {};
-  const id = ids()[what] ?? crypto.randomUUID();
-  keep("ids", { ...ids(), [what]: id });
+export async function press(ask: Asked, view: string, last = false): Promise<Answer> {
+  const words = ask.do === "say" && "words" in ask.args;
+  const what = JSON.stringify(words ? ask : [ask, view]);
+  const on = JSON.stringify([ask.do, "project" in ask && ask.project, "plan" in ask && ask.plan, ask.do === "say" && ask.args.on, words]);
+  const now = Date.now();
+  const all = () => Object.entries(kept<Record<string, Sent>>("sent") ?? {}).filter(([, sent]) => now - sent.at < LOST);
+  const id = Object.fromEntries(all())[what]?.id ?? crypto.randomUUID();
+  keep("sent", { ...Object.fromEntries(all()), [what]: { id, at: now, on } });
   const answer = await client.ask({ ...ask, id }, last);
-  // These two may have been saved: only the same `id` tells.
-  if (!["store", "blueprint"].includes(refusal(answer)?.field ?? "")) {
-    const { [what]: _, ...others } = ids();
-    keep("ids", others);
-  }
+  if (isAnswered(answer)) keep("sent", Object.fromEntries(all().filter(([, sent]) => sent.on !== on)));
   return answer;
 }
+/** After these two refusals nobody knows whether it was saved. Only the same `id` tells. */
+export const isAnswered = (answer: Answer) => !["store", "blueprint"].includes(refusal(answer)?.field ?? "");

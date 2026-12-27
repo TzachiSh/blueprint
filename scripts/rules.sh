@@ -85,7 +85,7 @@ else
       # In the page also: block comments, `do` compared with a name, and the type of an input.
       if ($ENV{FILE} =~ m{^app/page/}) {
         s{("(?:\\.|[^"\\\n])*"|\x27(?:\\.|[^\x27\\\n])*\x27)|/\*.*?\*/}{$1 // " "}gse;
-        s/\.do\s*[!=]==?\s*(["\x27`])\w+\1//g; s/<input\b[^<>]*?\btype="search"/<input/g;
+        s/\.do\s*[!=]==?\s*(["\x27`])\w+\1//g; s/(<input\b[^<>]*?)\btype="search"/$1/g;
       }
       my %found; $found{$2} = 1 while /(["\x27`])($ENV{NAMES})\1/g; print join " ", sort keys %found' "$file")
     [ -z "$found" ] || say "$file writes a capability as text: $found. Use blueprint_contract::asks::Capability"

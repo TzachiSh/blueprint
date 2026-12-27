@@ -15,7 +15,7 @@ const name = (key: string) => `blueprint/${key}`;
 export function kept<T>(key: string): T | undefined {
   let text: string | null | undefined;
   try {
-    text = localStorage.getItem(name(key));
+    text = memory.get(key) ?? localStorage.getItem(name(key));
   } catch {
     text = memory.get(key);
   }
@@ -32,6 +32,7 @@ export function keep(key: string, value: unknown): void {
   try {
     if (text === undefined) localStorage.removeItem(name(key));
     else localStorage.setItem(name(key), text);
+    memory.delete(key);
   } catch {
     if (text === undefined) memory.delete(key);
     else memory.set(key, text);

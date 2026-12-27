@@ -1,6 +1,6 @@
 // One decision on a screen: what the agent decided and why, and the other ways. The owner leaves it with Next, takes another way, or writes.
 import { useEffect, useRef } from "react";
-import { type Decision, Fold, Pen, planOf, Rest, Talk, Text, Trouble, useCan, useHere, usePress } from "./here.tsx";
+import { type Decision, Fold, NewsTag, Pen, planOf, Rest, Talk, Text, Trouble, useCan, useHere, useNews, usePress, Was } from "./here.tsx";
 
 /** They looked at it as it is written now. */
 export function useDecisions() {
@@ -8,24 +8,26 @@ export function useDecisions() {
   const all = planOf(screen).decisions ?? [];
   const on = (d: Decision) => `decisions/${d.key}`;
   const looked = (d: Decision) => screen.seen[d.key]?.saw === screen.marks[on(d)];
+  /** They looked at it, and then the agent wrote it anew. What they pressed doesn't count for this text. */
+  const anew = (d: Decision) => !!screen.seen[d.key] && !looked(d) && !chosen(d);
   /** The way that they took and that the agent didn't write yet. */
   const chosen = (d: Decision) => {
     const open = screen.lines.filter((line) => line.by === "owner" && line.on === on(d) && !line.closed);
     return open.map((line) => line.words).findLast((words) => d.instead?.some((way) => way.says === words));
   };
   const led = all.filter((d) => d.weight === "large" || d.lasting || parts.small_decisions);
-  return { all, led, small: all.filter((d) => !led.includes(d)), looked, chosen };
+  return { all, led, small: all.filter((d) => !led.includes(d)), looked, chosen, anew };
 }
 
 export function DecisionCard({ decision }: { decision: Decision }) {
-  const { screen, before } = useHere();
-  const { chosen } = useDecisions();
+  const { screen } = useHere();
+  const { chosen, anew } = useDecisions();
   const { busy, trouble, say } = usePress();
   const can = useCan();
   const on = `decisions/${decision.key}`;
   const saw = screen.marks[on] ?? "";
   const took = chosen(decision);
-  const old = before(on);
+  const news = useNews(on);
   const title = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
     title.current?.focus({ preventScroll: true });
@@ -38,8 +40,9 @@ export function DecisionCard({ decision }: { decision: Decision }) {
     <article className="card one">
       <p className="about" dir="auto">
         {decision.about}
+        <span className="tag">{decision.weight === "small" ? "Small" : "Large"}</span>
         {decision.lasting && <span className="tag hot">Can’t be undone</span>}
-        {old !== undefined && <span className="tag new">{old ? "Written anew" : "New"}</span>}
+        {anew(decision) ? <span className="tag new">Written anew since you looked</span> : <NewsTag on={on} />}
       </p>
       {decision.today && <Text className="quiet">{decision.today}</Text>}
       {screen.stage === "approved" && can && ways.length > 0 && (
@@ -50,7 +53,6 @@ export function DecisionCard({ decision }: { decision: Decision }) {
           <p className="quiet">The agent decided</p>
           <h2 ref={title} tabIndex={-1} dir="auto">{decision.decided}</h2>
           <Text>{decision.why}</Text>
-          {old && <p className="quiet text" dir="auto">Before: {old}</p>}
           {took && can && (
             <button type="button" className="ghost" disabled={busy} onClick={() => say({ on, seen: true, saw })}>
               Leave it like this after all
@@ -71,12 +73,14 @@ export function DecisionCard({ decision }: { decision: Decision }) {
               >
                 <b dir="auto">{way.says}</b>
                 <span dir="auto" className="text">{way.means}</span>
+                <Rest of={way} but={["says", "means"]} />
                 {took === way.says && <em>You take this one. The agent writes the plan for it.</em>}
               </button>
             ))}
           </section>
         )}
       </div>
+      {news && <Was news={news} />}
       <Trouble text={trouble} />
       <Talk on={on} />
       {can && (
@@ -88,7 +92,7 @@ export function DecisionCard({ decision }: { decision: Decision }) {
           args={(words) => ({ on, words })}
         />
       )}
-      {settles.length > 0 && (
+      {(decision.settles?.length ?? 0) > 0 && (
         <Fold title="In the contract" note="What follows from it">
           <ul className="plain">
             {settles.map((line) => (
@@ -97,6 +101,7 @@ export function DecisionCard({ decision }: { decision: Decision }) {
                 {line.detail && <Text className="quiet">{line.detail}</Text>}
               </li>
             ))}
+            {decision.settles?.filter((key) => !settles.some((line) => line.key === key)).map((key) => <li key={key}><code>{key}</code> isn’t in the contract</li>)}
           </ul>
         </Fold>
       )}

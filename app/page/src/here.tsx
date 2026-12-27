@@ -1,8 +1,9 @@
 // The plan that is on the screen, what the owner presses on it, and the small pieces that every part of it is made of.
-import type { Answer, Approve, Asked, Capability, Parts, Say, Screen } from "blueprint-sdk";
+import type { Approve, Asked, Capability, Parts, Say, Screen } from "blueprint-sdk";
 import { ANSWERS, type Plan } from "blueprint-sdk";
 import { createContext, type ReactNode, useContext, useEffect, useId, useRef, useState, useSyncExternalStore } from "react";
 import { press, type Refusal, refusal } from "./blueprint.ts";
+import { fields, type News } from "./compare.ts";
 import { keep, kept, version, watch } from "./kept.ts";
 
 export type Here = {
@@ -13,14 +14,17 @@ export type Here = {
   screen: Screen;
   parts: Parts;
   can: Capability[];
-  /** The text of a place before the agent wrote it anew. Empty for one that is new. Nothing when it is as it was. */
-  before: (on: string) => string | undefined;
+  /** What the agent wrote anew since the owner saw it: every place that isn't as it was. */
+  news: News[];
+  /** What it was compared with. */
+  since: "you saw it" | "you approved";
   /** Until then a press may be meant for what stood there a moment ago. */
   quiet: { current: number };
-  did: (ask: Asked, answer: Answer) => void;
-  refused: () => void;
-  /** A press is under way: until its answer is there, what is new may be from the owner. */
-  pressing: (now: boolean) => void;
+  /** The owner's own presses in this tab, so that what they lead to isn't taken for something that moved by itself. */
+  own: { start: () => void; end: (refused: boolean) => void };
+  /** The newest that this page got, and when that look began. It isn't on the screen when the agent changed the plan. */
+  newest: Screen;
+  began: number;
 };
 export const Where = createContext<Here | undefined>(undefined);
 export function useHere(): Here {
@@ -31,13 +35,15 @@ export function useHere(): Here {
 
 export type Decision = NonNullable<Plan["decisions"]>[number];
 export type Line = NonNullable<Plan["contract"]>[number];
+export type Thing = NonNullable<Plan["things"]>[number];
 /** What the agent wrote. A plan that isn't sent yet may miss anything. */
 export const planOf = (screen: Screen) => screen.plan as unknown as Partial<Plan>;
 
 export const link = (...parts: string[]) => `#/${parts.map(encodeURIComponent).join("/")}`;
 export const many = (n: number, one: string, more = `${one}s`) => `${n} ${n === 1 ? one : more}`;
 
-export const AWAY = "Blueprint is away, so this isn’t sent. Nothing is lost: press again when it is back.";
+// An answer that got lost looks the same as an ask that never arrived.
+export const AWAY = "Blueprint is away. If this isn’t sent yet, nothing is lost: press again when it is back, and it counts once.";
 export function told(no: Refusal): string {
   if (no.field === "saw") return "The agent wrote this anew since you looked. This is the new text. What you typed is still here.";
   if (no.field === "store") return "Blueprint can’t save right now. Nothing is lost: press again in a moment.";
@@ -59,22 +65,22 @@ export function usePress() {
     }
     setBusy(true);
     setTrouble(undefined);
-    here.pressing(true);
+    here.own.start();
+    let wasRefused = false;
     try {
-      const answer = await press(ask);
+      const answer = await press(ask, here.screen.view);
       const no = refusal(answer);
       if (no) {
         setTrouble(told(no));
-        here.refused();
+        wasRefused = true;
         return false;
       }
-      here.did(ask, answer);
       return true;
     } catch {
       setTrouble(AWAY);
       return false;
     } finally {
-      here.pressing(false);
+      here.own.end(wasRefused);
       setBusy(false);
     }
   };
@@ -113,6 +119,16 @@ export function Fold({ title, note, children, open }: { title: string; note?: st
       <div>{children}</div>
     </details>
   );
+}
+
+/** Whether the agent wrote this place anew. `was` is nothing when it is new. */
+export function useNews(on: string): News | undefined {
+  return useHere().news.find((news) => news.on === on);
+}
+/** The mark on a place that is new, or not as it was. */
+export function NewsTag({ on }: { on: string }) {
+  const news = useNews(on);
+  return news && <span className="tag new">{news.was === undefined ? "New" : "Written anew"}</span>;
 }
 
 /** The fields that this page doesn't know, by their name and as text. */
@@ -259,5 +275,21 @@ export function OneLine({ n }: { n: number }) {
         </>
       )}
     </div>
+  );
+}
+
+/** What stood there before, of each field that isn't as it was. */
+export function Was({ news }: { news: News }) {
+  if (news.was === undefined) return null;
+  const changed = fields(news);
+  const was = news.was as Record<string, unknown>;
+  return (
+    <Fold title="Before" note={changed.join(", ")}>
+      {changed.length === 0 ? (
+        <Text className="quiet">{typeof news.was === "string" ? news.was : JSON.stringify(news.was, null, 1)}</Text>
+      ) : (
+        <Rest of={Object.fromEntries(changed.map((name) => [name, was[name] ?? "It wasn’t there"]))} but={[]} />
+      )}
+    </Fold>
   );
 }

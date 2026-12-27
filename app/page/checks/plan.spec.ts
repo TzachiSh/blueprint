@@ -1,4 +1,5 @@
 // The owner at the page, in a real browser and at the width of a phone, with plans that an agent wrote in a terminal.
+import { readFileSync } from "node:fs";
 import AxeBuilder from "@axe-core/playwright";
 import { expect, type Page, test } from "@playwright/test";
 import { type Agent, example, Trial } from "./trial.ts";
@@ -125,6 +126,247 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
       await page.getByRole("button", { name: "Stop", exact: true }).click();
       await expect(page.getByText("You stopped the building")).toBeVisible();
       expect((await agent.read("story")).stage).toBe("with the owner");
+    });
+
+    test("whatever the agent writes anew is named, also without a word of the owner", async ({ page }) => {
+      const first = { ...plan(), "things/order": { ...plan()["things/order"], about: "What a user bought" }, odd: "One", list: ["a"] };
+      const at = await agent.sends("news", first);
+      await page.goto(`${at}/decide/who`);
+      await next(page).click();
+      await page.goto(`${at}/plan`);
+      await expect(whole(page)).toBeVisible();
+      await expect(page.locator(".changes")).toHaveCount(0);
+      const step = Object.keys(first).find((key) => key.startsWith("steps/")) ?? "";
+      const { rev } = await agent.run({
+        do: "write",
+        plan: "news",
+        args: {
+          rev: 1,
+          set: {
+            about: "Users go, and their bills too",
+            why: "Another reason",
+            assumes: ["Nobody needs the bills"],
+            build: "Two agents",
+            odd: "Two",
+            list: ["b"],
+            "things/order": { ...first["things/order"], about: "What a user paid" },
+            [step]: { ...first[step], title: "Another title of the step" },
+            "setup/mail": { ...first["setup/mail"], how: "Ask the one who runs it" },
+            "decisions/who": { ...first["decisions/who"], why: "The law says so" },
+            "contract/delete-user/ask": { ...first["contract/delete-user/ask"], detail: "POST /ask" },
+          },
+          remove: ["contract/delete-user/undo"],
+        },
+      });
+      await agent.run({ do: "send", plan: "news", args: { rev } });
+      await page.getByRole("button", { name: "Show the new one" }).click({ timeout: 15_000 });
+      const changes = page.locator(".changes");
+      await expect(changes).toContainText("The rest is as it was");
+      const all = [
+        "What it gives", "Why", "What it takes as true", "How it is built", "odd", "list", "(about)", "Another title of the step",
+        "(how)", "Only an admin", "(detail)", "Taken out A deleted user can be brought back",
+      ];
+      for (const one of all) await expect(changes.getByRole("listitem").filter({ hasText: one }), one).not.toHaveCount(0);
+      await expect(changes.getByRole("listitem")).toHaveCount(all.length);
+      // It stays over a reload, and the decision that they had looked at says so itself.
+      await page.reload();
+      await expect(changes.getByRole("listitem")).toHaveCount(all.length);
+      await expect(page.getByRole("link", { name: /Only an admin/ }).filter({ hasText: "Written anew since you looked" })).toBeVisible();
+      await page.goto(`${at}/decide/who`);
+      await expect(card(page).getByText("Written anew since you looked")).toBeVisible();
+    });
+
+    test("every field of a plan is on the page", async ({ page }) => {
+      // One plan with all that the schema has, and a field that nobody knows in each place. Each text is one of its own.
+      const plans = JSON.parse(readFileSync(new URL("../../../contract/plan.schema.json", import.meta.url), "utf8"));
+      const words: string[] = [];
+      const word = (path: string) => {
+        words.push(`Z${path.replace(/\W/g, "")}Z`);
+        return words.at(-1);
+      };
+      const known: Record<string, unknown> = {
+        "things.key": "thing", "contract.key": "thing/line", "contract.step": "step", "decisions.settles": ["thing/line"], "things.uses": ["other"],
+        "steps.depends_on": ["other"], "decisions.weight": "large", "things.label": "entity", "things.state": "changes",
+        "contract.setting.secret": false, "contract.already": true, "contract.ends": false,
+      };
+      type Schema = { type?: string; enum?: string[]; properties?: Record<string, Schema>; items?: Schema; additionalProperties?: Schema };
+      const fill = (schema: Schema, path: string): unknown => {
+        if (path in known) return known[path];
+        if (schema.type === "boolean") return true;
+        if (schema.type === "string") return word(path);
+        if (schema.type === "array") return [fill(schema.items ?? {}, path)];
+        const of = Object.entries(schema.properties ?? {}).map(([name, one]) => [name, fill(one, `${path}.${name}`)]);
+        return { ...Object.fromEntries(of), [`odd${path.replace(/\W/g, "")}`]: word(`${path}.odd`) };
+      };
+      const set: Record<string, unknown> = { odd: word("odd"), "extensions/client": { odd: word("extensions") } };
+      const keys: Record<string, string> = { decisions: "decision", things: "thing", contract: "thing/line", steps: "step", setup: "setup" };
+      for (const [name, one] of Object.entries(plans.properties as Record<string, Schema>)) {
+        if (["v", "id", "extensions"].includes(name)) continue;
+        const key = keys[name];
+        if (!key) set[name] = fill(one, name);
+        else {
+          known[`${name}.key`] = undefined;
+          set[`${name}/${key}`] = JSON.parse(JSON.stringify(fill(one.items ?? {}, name)));
+        }
+      }
+      set["things/other"] = { name: word("othername"), label: "feature", about: word("otherabout"), state: "there", uses: [] };
+      set["things/old"] = { name: word("oldname"), label: "infrastructure", about: word("oldabout"), state: "goes", uses: [] };
+      set["steps/other"] = { title: word("otherstep"), checks: [{ does: word("otherdoes"), gives: word("othergives") }] };
+      const at = await agent.sends("every", set);
+      let shown = "";
+      for (const view of ["plan", "decide/decision"]) {
+        await page.goto(`${at}/${view}`);
+        await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+        await expect(view === "plan" ? whole(page) : card(page)).toBeVisible();
+        await openAll(page);
+        shown += await page.locator("#page").innerText();
+      }
+      expect(words.length).toBeGreaterThan(40);
+      expect(words.filter((one) => !shown.includes(one))).toEqual([]);
+      for (const one of ["Large", "Goes away", "entity", "So today", "Can’t be undone"]) expect(shown).toContain(one);
+      // What a thing uses and what a step waits for, by name.
+      expect(shown).toMatch(/Uses: Zothername/);
+      expect(shown).toMatch(/After: Zotherstep/);
+    });
+
+    test("a long word doesn't push the page over the edge", async ({ page }) => {
+      const long = "Donaudampfschifffahrtsgesellschaft".repeat(8);
+      const set = structuredClone(plan()) as Record<string, Record<string, unknown> | string>;
+      set.title = long;
+      for (const value of Object.values(set)) {
+        if (typeof value !== "object") continue;
+        for (const field of ["about", "decided", "why", "says", "detail", "what", "how", "name", "title"]) if (field in value) value[field] = long;
+      }
+      set["things/user"] = { ...(set["things/user"] as object), [long]: long };
+      const at = await agent.sends("long", set);
+      for (const screen of [`${at}/decide/orders`, `${at}/plan`, `${trial.page}/#/`]) {
+        await page.goto(screen);
+        await expect(page.getByText(long).first()).toBeVisible();
+        await openAll(page);
+        expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), screen).toBeLessThanOrEqual(0);
+      }
+    });
+
+    test("a double press on Approve is one yes, and Undo takes it back", async ({ browser }) => {
+      const presses: Record<string, (page: Page, x: number, y: number) => Promise<void>> = {
+        click: (page, x, y) => page.mouse.click(x, y),
+        tap: (page, x, y) => page.touchscreen.tap(x, y),
+        Enter: (page) => page.keyboard.press("Enter"),
+      };
+      const context = await browser.newContext({ viewport, hasTouch: true });
+      const open = async () => {
+        const page = await context.newPage();
+        await trial.known(page);
+        return page;
+      };
+      // Once with another button beside Approve, and once with Approve alone.
+      const all = Object.entries(presses).flatMap(([name, press]) => [true, false].map((led) => ({ name, press, led })));
+      await Promise.all(
+        all.map(async ({ name, press, led }) => {
+          const page = await open();
+          const id = `double-${name.toLowerCase()}-${led}`;
+          const set = Object.entries(plan()).filter(([key]) => led || !key.startsWith("decisions/"));
+          await page.goto(`${await agent.sends(id, Object.fromEntries(set))}/plan`);
+          await approve(page).focus();
+          const { x, y, width, height } = (await approve(page).boundingBox())!;
+          const middle = [x + width / 2, y + height / 2] as const;
+          await press(page, ...middle);
+          await page.waitForTimeout(150);
+          await press(page, ...middle);
+          // Later on the same spot too.
+          await expect(page.getByText("Your yes goes out"), id).toBeVisible();
+          await page.waitForTimeout(900);
+          await press(page, ...middle);
+          await expect(page.getByText("Your yes goes out"), id).toBeVisible();
+          await expect(page.getByText("You approved this"), id).toBeVisible({ timeout: 9000 });
+          expect((await agent.read(id)).stage, id).toBe("approved");
+          // Whoever has no mouse isn't thrown out of the page.
+          expect(await page.evaluate(() => document.activeElement !== document.body), id).toBe(true);
+        }),
+      );
+      // In the first moment Undo itself takes nothing back, and later it does.
+      const page = await open();
+      await page.goto(`${await agent.sends("undo", plan())}/plan`);
+      const undo = page.getByRole("button", { name: "Undo" });
+      await approve(page).click();
+      await expect(undo).toBeDisabled();
+      await undo.click();
+      await expect(undo).toHaveCount(0);
+      await page.waitForTimeout(5500);
+      expect((await agent.read("undo")).stage).toBe("with the owner");
+      await context.close();
+    });
+
+    test("two tabs say what is so", async ({ page, context }) => {
+      const at = `${await agent.sends("tabs", plan())}/plan`;
+      const other = await context.newPage();
+      await trial.known(other);
+      await page.goto(at);
+      await other.goto(at);
+      await expect(whole(other)).toBeVisible();
+      // What the owner says in one is in the other, and nobody says that it was the agent.
+      await page.getByText("It asks once before it deletes", { exact: true }).click();
+      const line = (tab: Page) => tab.locator('[id="contract/delete-user/ask"]');
+      await line(page).getByRole("button", { name: "Write this line anew" }).click();
+      await line(page).getByRole("textbox", { name: "How it should be" }).fill("It asks twice before it deletes");
+      await line(page).getByRole("button", { name: "This is how it should be" }).click();
+      await expect(line(other).getByText("Your words")).toBeVisible({ timeout: 15_000 });
+      await expect(other.getByText("The agent changed this plan")).toHaveCount(0);
+      await expect(other.locator(".changes")).toHaveCount(0);
+
+      // Approved in one while the yes of the other is on its way.
+      const both = `${await agent.sends("both", plan())}/plan`;
+      await page.goto(both);
+      await other.goto(both);
+      await approve(page).click();
+      await page.waitForTimeout(1500);
+      await approve(other).click();
+      await expect(page.getByText("You approved this")).toBeVisible({ timeout: 9000 });
+      await expect(other.getByText("You approved this")).toBeVisible({ timeout: 9000 });
+      await page.waitForTimeout(5000);
+      for (const tab of [page, other]) {
+        await expect(tab.getByText("You approved this")).toBeVisible();
+        await expect(tab.getByText(/isn’t approved|nothing is approved/)).toHaveCount(0);
+      }
+    });
+
+    test("an answer that got lost: the page looks before it says whether it is approved", async ({ page }) => {
+      for (const arrives of [true, false]) {
+        const id = `lost-${arrives}`;
+        await page.goto(`${await agent.sends(id, plan())}/plan`);
+        await page.route("**/ask", async (route) => {
+          const isYes = route.request().postDataJSON().do === "approve";
+          if (isYes && arrives) await route.fetch();
+          await (isYes ? route.abort() : route.continue());
+        });
+        await approve(page).click();
+        if (arrives) await expect(page.getByText("You approved this")).toBeVisible({ timeout: 9000 });
+        else await expect(page.getByRole("alert").filter({ hasText: "it isn’t approved" })).toBeVisible({ timeout: 9000 });
+        await expect(page.getByText(/isn’t approved|nothing is approved/)).toHaveCount(arrives ? 0 : 1);
+        expect((await agent.read(id)).stage).toBe(arrives ? "approved" : "with the owner");
+        await page.unrouteAll({ behavior: "wait" });
+      }
+      // Pressed again, it counts.
+      await approve(page).click();
+      await expect(page.getByText("You approved this")).toBeVisible({ timeout: 9000 });
+    });
+
+    test("the same press later counts, also when an answer got lost before", async ({ page }) => {
+      await page.goto(`${await agent.sends("again", plan())}/plan`);
+      const mail = page.getByRole("checkbox", { name: /The mail service/ });
+      await page.route("**/ask", async (route) => {
+        const isLost = route.request().postDataJSON().do === "say";
+        if (isLost) await route.fetch();
+        await (isLost ? route.abort() : route.continue());
+      });
+      await mail.click();
+      await expect(page.getByRole("alert").filter({ hasText: "away" })).toBeVisible();
+      await page.unrouteAll({ behavior: "wait" });
+      await expect(mail).toBeChecked({ timeout: 15_000 });
+      await mail.click();
+      await expect(mail).not.toBeChecked();
+      await mail.click();
+      await expect(mail).toBeChecked();
     });
 
     test("what the owner typed stays, over the bell, a reload and a refused press", async ({ page }) => {

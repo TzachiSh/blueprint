@@ -24,6 +24,7 @@ html {
 }
 body {
   color: var(--ink);
+  overflow-wrap: anywhere;
   font: 400 16px/1.5 "Rubik Variable", "Segoe UI", Arial, sans-serif;
   background: linear-gradient(light-dark(#8cc6ef, #0a1729), light-dark(#cbe5f3, #24344f) 420px, light-dark(#fbe3d3, #3a3446) 900px)
     no-repeat light-dark(#fbe3d3, #3a3446);
@@ -246,7 +247,6 @@ button:disabled {
   border-radius: 7px;
   padding: 0 7px;
   margin-inline-end: 6px;
-  white-space: nowrap;
 }
 .tag.hot {
   color: var(--hot);
@@ -604,7 +604,21 @@ summary::after {
   background: #ffffff;
   color: #0e1b26;
 }
-.do .main:disabled {
+.going {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+}
+.going .undo {
+  color: #0e1b26;
+  background: #ffffff;
+  border-radius: 14px;
+  padding: 8px 22px;
+  font-weight: 500;
+}
+.do .main:disabled,
+.do .main[aria-disabled] {
   background: #ffffff40;
   color: #ffffff;
 }
