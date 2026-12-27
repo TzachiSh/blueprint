@@ -6,6 +6,7 @@ import type { Refusal } from "./blueprint.ts";
 import { fields, type News } from "./compare.ts";
 import { isText, keep, kept, names, version, watch } from "./kept.ts";
 import { argsOf, isInDoubt, isYes, leave as leaveUnsaved, type Press as Pressed, type Said, say, textOf } from "./said.ts";
+import { isTheirs } from "./saw.ts";
 import { Press } from "./shell.tsx";
 
 /** What is on the screen. It stays as it is until the owner goes on, so nothing in it moves by itself. */
@@ -91,9 +92,7 @@ export function unsaved(at: string, said: Said[], began: number): string | undef
 
 /** The mark of a line as the owner knows it: as it is on the screen, or as their own sentence left it since. */
 export function markOf({ screen, now }: Pick<Here, "screen" | "now">, on: string): string {
-  const { marks, wrote } = now.screen;
-  const isTheirs = wrote[on.slice("contract/".length)]?.mark === marks[on];
-  return (isTheirs ? marks : screen.marks)[on] ?? "";
+  return (isTheirs(now.screen, on) ? now.screen : screen).marks[on] ?? "";
 }
 
 export type SayArgs = Say["args"];

@@ -165,8 +165,8 @@ function OneDecided({ decision }: { decision: Decision }) {
   const [took, going, failed] = [chosen(decision), sends(decision), fails(decision)];
   const not = (way: string) => `Not saved: ${way}`;
   const goes = (way: string) => `On its way: ${way}`;
-  const isLooked = !!took || looked(decision) || screen.stage !== "with the owner";
-  const isSaved = !!took || now.screen.seen[decision.key]?.saw === screen.marks[`decisions/${decision.key}`];
+  const isLooked = looked(decision) || screen.stage !== "with the owner";
+  const isSaved = now.screen.seen[decision.key]?.saw === screen.marks[`decisions/${decision.key}`];
   const last = going.at(-1);
   // Each way that they can take has its place, because it may be taken in another tab.
   const others = decision.instead?.map((way) => way.says) ?? [];
@@ -380,13 +380,14 @@ function Steps() {
   const can = useCan();
   if (steps.length === 0 && !build) return null;
   const building = screen.stage === "approved" || screen.stage === "done";
-  const state = (key: string) => now.screen.reports[`steps/${key}`];
+  const { next, reports } = now.screen;
   const stands = (step: (typeof steps)[number]) => {
-    const now = state(step.key);
+    const now = reports[`steps/${step.key}`];
+    if (next.includes(step.key)) return "Next";
     if (now === "accepted") return "Accepted";
     if (now === "built") return "Built, and in review";
     if (now === "stuck") return "Stuck";
-    return (step.depends_on ?? []).every((key) => state(key) === "accepted") ? "Next" : "Later";
+    return "Later";
   };
   const list = (
     <ol className="steps">

@@ -14,18 +14,18 @@ export function decisionsOf({ screen, parts, now, said }: Known) {
   /** They looked at it as it is written here, or are saying so. */
   const looked = (d: Decision) => goes(d).length > 0 || now.screen.seen[d.key]?.saw === mark(d);
   /** They looked at it, and then the agent wrote it anew. What they pressed doesn't count for this text. */
-  const anew = (d: Decision) => !!now.screen.seen[d.key] && !looked(d) && !chosen(d);
+  const anew = (d: Decision) => !!now.screen.seen[d.key] && !looked(d);
   /** The way that they took, that is saved, and that the agent didn't write yet. */
   const chosen = (d: Decision) => {
     const took = ways(goes(d).filter((one) => one.ended !== undefined)).at(-1) ?? wayOn(now.screen, `decisions/${d.key}`);
-    return d.instead?.some((way) => way.says === took) ? took : undefined;
+    return took === d.decided ? undefined : took;
   };
   /** The ways that they pressed and that aren't saved yet, the last one last. */
   const sends = (d: Decision) => ways(goes(d).filter((one) => one.ended === undefined));
   /** The way that couldn't be saved. */
   const fails = (d: Decision) => ways(pressed(d).filter((one) => one.why)).at(-1);
   const led = all.filter((d) => d.weight === "large" || d.lasting || parts.small_decisions);
-  return { all, led, small: all.filter((d) => !led.includes(d)), looked, chosen, sends, fails, anew, first: led.find((d) => !looked(d) && !chosen(d)) };
+  return { all, led, small: all.filter((d) => !led.includes(d)), looked, chosen, sends, fails, anew, first: led.find((d) => !looked(d)) };
 }
 
 export function DecisionCard({ decision }: { decision: Decision }) {
@@ -95,7 +95,7 @@ export function DecisionCard({ decision }: { decision: Decision }) {
             ))}
             <p className="quiet took" role="status">{going !== undefined ? "What you press is on its way."
                 : failed !== undefined ? `Your last press here isn’t saved. ${took ? "The way that you took before" : "What the agent decided"} stands.`
-                : took ? "You take this one. The agent writes the plan for it."
+                : took ? `You take ${others.some((way) => way.says === took) ? "this one" : `“${took}”`}. The agent writes the plan for it.`
                 : "It stays as the agent decided."}
             </p>
           </section>
