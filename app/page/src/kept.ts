@@ -10,35 +10,61 @@ export const watch = (tell: () => void) => {
   return () => watching.delete(tell);
 };
 export const version = () => changes;
-const name = (key: string) => `blueprint/${key}`;
-
-export function kept<T>(key: string): T | undefined {
-  let text: string | null | undefined;
-  try {
-    text = memory.get(key) ?? localStorage.getItem(name(key));
-  } catch {
-    text = memory.get(key);
-  }
-  try {
-    return text ? (JSON.parse(text) as T) : undefined;
-  } catch {
-    return undefined;
-  }
-}
-
-/** Nothing takes it out. */
-export function keep(key: string, value: unknown): void {
-  const text = value === undefined ? undefined : JSON.stringify(value);
-  try {
-    if (text === undefined) localStorage.removeItem(name(key));
-    else localStorage.setItem(name(key), text);
-    memory.delete(key);
-  } catch {
-    if (text === undefined) memory.delete(key);
-    else memory.set(key, text);
-  }
+function tellAll() {
   changes++;
   for (const tell of watching) tell();
+}
+// Another tab kept something.
+addEventListener("storage", tellAll);
+const name = (key: string) => `blueprint/${key}`;
+
+/** What is there and `fits`. Something else, such as what an older page kept, is thrown away. */
+export function kept<T>(key: string, fits: (value: unknown) => value is T): T | undefined {
+  let text: string | null | undefined = memory.get(key);
+  try {
+    text ??= localStorage.getItem(name(key));
+  } catch {
+    // Only the memory.
+  }
+  if (!text) return undefined;
+  try {
+    const value: unknown = JSON.parse(text);
+    if (fits(value)) return value;
+  } catch {
+    // No JSON.
+  }
+  memory.delete(key);
+  try {
+    localStorage.removeItem(name(key));
+  } catch {
+    // Only the memory.
+  }
+  return undefined;
+}
+export const isText = (value: unknown): value is string => typeof value === "string";
+
+/** Nothing takes it out. What somebody typed goes before what they saw: when the place is full, that makes room. */
+export function keep(key: string, value: unknown): void {
+  const text = value === undefined ? undefined : JSON.stringify(value);
+  const store = () => (text === undefined ? localStorage.removeItem(name(key)) : localStorage.setItem(name(key), text));
+  memory.delete(key);
+  try {
+    try {
+      store();
+    } catch (e) {
+      if (key.startsWith("saw/")) throw e;
+      for (const one of Object.keys(localStorage)) {
+        if (!one.startsWith(name("saw/"))) continue;
+        // Until this page closes it is still known.
+        memory.set(one.slice(name("").length), localStorage.getItem(one) ?? "");
+        localStorage.removeItem(one);
+      }
+      store();
+    }
+  } catch {
+    if (text !== undefined) memory.set(key, text);
+  }
+  tellAll();
 }
 
 /** The places of a plan where somebody typed something that isn't sent. */

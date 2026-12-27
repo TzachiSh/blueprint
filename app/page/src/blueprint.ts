@@ -1,7 +1,8 @@
 // The asks of the page, and whether the parts of Blueprint are there.
 import { type Answer, type Asked, Client, type Health, listen } from "blueprint-sdk";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { keep, kept } from "./kept.ts";
+import { isObject } from "./compare.ts";
+import { isText, keep, kept } from "./kept.ts";
 
 declare global {
   interface Window {
@@ -10,7 +11,7 @@ declare global {
   }
 }
 
-let key = kept<string>("key") ?? "";
+let key = kept("key", isText) ?? "";
 let client = new Client("", key);
 
 /** What everybody on the page looks at. */
@@ -94,7 +95,7 @@ export function begin(): void {
   // Another tab got a key.
   addEventListener("storage", (e) => {
     if (e.key !== "blueprint/key") return;
-    key = kept<string>("key") ?? "";
+    key = kept("key", isText) ?? "";
     client = new Client("", key);
     set({ entered: "yes" });
     again();
@@ -119,39 +120,55 @@ export type Look = {
   again: () => void;
 };
 
-/** Asks, and again whenever there is news. While Blueprint is away the last answer stays. */
+/**
+ * Asks, and again whenever there is news. While Blueprint is away the last answer stays. News that comes during a look
+ * waits for its end: when each one began the look anew, many of them at once would leave the page without any.
+ */
 export function useLook(ask: Asked): Look {
   const { news, entered } = useBlueprint();
   const [mine, setMine] = useState(0);
   const [look, setLook] = useState<{ of: string; got?: Answer; away: boolean; began: number }>({ of: "", away: false, began: 0 });
   const what = JSON.stringify(ask);
-  const newest = useRef(0);
+  /** The look that is under way, and whether there was news since it began. */
+  const now = useRef<{ of: string; hasNews: boolean; began: number }>(undefined);
+  const again = useCallback(() => setMine((n) => n + 1), []);
+  useEffect(() => () => void (now.current = undefined), [what]);
   useEffect(() => {
     if (entered === "not yet") return;
-    const n = ++newest.current;
+    // One that takes this long doesn't come back.
+    if (now.current?.of === what && performance.now() - now.current.began < 30_000) {
+      now.current.hasNews = true;
+      return;
+    }
     const began = performance.now();
-    let retry: ReturnType<typeof setTimeout> | undefined;
+    const me = { of: what, hasNews: false, began };
+    now.current = me;
+    const end = (isAway: boolean) => {
+      now.current = undefined;
+      if (isAway) setTimeout(again, 3000);
+      else if (me.hasNews) again();
+    };
     client.ask(JSON.parse(what) as Asked).then(
       (got) => {
-        if (n !== newest.current) return;
+        if (now.current !== me) return;
         // A store that is away for a moment takes nothing off the screen.
         const busy = refusal(got)?.field === "store";
         setLook((old) => (busy && old.of === what && old.got ? { ...old, away: true } : { of: what, got, away: busy, began }));
-        if (busy) retry = setTimeout(() => setMine((n) => n + 1), 3000);
+        end(busy);
       },
       () => {
-        if (n !== newest.current) return;
+        if (now.current !== me) return;
         setLook((old) => ({ of: what, got: old.of === what ? old.got : undefined, away: true, began: old.began }));
-        retry = setTimeout(() => setMine((n) => n + 1), 3000);
+        end(true);
       },
     );
-    return () => clearTimeout(retry);
-  }, [what, news, mine, entered]);
-  const again = useCallback(() => setMine((n) => n + 1), []);
+  }, [what, news, mine, entered, again]);
   return look.of === what ? { ...look, again } : { away: false, began: 0, again };
 }
 
 type Sent = { id: string; at: number; on: string };
+const isAllSent = (all: unknown): all is Record<string, Sent> =>
+  isObject(all) && Object.values(all).every((one) => isObject(one) && isText(one.id) && isText(one.on) && typeof one.at === "number");
 /** So long the same words on the same place are the ones that got lost, and not said once more. */
 const LOST = 10 * 60_000;
 
@@ -166,7 +183,7 @@ export async function press(ask: Asked, view: string, last = false): Promise<Ans
   const what = JSON.stringify(words ? ask : [ask, view]);
   const on = JSON.stringify([ask.do, "project" in ask && ask.project, "plan" in ask && ask.plan, ask.do === "say" && ask.args.on, words]);
   const now = Date.now();
-  const all = () => Object.entries(kept<Record<string, Sent>>("sent") ?? {}).filter(([, sent]) => now - sent.at < LOST);
+  const all = () => Object.entries(kept("sent", isAllSent) ?? {}).filter(([, sent]) => now - sent.at < LOST);
   const id = Object.fromEntries(all())[what]?.id ?? crypto.randomUUID();
   keep("sent", { ...Object.fromEntries(all()), [what]: { id, at: now, on } });
   const answer = await client.ask({ ...ask, id }, last);

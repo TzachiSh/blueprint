@@ -617,8 +617,11 @@ summary::after {
   padding: 8px 22px;
   font-weight: 500;
 }
+.bar [aria-disabled]:not([data-off]) {
+  opacity: 0.65;
+}
 .do .main:disabled,
-.do .main[aria-disabled] {
+.do .main[data-off] {
   background: #ffffff40;
   color: #ffffff;
 }

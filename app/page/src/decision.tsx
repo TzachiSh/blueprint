@@ -1,6 +1,6 @@
 // One decision on a screen: what the agent decided and why, and the other ways. The owner leaves it with Next, takes another way, or writes.
 import { useEffect, useRef } from "react";
-import { type Decision, Fold, NewsTag, Pen, planOf, Rest, Talk, Text, Trouble, useCan, useHere, useNews, usePress, Was } from "./here.tsx";
+import { type Decision, Fold, link, many, NewsTag, Pen, planOf, Rest, Talk, Text, Trouble, useCan, useHere, useNews, usePress, Was } from "./here.tsx";
 
 /** They looked at it as it is written now. */
 export function useDecisions() {
@@ -20,7 +20,7 @@ export function useDecisions() {
 }
 
 export function DecisionCard({ decision }: { decision: Decision }) {
-  const { screen } = useHere();
+  const { screen, news: all, project, plan } = useHere();
   const { chosen, anew } = useDecisions();
   const { busy, trouble, say } = usePress();
   const can = useCan();
@@ -28,6 +28,7 @@ export function DecisionCard({ decision }: { decision: Decision }) {
   const saw = screen.marks[on] ?? "";
   const took = chosen(decision);
   const news = useNews(on);
+  const others = all.filter((one) => one.on !== on).length;
   const title = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
     title.current?.focus({ preventScroll: true });
@@ -38,6 +39,11 @@ export function DecisionCard({ decision }: { decision: Decision }) {
   const ways = decision.instead ?? [];
   return (
     <article className="card one">
+      {others > 0 && (
+        <p className="changes">
+          {many(others, "other place")} of this plan {others === 1 ? "is" : "are"} new since you saw it. <a href={link(project, plan, "plan")}>The whole plan</a>
+        </p>
+      )}
       <p className="about" dir="auto">
         {decision.about}
         <span className="tag">{decision.weight === "small" ? "Small" : "Large"}</span>

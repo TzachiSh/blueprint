@@ -1,12 +1,11 @@
 // What is new in a plan since the owner saw it. It compares every place, also one that this page doesn't know, so
 // "the rest is as it was" is true whenever the page says it.
-import type { Screen } from "blueprint-sdk";
 
 /** Everything in a plan by its place, as `write` names it. */
 export type Places = Record<string, unknown>;
 export type News = { on: string; was: unknown; now: unknown };
 
-const isObject = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
+export const isObject = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
 const hasKey = (value: unknown): value is { key: string } => isObject(value) && typeof value.key === "string";
 
 export function places(plan: Record<string, unknown>): Places {
@@ -33,22 +32,6 @@ export function compare(old: Places, now: Places): News[] {
 export function fields({ was, now }: News): string[] {
   if (!isObject(was) || !isObject(now)) return [];
   return [...new Set([...Object.keys(now), ...Object.keys(was)])].filter((name) => !same(was[name], now[name]));
-}
-
-/** The owner wrote that sentence themselves. The core takes these two out with it. */
-export function isTheirs(news: News, screen: Screen): boolean {
-  const [field, ...key] = news.on.split("/");
-  if (field !== "contract" || !isObject(news.now)) return false;
-  return screen.wrote[key.join("/")]?.says === news.now.says && fields(news).every((name) => ["says", "already", "ends"].includes(name));
-}
-
-/** Whether the agent did something between these two, and not only the owner, here or in another tab. */
-export function agentChanged(old: Pick<Screen, "plan" | "lines">, now: Screen): boolean {
-  const before = new Map(old.lines.map((line) => [line.n, line]));
-  return (
-    now.lines.some((line) => (line.by === "agent" ? !before.has(line.n) : !!line.how && !before.get(line.n)?.how)) ||
-    compare(places(old.plan), places(now.plan)).some((news) => !isTheirs(news, now))
-  );
 }
 
 /** The sentence that stands for a place, for whoever reads a list of them. */

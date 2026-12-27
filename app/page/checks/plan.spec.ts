@@ -247,54 +247,293 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
       }
     });
 
-    test("a double press on Approve is one yes, and Undo takes it back", async ({ browser }) => {
-      const presses: Record<string, (page: Page, x: number, y: number) => Promise<void>> = {
+    test("the second one of a double press counts for no button that has just appeared", async ({ browser }) => {
+      test.setTimeout(240_000);
+      type How = (page: Page, x: number, y: number) => Promise<void>;
+      const hows: Record<string, How> = {
         click: (page, x, y) => page.mouse.click(x, y),
         tap: (page, x, y) => page.touchscreen.tap(x, y),
         Enter: (page) => page.keyboard.press("Enter"),
+        Space: (page) => page.keyboard.press("Space"),
       };
+      const button = (page: Page, name: string) => page.locator(".bar").getByRole("button", { name, exact: true });
+      const says = (page: Page) => page.locator(".bar .says");
+      const yes = async (page: Page) => {
+        await approve(page).click();
+        await expect(page.getByText("You approved this")).toBeVisible({ timeout: 20_000 });
+      };
+      type State = { stage: string; seen: object; lines: unknown[] };
+      type Case = { name: string; at: string; of?: (page: Page) => ReturnType<Page["locator"]>; first?: (page: Page) => Promise<void>; links?: true; after: (page: Page, got: State) => Promise<void> };
+      const seen = (got: State) => Object.keys(got.seen).sort();
+      const cases: Case[] = [
+        { name: "Next", at: "/decide/orders", after: async (page, got) => {
+          expect(seen(got)).toEqual(["orders"]);
+          await expect(card(page).getByRole("heading", { level: 2 })).toHaveText("Only an admin");
+        } },
+        { name: "Next", at: "/decide/who", first: async (page) => {
+          await next(page).click();
+          await expect(card(page).getByRole("heading", { level: 2 })).toHaveText("They stay, without the name");
+        }, after: async (page, got) => {
+          expect(seen(got)).toEqual(["orders", "who"]);
+          expect(got.stage).toBe("with the owner");
+          await expect(approve(page)).toBeEnabled();
+        } },
+        { name: "Send, and next", at: "/decide/orders", first: async (page) => {
+          await page.getByRole("button", { name: /None of these/ }).click();
+          await page.getByRole("textbox").fill("Ask me first");
+        }, after: async (_, got) => {
+          expect(got.lines).toHaveLength(1);
+          expect(seen(got)).toEqual(["orders"]);
+        } },
+        { name: "To the end", at: "/decide/orders", links: true, of: (page) => page.getByRole("link", { name: "To the end" }), after: async (page, got) => {
+          expect([got.stage, seen(got)]).toEqual(["with the owner", []]);
+          await expect(approve(page)).toBeEnabled();
+        } },
+        { name: "Decisions", at: "/plan", links: true, of: (page) => page.getByRole("link", { name: "Decisions" }), after: async (page, got) => {
+          expect(seen(got)).toEqual([]);
+          await expect(card(page)).toBeVisible();
+        } },
+        { name: "Approve", at: "/plan", after: async (page) => {
+          await expect(page.getByText("You approved this")).toBeVisible({ timeout: 20_000 });
+        } },
+        { name: "Undo", at: "/plan", first: (page) => approve(page).click(), after: async (page, got) => {
+          expect(got.stage).toBe("with the owner");
+          await expect(approve(page)).toBeEnabled();
+        } },
+        { name: "Stop", at: "/plan", first: yes, after: async (page, got) => {
+          expect(got.stage).toBe("with the owner");
+          await expect(approve(page)).toBeEnabled();
+        } },
+      ];
       const context = await browser.newContext({ viewport, hasTouch: true });
-      const open = async () => {
+      const all = cases.flatMap((one, n) => Object.entries(hows).flatMap(([how, press]) => (how === "Space" ? [150] : [80, 150, 250]).map((gap) => ({ ...one, n, how, press, gap }))));
+      const one = async ({ name, at, of, first, links, after, n, how, press, gap }: (typeof all)[number]) => {
+        // Space presses no link.
+        if (links && how === "Space") return;
+        const id = `twice-${n}-${how.toLowerCase()}-${gap}`;
         const page = await context.newPage();
         await trial.known(page);
-        return page;
+        await page.goto(`${await agent.sends(id, plan())}${at}`);
+        await first?.(page);
+        const what = of?.(page) ?? button(page, name);
+        await expect(what, id).toBeEnabled();
+        await what.focus();
+        const { x, y, width, height } = (await what.boundingBox())!;
+        await press(page, x + width / 2, y + height / 2);
+        await page.waitForTimeout(gap);
+        await press(page, x + width / 2, y + height / 2);
+        // Longer than the five seconds of an approval.
+        await page.waitForTimeout(6500);
+        await test.step(id, async () => after(page, await agent.read(id)));
+        // The keyboard is somewhere, and not on a button that decides something.
+        expect(await page.evaluate(() => [document.activeElement?.tagName, document.activeElement?.textContent]), id).not.toEqual(["BUTTON", expect.anything()]);
+        if (["Approve", "Undo", "Stop"].includes(name)) await expect(says(page), id).toBeFocused();
+        await page.close();
       };
-      // Once with another button beside Approve, and once with Approve alone.
-      const all = Object.entries(presses).flatMap(([name, press]) => [true, false].map((led) => ({ name, press, led })));
-      await Promise.all(
-        all.map(async ({ name, press, led }) => {
-          const page = await open();
-          const id = `double-${name.toLowerCase()}-${led}`;
-          const set = Object.entries(plan()).filter(([key]) => led || !key.startsWith("decisions/"));
-          await page.goto(`${await agent.sends(id, Object.fromEntries(set))}/plan`);
-          await approve(page).focus();
-          const { x, y, width, height } = (await approve(page).boundingBox())!;
-          const middle = [x + width / 2, y + height / 2] as const;
-          await press(page, ...middle);
-          await page.waitForTimeout(150);
-          await press(page, ...middle);
-          // Later on the same spot too.
-          await expect(page.getByText("Your yes goes out"), id).toBeVisible();
-          await page.waitForTimeout(900);
-          await press(page, ...middle);
-          await expect(page.getByText("Your yes goes out"), id).toBeVisible();
-          await expect(page.getByText("You approved this"), id).toBeVisible({ timeout: 9000 });
-          expect((await agent.read(id)).stage, id).toBe("approved");
-          // Whoever has no mouse isn't thrown out of the page.
-          expect(await page.evaluate(() => document.activeElement !== document.body), id).toBe(true);
-        }),
-      );
-      // In the first moment Undo itself takes nothing back, and later it does.
-      const page = await open();
-      await page.goto(`${await agent.sends("undo", plan())}/plan`);
-      const undo = page.getByRole("button", { name: "Undo" });
-      await approve(page).click();
-      await expect(undo).toBeDisabled();
-      await undo.click();
-      await expect(undo).toHaveCount(0);
-      await page.waitForTimeout(5500);
-      expect((await agent.read("undo")).stage).toBe("with the owner");
+      // A few at a time, so that a slow computer doesn't make the gaps longer.
+      const left = [...all];
+      await Promise.all(Array.from({ length: 12 }, async () => {
+        for (let next = left.shift(); next; next = left.shift()) await one(next);
+      }));
       await context.close();
+    });
+
+    test("whatever differs from what was last on the screen is listed, and nothing else", async ({ page }) => {
+      test.setTimeout(180_000);
+      // The same steps on each run.
+      let seed = name === "wide" ? 8 : 28;
+      const random = (n: number) => {
+        seed = (Math.imul(seed, 1103515245) + 12345) >>> 0;
+        return (seed >>> 8) % n;
+      };
+      const pick = <T>(all: T[]): T => all[random(all.length)] as T;
+      type Places = Record<string, any>;
+      const text = (value: unknown) => JSON.stringify(value, (_, x) => (x && typeof x === "object" && !Array.isArray(x) ? Object.fromEntries(Object.entries(x).sort()) : x));
+      const read = async () => {
+        const all: Places = {};
+        const screen = await agent.read("random");
+        for (const [field, value] of Object.entries(screen.plan as Places)) {
+          if (["decisions", "contract", "things", "steps", "setup"].includes(field)) for (const one of value) all[`${field}/${one.key}`] = one;
+          else if (field === "extensions") for (const [client, one] of Object.entries(value)) all[`${field}/${client}`] = one;
+          else if (!["v", "id"].includes(field)) all[field] = value;
+        }
+        return { screen, all };
+      };
+      const first = { ...plan(), odd: "One", assumes: ["One"], "extensions/x": { a: 1 }, "contract/delete-user/more": { says: "One more", step: "list", no_check: "Only a trial" } };
+      const at = await agent.sends("random", first);
+      // What the test knows: each place as it was last on the screen, and that from before the newest plan of the agent.
+      let now = (await read()).all;
+      let seen: Places = {};
+      let before: Places = {};
+      let isWhole = false;
+      let wasWhole = false;
+      let view = "";
+      const steps: string[] = [];
+      const look = () => {
+        if (view === "plan") [seen, isWhole] = [{ ...now }, true];
+        else if (`decisions/${view}` in now) seen = { ...seen, [`decisions/${view}`]: now[`decisions/${view}`], title: now.title };
+      };
+      const go = async (to: string) => {
+        view = to;
+        await page.goto(`${at}/${to === "plan" ? "plan" : `decide/${to}`}`);
+        await expect(to === "plan" ? whole(page) : card(page)).toBeVisible();
+        look();
+      };
+      const old: Record<string, any[]> = {};
+      const kinds = new Set<string>();
+      const change = (set: Places, remove: string[]) => {
+        const free = Object.keys(now).filter((on) => !(on in set) && !remove.includes(on));
+        const on = pick(free.filter((on) => on !== "today"));
+        const value = now[on];
+        const kind = pick(["change", "change", "add", "ends", "out", "back", "back"]);
+        const isFree = /^contract\/delete-user\/(more|n\d+)$/.test(on) || /^(extensions|setup)\//.test(on) || on === "odd" || on === "assumes";
+        const lines = free.filter((on) => on.startsWith("contract/"));
+        if (kind === "add") set[pick([`contract/delete-user/n${steps.length}`, `setup/n${steps.length}`, `field${steps.length}`])] = undefined;
+        else if (kind === "ends" && lines.length > 0) {
+          const line = pick(lines);
+          const { ends, ...others } = now[line];
+          set[line] = ends ? others : { ...others, ends: true };
+        } else if (kind === "out" && isFree) remove.push(on);
+        else if (kind === "back") {
+          const back = Object.keys(old).filter((on) => !(on in set) && !remove.includes(on) && old[on]?.some((one) => text(one) !== text(now[on])));
+          if (back.length === 0) return;
+          const on = pick(back);
+          set[on] = pick((old[on] ?? []).filter((one) => text(one) !== text(now[on])));
+        } else if (typeof value === "string") set[on] = `${value.slice(0, 40)} ${steps.length}`;
+        else if (Array.isArray(value)) set[on] = [`Another ${steps.length}`];
+        else set[on] = { ...value, [pick(["why", "about", "says", "what", "title", "detail", "how", "name"].filter((name) => name in value).concat("odd"))]: `Another ${steps.length}` };
+        for (const key of Object.keys(set)) {
+          set[key] ??= key.startsWith("contract/") ? { says: `Line ${steps.length}`, step: "list", no_check: "Only a trial" } : key.startsWith("setup/") ? { what: `Setup ${steps.length}` } : `Field ${steps.length}`;
+        }
+        kinds.add(kind);
+      };
+      const round = async () => {
+        const set: Places = {};
+        const remove: string[] = [];
+        for (let n = 1 + random(3); n > 0; n--) change(set, remove);
+        if (Object.keys(set).length + remove.length === 0) return;
+        for (const on of [...Object.keys(set), ...remove]) if (now[on]) (old[on] ??= []).push(now[on]);
+        for (const [on, value] of Object.entries(set)) {
+          // The place says the key. The one that is remembered keeps it.
+          if (value && typeof value === "object" && !Array.isArray(value)) {
+            const { key: _, ...others } = value;
+            set[on] = others;
+          }
+        }
+        const { screen } = await read();
+        const handled = screen.lines.filter((line: any) => line.by === "owner" && !line.closed).map((line: any) => {
+          const then = remove.includes(line.on) ? undefined : (set[line.on] ?? now[line.on]);
+          return { n: line.n, did: then?.says === line.words && !then.ends ? "done" : "not", how: "It is as it can be" };
+        });
+        const { rev } = await agent.run({ do: "write", plan: "random", args: { rev: screen.rev, set, ...(remove.length > 0 && { remove }) } });
+        await agent.run({ do: "send", plan: "random", args: { rev, handled } });
+        const shows = page.getByRole("button", { name: "Show the new one" });
+        await expect(shows, `${steps.slice(-6).join(" | ")} | ${text(set)} -${remove}`).toBeVisible({ timeout: 15_000 });
+        await shows.click();
+        // While the agent writes, the page shows what there is, and nobody has seen it yet.
+        await expect(page.getByText("The agent is writing it")).toHaveCount(0, { timeout: 15_000 });
+        const next = (await read()).all;
+        if (text(next) !== text(now)) [before, wasWhole] = [seen, isWhole];
+        now = next;
+        steps.push(`${Object.keys(set)} -${remove}`);
+        look();
+      };
+      const write = async () => {
+        if (view !== "plan") await go("plan");
+        const on = pick(Object.keys(now).filter((on) => on.startsWith("contract/")));
+        const mine = pick([`Mine ${steps.length}`, ...(old[on] ?? []).map((one) => one.says).filter((says) => says !== now[on].says)]);
+        await page.waitForTimeout(1050);
+        const line = page.locator(`[id="${on}"]`);
+        // A line that the agent says something about is open already.
+        await line.evaluate((one) => one.querySelector("details")?.setAttribute("open", ""));
+        await line.getByRole("button", { name: "Write this line anew" }).click();
+        await line.getByRole("textbox", { name: "How it should be" }).fill(mine);
+        await line.getByRole("button", { name: "This is how it should be" }).click();
+        await expect(line.getByRole("textbox")).toHaveCount(0);
+        await expect(line.locator("summary > .text").first()).toHaveText(mine);
+        await expect(line.getByText("Your words")).toBeVisible();
+        (old[on] ??= []).push(now[on]);
+        now = (await read()).all;
+        expect(now[on].says).toBe(mine);
+        seen = { ...seen, [on]: now[on] };
+        before = { ...before, [on]: now[on] };
+        steps.push(`owner ${on}`);
+      };
+      await go("plan");
+      for (let n = 0; n < 32; n++) {
+        const what = pick(["round", "round", "round", "plan", "decide", "decide", "line", "reload"]);
+        if (what === "round") await round();
+        else if (what === "line") await write();
+        else if (what === "reload") await page.reload();
+        else await go(what === "plan" ? "plan" : pick(["orders", "who", "ask"].filter((key) => `decisions/${key}` in now)));
+        steps.push(`${what} ${view}`);
+        const all = [...new Set([...Object.keys(before), ...Object.keys(now)])];
+        const news = all.filter((on) => text(before[on]) !== text(now[on]) && (wasWhole || on in before)).sort();
+        const said = steps.slice(-6).join(" | ");
+        if (view === "plan") {
+          await expect(whole(page)).toBeVisible();
+          await expect.poll(() => page.locator(".changes li").evaluateAll((all) => all.map((one) => one.getAttribute("data-on")).sort()), said).toEqual(news);
+          if (news.length > 0) await expect(page.locator(".changes h3"), said).toContainText(wasWhole ? "The rest is as it was" : "for the first time");
+        } else {
+          await expect(card(page)).toBeVisible();
+          const others = news.filter((on) => on !== `decisions/${view}`).length;
+          await expect(card(page).locator(".changes"), said).toHaveCount(others > 0 ? 1 : 0);
+          if (others > 0) await expect(card(page).locator(".changes"), said).toContainText(new RegExp(`^${others} other place`));
+        }
+      }
+      expect([...kinds].sort()).toEqual(["add", "back", "change", "ends", "out"]);
+    });
+
+    test("Next doesn't go back to a decision that it just left, also while Blueprint is slow", async ({ page }) => {
+      await page.goto(`${await agent.sends("slow", plan())}/decide/who`);
+      await expect(card(page)).toBeVisible();
+      await page.route("**/ask", async (route) => {
+        if (route.request().postDataJSON().do === "read") await new Promise((resolve) => setTimeout(resolve, 3000));
+        await route.continue();
+      });
+      await next(page).click();
+      await expect(card(page).getByRole("heading", { level: 2 })).toHaveText("They stay, without the name");
+      await next(page).click();
+      await expect(whole(page)).toBeVisible();
+      await page.unrouteAll({ behavior: "ignoreErrors" });
+    });
+
+    test("news without a pause doesn't keep the page from showing it", async ({ page }) => {
+      const at = await agent.sends("storm", plan());
+      await page.goto(`${at}/plan`);
+      await expect(whole(page)).toBeVisible();
+      // Each look takes longer than the time to the next news of another plan.
+      await page.route("**/ask", async (route) => {
+        await new Promise((resolve) => setTimeout(resolve, 700));
+        await route.continue();
+      });
+      let isOver = false;
+      const storm = (async () => {
+        await agent.sends("storm-more", plan());
+        for (let rev = 1; !isOver; rev++) await agent.run({ do: "write", plan: "storm-more", args: { rev, set: { build: `Storm ${rev}` } } });
+      })();
+      const mail = page.getByRole("checkbox", { name: /The mail service/ });
+      await mail.click();
+      await expect(mail).toBeChecked({ timeout: 6000 });
+      isOver = true;
+      await storm;
+      await page.unrouteAll({ behavior: "ignoreErrors" });
+    });
+
+    test("something else in the place of what the page kept is thrown away", async ({ page }) => {
+      const at = await agent.sends("kept", plan());
+      for (const old of ['{"last":{"rev":1}}', '{"last":null}', "[]", '"x"', "garbage", "5", '{"v":2}', '{"v":1,"last":{"rev":0,"plan":{},"lines":[]}}']) {
+        await page.goto(trial.page);
+        await page.evaluate(([at, old]) => {
+          for (const name of [`saw/${at}`, `draft/${at}/plan`, "sent"]) localStorage.setItem(`blueprint/${name}`, old!);
+        }, [`${agent.project}/kept`, old]);
+        await page.goto(`${at}/plan`);
+        await page.reload();
+        await expect(whole(page), old).toBeVisible();
+        await page.goto(`${at}/decide/orders`);
+        await next(page).click();
+        await expect(card(page).getByRole("heading", { level: 2 }), old).not.toHaveText("They stay, without the name");
+      }
     });
 
     test("two tabs say what is so", async ({ page, context }) => {
@@ -311,7 +550,7 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
       await line(page).getByRole("textbox", { name: "How it should be" }).fill("It asks twice before it deletes");
       await line(page).getByRole("button", { name: "This is how it should be" }).click();
       await expect(line(other).getByText("Your words")).toBeVisible({ timeout: 15_000 });
-      await expect(other.getByText("The agent changed this plan")).toHaveCount(0);
+      await expect(other.getByText("This plan changed")).toHaveCount(0);
       await expect(other.locator(".changes")).toHaveCount(0);
 
       // Approved in one while the yes of the other is on its way.
@@ -451,6 +690,7 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
       }
       // From the first decision to the end without a mouse.
       await page.goto(`${at}/decide/orders`);
+      await expect(next(page)).toBeEnabled();
       await next(page).focus();
       await page.keyboard.press("Enter");
       await expect(card(page).getByRole("heading", { level: 2 })).toBeFocused();

@@ -3,8 +3,9 @@ import type { Approve, Asked, Capability, Parts, Say, Screen } from "blueprint-s
 import { ANSWERS, type Plan } from "blueprint-sdk";
 import { createContext, type ReactNode, useContext, useEffect, useId, useRef, useState, useSyncExternalStore } from "react";
 import { press, type Refusal, refusal } from "./blueprint.ts";
-import { fields, type News } from "./compare.ts";
-import { keep, kept, version, watch } from "./kept.ts";
+import { fields, isObject, type News, places } from "./compare.ts";
+import { isText, keep, kept, version, watch } from "./kept.ts";
+import { wrote } from "./saw.ts";
 
 export type Here = {
   project: string;
@@ -16,12 +17,14 @@ export type Here = {
   can: Capability[];
   /** What the agent wrote anew since the owner saw it: every place that isn't as it was. */
   news: News[];
-  /** What it was compared with. */
-  since: "you saw it" | "you approved";
+  /** They saw the whole plan before, so whatever isn't in `news` is as it was. */
+  isAll: boolean;
   /** Until then a press may be meant for what stood there a moment ago. */
   quiet: { current: number };
   /** The owner's own presses in this tab, so that what they lead to isn't taken for something that moved by itself. */
   own: { start: () => void; end: (refused: boolean) => void };
+  /** The marks of the decisions that Next left in this tab. The plan that says so may come a moment later. */
+  passed: Set<string>;
   /** The newest that this page got, and when that look began. It isn't on the screen when the agent changed the plan. */
   newest: Screen;
   began: number;
@@ -74,6 +77,13 @@ export function usePress() {
         setTrouble(told(no));
         wasRefused = true;
         return false;
+      }
+      if (ask.do === "say" && "says" in ask.args) {
+        // As the core writes it: a line that the owner writes holds, and is new.
+        const { on, says } = ask.args;
+        const line = places(here.screen.plan)[on];
+        const { already: _, ends: __, ...others } = isObject(line) ? line : {};
+        wrote(here.at, on, { ...others, says });
       }
       return true;
     } catch {
@@ -151,7 +161,7 @@ export function Rest({ of, but }: { of: Record<string, unknown>; but: string[] }
 export function useDraft(name: string): [string, (text: string) => void] {
   useSyncExternalStore(watch, version);
   const key = `draft/${useHere().at}/${name}`;
-  return [kept<string>(key) ?? "", (text) => keep(key, text || undefined)];
+  return [kept(key, isText) ?? "", (text) => keep(key, text || undefined)];
 }
 
 /** Where the owner writes. It is open when something stands in it already. */

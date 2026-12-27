@@ -1,30 +1,15 @@
 // One plan. It holds what is on the screen still while the owner decides, leads them through the decisions, and has the one Approve.
 import { APPROVES, type Asked, type ListGives, type Screen } from "blueprint-sdk";
-import { type ReactNode, type Ref, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { type ComponentProps, createContext, type ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { isOut, press, refusal, useBlueprint, useLook } from "./blueprint.ts";
-import { agentChanged, compare, isTheirs, places } from "./compare.ts";
 import { Whole } from "./contract.tsx";
 import { DecisionCard, useDecisions } from "./decision.tsx";
 import { type Decision, type Here, link, many, planOf, told, Trouble, useDraft, useHere, usePress, Where } from "./here.tsx";
-import { drafts, keep, kept, version, watch } from "./kept.ts";
+import { drafts, version, watch } from "./kept.ts";
+import { arrive, type Base, hasChanged, newsOf, see } from "./saw.ts";
 import { NotIn, Problem, Top, Waiting } from "./shell.tsx";
 
-/** A plan as the agent sent it and this browser showed it. `before`: the one that it showed before the agent wrote anew. */
-type Sent = { rev: number; plan: Screen["plan"]; lines: Screen["lines"] };
-type Saw = { last: Sent; before?: Sent };
-type Shown = { screen: Screen; before?: Sent };
-
-/** Keeps what is shown now, and gives what the owner saw before the agent changed it. */
-function remember(at: string, screen: Screen): Sent | undefined {
-  const saw = kept<Saw>(`saw/${at}`);
-  // What the agent is still writing isn't something that the owner saw.
-  if (screen.stage === "writing") return saw?.last;
-  const last: Sent = { rev: screen.rev, plan: screen.plan, lines: screen.lines };
-  const before = saw && (agentChanged(saw.last, screen) ? saw.last : saw.before);
-  const isOver = screen.stage === "done" || screen.stage === "dropped";
-  keep(`saw/${at}`, isOver ? undefined : { last, before });
-  return before;
-}
+type Shown = Base & { screen: Screen };
 const agentHas = (screen: Screen) => screen.lines.filter((line) => line.by === "owner" && !line.closed).length;
 
 export function PlanPage({ project, plan, view }: { project: string; plan: string; view: string[] }) {
@@ -36,6 +21,7 @@ export function PlanPage({ project, plan, view }: { project: string; plan: strin
   const screen = shown?.screen;
   const { entered } = useBlueprint();
   const quiet = useRef(0);
+  const [passed] = useState(() => new Set<string>());
   const at = `${encodeURIComponent(project)}/${plan}`;
   const { again, began } = read;
 
@@ -53,36 +39,34 @@ export function PlanPage({ project, plan, view }: { project: string; plan: strin
     [again],
   );
 
-  // While the plan is theirs to decide, the agent changes nothing under the owner's finger: they say when they want the
-  // new one. What the owner did themselves, here or in another tab, is shown at once.
-  const held = !!newest && !!screen && newest.view !== screen.view && screen.stage === "with the owner" && agentChanged(screen, newest);
-  const show = useCallback((next: Screen) => setShown({ screen: next, before: remember(at, next) }), [at]);
+  // While the plan is theirs to decide, nobody changes something under the owner's finger: they say when they want the
+  // new one. What the owner wrote themselves, here or in another tab, is shown at once.
+  const keptNow = useSyncExternalStore(watch, version);
+  const differs = useMemo(
+    () => !!newest && !!screen && newest.view !== screen.view && hasChanged(at, screen, newest),
+    // What the owner wrote in another tab comes through what is kept.
+    [newest, screen, at, keptNow],
+  );
+  const held = differs && screen?.stage === "with the owner";
+  const show = useCallback((next: Screen) => setShown({ ...arrive(at, next), screen: next }), [at]);
   useEffect(() => {
-    if (!newest || newest === screen) return;
     const m = mine.current;
-    const isOwn = m.now > 0 || m.waits;
-    const isAfter = m.now === 0 && m.waits && began >= m.since;
+    // Until the answer to their press is there, nobody can say whose change it is.
+    // A look that began before the end of it may have missed what they said.
+    if (!newest || newest === screen || m.now > 0 || (m.waits && began < m.since)) return;
+    const isAfter = m.waits;
     const wasRefused = isAfter && m.refused;
     if (isAfter) mine.current = { ...m, waits: false, refused: false };
     // After a refusal they have to see what is there now.
     if (held && !wasRefused) return;
     // It changed by itself: a press in this moment may be meant for what stood there.
-    const hasMoved = screen && (screen.stage !== newest.stage || agentChanged(screen, newest));
-    if (hasMoved && !isOwn) quiet.current = performance.now() + 1000;
+    if (screen && (differs || screen.stage !== newest.stage) && !m.waits) quiet.current = performance.now() + 1000;
     show(newest);
-  }, [newest, screen, held, show, began]);
-
-  const { news, since } = useMemo((): Pick<Here, "news" | "since"> => {
-    const approved = screen?.approved;
-    const before = shown?.before;
-    const isApproved = !!approved && approved.rev >= (before?.rev ?? 0);
-    const old = isApproved ? approved.plan : before?.plan;
-    const all = screen && old ? compare(places(old), places(screen.plan)).filter((one) => !isTheirs(one, screen)) : [];
-    return { news: all, since: isApproved ? "you approved" : "you saw it" };
-  }, [screen, shown]);
+  }, [newest, screen, held, differs, show, began]);
+  const news = useMemo(() => (shown ? newsOf(shown.screen, shown) : []), [shown]);
 
   const no = refusal(read.got) ?? refusal(list.got);
-  if (!screen || !known || !newest) {
+  if (!shown || !screen || !known || !newest) {
     return (
       <>
         <Top path={[{ name: project, to: "#/" }, { name: plan }]} />
@@ -99,7 +83,7 @@ export function PlanPage({ project, plan, view }: { project: string; plan: strin
       </>
     );
   }
-  const here: Here = { project, plan, at, screen, parts: known.parts, can: known.can, news, since, quiet, own, newest, began };
+  const here: Here = { project, plan, at, screen, parts: known.parts, can: known.can, news, isAll: shown.baseAll, quiet, passed, own, newest, began };
   return (
     <Where.Provider value={here}>
       <Inside
@@ -112,7 +96,7 @@ export function PlanPage({ project, plan, view }: { project: string; plan: strin
 }
 
 function Inside({ view, fresh, show }: { view: string[]; fresh: boolean; show: () => void }) {
-  const { project, plan, screen } = useHere();
+  const { project, plan, screen, at } = useHere();
   const { all, led, looked, chosen } = useDecisions();
   const leave = led.filter((d) => !looked(d) && !chosen(d));
   const whole = link(project, plan, "plan");
@@ -129,13 +113,21 @@ function Inside({ view, fresh, show }: { view: string[]; fresh: boolean; show: (
     document.title = `${title} · Blueprint`;
     return () => void (document.title = "Blueprint");
   }, [title]);
-  if (alone) return <Waiting away={false} />;
-
   const deciding = view[0] === "decide";
   const decision = deciding ? all.find((d) => d.key === view[1]) : undefined;
+  const key = decision?.key;
+  useEffect(() => {
+    // What the agent is still writing isn't something that the owner saw.
+    if (alone || screen.stage === "writing" || (deciding && !key)) return;
+    const mark = () => document.visibilityState === "visible" && see(at, screen, key ? [`decisions/${key}`, "title"] : undefined);
+    mark();
+    document.addEventListener("visibilitychange", mark);
+    return () => document.removeEventListener("visibilitychange", mark);
+  }, [alone, deciding, key, screen, at]);
+  if (alone) return <Waiting away={false} />;
   const news = fresh && (
     <div className="fresh" role="status">
-      <span>The agent changed this plan. What you see is from before.</span>
+      <span>This plan changed. What you see is from before.</span>
       <button type="button" className="main" onClick={show}>Show the new one</button>
     </div>
   );
@@ -209,27 +201,90 @@ function Way({ decision }: { decision: Decision }) {
   );
 }
 
-function Bar({ children, says, of }: { children: ReactNode; says: ReactNode; of?: Ref<HTMLDivElement> }) {
+/** So long after the bar or the plan changed no press in the bar counts: it may be the second one of a double press. */
+const STILL = 800;
+/** And so long after such a press. */
+const AGAIN = 600;
+const IsStill = createContext(false);
+/** The last press was in a bar, also in one that is gone. */
+let wasInBar = false;
+/** Nobody pressed anything since the page was opened, so there is no second press that could come. */
+let isUntouched = true;
+for (const kind of ["pointerdown", "keydown"]) addEventListener(kind, () => (isUntouched = false), { capture: true, once: true });
+
+/** `is` says which buttons are there, and what they are for. */
+function Bar({ is, children, says }: { is: unknown[]; children: ReactNode; says: ReactNode }) {
+  const { at, screen } = useHere();
+  const now = JSON.stringify([at, screen.view, is]);
+  const [open, setOpen] = useState<string>();
+  const [first] = useState(() => (isUntouched ? now : undefined));
+  const isStill = open !== now && first !== now;
+  const until = useRef(0);
+  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const footer = useRef<HTMLElement>(null);
+  const text = useRef<HTMLDivElement>(null);
+  const rest = (ms: number) => {
+    until.current = Math.max(until.current, performance.now() + ms);
+    clearTimeout(timer.current);
+    timer.current = setTimeout(() => setOpen(now), until.current - performance.now());
+  };
+  useEffect(() => {
+    if (first === now) setOpen(now);
+    else rest(STILL);
+    // Whoever pressed here by keyboard goes on at the sentence, and not on a button that wasn't there.
+    const active = document.activeElement;
+    const isLost = wasInBar && (!active || active === document.body);
+    if (isLost || footer.current?.contains(active)) text.current?.focus({ preventScroll: true });
+    wasInBar = false;
+    return () => clearTimeout(timer.current);
+  }, [now, first]);
   return (
-    <footer className="bar">
-      <div>
-        <div className="says" role="status" ref={of} tabIndex={-1}>{says}</div>
-        <div className="do">{children}</div>
-      </div>
+    <footer
+      className="bar"
+      ref={footer}
+      // Such a press doesn't move the keyboard there either.
+      onMouseDownCapture={(e) => isStill && e.preventDefault()}
+      onClickCapture={(e) => {
+        if (!isStill) {
+          wasInBar = true;
+          return;
+        }
+        e.preventDefault();
+        e.stopPropagation();
+        rest(AGAIN);
+      }}
+    >
+      <IsStill.Provider value={isStill}>
+        <div>
+          <div className="says" role="status" ref={text} tabIndex={-1}>{says}</div>
+          <div className="do">{children}</div>
+        </div>
+      </IsStill.Provider>
     </footer>
   );
 }
 
+/** A button of the bar. `isOff`: it stays there, and does nothing now. */
+function Press({ isOff, onClick, ...others }: ComponentProps<"button"> & { isOff?: boolean }) {
+  const isStill = useContext(IsStill);
+  return <button type="button" {...others} data-off={isOff || undefined} aria-disabled={isStill || isOff || undefined} onClick={isOff ? undefined : onClick} />;
+}
+/** A link of the bar. */
+function To({ to, children }: { to: string; children: ReactNode }) {
+  return <a className="alt" href={to} aria-disabled={useContext(IsStill) || undefined}>{children}</a>;
+}
+
 /** Next leaves the decision as it is. When something is typed, it is sent first. */
 function NextBar({ decision }: { decision: Decision }) {
-  const { project, plan, screen, can } = useHere();
+  const { project, plan, screen, can, passed } = useHere();
   const { led, looked, chosen } = useDecisions();
   const { busy, trouble, say } = usePress();
   const on = `decisions/${decision.key}`;
   const [draft, setDraft] = useDraft(on);
   const at = led.findIndex((d) => d.key === decision.key);
   const others = [...led.slice(at + 1), ...led.slice(0, Math.max(at, 0))];
-  const next = others.find((d) => !looked(d) && !chosen(d));
+  const markOf = (d: Decision) => screen.marks[`decisions/${d.key}`] ?? "";
+  const next = others.find((d) => !looked(d) && !chosen(d) && !passed.has(markOf(d)));
   const whole = link(project, plan, "plan");
   const to = next ? link(project, plan, "decide", next.key) : whole;
   const took = chosen(decision);
@@ -243,22 +298,21 @@ function NextBar({ decision }: { decision: Decision }) {
         setDraft("");
       }
       if (!took && !looked(decision) && !(await say({ on, seen: true, saw }))) return;
+      passed.add(saw);
     }
     // Unless they went elsewhere meanwhile.
     if (location.hash === from) location.hash = to;
   };
   return (
-    <Bar says={trouble ? <Trouble text={trouble} /> : says}>
-      <a className="alt" href={whole}>To the end</a>
-      <button type="button" className="main" disabled={busy} onClick={go}>{draft.trim() ? "Send, and next" : "Next"}</button>
+    <Bar is={["next", decision.key, !!draft.trim(), !!took]} says={trouble ? <Trouble text={trouble} /> : says}>
+      <To key="end" to={whole}>To the end</To>
+      <Press key="next" className="main" isOff={busy} onClick={go}>{draft.trim() ? "Send, and next" : "Next"}</Press>
     </Bar>
   );
 }
 
 /** So long the owner can take an approval back before it is sent. */
 const UNDO = 5000;
-/** So long after Approve nobody can press Undo: that would be the second one of a double press. */
-const DOUBLE = 700;
 
 function ApproveBar({ first }: { first: Decision | undefined }) {
   const here = useHere();
@@ -268,9 +322,6 @@ function ApproveBar({ first }: { first: Decision | undefined }) {
   const [saw, setSaw] = useState<string>();
   /** The yes was refused, or its answer got lost. What is so stands in the plan, in a look that began after `at`. */
   const [doubt, setDoubt] = useState<{ at: number; says: string }>();
-  const [isUndoOpen, setUndoOpen] = useState(false);
-  const bar = useRef<HTMLDivElement>(null);
-  const yesButton = useRef<HTMLButtonElement>(null);
   useSyncExternalStore(watch, version);
 
   // The page sends it after five seconds, and at once when it closes or the owner goes elsewhere: they did press.
@@ -298,7 +349,6 @@ function ApproveBar({ first }: { first: Decision | undefined }) {
       );
     };
     const timer = setTimeout(() => send(false), UNDO);
-    const opens = setTimeout(() => setUndoOpen(true), DOUBLE);
     const closes = () => send(true);
     addEventListener("pagehide", closes);
     // Undo stops it before this runs.
@@ -307,8 +357,6 @@ function ApproveBar({ first }: { first: Decision | undefined }) {
     };
     return () => {
       clearTimeout(timer);
-      clearTimeout(opens);
-      setUndoOpen(false);
       removeEventListener("pagehide", closes);
       send(true);
     };
@@ -322,16 +370,8 @@ function ApproveBar({ first }: { first: Decision | undefined }) {
   const undo = () => {
     stop.current();
     setSaw(undefined);
-    yesButton.current?.focus();
   };
-  // Approve goes away with the plan's stage. Whoever has no mouse stays in this place.
-  const stage = useRef(screen.stage);
-  useEffect(() => {
-    if (stage.current === screen.stage) return;
-    setProblem(undefined);
-    if (document.activeElement === document.body) bar.current?.focus({ preventScroll: true });
-    stage.current = screen.stage;
-  }, [screen.stage]);
+  useEffect(() => setProblem(undefined), [screen.stage]);
 
   const wrong = problem ?? trouble;
   const failed = wrong && <Trouble text={wrong} />;
@@ -340,16 +380,16 @@ function ApproveBar({ first }: { first: Decision | undefined }) {
     const by = screen.approved && new Date(screen.approved.at).toLocaleString();
     const unseen = screen.approved?.not_looked_at.length ?? 0;
     return (
-      <Bar of={bar} says={failed || <><b>You approved this. {missing ? "The building waits for you." : "The agent builds it."}</b><small>{by}{unseen > 0 && `. You didn’t look at ${many(unseen, "decision")}`}</small></>}>
+      <Bar is={["approved"]} says={failed || <><b>You approved this. {missing ? "The building waits for you." : "The agent builds it."}</b><small>{by}{unseen > 0 && `. You didn’t look at ${many(unseen, "decision")}`}</small></>}>
         {parts.stop && can.length > 0 && (
-          <button type="button" className="alt" disabled={busy} onClick={() => say({ on: "plan", stop: true })}>Stop</button>
+          <Press key="stop" className="alt" isOff={busy} onClick={() => say({ on: "plan", stop: true })}>Stop</Press>
         )}
       </Bar>
     );
   }
   if (screen.stage !== "with the owner") {
     const says = { writing: "The agent is writing. You approve when it sends the plan.", done: "This is done.", dropped: "You dropped this plan. Nobody goes on with it." }[screen.stage];
-    return <Bar of={bar} says={failed || <b>{says}</b>}>{null}</Bar>;
+    return <Bar is={[screen.stage]} says={failed || <b>{says}</b>}>{null}</Bar>;
   }
   const theirs = agentHas(screen);
   const open = screen.lines.filter((line) => line.by === "agent" && !line.closed).length;
@@ -375,7 +415,7 @@ function ApproveBar({ first }: { first: Decision | undefined }) {
   const going = saw !== undefined && (
     <div className="going">
       <b>Your yes goes out in five seconds.</b>
-      <button type="button" className="undo" disabled={!isUndoOpen} onClick={undo}>Undo</button>
+      <Press key="undo" className="undo" onClick={undo}>Undo</Press>
     </div>
   );
   const says = going
@@ -383,24 +423,22 @@ function ApproveBar({ first }: { first: Decision | undefined }) {
     || failed || why || (mayApprove ? yes : <b>This page may answer here, and not approve.</b>);
   const isWaiting = saw !== undefined || !!doubt;
   return (
-    <Bar says={says} of={bar}>
-      {first && <a className="alt" href={link(project, plan, "decide", first.key)}>Decisions</a>}
+    <Bar is={["yes", isWaiting, !!why, !!first, unsent]} says={says}>
+      {first && <To key="decisions" to={link(project, plan, "decide", first.key)}>Decisions</To>}
       {mayApprove && (
-        <button
-          type="button"
+        <Press
+          key="yes"
           className="main"
-          ref={yesButton}
-          disabled={!isWaiting && (!!why || busy)}
-          aria-disabled={isWaiting || undefined}
+          disabled={!isWaiting && !!why}
+          isOff={isWaiting || busy}
           onClick={() => {
-            if (isWaiting) return;
             if (performance.now() < here.quiet.current) return setProblem("This changed just now. Look again, and press once more.");
             setProblem(undefined);
             setSaw(screen.view);
           }}
         >
           Approve
-        </button>
+        </Press>
       )}
     </Bar>
   );
@@ -410,5 +448,5 @@ const unlooked = ({ screen }: Here) =>
   (planOf(screen).decisions ?? []).filter((d) => screen.seen[d.key]?.saw !== screen.marks[`decisions/${d.key}`]).length;
 
 function Jump({ to }: { to: string }) {
-  return <button type="button" className="link" onClick={() => document.getElementById(to)?.scrollIntoView({ block: "center" })}>Show it</button>;
+  return <Press className="link" onClick={() => document.getElementById(to)?.scrollIntoView({ block: "center" })}>Show it</Press>;
 }

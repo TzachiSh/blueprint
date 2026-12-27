@@ -83,11 +83,11 @@ export function Whole() {
 
 /** Every place that the agent wrote anew or took out. It is said that the rest is as it was: `news` has to be all of it. */
 function Changes() {
-  const { news, since } = useHere();
+  const { news, isAll } = useHere();
   if (news.length === 0) return null;
   return (
     <section className="changes">
-      <h3>New since {since}. The rest is as it was</h3>
+      <h3>New since you saw it. {isAll ? "The rest is as it was" : "The rest you see for the first time"}</h3>
       <ul className="plain">{news.map((one) => <OneChange key={one.on} news={one} />)}</ul>
     </section>
   );
@@ -102,7 +102,7 @@ function OneChange({ news }: { news: News }) {
   const others = fields(news);
   const inside = was !== undefined && !others.includes(headField(on) ?? "") ? others.join(", ") : "";
   return (
-    <li dir="auto">
+    <li dir="auto" data-on={on}>
       {kind && <small>{kind}: </small>}
       {now === undefined ? <><span className="tag hot">Taken out</span> <s>{head}</s></>
         : on.startsWith("decisions/") ? <a href={link(project, plan, "decide", on.slice("decisions/".length))}>{head}</a>
