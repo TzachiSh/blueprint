@@ -145,7 +145,7 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
       await walk(page, at, async () => {
         if (times++ % 4 !== 1) return;
         isAway = true;
-        const away = page.locator(".bar").getByText("Blueprint is away");
+        const away = page.locator(".bar").getByText("Blueprint is away. What you see");
         await expect(away).toBeVisible({ timeout: 25_000 });
         isAway = false;
         await expect(away).toHaveCount(0, { timeout: 25_000 });
