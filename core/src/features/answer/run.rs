@@ -33,10 +33,12 @@ pub fn say(got: &mut Loaded, args: &Value, who: &Who) -> Result<Map<String, Valu
     } else if args["taken"] == true {
         plan.taken(on)?;
     } else {
-        // They looked at a decision, and leave it or take another way.
+        // They looked at a decision, and may have chosen a way.
         plan.looked(on, text("saw").unwrap_or_default(), &when);
-        if let Some(way) = text("choose") {
-            new.insert("n".into(), json!(plan.choose(on, way, &when)?));
+        if let Some(way) = text("choose")
+            && let Some(n) = plan.choose(on, way, &when)?
+        {
+            new.insert("n".into(), json!(n));
         }
     }
     Ok(new)

@@ -52,9 +52,9 @@ impl Plan {
             return no("handled", format!("line {n} isn't open"), "todo");
         };
         let line = self.lines[at].clone();
-        let (on, words) = (line.said.on.as_str(), line.said.words.as_str());
+        let on = line.said.on.as_str();
         if let Some(chose) = line.chose.as_ref().filter(|_| one.done)
-            && let Some(same) = self.says_the_same(key(on), words, chose)
+            && let Some(same) = self.says_the_same(key(on), chose)
         {
             return no(
                 "handled",
@@ -104,7 +104,7 @@ impl Plan {
     /// After another way was taken, one of the lines that settle it has to say something else, whether `settles`
     /// names it now or named it then. A sentence that the owner wrote stays, so it is no such change: then the
     /// decision itself may change. Gives what says the same as before.
-    fn says_the_same(&self, decision: &str, way: &str, chose: &Chose) -> Option<String> {
+    fn says_the_same(&self, decision: &str, chose: &Chose) -> Option<String> {
         let decision = self.find("decisions", decision);
         let mut lines: BTreeSet<String> = chose.settles.iter().cloned().collect();
         lines.extend(decision.map(settles).unwrap_or_default());
@@ -122,7 +122,7 @@ impl Plan {
             return Some(agents.join(", "));
         }
         let decided = decision.and_then(|x| x["decided"].as_str());
-        let same = decided == Some(chose.was.as_str()) && chose.was != way;
+        let same = decided == Some(chose.was.as_str());
         same.then(|| "the decision".into())
     }
 

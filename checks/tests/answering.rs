@@ -54,6 +54,17 @@ async fn looking_doesnt_open_it_again() {
 }
 
 #[tokio::test]
+async fn looking_leaves_the_choice() {
+    answering::looking_leaves_the_choice(|part| new(&format!("looking_leaves_the_choice-{part}")))
+        .await;
+}
+
+#[tokio::test]
+async fn the_agents_own_way() {
+    answering::the_agents_own_way(|part| new(&format!("the_agents_own_way-{part}"))).await;
+}
+
+#[tokio::test]
 async fn misclick() {
     answering::misclick(&new("misclick")).await;
 }

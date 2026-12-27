@@ -338,7 +338,7 @@ def send(r,p,a,who):
         if h["n"] not in by: no("handled",f"line {h['n']} isn't open","todo")
         l=by.pop(h["n"]); d=find(pl,"decisions",l["on"][10:]) if "lines" in l else None
         if h["did"]=="done" and d and any(q in r["wrote"] and not written_over(p,r,q) for q in d["settles"]):      # the owner wrote the line that settles it
-            if d["decided"]==l["was"]!=l["words"]: no("handled",f"line {l['n']}: the owner chose \"{l['words']}\", and the decision says the same as before","write the decision for it, or say why not")
+            if d["decided"]==l["was"]: no("handled",f"line {l['n']}: the owner chose \"{l['words']}\", and the decision says the same as before","write the decision for it, or say why not")
         elif h["did"]=="done" and d and settled(r,d)==l["lines"]: no("handled",f"line {l['n']}: the owner chose \"{l['words']}\", and "+", ".join(d["settles"])+" says the same as before","write these lines for it, or say why not")
         if "rewritten" in l:
             z=written_over(p,r,l["on"][9:])
@@ -376,14 +376,14 @@ def say(r,p,a,who):
     if "saw" in a and a["saw"]!=marks(r).get(on): no("saw","it was written anew meanwhile")
     for part,k in(("rewrite","says"),("setup","ready"),("stop","stop")):
         if k in a and not PARTS[part]: no(k,"that is turned off here","words")
-    if "saw" in a and on.startswith("decisions/"):          # they looked at it. Whatever they chose there before is replaced
+    if "saw" in a and on.startswith("decisions/"):          # they looked at it. It says nothing about what they chose there
         r["seen"][on[10:]]={"saw":a["saw"],"by":who["name"],"at":who["at"]}
+    if "choose" in a:          # the newest choice counts. The agent writes another way into the contract, and has nothing to do for its own
+        d=find(pl,"decisions",on[10:]); own=a["choose"]==d["decided"]
+        if not own and a["choose"] not in [x["says"] for x in d.get("instead",[])]: no("choose","no such way there","`decided`, one of `instead`, or words")
         for l in lines(r,"owner"):
             if l["on"]==on and "lines" in l: l["closed"]=True; l["did"]="taken back"
-    if "choose" in a:          # another way: the agent writes it into the contract
-        d=find(pl,"decisions",on[10:])
-        if a["choose"] not in [x["says"] for x in d.get("instead",[])]: no("choose","no such way there","one of `instead`, or words")
-        new["n"]=line(r,"owner",on,a["choose"],who,lines=settled(r,d),was=d["decided"]); opens=True
+        if not own: new["n"]=line(r,"owner",on,a["choose"],who,lines=settled(r,d),was=d["decided"]); opens=True
     elif "words" in a:
         if its: its["closed"]=True
         new["n"]=line(r,"owner",on,a["words"],who); opens=True

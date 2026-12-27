@@ -21,7 +21,7 @@ class T:
     def what(s,who): r=s(who,"todo")["result"]; return r[0]["what"] if r else []
     def start(s): s.ok(A,"write",rev=0,set=FULL); s.ok(A,"send",rev=1); return s
     def seen(s): s.ok(O,"say",on="decisions/d",seen=True,saw=s.see()["marks"]["decisions/d"])
-    def choose(s,c="b"): return s.ok(O,"say",on="decisions/d",choose=c,saw=s.see()["marks"]["decisions/d"])["n"]
+    def choose(s,c="b"): return s.ok(O,"say",on="decisions/d",choose=c,saw=s.see()["marks"]["decisions/d"]).get("n")
     def approve(s): s.ok(O,"approve",saw=s.see()["view"])
     def cant(s): s.no(O,"approve",saw=s.see()["view"])
     def approved(s): s.start(); s.seen(); s.approve(); return s
@@ -38,7 +38,7 @@ def story():
     assert t.what(A)==[{"rev":4,"build":["s1"]}]; t.built(); assert "have another agent try" in t.what(A)[0]; t.kept(); assert t.see()["stage"]=="done" and t.what(A)==t.what(O)==[]
 def one_press_approves_the_whole(): t=T().start(); t.approve(); assert t.see()["approved"]["not_looked_at"]==["d"] and "build" in t.what(A)[0]
 def another_way_and_back():
-    t=T().start(); t.ok(A,"write",rev=1,set={"decisions/d":dec("a","b","c")}); t.ok(A,"send",rev=2); t.choose("b"); n=t.choose("c"); assert [x["line"] for x in t.what(A)]==[n]; t.seen(); assert t.what(A)==[]; t.approve()      # the last press counts, and leaving it as it was too
+    t=T().start(); t.ok(A,"write",rev=1,set={"decisions/d":dec("a","b","c")}); t.ok(A,"send",rev=2); t.choose("b"); n=t.choose("c"); assert [x["line"] for x in t.what(A)]==[n]; t.seen(); assert [x["line"] for x in t.what(A)]==[n]; t.choose("a"); assert t.what(A)==[]; t.approve()      # the last choice counts, and the agent's own way is one too. Looking changes none
     t=T().start(); t.no(O,"say",on="decisions/d",choose="z",saw=t.see()["marks"]["decisions/d"]); n=t.choose(); t.ok(A,"send",rev=1,handled=[{"n":n,"did":"not","how":"it breaks the orders"}]); assert "Not done, your line 1" in t.what(O)[0]["words"]; t.cant()
 def a_decision_written_anew_wasnt_looked_at():
     t=T().start(); t.seen(); assert t.what(O)==[{"approve":1,"handled":[]}]; t.ok(A,"write",rev=1,set={"decisions/d":dec("delete all")}); t.ok(A,"send",rev=2); assert t.what(O)[0]["not looked at"]==["d"]
@@ -307,7 +307,7 @@ def bell_and_trace_that_break():
     def boom(*a,**k): raise OSError
     c=Core(Sql(tempfile.mkdtemp()+"/x.db"),boom,boom); assert c.handle(A,{"v":VER,"id":"1","do":"write","project":"p","plan":"x","args":{"rev":0,"set":{"title":"t","about":"a"}}})["ok"]
 def misclick():
-    t=T().approved(); t.choose(); t.seen(); assert t.what(A)==[] and "approve" in t.what(O)[0]; t.approve()
+    t=T().approved(); t.choose("a"); assert t.see()["stage"]=="approved" and t.see()["lines"]==[]; t.choose(); t.choose("a"); assert t.what(A)==[] and "approve" in t.what(O)[0]; t.approve()
 def approved_one_is_kept_and_no_early_compare():
     t=T().approved(); t.no(A,"report",rev=2,tried={"new-one/p":{"state":"kept","text":"x"}}); t.ok(A,"write",rev=2,set={"why":"z"}); r=t.see(); assert r["approved"]["plan"]["why"]=="w" and r["changed"]==["why"]
 def plans_that_dont_hold_together():
