@@ -18,20 +18,39 @@ pub struct Handled<'a> {
 impl Plan {
     /// Each open line of the owner has to be named, and `done` has to be true.
     pub(super) fn handle(&mut self, handled: &[Handled], when: &Press) -> Result<(), No> {
-        for one in handled {
-            self.handle_one(one, when)?;
-        }
+        // All that is wrong at once, so that it takes one more round and not one for each.
+        let mut named = BTreeSet::new();
+        let all = handled.iter().map(|one| {
+            let is_twice = !named.insert(one.n);
+            self.handle_one(one, is_twice, when).err()
+        });
+        let mut wrong: Vec<No> = all.collect::<Vec<_>>().into_iter().flatten().collect();
         let left = self.lines.iter().filter(|x| x.open_of(SaidBy::Owner));
-        let left: Vec<String> = left.map(|line| line.said.n.to_string()).collect();
+        let left = left.map(|line| line.said.n);
+        let left = left.filter(|n| handled.iter().all(|one| one.n != *n));
+        let left: Vec<String> = left.map(|n| n.to_string()).collect();
         if !left.is_empty() {
             let says = format!("not handled yet: {}", left.join(", "));
-            return no("handled", says, "say how, for each");
+            wrong.extend(no::<()>("handled", says, "say how, for each").err());
+        }
+        if !wrong.is_empty() {
+            let says: Vec<&str> = wrong.iter().map(|no| no.says.as_str()).collect();
+            let mut instead: Vec<&str> = wrong.iter().map(|no| no.instead.as_str()).collect();
+            instead.dedup();
+            return no("handled", says.join(". "), &instead.join(". "));
         }
         self.tell_what_was_written_over(when)
     }
 
-    fn handle_one(&mut self, one: &Handled, when: &Press) -> Result<(), No> {
+    fn handle_one(&mut self, one: &Handled, is_twice: bool, when: &Press) -> Result<(), No> {
         let n = one.n;
+        if is_twice {
+            return no(
+                "handled",
+                format!("line {n} stands there twice"),
+                "each line once",
+            );
+        }
         let mut lines = self.lines.iter();
         let at = lines.position(|line| line.said.n == n && line.open_of(SaidBy::Owner));
         let Some(at) = at else {

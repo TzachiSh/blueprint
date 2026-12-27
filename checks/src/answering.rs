@@ -155,6 +155,10 @@ pub async fn another_way_and_back<H: Harness>(on: impl Fn(&str) -> H) {
     assert_eq!(plan.no(OWNER, "say", say).await["field"], "choose");
     let n = plan.choose("b").await;
     plan.cant_send(&[], "not handled yet: 1").await;
+    // Everything that is wrong, at once.
+    let wrong = [done(&json!(8), "x"), done(&json!(9), "x")];
+    let says = "line 8 isn't open. line 9 isn't open. not handled yet: 1";
+    plan.cant_send(&wrong, says).await;
     plan.send(&[not(&n, "it breaks the orders")]).await;
     let todo = plan.todo(OWNER).await;
     let words = todo[0]["words"].as_str().unwrap();
@@ -251,6 +255,9 @@ pub async fn answer_of_the_agent_is_announced<H: Harness>(h: &H) {
     let plan = Plan::sent(h).await;
     plan.look().await;
     let n = plan.words("plan", "does it delete files?").await;
+    // The same line twice in one round, also when it is written in another way.
+    let twice = [done(&n, "yes"), done(&json!(1.0), "no")];
+    plan.cant_send(&twice, "line 1 stands there twice").await;
     plan.send(&[done(&n, "yes, all")]).await;
     let approve = json!([{ "approve": 1, "handled": [1] }]);
     assert_eq!(plan.todo(OWNER).await, approve);

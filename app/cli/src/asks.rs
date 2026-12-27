@@ -1,12 +1,17 @@
-//! The asks of the contract as commands: each that the key of the CLI may do. No list of names stands here.
+//! The asks of the contract as commands: each that the key of the CLI may do. They come from the
+//! schema. Only what the core can't do yet stands here by name.
 
 use crate::{CLI_MAY, object};
 use anyhow::Context;
-use blueprint_sdk::contract::{ASKS, CLI, EXAMPLES};
+use blueprint_sdk::contract::{ASKS, CLI, EXAMPLES, asks::Capability};
 use clap::{Arg, ArgMatches, value_parser};
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
 use std::{collections::BTreeSet, sync::LazyLock};
+
+/// In the contract, and not in the core yet, with whatever needs `Search`. scripts/outside.mjs tries that these are
+/// the ones.
+const NOT_YET: &[&str] = &["report", "things"];
 
 struct Shape {
     name: String,
@@ -37,7 +42,15 @@ static ALL: LazyLock<Vec<Shape>> = LazyLock::new(|| {
     let shape = |ask: &Value| {
         Some(Shape {
             name: ask["properties"]["do"]["const"].as_str()?.into(),
-            about: ask["description"].as_str().unwrap_or_default().into(),
+            about: {
+                let about = ask["description"].as_str().unwrap_or_default();
+                let name = ask["properties"]["do"]["const"].as_str()?;
+                let search = ask["x-needs"] == json!(Capability::Search);
+                match search || NOT_YET.contains(&name) {
+                    true => format!("Not yet, this Blueprint can't do it: {about}"),
+                    false => about.into(),
+                }
+            },
             schema: ask.clone(),
         })
     };
@@ -80,6 +93,11 @@ impl Shape {
             .collect()
     }
 
+    /// It is done once for each `id`.
+    fn changes(&self) -> bool {
+        self.schema["x-needs"] == json!(Capability::Write)
+    }
+
     /// The most seconds that it can wait, when it can.
     fn longest_wait(&self) -> Option<u64> {
         self.schema["properties"]["args"]["properties"]["wait"]["maximum"].as_u64()
@@ -111,6 +129,10 @@ impl Shape {
             let help = "The arguments as JSON, or `-` to read them from standard input";
             command = command.arg(Arg::new("args").value_name("ARGS").help(help));
         }
+        if self.changes() {
+            let help = "When the answer got lost: the id that the ask had. It is done once";
+            command = command.arg(Arg::new("id").long("id").value_name("ID").help(help));
+        }
         for (name, of) in self.flags() {
             let arg = Arg::new(format!("--{name}")).long(name.clone());
             let help = "The same as in ARGS";
@@ -120,7 +142,8 @@ impl Shape {
                     let least = of["minimum"].as_u64().unwrap_or(0);
                     let what = match name.as_str() {
                         "wait" => {
-                            "Come back once there is work for this window, or after so many seconds"
+                            "Come back once there is work for this window, or after so many seconds. \
+                             With `mark` it comes back after any change"
                         }
                         _ => help,
                     };
@@ -128,7 +151,10 @@ impl Shape {
                         .value_parser(value_parser!(u64).range(least..=most))
                         .help(what)
                 }
-                false => arg.value_name("TEXT").help(help),
+                false => arg.value_name("TEXT").help(match name.as_str() {
+                    "mark" => "The `mark` of the last answer",
+                    _ => help,
+                }),
             });
         }
         command
@@ -248,6 +274,7 @@ pub fn commands() -> impl Iterator<Item = clap::Command> {
 /// What somebody typed for one ask.
 pub struct OneAsk {
     pub name: String,
+    id: Option<String>,
     project: Option<String>,
     plan: Option<String>,
     /// JSON, or `-`.
@@ -272,6 +299,7 @@ impl OneAsk {
         }
         Ok(Self {
             name: name.into(),
+            id: text(shape.changes(), "id"),
             project: text(shape.has("project"), "project"),
             plan: text(shape.has("plan"), "plan"),
             args: text(!shape.forms().is_empty(), "args"),
@@ -293,6 +321,9 @@ impl OneAsk {
             "This folder is in no project of Blueprint. The owner runs `blueprint add` in it, or name one with --project"
         );
         let mut ask = Map::from_iter([("do".to_string(), json!(self.name))]);
+        if let Some(id) = self.id {
+            ask.insert("id".into(), json!(id));
+        }
         if let Some(project) = project.filter(|_| shape.has("project")) {
             ask.insert("project".into(), json!(project));
         }

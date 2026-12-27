@@ -397,7 +397,11 @@ fn done(id: &str, out: Map<String, Value>) -> Value {
 
 fn refused(refused: Refused) -> No {
     let (field, says, instead) = match refused {
-        Refused::Busy(_) => ("store", "it is busy", "the same ask again"),
+        Refused::Busy(_) => (
+            "store",
+            "it is away, or busy",
+            "the same ask again. If it stays so, somebody has to start it",
+        ),
         _ => (
             "blueprint",
             "it broke here, and may have been saved",

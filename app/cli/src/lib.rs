@@ -111,8 +111,12 @@ pub async fn run(command: Command, client: &Client, project: Option<&str>) -> an
         }
     };
     println!("{}", serde_json::to_string_pretty(&answer)?);
-    if answer["why"]["field"] == "connection" {
+    if answer["why"]["instead"] == "the owner grants" {
         eprintln!("The owner lets the CLI in: `blueprint add`, in the folder of the project.");
+    } else if answer["why"]["instead"] == "name the window" {
+        eprintln!(
+            "Only the window of an agent does this. Claude Code gives its name, as CLAUDE_CODE_SESSION_ID."
+        );
     }
     Ok(answer["ok"] == true)
 }
