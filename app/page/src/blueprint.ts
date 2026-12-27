@@ -131,18 +131,17 @@ export function useLook(asks: Asked[]): Look {
   const [look, setLook] = useState<Omit<Look, "again"> & { of: string }>({ of: "", away: false, began: 0 });
   const what = JSON.stringify(asks);
   /** The look that is under way, and whether there was news since it began. */
-  const now = useRef<{ of: string; hasNews: boolean; began: number }>(undefined);
+  const now = useRef<{ of: string; hasNews: boolean }>(undefined);
   const again = useCallback(() => setMine((n) => n + 1), []);
   useEffect(() => () => void (now.current = undefined), [what]);
   useEffect(() => {
     if (entered === "not yet") return;
-    // One that takes this long doesn't come back.
-    if (now.current?.of === what && Date.now() - now.current.began < 30_000) {
+    if (now.current?.of === what) {
       now.current.hasNews = true;
       return;
     }
     const began = Date.now();
-    const me = { of: what, hasNews: false, began };
+    const me = { of: what, hasNews: false };
     now.current = me;
     const end = (isAway: boolean) => {
       now.current = undefined;
