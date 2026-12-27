@@ -143,13 +143,28 @@ impl Config {
         let path = self.path();
         let text = fs::read_to_string(&path)?;
         // At the end of the file this is right whatever stands above it. So look before writing.
-        toml::from_str::<Config>(&format!("{text}{block}"))
-            .with_context(|| format!("{} would be wrong with it", path.display()))?;
+        parse(&path, &format!("{text}{block}")).context("the settings would be wrong with it")?;
         let mut file = File::options().append(true).open(&path)?;
         file.write_all(block.as_bytes())?;
         file.sync_all()?;
         Ok(())
     }
+}
+
+/// What is wrong, and on which line. Never the line itself: a password may stand in it, and an agent may read this.
+fn parse(path: &Path, text: &str) -> anyhow::Result<Config> {
+    toml::from_str(text).map_err(|e| {
+        let before = e.span().and_then(|at| text.get(..at.start));
+        let line = before.map_or(1, |before| before.matches('\n').count() + 1);
+        // Some messages repeat the value, in quotes.
+        let says = match (e.message().find('"'), e.message().rfind('"')) {
+            (Some(from), Some(to)) => {
+                format!("{}…{}", &e.message()[..from], &e.message()[to + 1..])
+            }
+            _ => e.message().to_owned(),
+        };
+        anyhow::anyhow!("{}, line {line}: {says}", path.display())
+    })
 }
 
 /// Without links, where it is there.
@@ -196,8 +211,7 @@ pub fn read() -> anyhow::Result<Config> {
     let path = home.join(FILE);
     let text = fs::read_to_string(&path)
         .with_context(|| format!("{} isn't there. Run scripts/setup.sh", path.display()))?;
-    let mut config: Config =
-        toml::from_str(&text).with_context(|| format!("{}", path.display()))?;
+    let mut config = parse(&path, &text)?;
     anyhow::ensure!(
         config.key.is_none(),
         "{}: take the line `key` out. The keys are in {} now, and `blueprint up` makes them",

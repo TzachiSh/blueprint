@@ -4,8 +4,9 @@
 
 use blueprint_core::{Parts, VERSION};
 use std::{
-    fs::{self, File},
+    fs::{self, File, Permissions},
     hash::{DefaultHasher, Hash, Hasher},
+    os::unix::fs::{OpenOptionsExt, PermissionsExt},
     path::Path,
 };
 
@@ -13,7 +14,13 @@ pub fn start(path: &Path, parts: &Parts) -> anyhow::Result<()> {
     if let Some(folder) = path.parent() {
         fs::create_dir_all(folder)?;
     }
-    let file = File::options().create(true).append(true).open(path)?;
+    // Only for the owner's account, like the keys, also when the file is an old one.
+    let mut file = File::options();
+    let file = file.create(true).append(true).mode(0o600).open(path)?;
+    let now = file.metadata()?;
+    if now.is_file() && now.permissions().mode() & 0o077 != 0 {
+        file.set_permissions(Permissions::from_mode(0o600))?;
+    }
     tracing_subscriber::fmt().json().with_writer(file).init();
     // What ran, so that two runs can be compared. A part that is new and forgotten here doesn't compile.
     let Parts {

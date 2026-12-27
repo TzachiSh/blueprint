@@ -34,7 +34,7 @@ The page opens in your browser, at http://127.0.0.1:4780. It says that the serve
 - **A second copy on this computer:** in a folder of its own, such as a git worktree, `BLUEPRINT_HOME=<a folder for it> BLUEPRINT_PORTS=480 scripts/setup.sh`, with a start from 103 to 6553. It then has the ports 4800 to 4804 and containers and data of its own. Say the same `BLUEPRINT_HOME` before every `cargo run`.
 - **Stop it:** Ctrl-C, then `docker compose down`. The data stays. With `--volumes` it is gone for good, also for another copy of this repository on the same ports: they share one Dolt.
 
-Blueprint sends nothing from your computer. Your agent sends what it reads to its model, as always. What Blueprint notes about what it did goes into `~/.blueprint/telemetry.jsonl`, without the text of a plan or an answer.
+Blueprint sends nothing from your computer. Your agent sends what it reads to its model, as always. What Blueprint notes about what it did goes into `~/.blueprint/telemetry.jsonl`, which only your account can read, without the text of a plan or an answer.
 
 ## Check it
 - **Before every push:** `scripts/check.sh`. The same runs on every pull request. It needs no Docker.

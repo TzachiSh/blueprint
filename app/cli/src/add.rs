@@ -1,10 +1,10 @@
 //! `blueprint add`: the owner says that Blueprint is used in a folder. The only command here that decides something,
 //! so it asks a person, and never goes on without one.
 
-use crate::{CLI, CLI_MAY, PAGE, PAGE_MAY};
+use crate::{CLI_MAY, PAGE_MAY};
 use blueprint_sdk::{
     Client,
-    contract::{asks::Project, seal},
+    contract::{CLI, PAGE, asks::Project, seal},
 };
 use serde_json::{Value, json};
 use std::{

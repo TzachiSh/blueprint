@@ -51,6 +51,10 @@ pub const HEALTH_PATH: &str = "/health";
 /// The header with the name of the window.
 pub const WINDOW: &str = "blueprint-window";
 
+/// The first two connections, and the names of the files with their keys.
+pub const PAGE: &str = "page";
+pub const CLI: &str = "cli";
+
 /// The subject of NATS on which "look again" is said.
 pub const BELL: &str = "blueprint.again";
 

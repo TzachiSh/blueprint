@@ -65,13 +65,18 @@ async function said(args, stdin) {
 }
 const see = () => ok(key("page"), { do: "read", project, plan: "zebras" }).then((got) => got.result);
 const say = (args) => ok(key("page"), { do: "say", project, plan: "zebras", args });
+/** The example of the contract that writes a whole plan. */
+const whole = () => {
+  const examples = JSON.parse(readFileSync(new URL("../contract/examples.json", import.meta.url), "utf8"));
+  return examples.find((e) => e.ask.do === "write" && e.ask.args.set.build);
+};
 const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 const checks = {
   async "nobody else can read the keys"() {
     const mode = (name) => (statSync(join(home, name)).mode & 0o777).toString(8);
     assert.equal(mode("keys"), "700");
-    for (const name of ["keys/owner", "keys/page", "keys/cli", "open.html"]) assert.equal(mode(name), "600", name);
+    for (const name of ["keys/owner", "keys/page", "keys/cli", "open.html", "telemetry.jsonl"]) assert.equal(mode(name), "600", name);
     assert.equal(new Set(["owner", "page", "cli"].map(key)).size, 3);
   },
 
@@ -136,6 +141,20 @@ const checks = {
     assert.equal((await enter(code)).ok, false);
   },
 
+  async "a mistake in the settings is named by its line, without what stands there"() {
+    const wrong = join(home, "wrong settings");
+    mkdirSync(wrong, { recursive: true });
+    const address = "mysql://root:made-up-secret@127.0.0.1:1/blueprint";
+    const lines = [`store = ${address}`, `store = "${address}`, `events = "${address}" x`, `parts = "${address}"`, `project = ["${address}"]`];
+    for (const line of lines) {
+      writeFileSync(join(wrong, "config.toml"), `# made up\n${line}\n`);
+      const got = await cli(["health"], "", { BLUEPRINT_HOME: wrong });
+      assert.notEqual(got.code, 0);
+      assert.ok(got.err.includes(`${join(wrong, "config.toml")}, line 2: `), got.err);
+      assert.ok(!/secret|mysql/.test(got.out + got.err), got.err);
+    }
+  },
+
   async "a second start says that one is running"() {
     const second = await cli(["up", "--no-open"]);
     assert.notEqual(second.code, 0);
@@ -170,9 +189,7 @@ const checks = {
     assert.match(guide.out, /^# Writing a plan/);
     assert.match(guide.out, /`blueprint --help`/);
 
-    const examples = JSON.parse(readFileSync(new URL("../contract/examples.json", import.meta.url), "utf8"));
-    const whole = examples.find((e) => e.ask.do === "write" && e.ask.args.set.build);
-    const set = { ...whole.ask.args.set, why: sentence };
+    const set = { ...whole().ask.args.set, why: sentence };
     const wrote = await said(["write", "zebras", "-"], JSON.stringify({ rev: 0, set }));
     assert.equal(wrote.rev, 1);
     const refused = await cli(["send", "zebras", "--rev", "9"]);
@@ -199,6 +216,17 @@ const checks = {
     const idle = await cli(["todo", "--wait", "2"]);
     assert.ok(idle.took >= 1900, `${idle.took} ms: ${idle.out}`);
     assert.ok(JSON.parse(idle.out).result[0].what[0]["waits for the setup"], idle.out);
+    // The owner drops a plan that the agent waits for: at once too.
+    await said(["write", "dropped", "-"], JSON.stringify({ rev: 0, set: whole().ask.args.set }));
+    await said(["send", "dropped", '{"rev":1}']);
+    const over = said(["todo", "--wait", "30"]);
+    await pause(1500);
+    const dropped = Date.now();
+    await ok(key("page"), { do: "drop", project, plan: "dropped" });
+    assert.equal((await over).stages.dropped, "dropped");
+    assert.ok(Date.now() - dropped < 3000, "it came late");
+    // One that was over before is no news.
+    assert.ok((await cli(["todo", "--wait", "1"])).took >= 900);
     const another = await cli(["todo", "--wait", "1"], "", { CLAUDE_CODE_SESSION_ID: "w2" });
     assert.ok(another.took >= 900, another.out);
   },

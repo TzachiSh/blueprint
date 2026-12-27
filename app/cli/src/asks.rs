@@ -1,8 +1,8 @@
 //! The asks of the contract as commands: each that the key of the CLI may do. No list of names stands here.
 
-use crate::{CLI, CLI_MAY, object};
+use crate::{CLI_MAY, object};
 use anyhow::Context;
-use blueprint_sdk::contract::{ASKS, EXAMPLES};
+use blueprint_sdk::contract::{ASKS, CLI, EXAMPLES};
 use clap::{Arg, ArgMatches, value_parser};
 use serde::Deserialize;
 use serde_json::{Map, Value, json};

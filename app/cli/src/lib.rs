@@ -15,9 +15,7 @@ use serde_json::{Map, Value, json};
 use std::io::Read;
 use tokio::time::{Duration, Instant};
 
-/// The names of the first two connections, and what each may do. Whoever writes doesn't decide.
-pub const PAGE: &str = "page";
-pub const CLI: &str = "cli";
+/// What the page and the CLI may do. Whoever writes doesn't decide.
 const PAGE_MAY: &[Capability] = &[
     Capability::Read,
     Capability::Search,
@@ -149,17 +147,26 @@ fn is_work(answer: &Value) -> bool {
     names.any(|name| !NO_WORK.contains(&name.as_str()))
 }
 
-/// Comes back as soon as there is work, also at once, or when the time is over.
+/// A plan is over that wasn't: nobody waits for the owner there any more.
+fn is_over(answer: &Value, first: &Value) -> bool {
+    let stages = answer["stages"].as_object().into_iter().flatten();
+    let mut over = stages.filter(|(_, stage)| *stage == "done" || *stage == "dropped");
+    over.any(|(plan, stage)| first["stages"][plan] != *stage)
+}
+
+/// Comes back as soon as there is work, also at once, when a plan is done or dropped, or when the time is over.
 async fn wait(client: &Client, ask: &Value, longest: u64) -> anyhow::Result<Value> {
     let until = Instant::now() + Duration::from_secs(longest);
     let mut ask = ask.clone();
     ask["args"] = json!({});
+    let mut first = None;
     loop {
         let answer = client.ask(ask.clone()).await?;
         // Rounded up, so that it doesn't end before its time.
         let left = until.saturating_duration_since(Instant::now());
         let left = left.as_millis().div_ceil(1000) as u64;
-        if answer["ok"] != true || is_work(&answer) || left == 0 {
+        let first = first.get_or_insert_with(|| answer.clone());
+        if answer["ok"] != true || is_work(&answer) || is_over(&answer, first) || left == 0 {
             return Ok(answer);
         }
         ask["args"] = json!({ "wait": left, "mark": answer["mark"] });

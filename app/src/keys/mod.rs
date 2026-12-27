@@ -27,8 +27,8 @@ impl Whose {
     fn file(self) -> &'static str {
         match self {
             Self::Owner => "owner",
-            Self::Page => blueprint_cli::PAGE,
-            Self::Cli => blueprint_cli::CLI,
+            Self::Page => blueprint_contract::PAGE,
+            Self::Cli => blueprint_contract::CLI,
         }
     }
 }
