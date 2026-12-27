@@ -1,0 +1,150 @@
+//! The agent says for each line of the owner what it did. Nothing that the owner said goes by without a word.
+
+use super::{
+    Chose, Plan,
+    answers::{key, says, settles},
+};
+use crate::{No, no};
+use blueprint_contract::asks::{Press, SaidBy, SaidDid};
+use std::collections::BTreeSet;
+
+/// What the agent did about a line.
+pub struct Handled<'a> {
+    pub n: u64,
+    pub done: bool,
+    pub how: &'a str,
+}
+
+impl Plan {
+    /// Each open line of the owner has to be named, and `done` has to be true.
+    pub(super) fn handle(&mut self, handled: &[Handled], when: &Press) -> Result<(), No> {
+        for one in handled {
+            self.handle_one(one, when)?;
+        }
+        let left = self.lines.iter().filter(|x| x.open_of(SaidBy::Owner));
+        let left: Vec<String> = left.map(|line| line.said.n.to_string()).collect();
+        if !left.is_empty() {
+            let says = format!("not handled yet: {}", left.join(", "));
+            return no("handled", says, "say how, for each");
+        }
+        self.tell_what_was_written_over(when)
+    }
+
+    fn handle_one(&mut self, one: &Handled, when: &Press) -> Result<(), No> {
+        let n = one.n;
+        let mut lines = self.lines.iter();
+        let at = lines.position(|line| line.said.n == n && line.open_of(SaidBy::Owner));
+        let Some(at) = at else {
+            return no("handled", format!("line {n} isn't open"), "todo");
+        };
+        let line = self.lines[at].clone();
+        let (on, words) = (line.said.on.as_str(), line.said.words.as_str());
+        if let Some(chose) = line.chose.as_ref().filter(|_| one.done)
+            && let Some(same) = self.says_the_same(key(on), words, chose)
+        {
+            return no(
+                "handled",
+                format!(
+                    "line {n}: the owner chose \"{words}\", and {same} says the same as before"
+                ),
+                "write it for that, or say why not",
+            );
+        }
+        if line.said.rewritten.is_some() {
+            let now = self.written_over(key(on));
+            match (&now, one.done) {
+                (Some(now), true) => {
+                    return no(
+                        "handled",
+                        format!("line {n}: the owner wrote \"{words}\", and {now}"),
+                        "leave their sentence as it is, or `not` and why",
+                    );
+                }
+                (None, false) => {
+                    return no(
+                        "handled",
+                        format!("line {n}: the owner's sentence still stands"),
+                        "write what can stand, and then `not` and why. Or `done`",
+                    );
+                }
+                _ => {}
+            }
+            if let Some(wrote) = self.wrote.get_mut(key(on)) {
+                wrote.told = now;
+            }
+        }
+        let said = &mut self.lines[at].said;
+        said.closed = true;
+        said.did = Some(if one.done {
+            SaidDid::Done
+        } else {
+            SaidDid::Not
+        });
+        said.how = Some(one.how.into());
+        said.handled_rev = Some(self.rev);
+        if !one.done {
+            let words = format!("Not done, your line {n}: {}", one.how);
+            self.line(SaidBy::Agent, on, &words, when).said.rewritten = line.said.rewritten;
+        }
+        Ok(())
+    }
+
+    /// After another way was taken, one of the lines that settle it has to say something else, whether `settles`
+    /// names it now or named it then. A sentence that the owner wrote stays, so it is no such change: then the
+    /// decision itself may change. Gives what says the same as before.
+    fn says_the_same(&self, decision: &str, way: &str, chose: &Chose) -> Option<String> {
+        let decision = self.find("decisions", decision);
+        let mut lines: BTreeSet<String> = chose.settles.iter().cloned().collect();
+        lines.extend(decision.map(settles).unwrap_or_default());
+        let stands =
+            |line: &String| self.wrote.contains_key(line) && self.written_over(line).is_none();
+        let (owners, agents): (Vec<_>, Vec<_>) = lines.into_iter().partition(stands);
+        let changed = |line: &String| {
+            let now = self.find("contract", line).map(says);
+            now.as_ref() != chose.contract.get(line)
+        };
+        if agents.iter().any(changed) {
+            return None;
+        }
+        if owners.is_empty() {
+            return Some(agents.join(", "));
+        }
+        let decided = decision.and_then(|x| x["decided"].as_str());
+        let same = decided == Some(chose.was.as_str()) && chose.was != way;
+        same.then(|| "the decision".into())
+    }
+
+    /// What stands in place of the sentence that the owner wrote. Nothing when it still stands.
+    fn written_over(&self, line: &str) -> Option<String> {
+        let now = self.find("contract", line).filter(|x| x["ends"] != true);
+        let Some(now) = now.and_then(|now| now["says"].as_str()) else {
+            return Some("it is taken out".into());
+        };
+        let wrote = self.wrote.get(line)?;
+        (now != wrote.sentence.says).then(|| format!("it says \"{now}\""))
+    }
+
+    /// The owner takes it, or answers. They hear it once for each other text.
+    fn tell_what_was_written_over(&mut self, when: &Press) -> Result<(), No> {
+        let all: Vec<String> = self.wrote.keys().cloned().collect();
+        for line in all {
+            let now = self.written_over(&line);
+            let on = format!("contract/{line}");
+            let already = |x: &serde_json::Value| x["already"] == true;
+            if now.is_none() && self.find("contract", &line).is_some_and(already) {
+                let says = "the owner wrote it, so it isn't so `already`";
+                return no(&on, says, "without `already`");
+            }
+            let Some(wrote) = self.wrote.get_mut(&line) else {
+                continue;
+            };
+            let news = now.as_ref().filter(|now| wrote.told.as_ref() != Some(now));
+            let words = news.map(|now| format!("You wrote \"{}\", and {now}", wrote.sentence.says));
+            wrote.told = now;
+            if let Some(words) = words {
+                self.line(SaidBy::Agent, &on, &words, when).said.rewritten = Some(true);
+            }
+        }
+        Ok(())
+    }
+}

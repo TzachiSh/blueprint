@@ -1,6 +1,6 @@
 # How Blueprint is built
 
-**Where it stands:** a skeleton that builds and starts. The core knows who may do what, and takes a plan from the agent to what the owner reads. The owner can't answer or approve yet, and the server hands the core no ask.
+**Where it stands:** a skeleton that builds and starts. The core takes a plan from the agent to the owner, their answers back into the contract, and their approval. Nothing is reported on the build yet, and the server hands the core no ask.
 
 | To know | Read |
 | --- | --- |

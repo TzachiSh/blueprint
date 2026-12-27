@@ -1,0 +1,751 @@
+//! The stories of the owner's half, as contract/trial/story.py tells them: what they say reaches the agent and
+//! comes back as a line of the contract, and one approval is for the whole.
+//! Each one begins on a store with nothing in it, so each gets a harness of its own.
+
+use crate::{
+    passes::Harness,
+    planning::{AGENT, OWNER, Plan, decision, full, line, step},
+    way_in::{PAGE, Quiet, open},
+};
+use blueprint_core::{
+    Core, Parts, VERSION,
+    ports::{Done, Place, Refused, Store, Version},
+};
+use serde_json::{Value, json};
+use std::sync::atomic::{AtomicBool, Ordering};
+
+const P: &str = "contract/new-one/p";
+const M: &str = "contract/new-one/m";
+const D: &str = "decisions/d";
+
+fn done(n: &Value, how: &str) -> Value {
+    json!({ "n": n, "did": "done", "how": how })
+}
+
+fn not(n: &Value, how: &str) -> Value {
+    json!({ "n": n, "did": "not", "how": how })
+}
+
+/// What the agent decided for something else, with the other ways.
+fn decided(what: &str, ways: &[&str]) -> Value {
+    let mut decision = decision(json!(what), json!("b"));
+    let ways = ways.iter().map(|w| json!({ "says": w, "means": "-" }));
+    decision["instead"] = ways.collect();
+    decision
+}
+
+fn settling(mut decision: Value, lines: &[&str]) -> Value {
+    decision["settles"] = json!(lines);
+    decision
+}
+
+impl<S: Store> Plan<S> {
+    async fn todo(&self, by: (&'static str, &'static str)) -> Value {
+        let answer = self.ok(by, "todo", json!({})).await;
+        answer["result"][0]["what"].clone()
+    }
+
+    async fn write(&self, set: Value) -> Value {
+        let rev = self.see().await["rev"].clone();
+        let write = json!({ "rev": rev, "set": set });
+        self.ok(AGENT, "write", write).await
+    }
+
+    async fn remove(&self, places: &[&str]) -> Value {
+        let rev = self.see().await["rev"].clone();
+        let write = json!({ "rev": rev, "remove": places });
+        self.ok(AGENT, "write", write).await
+    }
+
+    async fn send(&self, handled: &[Value]) -> Value {
+        let rev = self.see().await["rev"].clone();
+        let send = json!({ "rev": rev, "handled": handled });
+        self.ok(AGENT, "send", send).await
+    }
+
+    async fn cant_send(&self, handled: &[Value], says: &str) {
+        let before = self.see().await;
+        let send = json!({ "rev": before["rev"], "handled": handled });
+        self.says(AGENT, "send", send, says).await;
+        assert_eq!(self.see().await, before, "a refused ask changed something");
+    }
+
+    /// What `saw` is for this place on the screen of now.
+    async fn mark(&self, on: &str) -> Value {
+        self.see().await["marks"][on].clone()
+    }
+
+    async fn look(&self) {
+        let say = json!({ "on": D, "seen": true, "saw": self.mark(D).await });
+        self.ok(OWNER, "say", say).await;
+    }
+
+    async fn choose(&self, way: &str) -> Value {
+        let say = json!({ "on": D, "choose": way, "saw": self.mark(D).await });
+        self.ok(OWNER, "say", say).await["n"].clone()
+    }
+
+    async fn words(&self, on: &str, words: &str) -> Value {
+        let say = json!({ "on": on, "words": words });
+        self.ok(OWNER, "say", say).await["n"].clone()
+    }
+
+    /// Their own sentence in place of the line `p`.
+    async fn rewrite(&self, says: &str) -> Value {
+        let say = json!({ "on": P, "says": says, "saw": self.mark(P).await });
+        self.ok(OWNER, "say", say).await["n"].clone()
+    }
+
+    async fn take(&self, n: &Value) {
+        let say = json!({ "on": format!("line/{n}"), "taken": true });
+        self.ok(OWNER, "say", say).await;
+    }
+
+    async fn approve(&self) -> Value {
+        let saw = self.see().await["view"].clone();
+        self.ok(OWNER, "approve", json!({ "saw": saw })).await
+    }
+
+    async fn cant_approve(&self) {
+        let saw = self.see().await["view"].clone();
+        self.no(OWNER, "approve", json!({ "saw": saw })).await;
+    }
+
+    /// Sent, looked at and approved: `rev` is 2.
+    async fn approved<H: Harness<Store = S>>(h: &H) -> Self {
+        let plan = Self::sent(h).await;
+        plan.look().await;
+        plan.approve().await;
+        plan
+    }
+
+    /// What this line of the contract says now.
+    async fn now(&self, key: &str) -> Value {
+        let plan = self.see().await["plan"].clone();
+        let mut lines = plan["contract"].as_array().unwrap().iter();
+        lines.find(|x| x["key"] == key).unwrap()["says"].clone()
+    }
+}
+
+fn is_approve(todo: &Value) -> bool {
+    todo.as_array().is_some_and(|all| all.len() == 1) && todo[0].get("approve").is_some()
+}
+
+pub async fn another_way_and_back<H: Harness>(on: impl Fn(&str) -> H) {
+    // The last press counts, and leaving it as it was is one too.
+    let plan = Plan::sent(&on("back")).await;
+    plan.write(json!({ D: decided("a", &["b", "c"]) })).await;
+    plan.send(&[]).await;
+    plan.choose("b").await;
+    let n = plan.choose("c").await;
+    let todo = plan.todo(AGENT).await;
+    let chosen = json!([{ "line": n, "on": D, "words": "c", "chosen": true }]);
+    assert_eq!(todo, chosen);
+    plan.cant_approve().await;
+    plan.look().await;
+    assert_eq!(plan.todo(AGENT).await, Value::Null);
+    plan.approve().await;
+
+    let plan = Plan::sent(&on("not")).await;
+    let say = json!({ "on": D, "choose": "z", "saw": plan.mark(D).await });
+    assert_eq!(plan.no(OWNER, "say", say).await["field"], "choose");
+    let n = plan.choose("b").await;
+    plan.cant_send(&[], "not handled yet: 1").await;
+    plan.send(&[not(&n, "it breaks the orders")]).await;
+    let todo = plan.todo(OWNER).await;
+    let words = todo[0]["words"].as_str().unwrap();
+    assert!(words.contains("Not done, your line 1: it breaks the orders"));
+    plan.cant_approve().await;
+}
+
+/// `done` is refused until a line that settles the decision says something else. The list alone, the decision
+/// taken out, the example of a line or a line that settles nothing are no such change.
+pub async fn done_only_when_the_contract_changed<H: Harness>(on: impl Fn(&str) -> H) {
+    let plan = Plan::sent(&on("same")).await;
+    let n = plan.choose("b").await;
+    let same = "new-one/p says the same as before";
+    let done = [done(&n, "for b")];
+    plan.cant_send(&done, same).await;
+    plan.write(json!({ D: decided("b", &["a"]) })).await;
+    plan.cant_send(&done, same).await;
+    let mut example = line("p", "s2");
+    example["check"]["gives"] = json!("something else");
+    plan.write(json!({ P: example, M: line("other", "s1") }))
+        .await;
+    plan.cant_send(&done, same).await;
+    plan.write(json!({ P: line("for b", "s2") })).await;
+    plan.send(&done).await;
+    let see = plan.see().await;
+    let said = &see["lines"][0];
+    let handled = (&said["did"], &said["how"], &said["handled_rev"]);
+    assert_eq!(handled, (&json!("done"), &json!("for b"), &see["rev"]));
+    plan.approve().await;
+
+    let plan = Plan::sent(&on("list")).await;
+    let n = plan.choose("b").await;
+    let done = [self::done(&n, "-")];
+    let other = settling(decided("b", &["a"]), &["new-one/m"]);
+    plan.write(json!({ D: other })).await;
+    plan.cant_send(&done, "says the same as before").await;
+    plan.remove(&[D]).await;
+    plan.cant_send(&done, "says the same as before").await;
+    // Saying why not always goes, and the owner hears it.
+    plan.send(&[not(&n, "it can't be")]).await;
+    assert_eq!(plan.todo(OWNER).await[0]["on"], D);
+
+    // A new line that settles it is a change.
+    let plan = Plan::sent(&on("new")).await;
+    let n = plan.choose("b").await;
+    let new = settling(decided("b", &["a"]), &["new-one/q"]);
+    plan.write(json!({ D: new, "contract/new-one/q": line("for b", "s2") }))
+        .await;
+    plan.send(&[self::done(&n, "a line of its own")]).await;
+}
+
+pub async fn a_decision_written_anew_wasnt_looked_at<H: Harness>(h: &H) {
+    let plan = Plan::sent(h).await;
+    plan.look().await;
+    let approve = json!([{ "approve": 1, "handled": [] }]);
+    assert_eq!(plan.todo(OWNER).await, approve);
+    plan.write(json!({ D: decided("delete all", &["b"]) }))
+        .await;
+    plan.send(&[]).await;
+    assert_eq!(plan.todo(OWNER).await[0]["not looked at"], json!(["d"]));
+    plan.remove(&[D]).await;
+    let gone = json!([{ "decision": "d", "was": "delete all" }]);
+    assert_eq!(plan.see().await["gone"], gone);
+    let mut huge = decided("a", &["b"]);
+    huge["weight"] = json!("huge");
+    for wrong in [settling(decided("a", &["b"]), &[]), huge] {
+        let write = json!({ "rev": 3, "set": { D: wrong } });
+        plan.no(AGENT, "write", write).await;
+    }
+}
+
+pub async fn answer_of_the_agent_is_announced<H: Harness>(h: &H) {
+    let plan = Plan::sent(h).await;
+    plan.look().await;
+    let n = plan.words("plan", "does it delete files?").await;
+    plan.send(&[done(&n, "yes, all")]).await;
+    let approve = json!([{ "approve": 1, "handled": [1] }]);
+    assert_eq!(plan.todo(OWNER).await, approve);
+    plan.approve().await;
+    let n = plan.words("plan", "ok").await;
+    // A number written as 2.0 is the same line, and isn't dropped.
+    assert_eq!(n, 2);
+    plan.send(&[done(&json!(2.0), "-")]).await;
+    let approve = json!([{ "approve": 2, "handled": [2] }]);
+    assert_eq!(plan.todo(OWNER).await, approve);
+    // What isn't open can't be handled, whichever way the number is written.
+    for n in [json!(2), json!(9.0)] {
+        plan.cant_send(&[done(&n, "-")], "isn't open").await;
+    }
+}
+
+pub async fn answer_that_came_after_the_screen<H: Harness>(h: &H) {
+    let plan = Plan::sent(h).await;
+    plan.look().await;
+    let n = plan.words("plan", "deletes files?").await;
+    let old = plan.see().await["view"].clone();
+    plan.send(&[done(&n, "yes, all")]).await;
+    let why = plan.no(OWNER, "approve", json!({ "saw": old })).await;
+    assert_eq!(why["field"], "saw", "{why}");
+    plan.approve().await;
+}
+
+pub async fn extensions<H: Harness>(h: &H) {
+    let plan = Plan::sent(h).await;
+    let old = plan.see().await["view"].clone();
+    let own = json!({ "when_offline": "continue", "deep": { "n": [1] } });
+    plan.write(json!({ "extensions/claude-plugin": own, "extensions/other": { "x": 1 } }))
+        .await;
+    plan.send(&[]).await;
+    let see = plan.see().await;
+    assert_eq!(see["plan"]["extensions"]["claude-plugin"], own);
+    plan.look().await;
+    plan.write(json!({ "extensions/other": { "x": 1, "y": 0 } }))
+        .await;
+    plan.send(&[]).await;
+    let approve = json!([{ "approve": 3, "handled": [] }]);
+    assert_eq!(plan.todo(OWNER).await, approve);
+    plan.write(json!({ "extensions/other": { "x": 1 } })).await;
+    plan.send(&[]).await;
+    plan.no(OWNER, "approve", json!({ "saw": old })).await;
+    plan.approve().await;
+    let kept = |see: &Value| see["approved"]["plan"]["extensions"]["other"].clone();
+    assert_eq!(kept(&plan.see().await), json!({ "x": 1 }));
+
+    plan.write(json!({ "extensions/other": { "x": 2 } })).await;
+    let see = plan.see().await;
+    assert_eq!(see["stage"], "writing");
+    assert_eq!(see["changed"], json!(["extensions/other"]));
+    assert_eq!(kept(&see), json!({ "x": 1 }));
+    plan.remove(&["extensions/other"]).await;
+    let left = plan.see().await["plan"]["extensions"].clone();
+    assert_eq!(left.as_object().unwrap().len(), 1, "{left}");
+    plan.remove(&["extensions/claude-plugin"]).await;
+    let see = plan.see().await;
+    assert!(see["plan"].get("extensions").is_none(), "{see}");
+    for (place, value) in [
+        ("extensions", json!({ "a": { "x": 1 } })),
+        ("extensions/Not OK", json!({ "x": 1 })),
+        ("extensions/a", json!({})),
+        ("extensions/a", json!(3)),
+        ("extensions/a", json!({ "x": "y".repeat(5000) })),
+        ("extensions/a/b", json!({ "x": 1 })),
+    ] {
+        let write = json!({ "rev": see["rev"], "set": { place: value } });
+        plan.no(AGENT, "write", write).await;
+    }
+    let write = json!({ "rev": see["rev"], "set": { "extensions/page": { "x": 1 } } });
+    plan.no(OWNER, "write", write).await;
+    // Blueprint never acts on them.
+    plan.write(json!({ "extensions/a": { "approve": true, "place": "approved" } }))
+        .await;
+    assert_eq!(plan.see().await["stage"], "writing");
+}
+
+pub async fn looking_doesnt_open_it_again<H: Harness>(h: &H) {
+    let plan = Plan::approved(h).await;
+    plan.look().await;
+    assert_eq!(plan.see().await["stage"], "approved");
+}
+
+pub async fn misclick<H: Harness>(h: &H) {
+    let plan = Plan::approved(h).await;
+    plan.choose("b").await;
+    assert_eq!(plan.see().await["stage"], "with the owner");
+    plan.look().await;
+    assert_eq!(plan.todo(AGENT).await, Value::Null);
+    assert!(is_approve(&plan.todo(OWNER).await));
+    plan.approve().await;
+}
+
+pub async fn old_screen_choice<H: Harness>(h: &H) {
+    let plan = Plan::sent(h).await;
+    let old = plan.mark(D).await;
+    plan.write(json!({ D: decided("other", &["b"]) })).await;
+    for press in [
+        json!({ "on": D, "choose": "b", "saw": old }),
+        json!({ "on": D, "seen": true, "saw": old }),
+    ] {
+        let why = plan.no(OWNER, "say", press).await;
+        assert_eq!(why["field"], "saw", "{why}");
+    }
+}
+
+pub async fn one_plan_that_cant_be_read<H: Harness>(h: &H) {
+    let Plan { world, n } = Plan::sent(h).await;
+    let ask = |name: &str, id: &str| json!({ "v": VERSION, "id": id, "do": name, "project": "p", "plan": "bad" });
+    let mut write = ask("write", "b1");
+    write["args"] = json!({ "rev": 0, "set": { "title": "t" } });
+    let answer = world.core.ask(AGENT.0, AGENT.1, write).await;
+    assert_eq!(answer["ok"], true, "{answer}");
+    let spoil = async {
+        let place = Place {
+            kind: "plan",
+            project: "p".into(),
+            key: "bad".into(),
+        };
+        h.spoil(&place).await.expect("it is spoiled");
+    };
+    let world = world.again(h, spoil).await;
+    let plan = Plan { world, n };
+    let list = plan.ok(OWNER, "list", json!({})).await;
+    assert_eq!(list["unreadable"], json!(["bad"]));
+    assert_eq!(list["result"][0]["plan"], "x");
+    assert!(is_approve(&plan.todo(OWNER).await));
+    let core = &plan.world.core;
+    let answer = core.ask(PAGE, "", ask("read", "b2")).await;
+    assert_eq!(answer["why"]["says"], "it can't be read");
+    // Nobody writes over it, or drops it.
+    let answer = core.ask(PAGE, "", ask("drop", "b3")).await;
+    assert_eq!(answer["why"]["says"], "it can't be read");
+}
+
+pub async fn one_press_approves_the_whole<H: Harness>(h: &H) {
+    let plan = Plan::sent(h).await;
+    let rev = plan.approve().await["rev"].clone();
+    let see = plan.see().await;
+    assert_eq!(see["approved"]["not_looked_at"], json!(["d"]));
+    assert_eq!((&see["approved"]["rev"], &see["rev"]), (&rev, &rev));
+    assert_eq!(see["approved"]["plan"], see["plan"]);
+    let build = json!([{ "rev": rev, "build": ["s1"] }]);
+    assert_eq!(plan.todo(AGENT).await, build);
+    plan.cant_send(&[], "it is approved").await;
+    plan.cant_approve().await;
+}
+
+pub async fn order_of_fields_doesnt_matter<H: Harness>(h: &H) {
+    let plan = Plan::sent(h).await;
+    plan.look().await;
+    let marks = plan.see().await["marks"].clone();
+    let turned = |value: Value| -> Value {
+        let all = value.as_object().unwrap().iter().rev();
+        all.map(|(k, v)| (k.clone(), v.clone()))
+            .collect::<serde_json::Map<_, _>>()
+            .into()
+    };
+    let same = decision(json!("a"), json!("b"));
+    plan.write(json!({ D: turned(same), M: turned(line("m", "s1")) }))
+        .await;
+    assert_eq!(plan.see().await["marks"], marks);
+    plan.send(&[]).await;
+    let approve = json!([{ "approve": 2, "handled": [] }]);
+    assert_eq!(plan.todo(OWNER).await, approve);
+}
+
+/// Saves, and then breaks, once.
+struct Breaks<S>(S, AtomicBool);
+impl<S: Store> Store for Breaks<S> {
+    async fn add(&self, done: Done, records: Vec<(Place, u64, Value)>) -> Result<(), Refused> {
+        self.0.add(done, records).await?;
+        match self.1.swap(false, Ordering::SeqCst) {
+            true => Err(Refused::Unknown("the line was cut".into())),
+            false => Ok(()),
+        }
+    }
+    async fn get(&self, place: &Place, at: Option<u64>) -> Result<Option<Version>, Refused> {
+        self.0.get(place, at).await
+    }
+    async fn list(
+        &self,
+        kind: &'static str,
+        project: &str,
+    ) -> Result<Vec<(String, Version)>, Refused> {
+        self.0.list(kind, project).await
+    }
+    async fn find(&self, who: &str, id: &str) -> Result<Option<Done>, Refused> {
+        self.0.find(who, id).await
+    }
+}
+
+/// Whatever the owner presses: it may have been saved, the same ask with the same id tells, and it counts once.
+pub async fn saved_and_then_it_broke<H: Harness>(on: impl Fn(&str) -> H) {
+    for name in ["words", "choose", "says", "approve", "drop"] {
+        let h = on(name);
+        let plan = Plan::sent(&h).await;
+        let see = plan.see().await;
+        drop(plan);
+        let saw = |on: &str| see["marks"][on].clone();
+        let (what, args) = match name {
+            "words" => ("say", json!({ "on": "plan", "words": "hi" })),
+            "choose" => ("say", json!({ "on": D, "choose": "b", "saw": saw(D) })),
+            "says" => ("say", json!({ "on": P, "says": "mine", "saw": saw(P) })),
+            "approve" => (name, json!({ "saw": see["view"] })),
+            _ => (name, json!({})),
+        };
+        let store = Breaks(open(&h).await, AtomicBool::new(true));
+        let core = Core::open(store, Quiet, Parts::default()).await;
+        let (core, _) = core.expect("it starts");
+        let ask = json!({ "v": VERSION, "id": "once", "do": what, "project": "p", "plan": "x", "args": args });
+        let answer = core.ask(PAGE, "", ask.clone()).await;
+        let instead = answer["why"]["instead"].as_str().unwrap_or_default();
+        assert!(instead.contains("same id"), "{name}: {answer}");
+        let first = core.ask(PAGE, "", ask.clone()).await;
+        assert_eq!(first["ok"], true, "{name}: {first}");
+        // Also after another start.
+        drop(core);
+        let core = Core::open(open(&h).await, Quiet, Parts::default()).await;
+        let (core, _) = core.expect("it starts");
+        assert_eq!(core.ask(PAGE, "", ask).await, first, "{name}");
+        let read = json!({ "v": VERSION, "id": "r", "do": "read", "project": "p", "plan": "x" });
+        let see = core.ask(PAGE, "", read).await["result"].clone();
+        let lines = see["lines"].as_array().unwrap();
+        match name {
+            "approve" => assert_eq!(
+                (&see["stage"], &see["rev"]),
+                (&json!("approved"), &json!(2))
+            ),
+            "drop" => assert_eq!(see["stage"], "dropped"),
+            _ => assert_eq!((lines.len(), &lines[0]["n"]), (1, &first["n"]), "{name}"),
+        }
+    }
+}
+
+pub async fn settings<H: Harness>(h: &H) {
+    let with = |setting: Value| {
+        let mut line = line("How long somebody stays signed in", "s2");
+        line["setting"] = setting;
+        line
+    };
+    let hours = "contract/new-one/hours";
+    let plan = Plan::sent(h).await;
+    plan.look().await;
+    let setting = json!({ "name": "SESSION_HOURS", "type": "a number of hours", "default": "24" });
+    plan.write(json!({ hours: with(setting) })).await;
+    plan.send(&[]).await;
+    plan.approve().await;
+    let approved = plan.see().await["approved"]["plan"]["contract"].clone();
+    assert_eq!(approved[2]["setting"]["default"], "24");
+    plan.remove(&[hours]).await;
+    let gone = json!([{ "line": "new-one/hours", "was": "How long somebody stays signed in" }]);
+    assert_eq!(plan.see().await["gone"], gone);
+    let secret = json!({ "name": "DB_PASSWORD", "type": "text", "secret": true });
+    plan.write(json!({ "contract/new-one/db": with(secret) }))
+        .await;
+    let rev = plan.see().await["rev"].clone();
+    for more in [
+        json!({ "name": "DB_PASSWORD", "default": "hunter2" }),
+        json!({ "name": "PAY", "secret": true, "default": "hunter2" }),
+        json!({ "name": "stripe_api_key", "default": "hunter2" }),
+        json!({ "name": "STRIPE_KEY", "value": "hunter2" }),
+        json!({ "name": "SMTP_PASS", "default": "hunter2" }),
+        json!({ "name": "X", "secret": true, "value": "hunter2" }),
+        json!({ "name": "DB_PASSWORD", "default": "1234" }),
+        json!({ "name": "STORE", "default": "mysql://root:hunter2@host/db" }),
+        json!({ "name": "MAILBOX", "password": "hunter2" }),
+        json!({ "name": "STORE", "value": "mysql://root:hunter2@h/db" }),
+        json!({ "name": "SMTP_PW", "default": "hunter2" }),
+        json!({ "name": "DOOR_PIN", "default": "1234" }),
+        json!({ "name": "AI", "default": "sk-proj-hunter2" }),
+        json!({ "name": "X", "default": ["hunter2"] }),
+        json!({ "name": "X", "type": ["hunter2"] }),
+    ] {
+        let mut setting = json!({ "type": "text" });
+        let more = more.as_object().unwrap().clone();
+        setting.as_object_mut().unwrap().extend(more);
+        let write = json!({ "rev": rev, "set": { "contract/new-one/x": with(setting) } });
+        let why = plan.no(AGENT, "write", write).await;
+        assert!(!why.to_string().contains("hunter2"), "{why}");
+        let field = why["field"].as_str().unwrap();
+        assert!(field.starts_with("contract/new-one/x"), "{why}");
+    }
+    let tokens = json!({ "name": "MAX_TOKENS", "type": "a number", "default": "unlimited", "secret": false });
+    let show =
+        json!({ "name": "SHOW_PASSWORD", "type": "yes or no", "default": "no", "secret": false });
+    plan.write(
+        json!({ "contract/new-one/limit": with(tokens), "contract/new-one/show": with(show) }),
+    )
+    .await;
+}
+
+pub async fn taken_out_line_shows<H: Harness>(h: &H) {
+    let plan = Plan::approved(h).await;
+    let write = json!({ "rev": 2, "remove": [P], "set": {
+        "contract/new-one/q": line("easy", "s2"),
+        "steps/s2": { "title": "delete all", "depends_on": [] },
+        D: settling(decided("a", &["b"]), &["new-one/q"]),
+    } });
+    plan.ok(AGENT, "write", write).await;
+    plan.send(&[]).await;
+    let see = plan.see().await;
+    assert_eq!(see["gone"], json!([{ "line": "new-one/p", "was": "p" }]));
+    let changed = json!([P, "contract/new-one/q", D, "steps/s2"]);
+    assert_eq!(see["changed"], changed);
+    plan.approve().await;
+    let see = plan.see().await;
+    assert_eq!((&see["gone"], &see["changed"]), (&json!([]), &json!([])));
+}
+
+pub async fn what_was_taken_out_shows_until_the_approval<H: Harness>(h: &H) {
+    let plan = Plan::sent(h).await;
+    let mut checked = step(&[]);
+    checked["checks"] = json!([{ "does": "d", "gives": "g" }]);
+    let write = json!({ "rev": 1, "remove": [D, M], "set": { "steps/s1": checked } });
+    plan.ok(AGENT, "write", write).await;
+    plan.send(&[]).await;
+    let gone = json!([{ "decision": "d", "was": "a" }, { "line": "new-one/m", "was": "m" }]);
+    assert_eq!(plan.see().await["gone"], gone);
+    plan.approve().await;
+    assert_eq!(plan.see().await["gone"], json!([]));
+}
+
+pub async fn words_on_what_was_taken_out<H: Harness>(h: &H) {
+    let plan = Plan::sent(h).await;
+    let write = json!({ "rev": 1, "remove": ["steps/s2"], "set": { P: line("p", "s1") } });
+    plan.ok(AGENT, "write", write).await;
+    plan.words("steps/s2", "never delete the log").await;
+    assert_eq!(plan.todo(AGENT).await[0]["words"], "never delete the log");
+}
+
+pub async fn the_owner_rewrites_a_line<H: Harness>(on: impl Fn(&str) -> H) {
+    let plan = Plan::sent(&on("stands")).await;
+    let old = plan.mark(P).await;
+    for (place, says) in [(P, "p"), (P, " "), ("contract/new-one/none", "x")] {
+        let say = json!({ "on": place, "says": says, "saw": old });
+        plan.no(OWNER, "say", say).await;
+    }
+    let say = json!({ "on": P, "says": "z", "saw": old });
+    plan.no(AGENT, "say", say.clone()).await;
+    // It stands at once, and nobody writes over it.
+    let mine = json!({ "on": P, "says": "Kept for ever", "saw": old });
+    let answer = plan.ok(OWNER, "say", mine).await;
+    let n = answer["n"].clone();
+    assert_eq!(answer["rev"], 2);
+    assert_eq!(plan.now("new-one/p").await, "Kept for ever");
+    let todo = json!([{ "line": n, "on": P, "words": "Kept for ever", "rewritten": true }]);
+    assert_eq!(plan.todo(AGENT).await, todo);
+    plan.cant_approve().await;
+    plan.no(OWNER, "say", say).await;
+    let write = json!({ "rev": 1, "set": { "why": "z" } });
+    plan.no(AGENT, "write", write).await;
+
+    plan.cant_send(&[], "not handled yet").await;
+    let mut fits = line("Kept for ever", "s2");
+    fits["check"] = json!({ "does": "wait", "gives": "it is there" });
+    plan.write(json!({ P: fits, M: line("m fits", "s1") }))
+        .await;
+    plan.send(&[done(&n, "m says the same now")]).await;
+    plan.approve().await;
+    assert_eq!(plan.now("new-one/p").await, "Kept for ever");
+    assert!(plan.todo(AGENT).await[0].get("build").is_some());
+
+    // Changed later in this plan: the owner hears it, once, and approves only after they took it.
+    plan.write(json!({ P: line("Kept for a year", "s2") }))
+        .await;
+    plan.send(&[]).await;
+    let todo = plan.todo(OWNER).await;
+    let words = todo[0]["words"].as_str().unwrap();
+    assert!(words.contains("You wrote \"Kept for ever\"") && words.contains("Kept for a year"));
+    assert_eq!(todo[0]["on"], P);
+    plan.cant_approve().await;
+    plan.take(&todo[0]["line"]).await;
+    plan.send(&[]).await;
+    assert!(is_approve(&plan.todo(OWNER).await));
+    plan.approve().await;
+
+    // Taken out: `done` isn't true, and `not` tells the owner.
+    let n = plan.rewrite("Kept for two years").await;
+    let see = plan.see().await;
+    assert_eq!(see["stage"], "with the owner");
+    let write = json!({ "rev": see["rev"], "remove": [P], "set": {
+        D: settling(decided("a", &["b"]), &["new-one/m"]),
+        "contract/new-one/q": line("q", "s2"),
+    } });
+    plan.ok(AGENT, "write", write).await;
+    plan.cant_send(&[done(&n, "x")], "taken out").await;
+    plan.send(&[not(&n, "x")]).await;
+    let todo = plan.todo(OWNER).await;
+    assert_eq!(todo.as_array().unwrap().len(), 1, "{todo}");
+    assert!(todo[0]["words"].as_str().unwrap().contains("Not done"));
+    plan.cant_approve().await;
+
+    // The last sentence counts, and it answers the agent.
+    let plan = Plan::sent(&on("last")).await;
+    plan.rewrite("one").await;
+    let n = plan.rewrite("two").await;
+    let todo = plan.todo(AGENT).await;
+    assert_eq!((todo.as_array().unwrap().len(), &todo[0]["line"]), (1, &n));
+    let otherwise = [not(&n, "m says otherwise")];
+    plan.cant_send(&otherwise, "still stands").await;
+    plan.write(json!({ P: line("one or two", "s2") })).await;
+    plan.send(&otherwise).await;
+    assert_eq!(plan.todo(OWNER).await.as_array().unwrap().len(), 1);
+    plan.rewrite("three").await;
+    assert_eq!(plan.todo(OWNER).await, Value::Null);
+    assert_eq!(plan.todo(AGENT).await[0]["words"], "three");
+
+    // Put back, and changed once more.
+    let plan = Plan::sent(&on("again")).await;
+    let n = plan.rewrite("X").await;
+    plan.write(json!({ P: line("Y", "s2") })).await;
+    plan.send(&[not(&n, "-")]).await;
+    let agents = plan.todo(OWNER).await[0]["line"].clone();
+    let n = plan.words(&format!("line/{agents}"), "No, X").await;
+    let todo = plan.todo(AGENT).await;
+    assert_eq!(todo[0]["about"], P, "{todo}");
+    plan.write(json!({ P: line("X", "s2") })).await;
+    plan.send(&[done(&n, "X again")]).await;
+    assert!(is_approve(&plan.todo(OWNER).await));
+    plan.write(json!({ P: line("Z", "s2") })).await;
+    plan.send(&[]).await;
+    let todo = plan.todo(OWNER).await;
+    assert!(todo[0]["words"].as_str().unwrap().contains("says \"Z\""));
+    plan.cant_approve().await;
+    let mut already = line("X", "s2");
+    already["already"] = json!(true);
+    plan.write(json!({ P: already })).await;
+    plan.cant_send(&[], "already").await;
+
+    // What the agent said of something else isn't closed with it.
+    let plan = Plan::sent(&on("else")).await;
+    let n = plan.words(P, "longer").await;
+    plan.send(&[not(&n, "too dear")]).await;
+    plan.rewrite("X").await;
+    let lines = plan.see().await["lines"].clone();
+    let mut lines = lines.as_array().unwrap().iter();
+    let open = |x: &&Value| x["closed"] == false && x["words"].to_string().contains("too dear");
+    assert!(lines.any(|x| open(&x)));
+
+    // Another way, and a sentence of their own on the line that settles it.
+    for first in ["choose", "says"] {
+        let plan = Plan::sent(&on(first)).await;
+        let n = match first {
+            "choose" => [plan.choose("b").await, plan.rewrite("for b").await],
+            _ => [plan.rewrite("for b").await, plan.choose("b").await],
+        };
+        let handled = n.map(|n| done(&n, "-"));
+        plan.cant_send(&handled, "the decision says the same").await;
+        plan.write(json!({ D: decided("b", &["a"]) })).await;
+        plan.send(&handled).await;
+        assert_eq!(plan.now("new-one/p").await, "for b");
+        plan.approve().await;
+    }
+}
+
+/// The two forms of `say` that no story of the trial for this part tells: `ready` and `stop`. And `drop`.
+pub async fn ready_stop_and_drop<H: Harness>(h: &H) {
+    let plan = Plan::sent(h).await;
+    let setup = |what: &str| json!({ "setup/mail": { "what": what } });
+    let ready = async |ready: bool| {
+        let saw = plan.mark("setup/mail").await;
+        let say = json!({ "on": "setup/mail", "ready": ready, "saw": saw });
+        plan.ok(OWNER, "say", say).await;
+    };
+    plan.no(OWNER, "say", json!({ "on": "plan", "stop": true }))
+        .await;
+    plan.write(setup("an account")).await;
+    plan.send(&[]).await;
+    plan.look().await;
+    plan.approve().await;
+    let waits = json!([{ "rev": 3, "waits for the setup": ["mail"] }]);
+    assert_eq!(plan.todo(AGENT).await, waits);
+    assert_eq!(plan.todo(OWNER).await, json!([{ "set up": ["mail"] }]));
+    // It opens nothing, and can be taken back.
+    let build = json!([{ "rev": 3, "build": ["s1"] }]);
+    for there in [true, false, true] {
+        ready(there).await;
+        let todo = plan.todo(AGENT).await;
+        assert_eq!(&todo, if there { &build } else { &waits });
+    }
+    assert_eq!(plan.see().await["ready"]["mail"]["by"], "page");
+
+    // Stopped without a word. One approval lets it go on.
+    plan.ok(OWNER, "say", json!({ "on": "plan", "stop": true }))
+        .await;
+    let see = plan.see().await;
+    assert_eq!(
+        (&see["stage"], &see["stopped"]["by"]),
+        (&json!("with the owner"), &json!("page"))
+    );
+    assert_eq!(plan.todo(AGENT).await, Value::Null);
+    plan.approve().await;
+    assert_eq!(plan.see().await["stopped"], Value::Null);
+    // It counts for the text that they saw.
+    plan.write(setup("two accounts")).await;
+    plan.send(&[]).await;
+    plan.approve().await;
+    assert_eq!(plan.todo(OWNER).await, json!([{ "set up": ["mail"] }]));
+
+    // Dropping is final, for either side.
+    plan.no(AGENT, "drop", json!({})).await;
+    let see = plan.see().await;
+    plan.ok(OWNER, "drop", json!({})).await;
+    let rev = &see["rev"];
+    for (by, name, args) in [
+        (AGENT, "write", json!({ "rev": rev, "set": full() })),
+        (AGENT, "send", json!({ "rev": rev })),
+        (AGENT, "take", json!({})),
+        (OWNER, "say", json!({ "on": "plan", "words": "after all" })),
+        (OWNER, "approve", json!({ "saw": see["view"] })),
+        (OWNER, "drop", json!({})),
+    ] {
+        plan.says(by, name, args, "the owner dropped it").await;
+    }
+    assert_eq!(plan.see().await["dropped"]["by"], "page");
+    assert_eq!(
+        (plan.todo(AGENT).await, plan.todo(OWNER).await),
+        (Value::Null, Value::Null)
+    );
+}

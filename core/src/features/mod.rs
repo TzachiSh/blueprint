@@ -1,9 +1,11 @@
 //! What the core can do. One folder each, and one line here turns it on.
 
+mod answer;
+mod approve;
 mod grant;
 mod read;
 mod write;
-// answer, approve, report, search and things come with their tasks: each adds its `mod` here,
+// report, search and things come with their tasks: each adds its `mod` here,
 // a function for each of its asks, and its line in `ON`. Until then the gateway refuses their asks.
 
 use crate::{
@@ -14,7 +16,7 @@ use crate::{
     },
     no,
 };
-use blueprint_contract::asks::Capability;
+use blueprint_contract::asks::{Capability, Press};
 use serde::Serialize;
 use serde_json::{Map, Value};
 
@@ -93,7 +95,29 @@ pub struct Ask {
 
 pub type Asks = &'static [Ask];
 
-pub const ON: &[Asks] = &[grant::ASKS, read::ASKS, write::ASKS];
+pub const ON: &[Asks] = &[
+    answer::ASKS,
+    approve::ASKS,
+    grant::ASKS,
+    read::ASKS,
+    write::ASKS,
+];
+
+impl Who<'_> {
+    /// Who, and when.
+    fn press(&self) -> Press {
+        Press {
+            by: self.name.into(),
+            at: self.at,
+        }
+    }
+}
+
+/// A whole number, also one that is written as `1.0`. For the schema both are the same.
+pub fn whole(number: &Value) -> Option<u64> {
+    let float = number.as_f64().filter(|n| n.fract() == 0.0 && *n >= 0.0);
+    number.as_u64().or_else(|| float.map(|n| n as u64))
+}
 
 /// An answer by its type in the contract.
 fn gives(answer: impl Serialize) -> Result<Map<String, Value>, No> {

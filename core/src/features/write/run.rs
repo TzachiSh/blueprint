@@ -2,10 +2,11 @@
 
 use crate::{
     No,
-    entities::plan::Plan,
-    features::{Loaded, Who},
+    entities::plan::{Handled, Plan},
+    features::{Loaded, Who, whole},
     no,
 };
+use blueprint_contract::asks::SaidDid;
 use serde_json::{Map, Value, json};
 
 type Out = Result<Map<String, Value>, No>;
@@ -41,11 +42,16 @@ pub fn send(got: &mut Loaded, args: &Value, who: &Who) -> Out {
     let plan = got.plan()?;
     plan.only_for(who.window)?;
     newest(plan, args)?;
-    let new = plan.send(form)?;
-    // The owner's lines come with `say`, so no number is open yet.
-    if let Some(n) = args["handled"][0]["n"].as_u64() {
-        return no("handled", format!("line {n} isn't open"), "todo");
-    }
+    let handled = args["handled"].as_array().into_iter().flatten();
+    let handled = handled.map(|one| {
+        let (Some(n), Some(how)) = (whole(&one["n"]), one["how"].as_str()) else {
+            return no("handled", "one of them has no number", "todo");
+        };
+        let done = one["did"] == json!(SaidDid::Done);
+        Ok(Handled { n, done, how })
+    });
+    let handled: Vec<Handled> = handled.collect::<Result<_, No>>()?;
+    let new = plan.send(&handled, form, &who.press())?;
     let mut out = Map::from_iter([("stage".into(), json!(plan.stage()))]);
     if !new.is_empty() {
         out.insert("new".into(), json!(new));
@@ -59,7 +65,7 @@ pub fn take(got: &mut Loaded, _: &Value, who: &Who) -> Out {
 }
 
 fn newest(plan: &Plan, args: &Value) -> Result<(), No> {
-    if args["rev"].as_u64() == Some(plan.rev) {
+    if whole(&args["rev"]) == Some(plan.rev) {
         return Ok(());
     }
     let instead = match plan.rev {

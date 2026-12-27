@@ -44,7 +44,8 @@ pub fn list(got: &mut Loaded, _: &Value, who: &Who) -> Out {
 }
 
 pub fn read(got: &mut Loaded, _: &Value, _: &Who) -> Out {
-    let result = got.plan()?.screen();
+    let form = got.form;
+    let result = got.plan()?.screen(form);
     gives(ReadGives { result })
 }
 
@@ -52,7 +53,7 @@ pub fn todo(got: &mut Loaded, _: &Value, who: &Who) -> Out {
     let plans = &got.plans;
     let open = plans.all.iter().map(|plan| TodoGivesResultItem {
         plan: plan.id().into(),
-        what: plan.open_for(who.can, who.window),
+        what: plan.open_for(who.can, who.window, got.parts.setup),
     });
     let stages = plans.all.iter();
     gives(TodoGives {
