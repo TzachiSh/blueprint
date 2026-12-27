@@ -481,7 +481,7 @@
   },
   "Say": {
    "type": "object",
-   "description": "The owner looked at a decision, takes another way, writes words, takes a line of the agent, rewrites a line of the contract, says that something is set up, or stops the build",
+   "description": "The owner looked at a decision, chooses a way, writes words, takes a line of the agent, rewrites a line of the contract, says that something is set up, or stops the build",
    "x-needs": "answer",
    "additionalProperties": false,
    "required": [

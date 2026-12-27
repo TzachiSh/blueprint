@@ -20,7 +20,7 @@ impl Plan {
         }
     }
 
-    /// They looked at a decision. Whatever they chose there before is taken back.
+    /// They looked at a decision. It says nothing about what they chose there.
     pub fn looked(&mut self, on: &str, saw: &str, when: &Press) {
         let look = Look {
             saw: saw.into(),
@@ -28,16 +28,22 @@ impl Plan {
             at: when.at,
         };
         self.seen.insert(key(on).into(), look);
-        let lines = self.lines.iter_mut().filter(|line| line.chose.is_some());
-        take_back(lines.filter(|line| line.said.on == on));
     }
 
-    /// Another way than the agent decided. The agent writes it into the contract.
-    pub fn choose(&mut self, on: &str, way: &str, when: &Press) -> Result<u64, No> {
+    /// The newest choice counts. Another way than the agent decided is a line, and the agent writes it into the contract.
+    /// For the agent's own way there is nothing to do, so it only takes back what they chose before.
+    pub fn choose(&mut self, on: &str, way: &str, when: &Press) -> Result<Option<u64>, No> {
         let decision = self.find("decisions", key(on)).cloned().unwrap_or_default();
-        let ways = decision["instead"].as_array().into_iter().flatten();
-        if !ways.into_iter().any(|other| other["says"] == way) {
-            return no("choose", "no such way there", "one of `instead`, or words");
+        let own = decision["decided"] == way;
+        let mut others = decision["instead"].as_array().into_iter().flatten();
+        if !own && !others.any(|other| other["says"] == way) {
+            let instead = "`decided`, one of `instead`, or words";
+            return no("choose", "no such way there", instead);
+        }
+        let before = self.lines.iter_mut();
+        take_back(before.filter(|line| line.said.on == on && line.chose.is_some()));
+        if own {
+            return Ok(None);
         }
         let contract = self.entries("contract");
         let chose = Chose {
@@ -49,7 +55,7 @@ impl Plan {
         line.chose = Some(chose);
         let n = line.said.n;
         self.opens();
-        Ok(n)
+        Ok(Some(n))
     }
 
     /// Their own words, on any place. On a line of the agent they answer it.
