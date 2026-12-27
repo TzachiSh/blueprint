@@ -6,6 +6,7 @@
 
 use anyhow::Context;
 use serde::{Deserialize, de::IgnoredAny};
+use serde_json::json;
 use std::{
     env,
     fs::{self, File},
@@ -53,44 +54,36 @@ pub struct Project {
     pub folder: PathBuf,
 }
 
-/// The table of docs/architecture.md, "Parts to try". The core has the defaults.
-/// Every field is named below, without `..`: one that is new and forgotten here doesn't compile.
-#[derive(Deserialize)]
-#[serde(default, deny_unknown_fields)]
-pub struct Parts {
-    pub review: bool,
-    pub noticed: bool,
-    pub setup: bool,
-    pub stop: bool,
-    pub rewrite: bool,
-    pub cause: bool,
-    pub small_decisions: bool,
-    /// A file with another guide. Empty: the one of the contract.
-    pub guide: PathBuf,
-}
+/// The table of docs/architecture.md, "Parts to try". The contract names them, and the core has the defaults.
+#[derive(Default, Deserialize)]
+#[serde(try_from = "toml::Table")]
+pub struct Parts(blueprint_core::Parts, PathBuf);
 
-impl Default for Parts {
-    fn default() -> Self {
-        let blueprint_core::Parts {
-            review,
-            noticed,
-            setup,
-            stop,
-            rewrite,
-            cause,
-            small_decisions,
-            guide: _,
-        } = blueprint_core::Parts::default();
-        Self {
-            review,
-            noticed,
-            setup,
-            stop,
-            rewrite,
-            cause,
-            small_decisions,
-            guide: PathBuf::new(),
+/// A file with another guide. Empty: the one of the contract.
+const GUIDE: &str = "guide";
+
+impl TryFrom<toml::Table> for Parts {
+    type Error = String;
+    /// What the file says. The rest is as the core has it.
+    fn try_from(said: toml::Table) -> Result<Self, String> {
+        let mut parts = blueprint_core::Parts::default();
+        let mut guide = PathBuf::new();
+        let mut on = json!(parts.on);
+        for (name, value) in said {
+            let wrong = |e: toml::de::Error| format!("parts.{name}: {}", e.message());
+            if name == GUIDE {
+                guide = value.try_into().map_err(wrong)?;
+            } else if let Some(part) = on.get_mut(&name) {
+                *part = json!(value.try_into::<bool>().map_err(wrong)?);
+            } else {
+                let all = on.as_object().into_iter().flat_map(|all| all.keys());
+                let all: Vec<&str> = all.map(String::as_str).chain([GUIDE]).collect();
+                let all = all.join(", ");
+                return Err(format!("parts.{name} isn't a setting. There are {all}"));
+            }
         }
+        parts.on = serde_json::from_value(on).map_err(|e| e.to_string())?;
+        Ok(Self(parts, guide))
     }
 }
 
@@ -182,32 +175,12 @@ fn real(folder: &Path) -> PathBuf {
 
 impl Parts {
     pub fn load(self) -> anyhow::Result<blueprint_core::Parts> {
-        let Self {
-            review,
-            noticed,
-            setup,
-            stop,
-            rewrite,
-            cause,
-            small_decisions,
-            guide,
-        } = self;
-        let guide = if guide.as_os_str().is_empty() {
-            blueprint_core::Parts::default().guide
-        } else {
-            fs::read_to_string(&guide)
-                .with_context(|| format!("parts.guide: {}", guide.display()))?
-        };
-        Ok(blueprint_core::Parts {
-            review,
-            noticed,
-            setup,
-            stop,
-            rewrite,
-            cause,
-            small_decisions,
-            guide,
-        })
+        let Self(mut parts, guide) = self;
+        if !guide.as_os_str().is_empty() {
+            parts.guide = fs::read_to_string(&guide)
+                .with_context(|| format!("parts.guide: {}", guide.display()))?;
+        }
+        Ok(parts)
     }
 }
 

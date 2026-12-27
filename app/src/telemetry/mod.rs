@@ -29,29 +29,13 @@ pub fn start(path: &Path, parts: &Parts) -> anyhow::Result<()> {
     let file = open(path)
         .with_context(|| format!("{}, which is `telemetry` in config.toml", path.display()))?;
     tracing_subscriber::fmt().json().with_writer(file).init();
-    // What ran, so that two runs can be compared. A part that is new and forgotten here doesn't compile.
-    let Parts {
-        review,
-        noticed,
-        setup,
-        stop,
-        rewrite,
-        cause,
-        small_decisions,
-        guide,
-    } = parts;
     // Of the guide only a hash, because it can be anybody's text.
     let mut hash = DefaultHasher::new();
-    guide.hash(&mut hash);
+    parts.guide.hash(&mut hash);
+    // What ran, so that two runs can be compared.
     tracing::info!(
         contract = VERSION,
-        review,
-        noticed,
-        setup,
-        stop,
-        rewrite,
-        cause,
-        small_decisions,
+        parts = serde_json::to_string(&parts.on)?,
         guide = format!("{:x}", hash.finish()),
         "start"
     );

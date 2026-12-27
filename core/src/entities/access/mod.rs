@@ -56,6 +56,9 @@ fn writes_and_decides(can: &[Capability]) -> bool {
 #[serde(deny_unknown_fields)]
 pub struct Table {
     v: u32,
+    /// When it was last changed. The gateway sets it at each save.
+    #[serde(default)]
+    pub at: u64,
     owner: String,
     connections: BTreeMap<String, Connection>,
 }
@@ -82,6 +85,7 @@ impl Table {
     pub fn new(owner: String) -> Self {
         Self {
             v: 1,
+            at: 0,
             owner,
             connections: BTreeMap::new(),
         }
