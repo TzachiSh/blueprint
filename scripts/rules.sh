@@ -82,6 +82,11 @@ else
       if ($ENV{FILE} =~ m{^core/src/features/\w+/mod\.rs$}) { s/(\bname:\s*|\(\s*)"\w+"(?=\s*,)/$1/g }
       if ($ENV{FILE} eq "core/src/entities/access/mod.rs") { s/"grant"//g }
       if ($ENV{FILE} =~ m{^app/}) { s/\bdo"?\s*:\s*(["\x27`])\w+\1//g }
+      # In the page also: block comments, `do` compared with a name, and the type of an input.
+      if ($ENV{FILE} =~ m{^app/page/}) {
+        s{("(?:\\.|[^"\\\n])*"|\x27(?:\\.|[^\x27\\\n])*\x27)|/\*.*?\*/}{$1 // " "}gse;
+        s/\.do\s*[!=]==?\s*(["\x27`])\w+\1//g; s/<input\b[^<>]*?\btype="search"/<input/g;
+      }
       my %found; $found{$2} = 1 while /(["\x27`])($ENV{NAMES})\1/g; print join " ", sort keys %found' "$file")
     [ -z "$found" ] || say "$file writes a capability as text: $found. Use blueprint_contract::asks::Capability"
   done < <(find core/src app -type f \( -name '*.rs' -o -name '*.ts' -o -name '*.tsx' \) -not -path '*/node_modules/*' -not -path '*/dist/*')

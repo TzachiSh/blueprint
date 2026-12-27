@@ -1,6 +1,6 @@
 # How Blueprint is built
 
-**Where it stands:** an agent can write a plan through the CLI, send it and wait for the owner, and it stays in Dolt. The core also takes the answers of the owner and their approval, but the page has no place for them yet: it only says what is up. Nothing is reported on the build yet, and nothing is known about the project.
+**Where it stands:** an agent can write a plan through the CLI, send it and wait for the owner, and it stays in Dolt. On the page the owner goes through the decisions, answers, approves and stops. Nothing is reported on the build yet, and nothing is known about the project.
 
 | To know | Read |
 | --- | --- |
@@ -22,7 +22,7 @@ pnpm --filter page build
 cargo run -- up                         # stays until Ctrl-C
 ```
 
-The page opens in your browser, at http://127.0.0.1:4780. It says that the server, the store and the events are up, and that the page hears when something changed. In a second terminal, `cargo run -- health` says the first three.
+The page opens in your browser, at http://127.0.0.1:4780. It says what to run first, and at the bottom that the server, the store and the events are up, and that the page hears when something changed. In a second terminal, `cargo run -- health` says the first three.
 
 - **Use it in a project:** `blueprint add` in its folder. It asks you, so run it in a terminal of your own and not through an agent. A second folder of the same project, such as a git worktree, is another `[[project]]` with `name` and `folder` in the settings.
 - **What an agent types:** `blueprint --help`, and an example of each command in its own `--help`.
@@ -38,4 +38,4 @@ Blueprint sends nothing from your computer. Your agent sends what it reads to it
 
 ## Check it
 - **Before every push:** `scripts/check.sh`. The same runs on every pull request. It needs no Docker.
-- **The whole thing for real:** `scripts/up.sh`, with a browser. It has ports and data of its own, 4790 to 4793, so yours can stay up. Before the first time: `pnpm --filter page exec playwright install chromium`.
+- **The whole thing for real:** `scripts/up.sh`, with a browser. It has ports and data of its own, 4790 to 4795, so yours can stay up. Before the first time: `pnpm --filter page exec playwright install chromium`.

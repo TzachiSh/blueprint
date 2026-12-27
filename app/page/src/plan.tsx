@@ -1,0 +1,392 @@
+// One plan. It holds what is on the screen still while the owner decides, leads them through the decisions, and has the one Approve.
+import { type Answer, APPROVES, type Asked, type ListGives, type Screen } from "blueprint-sdk";
+import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { isOut, press, refusal, useBlueprint, useLook } from "./blueprint.ts";
+import { Whole } from "./contract.tsx";
+import { DecisionCard, useDecisions } from "./decision.tsx";
+import { AWAY, type Decision, type Here, link, many, planOf, told, Trouble, useDraft, useHere, usePress, Where } from "./here.tsx";
+import { drafts, keep, kept, version, watch } from "./kept.ts";
+import { NotIn, Problem, Top, Waiting } from "./shell.tsx";
+
+/** What stood where, as the owner saw it. */
+type Seen = { marks: Record<string, string>; texts: Record<string, string> };
+/** `now`: since their last round. `next`: what they answer in this one, and it becomes `now` when the agent is done with it. */
+type Rounds = { now?: Seen; next?: Seen };
+
+function textsOf(plan: ReturnType<typeof planOf>): Record<string, string> {
+  return Object.fromEntries([
+    ...(plan.decisions ?? []).map((d) => [`decisions/${d.key}`, d.decided]),
+    ...(plan.contract ?? []).map((line) => [`contract/${line.key}`, line.says]),
+    ...(plan.setup ?? []).map((one) => [`setup/${one.key}`, one.what]),
+  ]);
+}
+const seenOf = (screen: Screen): Seen => ({ marks: screen.marks, texts: textsOf(planOf(screen)) });
+const agentHas = (screen: Screen) => screen.lines.filter((line) => line.by === "owner" && !line.closed).length;
+
+export function PlanPage({ project, plan, view }: { project: string; plan: string; view: string[] }) {
+  const read = useLook({ do: "read", project, plan });
+  const list = useLook({ do: "list", project });
+  const newest = refusal(read.got) ? undefined : (read.got?.result as Screen | undefined);
+  const known = refusal(list.got) ? undefined : (list.got as unknown as ListGives | undefined);
+  const [screen, setScreen] = useState<Screen>();
+  const { entered } = useBlueprint();
+  const quiet = useRef(0);
+  /** What the owner's own press leads to: this `rev`, or whatever there is after a refusal, in a look that began after `at`. */
+  const [mine, setMine] = useState<{ rev: number | "any"; at: number }>();
+  const [presses, setPresses] = useState(0);
+  const pressing = useCallback((now: boolean) => setPresses((n) => n + (now ? 1 : -1)), []);
+  const at = `${encodeURIComponent(project)}/${plan}`;
+  const again = read.again;
+
+  // While the plan is theirs to decide, nothing changes under the owner's finger: they say when they want the new one.
+  const held = !!newest && !!screen && newest.view !== screen.view && screen.stage === "with the owner";
+  const show = useCallback(
+    (next: Screen) => {
+      setScreen(next);
+      const rounds = kept<Rounds>(`rounds/${at}`);
+      if (rounds && next.stage === "approved") keep(`rounds/${at}`, undefined);
+      else if (rounds?.next && agentHas(next) === 0 && next.stage === "with the owner") keep(`rounds/${at}`, { now: rounds.next });
+    },
+    [at],
+  );
+  // Until the look after their press is there, nobody can say whose change it is.
+  const waiting = presses > 0 || (!!mine && read.began < mine.at);
+  useEffect(() => {
+    if (!newest || newest === screen || waiting) return;
+    const expected = mine?.rev === "any" || mine?.rev === newest.rev;
+    setMine(undefined);
+    if (held && !expected) return;
+    // It changed by itself: a press in this moment may be meant for what stood there.
+    if (screen && newest.view !== screen.view && !expected) quiet.current = performance.now() + 1000;
+    show(newest);
+  }, [newest, screen, held, show, waiting, mine]);
+
+  const did = useCallback(
+    (ask: Asked, answer: Answer) => {
+      if (!screen) return;
+      setMine({ rev: typeof answer.rev === "number" ? answer.rev : screen.rev, at: performance.now() });
+      const rounds = kept<Rounds>(`rounds/${at}`) ?? {};
+      // With an `n` it is something that the agent has to handle.
+      if (typeof answer.n === "number" && !rounds.next) keep(`rounds/${at}`, { ...rounds, next: seenOf(screen) });
+      if (ask.do === "approve") keep(`rounds/${at}`, undefined);
+      again();
+    },
+    [screen, at, again],
+  );
+  const refused = useCallback(() => {
+    setMine({ rev: "any", at: performance.now() });
+    again();
+  }, [again]);
+
+  useSyncExternalStore(watch, version);
+  const rounds = JSON.stringify(kept<Rounds>(`rounds/${at}`)?.now ?? null);
+  const before = useMemo(() => {
+    const now = JSON.parse(rounds) as Seen | null;
+    const approved = screen?.approved && textsOf(screen.approved.plan as ReturnType<typeof planOf>);
+    return (on: string): string | undefined => {
+      if (now) return now.marks[on] === screen?.marks[on] ? undefined : (now.texts[on] ?? "");
+      return approved && screen?.changed.includes(on) ? (approved[on] ?? "") : undefined;
+    };
+  }, [rounds, screen]);
+
+  const no = refusal(read.got) ?? refusal(list.got);
+  if (!screen || !known) {
+    return (
+      <>
+        <Top path={[{ name: project, to: "#/" }, { name: plan }]} />
+        {isOut(entered, no) ? (
+          <NotIn />
+        ) : no ? (
+          <Problem title={no.field === "plan" || no.field === "project" ? "There is no such plan here" : "This can’t be shown"}>
+            <p dir="auto">{no.says}.</p>
+            <p><a href="#/">All projects</a></p>
+          </Problem>
+        ) : (
+          <Waiting away={read.away || list.away} />
+        )}
+      </>
+    );
+  }
+  const here: Here = { project, plan, at, screen, parts: known.parts, can: known.can, before, quiet, did, refused, pressing };
+  return (
+    <Where.Provider value={here}>
+      <Inside
+        view={view}
+        fresh={held && !waiting}
+        show={() => newest && show(newest)}
+      />
+    </Where.Provider>
+  );
+}
+
+function Inside({ view, fresh, show }: { view: string[]; fresh: boolean; show: () => void }) {
+  const { project, plan, screen } = useHere();
+  const { all, led, looked, chosen } = useDecisions();
+  const leave = led.filter((d) => !looked(d) && !chosen(d));
+  const whole = link(project, plan, "plan");
+  // The address of a plan alone leads to where the owner goes on.
+  const first = leave[0];
+  const to = screen.stage === "with the owner" && first ? link(project, plan, "decide", first.key) : whole;
+  const alone = view.length === 0;
+  useEffect(() => {
+    if (alone) location.replace(to);
+  }, [alone, to]);
+
+  const title = planOf(screen).title ?? plan;
+  useEffect(() => {
+    document.title = `${title} · Blueprint`;
+    return () => void (document.title = "Blueprint");
+  }, [title]);
+  if (alone) return <Waiting away={false} />;
+
+  const deciding = view[0] === "decide";
+  const decision = deciding ? all.find((d) => d.key === view[1]) : undefined;
+  const news = fresh && (
+    <div className="fresh" role="status">
+      <span>The agent changed this plan. What you see is from before.</span>
+      <button type="button" className="main" onClick={show}>Show the new one</button>
+    </div>
+  );
+  return (
+    <>
+      <Top path={[{ name: project, to: "#/" }, { name: title, to: deciding ? whole : undefined }]} />
+      <header className="head">
+        <h1 dir="auto">{title}</h1>
+        <p><Stands /></p>
+      </header>
+      <main>
+        {news}
+        {deciding && !decision && (
+          <Problem title="This decision isn’t in the plan any more"><p><a href={whole}>The whole plan</a></p></Problem>
+        )}
+        {decision && (
+          <>
+            <Way decision={decision} />
+            <DecisionCard key={decision.key} decision={decision} />
+          </>
+        )}
+        {!deciding && <Whole />}
+      </main>
+      {decision ? <NextBar decision={decision} /> : !deciding && <ApproveBar first={first} />}
+    </>
+  );
+}
+
+/** Something that only the owner can set up isn't marked, or was written anew since. */
+const setupMissing = (screen: Screen) =>
+  (planOf(screen).setup ?? []).some((one) => screen.ready[one.key]?.saw !== screen.marks[`setup/${one.key}`]);
+
+/** Where the plan stands, in one sentence. */
+function Stands() {
+  const { screen, parts } = useHere();
+  const says = {
+    writing: "The agent is writing it",
+    "with the owner": agentHas(screen) > 0 ? "The agent works on what you said" : screen.stopped ? "You stopped the building" : "It waits for you",
+    approved: "Approved",
+    done: "Done",
+    dropped: "Dropped",
+  }[screen.stage];
+  const waits = screen.stage === "approved" && parts.setup && setupMissing(screen);
+  return <>{says}{waits && ". The building waits for what only you can set up"}</>;
+}
+
+/** Which decision this is, of those that the owner is led through. */
+function Way({ decision }: { decision: Decision }) {
+  const { project, plan } = useHere();
+  const { led, looked, chosen } = useDecisions();
+  const at = led.findIndex((d) => d.key === decision.key);
+  if (at < 0) return <p className="count">A small decision of the agent</p>;
+  return (
+    <nav className="way-bar" aria-label="Decisions">
+      <ol>
+        {led.map((d, n) => (
+          <li key={d.key}>
+            <a
+              href={link(project, plan, "decide", d.key)}
+              aria-current={n === at ? "step" : undefined}
+              className={looked(d) || chosen(d) ? "seen" : undefined}
+              aria-label={`${n + 1}. ${d.about}${looked(d) || chosen(d) ? ", looked at" : ""}`}
+            >
+              <i />
+            </a>
+          </li>
+        ))}
+      </ol>
+      <span className="count">{at + 1} of {led.length}</span>
+    </nav>
+  );
+}
+
+function Bar({ children, says }: { children: ReactNode; says: ReactNode }) {
+  return (
+    <footer className="bar">
+      <div>
+        <div className="says" role="status">{says}</div>
+        <div className="do">{children}</div>
+      </div>
+    </footer>
+  );
+}
+
+/** Next leaves the decision as it is. When something is typed, it is sent first. */
+function NextBar({ decision }: { decision: Decision }) {
+  const { project, plan, screen, can } = useHere();
+  const { led, looked, chosen } = useDecisions();
+  const { busy, trouble, say } = usePress();
+  const on = `decisions/${decision.key}`;
+  const [draft, setDraft] = useDraft(on);
+  const at = led.findIndex((d) => d.key === decision.key);
+  const others = [...led.slice(at + 1), ...led.slice(0, Math.max(at, 0))];
+  const next = others.find((d) => !looked(d) && !chosen(d));
+  const whole = link(project, plan, "plan");
+  const to = next ? link(project, plan, "decide", next.key) : whole;
+  const took = chosen(decision);
+  const says = draft.trim() ? "What you wrote is sent to the agent." : took ? "Your way stays." : "Next leaves it like this.";
+  const go = async () => {
+    const saw = screen.marks[on] ?? "";
+    if (can.length > 0 && screen.stage !== "dropped") {
+      if (draft.trim()) {
+        if (!(await say({ on, words: draft.trim() }))) return;
+        setDraft("");
+      }
+      if (!took && !looked(decision) && !(await say({ on, seen: true, saw }))) return;
+    }
+    location.hash = to;
+  };
+  return (
+    <Bar says={trouble ? <Trouble text={trouble} /> : says}>
+      <a className="alt" href={whole}>To the end</a>
+      <button type="button" className="main" disabled={busy} onClick={go}>{draft.trim() ? "Send, and next" : "Next"}</button>
+    </Bar>
+  );
+}
+
+/** So long the owner can take an approval back before it is sent. */
+const UNDO = 5000;
+
+function ApproveBar({ first }: { first: Decision | undefined }) {
+  const here = useHere();
+  const { project, plan, screen, parts, can, at, did, refused, pressing } = here;
+  const { busy, trouble, say } = usePress();
+  const [problem, setProblem] = useState<string>();
+  const [saw, setSaw] = useState<string>();
+  useSyncExternalStore(watch, version);
+
+  // The page sends it after five seconds, and at once when it closes or the owner goes elsewhere: they did press.
+  const stop = useRef(() => {});
+  const after = useRef({ did, refused, pressing });
+  useEffect(() => {
+    after.current = { did, refused, pressing };
+  });
+  useEffect(() => {
+    if (saw === undefined) return;
+    const ask: Asked = { do: "approve", project, plan, args: { saw } };
+    let sent = false;
+    const send = (last: boolean) => {
+      if (sent) return;
+      sent = true;
+      after.current.pressing(true);
+      const answered = press(ask, last).then(
+        (answer) => {
+          const no = refusal(answer);
+          setSaw(undefined);
+          if (!no) return after.current.did(ask, answer);
+          setProblem(no.field === "saw" ? "The plan changed since you looked, so nothing is approved. This is the new one." : told(no));
+          after.current.refused();
+        },
+        () => {
+          setSaw(undefined);
+          setProblem(AWAY.replace("this isn’t sent", "it isn’t approved"));
+        },
+      );
+      void answered.finally(() => after.current.pressing(false));
+    };
+    const timer = setTimeout(() => send(false), UNDO);
+    const closes = () => send(true);
+    addEventListener("pagehide", closes);
+    // Undo stops it before this runs.
+    stop.current = () => {
+      sent = true;
+    };
+    return () => {
+      clearTimeout(timer);
+      removeEventListener("pagehide", closes);
+      send(true);
+    };
+  }, [saw, project, plan]);
+  const undo = () => {
+    stop.current();
+    setSaw(undefined);
+  };
+
+  if (saw !== undefined) {
+    return (
+      <Bar says={<b>Your yes goes out in five seconds.</b>}>
+        <button type="button" className="main undo" onClick={undo}>Undo</button>
+      </Bar>
+    );
+  }
+  const wrong = problem ?? trouble;
+  const failed = wrong && <Trouble text={wrong} />;
+  const missing = parts.setup && setupMissing(screen);
+  if (screen.stage === "approved") {
+    const by = screen.approved && new Date(screen.approved.at).toLocaleString();
+    const unseen = screen.approved?.not_looked_at.length ?? 0;
+    return (
+      <Bar says={failed || <><b>You approved this. {missing ? "The building waits for you." : "The agent builds it."}</b><small>{by}{unseen > 0 && `. You didn’t look at ${many(unseen, "decision")}`}</small></>}>
+        {parts.stop && can.length > 0 && (
+          <button type="button" className="alt" disabled={busy} onClick={() => say({ on: "plan", stop: true })}>Stop</button>
+        )}
+      </Bar>
+    );
+  }
+  if (screen.stage !== "with the owner") {
+    const says = { writing: "The agent is writing. You approve when it sends the plan.", done: "This is done.", dropped: "You dropped this plan. Nobody goes on with it." }[screen.stage];
+    return <Bar says={failed || <b>{says}</b>}>{null}</Bar>;
+  }
+  const theirs = agentHas(screen);
+  const open = screen.lines.filter((line) => line.by === "agent" && !line.closed).length;
+  const unsent = drafts(at).length;
+  const lines = planOf(screen).contract?.length ?? 0;
+  const not = unlooked(here);
+  const why =
+    theirs > 0 ? <b>The agent still works on {many(theirs, "thing")} you said. You approve after that.</b>
+    : open > 0 ? <><b>The agent says something that waits for you.</b><Jump to="waits" /></>
+    : unsent > 0 ? <><b>You wrote something and didn’t send it.</b><Jump to="unsent" /></>
+    : undefined;
+  const yes = (
+    <>
+      <b>Your yes covers all of it: {many(lines, "line")} of the contract.</b>
+      <small>
+        {not > 0 && `You didn’t look at ${many(not, "decision")}. `}
+        {screen.stopped ? "The agent goes on where it was." : missing ? "It is built as soon as you have set up what only you can." : "The agent builds it then, without asking again."}
+      </small>
+    </>
+  );
+  return (
+    <Bar says={failed || why || yes}>
+      {first && <a className="alt" href={link(project, plan, "decide", first.key)}>Decisions</a>}
+      {can.includes(APPROVES) && (
+        <button
+          type="button"
+          className="main"
+          disabled={!!why || busy}
+          onClick={() => {
+            if (performance.now() < here.quiet.current) return setProblem("This changed just now. Look again, and press once more.");
+            setProblem(undefined);
+            setSaw(screen.view);
+          }}
+        >
+          Approve
+        </button>
+      )}
+    </Bar>
+  );
+}
+
+const unlooked = ({ screen }: Here) =>
+  (planOf(screen).decisions ?? []).filter((d) => screen.seen[d.key]?.saw !== screen.marks[`decisions/${d.key}`]).length;
+
+function Jump({ to }: { to: string }) {
+  return <button type="button" className="link" onClick={() => document.getElementById(to)?.scrollIntoView({ block: "center" })}>Show it</button>;
+}
