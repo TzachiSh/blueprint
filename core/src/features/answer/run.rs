@@ -10,7 +10,7 @@ use serde_json::{Map, Value, json};
 /// One of seven forms. The schema lets only one of them through, so the field that is there says which.
 pub fn say(got: &mut Loaded, args: &Value, who: &Who) -> Result<Map<String, Value>, No> {
     let when = who.press();
-    let parts = got.parts;
+    let parts = &got.parts.on;
     let plan = got.plan()?;
     let text = |field: &str| args[field].as_str();
     let on = text("on").unwrap_or_default();

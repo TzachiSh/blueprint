@@ -174,7 +174,7 @@ impl<S: Store, E: Events> Core<S, E> {
         who: &str,
     ) -> Result<Value, No> {
         let (id, plan, args) = (asked.id, asked.plan, &asked.args);
-        let who = self.who(asked, table, who);
+        let mut who = self.who(asked, table, who);
         let asker = format!("{}/{}", who.name, who.window);
         let mark = mark(&json!([asked.name, who.project, plan, args]));
         let same = |known: Done| match known.mark == mark {
@@ -189,7 +189,15 @@ impl<S: Store, E: Events> Core<S, E> {
                 return same(known);
             }
             let (mut got, on) = loaded?;
+            // After the load, so that it is later than everything in what this ask changes.
+            who.at = self.now();
             let answer = done(id, (feature.run)(&mut got, args, &who)?);
+            if let Some(plan) = &mut got.plan {
+                plan.at = who.at;
+            }
+            if let Some(table) = &mut got.access {
+                table.at = who.at;
+            }
             let done = Done {
                 who: asker.clone(),
                 id: id.into(),
@@ -303,7 +311,7 @@ impl<S: Store, E: Events> Core<S, E> {
     }
 
     /// All plans of a project. One that can't be read is named, and hides no other.
-    async fn plans(&self, project: Option<&str>) -> Result<Plans, No> {
+    pub(super) async fn plans(&self, project: Option<&str>) -> Result<Plans, No> {
         let Some(project) = project else {
             return Ok(Plans::default());
         };
@@ -325,7 +333,7 @@ impl<S: Store, E: Events> Core<S, E> {
     }
 
     /// The newest table and its number. Nothing when there is none, or when it can't be read.
-    async fn table(&self) -> Result<(u64, Option<Table>), No> {
+    pub(super) async fn table(&self) -> Result<(u64, Option<Table>), No> {
         let version = self
             .store
             .get(&table_place(), None)

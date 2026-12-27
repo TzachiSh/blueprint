@@ -31,6 +31,9 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 pub struct Plan {
     plan: Map<String, Value>,
     pub rev: u64,
+    /// When it was last changed. The gateway sets it at each save.
+    #[serde(default)]
+    pub at: u64,
     state: Stage,
     /// The window that has it.
     has: String,
@@ -98,6 +101,7 @@ impl Plan {
                 .into_iter()
                 .collect(),
             rev: 0,
+            at: 0,
             state: Stage::Writing,
             has: window.into(),
             gone: Vec::new(),

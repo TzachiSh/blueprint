@@ -6,13 +6,16 @@ mod run;
 mod shape;
 
 use crate::{
-    Parts,
-    entities::{access::Table, plan::Form},
+    No, Parts,
+    entities::{
+        access::{OWNER, Table},
+        plan::Form,
+    },
     ports::{Done, Events, Place, Refused, Store},
 };
 use blueprint_contract::seal;
 use serde_json::json;
-use std::sync::atomic::AtomicU64;
+use std::sync::atomic::{AtomicU64, Ordering};
 use tokio::sync::watch;
 
 pub struct Core<S: Store, E: Events> {
@@ -60,8 +63,26 @@ impl<S: Store, E: Events> Core<S, E> {
             news: watch::Sender::new(false),
             last: AtomicU64::new(0),
         };
+        // Before the key: it is given only once, so nothing may fail after it.
+        let newest = core.newest().await;
+        let newest = newest.map_err(|no| format!("{} {}", no.field, no.says))?;
+        core.last.store(newest + 1, Ordering::SeqCst);
         let key = core.owner_key(false).await?;
         Ok((core, key))
+    }
+
+    /// The newest time in the store. A project that is in no table any more left it by a change of the table,
+    /// and that was later than its plans.
+    async fn newest(&self) -> Result<u64, No> {
+        let Some(table) = self.table().await?.1 else {
+            return Ok(0);
+        };
+        let mut newest = table.at;
+        for project in table.projects(OWNER).into_keys() {
+            let plans = self.plans(Some(project)).await?.all;
+            newest = plans.iter().map(|plan| plan.at).fold(newest, u64::max);
+        }
+        Ok(newest)
     }
 
     /// Blueprint stops: whoever waits gets an answer now, and nobody waits any more.
