@@ -2,7 +2,7 @@
 // settings, keys and data of its own, and runs the three parts of this in order.
 // Usage: BLUEPRINT_HOME=<a folder for the trial> node scripts/outside.mjs <blueprint> before | after | stop <pid>
 import assert from "node:assert/strict";
-import { execFile } from "node:child_process";
+import { execFile, execFileSync } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import { appendFileSync, existsSync, mkdirSync, readFileSync, realpathSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { request } from "node:http";
@@ -322,7 +322,11 @@ const checks = {
     const names = ["guide", "list", "read", "todo", "things", "search", "write", "send", "take", "report"];
     for (const name of names) {
       assert.match(all, new RegExp(`^  ${name} `, "m"));
-      assert.match((await cli([name, "--help"])).out, new RegExp(`Examples:\\n  # .+\\n  blueprint ${name}`));
+      const help = (await cli([name, "--help"])).out;
+      assert.match(help, new RegExp(`Examples:\\n  # .+\\n  blueprint ${name}`));
+      // Claude Code asks the owner about a heredoc. So the JSON is in the command, as a shell takes it.
+      for (const [, line] of help.matchAll(/\n  (blueprint .+'\{.*)/g)) JSON.parse(execFileSync("bash", ["-c", `blueprint() { printf %s "\${@: -1}"; }; ${line}`], { encoding: "utf8" }));
+      assert.doesNotMatch(help, /<</);
     }
     // What the core can't do yet is said there, and only there.
     const args = { guide: [], list: [], todo: [], things: [], search: ['{"words":"x"}'], report: ["zebras", '{"rev":1,"step":"list","state":"built","text":"x","change":"x"}'] };

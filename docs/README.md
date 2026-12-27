@@ -57,8 +57,6 @@ Then, while `blueprint up` runs:
     "Bash(blueprint todo *)", "Bash(blueprint write *)", "Bash(blueprint send *)", "Bash(blueprint take *)"
   ] } }
   ```
-
-  It may still ask when it gives a long plan to `blueprint write` within the command and not from a file.
 - **After `/clear`** the session has a new name, and the plan is still with the old one. Tell the agent to take it.
 - **In other folders** the plugin says nothing. Take it away: `claude plugin uninstall blueprint@blueprint`.
 
