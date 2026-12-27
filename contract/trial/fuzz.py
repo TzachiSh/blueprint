@@ -84,7 +84,9 @@ def play(seed,turns=60):
             if (l["on"],l["words"])!=(on,w): bad("a line of the owner changed")
             if l["closed"] and n not in named: bad("closed without being handled")
             if l.get("did")=="not" and not any(f"your line {n}:" in x["words"] and x["by"]=="agent" for x in now["lines"]): bad("a refusal isn't told")
-        o=raw(O,"todo")["result"]; g=raw(A[now["has"]],"todo")["result"]; other=raw(A["w2" if now["has"]=="w1" else "w1"],"todo")["result"]; p=now["stage"]
+        o=raw(O,"todo")["result"]; g=raw(A[now["has"]],"todo")["result"]; b_=next((x["build"] for y in g for x in y["what"] if "build" in x),[])
+        if now["next"]!=b_: bad("the screen and the agent have another next step")
+        other=raw(A["w2" if now["has"]=="w1" else "w1"],"todo")["result"]; p=now["stage"]
         if (p in("done","dropped"))!=(not o and not g): bad(f"{p}: owner {o}, agent {g}")
         if (p in("done","dropped"))==bool(other): bad("the other window isn't told")
         if p in("approved","with the owner"):

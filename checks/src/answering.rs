@@ -782,6 +782,76 @@ pub async fn the_owner_rewrites_a_line<H: Harness>(on: impl Fn(&str) -> H) {
     }
 }
 
+/// `read` gives what Blueprint knows, so that no client works it out again: what wasn't looked at, what isn't set up,
+/// what can be built now, which line is a choice, and whether a sentence of the owner still stands as they left it.
+pub async fn read_gives_what_it_knows<H: Harness>(on: impl Fn(&str) -> H) {
+    let h = on("lists");
+    let plan = Plan::sent(&h).await;
+    let lists = async || {
+        let see = plan.see().await;
+        json!([see["not_looked_at"], see["not_ready"], see["next"]])
+    };
+    plan.write(json!({ "setup/mail": { "what": "an account" } }))
+        .await;
+    plan.send(&[]).await;
+    assert_eq!(lists().await, json!([["d"], ["mail"], []]));
+    plan.look().await;
+    assert_eq!(lists().await, json!([[], ["mail"], []]));
+    plan.approve().await;
+    assert_eq!(lists().await, json!([[], ["mail"], []]));
+    // Where that part is off, nothing waits for it.
+    let mut parts = Parts::default();
+    parts.on.setup = false;
+    let core = Core::open(open(&h).await, Quiet, parts).await;
+    let (core, _) = core.expect("it starts");
+    let read = json!({ "v": VERSION, "id": "r", "do": "read", "project": "p", "plan": "x" });
+    let see = core.ask(PAGE, "", read).await["result"].clone();
+    let off = (&see["not_ready"], &see["next"]);
+    assert_eq!(off, (&json!([]), &json!(["s1"])));
+    let saw = plan.mark("setup/mail").await;
+    let ready = json!({ "on": "setup/mail", "ready": true, "saw": saw });
+    plan.ok(OWNER, "say", ready).await;
+    assert_eq!(lists().await, json!([[], [], ["s1"]]));
+    assert_eq!(plan.todo(AGENT).await[0]["build"], json!(["s1"]));
+    // Nobody builds while something is open.
+    plan.words("plan", "wait").await;
+    assert_eq!(lists().await, json!([[], [], []]));
+    // Another text wasn't looked at, and isn't set up.
+    plan.write(json!({ D: decided("z", &["b"]), "setup/mail": { "what": "two accounts" } }))
+        .await;
+    assert_eq!(lists().await, json!([["d"], ["mail"], []]));
+
+    // Words that say the same as another way are no choice.
+    let plan = Plan::sent(&on("chosen")).await;
+    plan.words(D, "b").await;
+    plan.choose("b").await;
+    let lines = plan.see().await["lines"].clone();
+    assert!(lines[0].get("chosen").is_none(), "{lines}");
+    assert_eq!(lines[1]["chosen"], true);
+    plan.choose("a").await;
+    assert_eq!(plan.see().await["lines"][1]["chosen"], true);
+
+    // The mark in `wrote` is the one in `marks` until somebody changes the line.
+    let plan = Plan::sent(&on("mark")).await;
+    let already = json!({ "says": "p", "step": "s2", "check": { "does": "d", "gives": "g" }, "already": true });
+    plan.write(json!({ P: already })).await;
+    let n = plan.rewrite("Kept for ever").await;
+    let stands = async || {
+        let see = plan.see().await;
+        assert!(see["wrote"]["new-one/p"]["mark"].is_string(), "{see}");
+        see["wrote"]["new-one/p"]["mark"] == see["marks"][P]
+    };
+    assert!(stands().await);
+    plan.write(json!({ M: line("other", "s1") })).await;
+    assert!(stands().await);
+    let mut example = line("Kept for ever", "s2");
+    example["check"]["gives"] = json!("something else");
+    plan.write(json!({ P: example })).await;
+    assert!(!stands().await);
+    plan.send(&[done(&n, "its example fits")]).await;
+    assert!(!stands().await);
+}
+
 /// The two forms of `say` that no story of the trial for this part tells: `ready` and `stop`. And `drop`.
 pub async fn ready_stop_and_drop<H: Harness>(h: &H) {
     let plan = Plan::sent(h).await;
@@ -911,6 +981,24 @@ pub async fn records_without_their_time<H: Harness>(h: &H) {
     let all = times(&plan.see().await);
     assert_eq!(all.len(), 2);
     assert!(all[0] < all[1], "{all:?}");
+}
+
+/// A plan from before a sentence of the owner kept its mark: it opens, and the mark comes with their next sentence.
+pub async fn a_sentence_without_its_mark<H: Harness>(h: &H) {
+    let plan = Plan::sent(h).await;
+    plan.rewrite("Kept for ever").await;
+    let mut before = plan.see().await;
+    let wrote = before["wrote"]["new-one/p"].as_object_mut().unwrap();
+    assert!(wrote.remove("mark").is_some());
+    let old = behind(h, "plan", |record| {
+        let sentence = record["wrote"]["new-one/p"]["sentence"].as_object_mut();
+        assert!(sentence.unwrap().remove("mark").is_some());
+    });
+    let plan = plan.again(h, old).await;
+    assert_eq!(plan.see().await, before);
+    plan.rewrite("Kept for a year").await;
+    let see = plan.see().await;
+    assert_eq!(see["wrote"]["new-one/p"]["mark"], see["marks"][P]);
 }
 
 /// The clock was a day ahead, and was set right. From then on every start has to go on from what is in the store.

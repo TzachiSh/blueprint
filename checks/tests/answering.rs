@@ -143,6 +143,17 @@ async fn the_owner_rewrites_a_line() {
 }
 
 #[tokio::test]
+async fn read_gives_what_it_knows() {
+    answering::read_gives_what_it_knows(|part| new(&format!("read_gives_what_it_knows-{part}")))
+        .await;
+}
+
+#[tokio::test]
+async fn a_sentence_without_its_mark() {
+    answering::a_sentence_without_its_mark(&new("a_sentence_without_its_mark")).await;
+}
+
+#[tokio::test]
 async fn times_go_on_after_a_restart() {
     answering::times_go_on_after_a_restart(&new("times_go_on_after_a_restart")).await;
 }

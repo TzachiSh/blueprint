@@ -80,6 +80,7 @@ impl Plan {
         line.insert("says".into(), json!(sentence));
         line.shift_remove("already");
         line.shift_remove("ends");
+        let left = mark(&json!(line));
         self.rev += 1;
         let before = self.lines.iter_mut();
         take_back(before.filter(|line| line.said.on == on && line.said.rewritten.is_some()));
@@ -87,6 +88,7 @@ impl Plan {
             says: sentence.into(),
             by: when.by.clone(),
             at: when.at,
+            mark: Some(left),
         };
         let line = self.line(SaidBy::Owner, on, &sentence.says, when);
         line.said.rewritten = Some(true);
@@ -180,6 +182,7 @@ impl Plan {
             on: on.into(),
             closed: false,
             words: words.into(),
+            chosen: None,
             rev: self.rev,
             did: None,
             how: None,
