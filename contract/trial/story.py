@@ -306,6 +306,11 @@ def another_version(): r=T().b.handle(O,{"v":"0.1","id":"1","do":"list"}); asser
 def bell_and_trace_that_break():
     def boom(*a,**k): raise OSError
     c=Core(Sql(tempfile.mkdtemp()+"/x.db"),boom,boom); assert c.handle(A,{"v":VER,"id":"1","do":"write","project":"p","plan":"x","args":{"rev":0,"set":{"title":"t","about":"a"}}})["ok"]
+def read_gives_what_it_knows():
+    t=T(); x=lambda: [t.see()[k] for k in("not_looked_at","not_ready","next")]; t.ok(A,"write",rev=0,set={**FULL,"setup/mail":{"what":"An account"}}); t.ok(A,"send",rev=1); assert x()==[["d"],["mail"],[]]; t.seen(); t.approve(); assert x()==[[],["mail"],[]]
+    t.ok(O,"say",on="setup/mail",ready=True,saw=t.see()["marks"]["setup/mail"]); assert x()==[[],[],["s1"]]; t.step("s1"); assert x()[2]==[]; t.step("s1","accepted"); assert x()[2]==["s2"]; t.step("s2","stuck"); assert x()[2]==[]; t.ok(O,"say",on=f"line/{t.what(O)[0]['line']}",taken=True); assert x()[2]==["s2"]      # stuck, and the owner answered
+    t=T().start(); t.ok(O,"say",on="decisions/d",words="b"); t.choose("b"); assert ["chosen" in l for l in t.see()["lines"]]==[False,True]      # the same words are no choice
+    w=lambda: t.see()["wrote"]["new-one/p"]["mark"]==t.see()["marks"][P1]; t.ok(O,"say",on=P1,says="z",saw=t.see()["marks"][P1]); assert w(); t.ok(A,"write",rev=2,set={P1:L("z",detail="more")}); assert not w()
 def misclick():
     t=T().approved(); t.choose("a"); assert t.see()["stage"]=="approved" and t.see()["lines"]==[]; t.choose(); t.choose("a"); assert t.what(A)==[] and "approve" in t.what(O)[0]; t.approve()
 def approved_one_is_kept_and_no_early_compare():

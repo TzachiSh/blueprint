@@ -147,7 +147,8 @@ impl Config {
     }
 }
 
-/// What is wrong, and on which line. Never the line itself: a password may stand in it, and an agent may read this.
+/// What is wrong, and on which line. For a part it is the line where `parts` begins, and the name of the part.
+/// Never the line itself: a password may stand in it, and an agent may read this.
 fn parse(path: &Path, text: &str) -> anyhow::Result<Config> {
     toml::from_str(text).map_err(|e| {
         let before = e.span().and_then(|at| text.get(..at.start));

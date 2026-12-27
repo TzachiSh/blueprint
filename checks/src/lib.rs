@@ -4,7 +4,7 @@
 //! - What every store has to pass, whoever wrote it.
 //! - The smallest real store, in one file, so that the core can be checked without Dolt.
 //!
-//! The app runs all of it again on Dolt.
+//! The app runs `passes`, what every store has to pass, again on Dolt: app/src/checks.rs.
 
 pub mod answering;
 pub mod passes;

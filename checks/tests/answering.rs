@@ -1,29 +1,9 @@
 //! The stories of the owner's half, on the smallest store.
 
+mod on_file;
+
 use blueprint_checks::answering;
-use blueprint_checks::passes::Harness;
-use blueprint_checks::store::{Small, spoil};
-use blueprint_core::ports::Place;
-use std::path::PathBuf;
-
-struct OnFile(PathBuf);
-
-impl Harness for OnFile {
-    type Store = Small;
-    async fn open(&self) -> Result<Small, String> {
-        Small::open(&self.0).map_err(|e| e.to_string())
-    }
-    async fn spoil(&self, place: &Place) -> Result<(), String> {
-        spoil(&self.0, place).map_err(|e| e.to_string())
-    }
-}
-
-/// A store with nothing in it.
-fn new(story: &str) -> OnFile {
-    let file = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("answering-{story}.jsonl"));
-    let _ = std::fs::remove_file(&file);
-    OnFile(file)
-}
+use on_file::new;
 
 #[tokio::test]
 async fn a_decision_written_anew_wasnt_looked_at() {
@@ -140,6 +120,17 @@ async fn saved_and_then_it_broke() {
 async fn the_owner_rewrites_a_line() {
     answering::the_owner_rewrites_a_line(|part| new(&format!("the_owner_rewrites_a_line-{part}")))
         .await;
+}
+
+#[tokio::test]
+async fn read_gives_what_it_knows() {
+    answering::read_gives_what_it_knows(|part| new(&format!("read_gives_what_it_knows-{part}")))
+        .await;
+}
+
+#[tokio::test]
+async fn a_sentence_without_its_mark() {
+    answering::a_sentence_without_its_mark(&new("a_sentence_without_its_mark")).await;
 }
 
 #[tokio::test]

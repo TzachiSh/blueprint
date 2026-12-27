@@ -109,8 +109,9 @@ What the owner approves is the contract: how a feature will work, line by line. 
 | `plan` | The agent's part |
 | `rev`, `has`, `stage` | The newest version, the window that has it, and where the plan stands |
 | `view`, `marks` | The mark of the whole screen, and one for each decision, line of the contract and thing to set up. A mark is a short hash: another one means that something changed. The order of fields changes no mark |
-| `lines` | The words of both sides, with who and when, and with `did`, `how` and `handled_rev` once the agent handled them |
-| `seen`, `ready`, `wrote` | Which decisions the owner looked at, what they said is set up, and which lines of the contract they wrote themselves, each with who and when |
+| `lines` | The words of both sides, with who and when, and with `did`, `how` and `handled_rev` once the agent handled them. `chosen` is on another way that they took |
+| `seen`, `ready`, `wrote` | Which decisions the owner looked at, what they said is set up, and which lines of the contract they wrote themselves, each with who and when. `mark` in `wrote` is the mark of the line as their sentence left it. While `marks` has the same one, nobody changed the line since |
+| `not_looked_at`, `not_ready`, `next` | The decisions that the owner didn't look at as they are now. What only they can set up and the build waits for: nothing when that part is off. The steps that can be built now: none unless the plan is approved and everything is set up |
 | `stopped`, `dropped` | That they stopped the build, until the plan is approved or sent again, or dropped the plan, with who and when |
 | `gone` | What the agent took out since the last approval |
 | `today` | What each line of the plan says in the contract today, or nothing when it isn't there |
@@ -187,7 +188,7 @@ These are refused like any other ask: one of more than 1 MB, one more than 32 le
 When something broke after the saving, the answer says that it may have been saved. The same ask with the same `id` tells. A plan that can't be read doesn't hide the others: `list`, `todo` and `search` name it under `unreadable`. The whole record is looked at, not only the plan in it. `wait` is at most 3600 seconds.
 
 ## Versions
-- **A new field in a plan, which may be missing, needs no new `v`.** Whoever doesn't know it keeps it and passes it on. A new field in an ask needs one, because an ask with a field that nobody knows is refused. Until the first release this is a draft, and 0.9 stays 0.9.
+- **A new field in a plan, which may be missing, needs no new `v`.** Whoever doesn't know it keeps it and passes it on. A new field in an ask needs one, because an ask with a field that nobody knows is refused. A new field in an answer needs no new `v` either. Whoever doesn't know it leaves it. Until the first release this is a draft, and 0.9 stays 0.9.
 - **Taking out, renaming or a new meaning is a new `v`.** Blueprint brings an old plan up when it opens it, and saves it so with the next change. The owner's choices stay when only the form changed.
 - **An older Blueprint can't open a newer plan.** It names it under `unreadable` and leaves it alone.
 - A client with another `v` is refused with both numbers.
