@@ -66,7 +66,11 @@ impl<S: Store> Plan<S> {
     async fn cant_send(&self, handled: &[Value], says: &str) {
         let before = self.see().await;
         let send = json!({ "rev": before["rev"], "handled": handled });
-        self.says(AGENT, "send", send, says).await;
+        let why = self.no(AGENT, "send", send).await;
+        let text = why["says"].as_str().unwrap();
+        assert!(text.contains(says), "{why}");
+        // It names the line, and repeats nothing of what either side wrote.
+        assert!(!text.contains('"'), "{why}");
         assert_eq!(self.see().await, before, "a refused ask changed something");
     }
 
@@ -192,6 +196,27 @@ pub async fn done_only_when_the_contract_changed<H: Harness>(on: impl Fn(&str) -
     // Saying why not always goes, and the owner hears it.
     plan.send(&[not(&n, "it can't be")]).await;
     assert_eq!(plan.todo(OWNER).await[0]["on"], D);
+
+    // The decision is out: the line that it named when they chose is what counts.
+    let plan = Plan::sent(&on("out")).await;
+    let n = plan.choose("b").await;
+    plan.remove(&[D]).await;
+    plan.write(json!({ P: line("for b", "s2") })).await;
+    plan.send(&[self::done(&n, "the line says it")]).await;
+
+    // What other code relies on, and a setting, are a part of the line.
+    let setting = json!({ "name": "HOURS", "type": "a number", "default": "24" });
+    for (field, value) in [
+        ("detail", json!("DELETE /p gives 204")),
+        ("setting", setting),
+    ] {
+        let plan = Plan::sent(&on(field)).await;
+        let n = plan.choose("b").await;
+        let mut changed = line("p", "s2");
+        changed[field] = value;
+        plan.write(json!({ P: changed })).await;
+        plan.send(&[self::done(&n, "-")]).await;
+    }
 
     // A new line that settles it is a change.
     let plan = Plan::sent(&on("new")).await;
@@ -722,6 +747,16 @@ pub async fn ready_stop_and_drop<H: Harness>(h: &H) {
     assert_eq!(plan.todo(AGENT).await, Value::Null);
     plan.approve().await;
     assert_eq!(plan.see().await["stopped"], Value::Null);
+    // Or the agent sends it again.
+    plan.ok(OWNER, "say", json!({ "on": "plan", "stop": true }))
+        .await;
+    plan.send(&[]).await;
+    let see = plan.see().await;
+    assert_eq!(
+        (&see["stage"], &see["stopped"]),
+        (&json!("with the owner"), &Value::Null)
+    );
+    plan.approve().await;
     // It counts for the text that they saw.
     plan.write(setup("two accounts")).await;
     plan.send(&[]).await;

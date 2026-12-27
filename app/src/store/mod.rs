@@ -4,7 +4,10 @@
 
 use blueprint_core::ports::{Done, Place, Refused, Store, Version};
 use serde_json::Value;
-use sqlx::{MySql, MySqlPool, mysql::MySqlPoolOptions};
+use sqlx::{
+    MySql, MySqlPool,
+    mysql::{MySqlDatabaseError, MySqlPoolOptions},
+};
 use std::time::Duration;
 
 /// Made at the first start. Names are kept as bytes, so they count to the letter.
@@ -31,6 +34,7 @@ const TABLES: [&str; 2] = [
     )",
 ];
 
+#[derive(Clone)]
 pub struct Dolt {
     pool: MySqlPool,
 }
@@ -41,9 +45,7 @@ impl Dolt {
             .max_connections(5)
             .acquire_timeout(Duration::from_secs(5));
         let pool = pool.connect(address).await;
-        let pool = pool.map_err(|e| {
-            anyhow::anyhow!("Dolt doesn't answer: {e}. Is it started? docs/README.md says how")
-        })?;
+        let pool = pool.map_err(|e| anyhow::anyhow!("Dolt: {e}. {}", hint(&e)))?;
         for table in TABLES {
             sqlx::query(table).execute(&pool).await?;
         }
@@ -53,6 +55,27 @@ impl Dolt {
     pub async fn up(&self) -> bool {
         let version = sqlx::query_scalar::<_, String>("select dolt_version()");
         version.fetch_one(&self.pool).await.is_ok()
+    }
+}
+
+/// What to do when it doesn't open.
+fn hint(e: &sqlx::Error) -> &'static str {
+    let said = e.as_database_error();
+    let said = said.and_then(|e| e.try_downcast_ref::<MySqlDatabaseError>());
+    match said.map(MySqlDatabaseError::number) {
+        Some(1045) => {
+            "It is up and refuses the password. It keeps the one of its first start: \
+             that one belongs into `store` in config.toml, and as STORE_PASSWORD into .env"
+        }
+        Some(1049) => {
+            "It is up and has no such database. After its very first start it needs a moment to make it: try again. \
+             Otherwise the name is wrong, the last part of `store` in config.toml. compose.yaml says `blueprint`"
+        }
+        Some(_) => "It is up, and this went wrong there",
+        None if matches!(e, sqlx::Error::Configuration(_)) => {
+            "`store` in config.toml isn't an address. scripts/setup.sh writes one"
+        }
+        None => "Is it started? docs/README.md says how",
     }
 }
 

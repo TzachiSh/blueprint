@@ -1,0 +1,315 @@
+// Looks at a Blueprint that runs, from outside: over HTTP and through the real CLI. scripts/up.sh starts one with
+// settings, keys and data of its own, and runs the three parts of this in order.
+// Usage: BLUEPRINT_HOME=<a folder for the trial> node scripts/outside.mjs <blueprint> before | after | stop <pid>
+import assert from "node:assert/strict";
+import { execFile } from "node:child_process";
+import { createHash, randomUUID } from "node:crypto";
+import { appendFileSync, existsSync, mkdirSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
+import { request } from "node:http";
+import { homedir } from "node:os";
+import { join } from "node:path";
+
+const [bin, part, pid] = process.argv.slice(2);
+const home = process.env.BLUEPRINT_HOME;
+// It answers and approves with made-up keys. In the owner's own Blueprint nobody does that.
+assert(home && realpathSync(home) !== join(homedir(), ".blueprint"), "BLUEPRINT_HOME has to be a folder for the trial");
+const file = (name) => readFileSync(join(home, name), "utf8");
+const address = /^address = "(.+)"$/m.exec(file("config.toml"))[1];
+const key = (whose) => file(`keys/${whose}`).trim();
+const sentence = "Forty-one zebras asked for it";
+const project = "made-up";
+const folder = join(home, "a folder", "of it");
+const kept = join(home, "before.json");
+
+/** One request, with these headers as they are. */
+function http(method, path, headers = {}, body = undefined) {
+  const [host, port] = address.split(":");
+  return new Promise((resolve, reject) => {
+    const sent = request({ host, port, method, path, headers: { host: address, ...headers } }, (got) => {
+      let text = "";
+      got.setEncoding("utf8").on("data", (more) => (text += more));
+      got.on("end", () => resolve({ status: got.statusCode, headers: got.headers, text }));
+    });
+    sent.on("error", reject).end(body);
+  });
+}
+const json = { "content-type": "application/json" };
+
+/** One ask with this key, as the page would send it. */
+async function ask(whose, ask, more = {}) {
+  const headers = { ...json, authorization: `Bearer ${whose}`, ...more };
+  const got = await http("POST", "/ask", headers, JSON.stringify({ v: "0.9", id: randomUUID(), ...ask }));
+  return JSON.parse(got.text);
+}
+async function ok(whose, one) {
+  const answer = await ask(whose, one);
+  assert.equal(answer.ok, true, JSON.stringify(answer));
+  return answer;
+}
+
+/** The real CLI, in the folder of the project. `code` is its exit code. */
+function cli(args, stdin = "", env = { CLAUDE_CODE_SESSION_ID: "w1" }) {
+  return new Promise((resolve) => {
+    const began = Date.now();
+    const run = execFile(bin, args, { cwd: folder, env: { ...process.env, ...env } }, (e, out, err) =>
+      resolve({ code: e ? e.code : 0, out, err, took: Date.now() - began }),
+    );
+    run.stdin.on("error", () => {});
+    run.stdin.end(stdin);
+  });
+}
+async function said(args, stdin) {
+  const got = await cli(args, stdin);
+  assert.equal(got.code, 0, `blueprint ${args.join(" ")}: ${got.out}${got.err}`);
+  return JSON.parse(got.out);
+}
+const see = () => ok(key("page"), { do: "read", project, plan: "zebras" }).then((got) => got.result);
+const say = (args) => ok(key("page"), { do: "say", project, plan: "zebras", args });
+/** The example of the contract that writes a whole plan. */
+const whole = () => {
+  const examples = JSON.parse(readFileSync(new URL("../contract/examples.json", import.meta.url), "utf8"));
+  return examples.find((e) => e.ask.do === "write" && e.ask.args.set.build);
+};
+const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+const checks = {
+  async "nobody else can read the keys"() {
+    const mode = (name) => (statSync(join(home, name)).mode & 0o777).toString(8);
+    assert.equal(mode("keys"), "700");
+    for (const name of ["keys/owner", "keys/page", "keys/cli", "open.html", "telemetry.jsonl"]) assert.equal(mode(name), "600", name);
+    assert.equal(new Set(["owner", "page", "cli"].map(key)).size, 3);
+  },
+
+  async "another Host or another Origin is refused, on every route"() {
+    const port = address.split(":")[1];
+    const page = `http://${address}`;
+    const elsewhere = [
+      { host: "evil.example" },
+      { host: `evil.example:${port}` },
+      { host: `localhost:${port}` },
+      { origin: "http://evil.example" },
+      { origin: "null" },
+      { origin: `https://${address}` },
+      { origin: `${page}.evil.example` },
+      { origin: `http://127.0.0.1:${Number(port) + 4}` },
+      { host: "evil.example", origin: page },
+      { origin: [page, "http://evil.example"] },
+    ];
+    const body = JSON.stringify({ v: "0.9", id: "x", do: "list" });
+    const routes = [
+      ["GET", "/health"],
+      ["POST", "/ask", { ...json, authorization: `Bearer ${key("owner")}` }, body],
+      ["POST", "/enter", json, "{}"],
+      ["OPTIONS", "/ask"],
+      ["GET", "/"],
+      ["GET", "/index.html"],
+      ["GET", "/nothing-here"],
+    ];
+    for (const [method, path, headers, sent] of routes) {
+      for (const from of elsewhere) {
+        const got = await http(method, path, { ...headers, ...from }, sent);
+        const what = `${method} ${path} ${JSON.stringify(from)}: ${got.status} ${got.text}`;
+        assert.equal(got.status, 403, what);
+        assert.equal(JSON.parse(got.text).why.field, "connection", what);
+        assert.equal(got.headers["access-control-allow-origin"], undefined, what);
+      }
+      for (const from of [{}, { origin: page }]) {
+        const got = await http(method, path, { ...headers, ...from }, sent);
+        assert.notEqual(JSON.parse(got.text.startsWith("{") ? got.text : "{}").why?.field, "connection", `${path}: ${got.text}`);
+        assert.equal(got.headers["content-security-policy"], "frame-ancestors 'none'", path);
+      }
+    }
+  },
+
+  async "a wrong key is refused"() {
+    for (const wrong of ["", "wrong", key("page").slice(1), `${key("cli")}0`]) {
+      const answer = await ask(wrong, { do: "list" });
+      assert.equal(answer.why?.field, "connection", JSON.stringify(answer));
+    }
+    // What is no ask is refused in the same form.
+    for (const [headers, body] of [[json, "{"], [{}, "{}"], [json, `"${"x".repeat(3_000_000)}"`]]) {
+      const got = await http("POST", "/ask", headers, body);
+      assert.equal(JSON.parse(got.text).ok, false, got.text);
+    }
+  },
+
+  async "the page gets its key for the code, once"() {
+    const code = /#code=(\w+)"/.exec(file("open.html"))[1];
+    const enter = async (code) => JSON.parse((await http("POST", "/enter", json, JSON.stringify({ code }))).text);
+    for (const wrong of ["", "wrong", null, code.slice(1)]) assert.equal((await enter(wrong)).ok, false);
+    assert.deepEqual(await enter(code), { ok: true, key: key("page") });
+    assert.equal((await enter(code)).ok, false);
+  },
+
+  async "a mistake in the settings is named by its line, without what stands there"() {
+    const wrong = join(home, "wrong settings");
+    mkdirSync(wrong, { recursive: true });
+    const address = "mysql://root:made-up-secret@127.0.0.1:1/blueprint";
+    const lines = [`store = ${address}`, `store = "${address}`, `events = "${address}" x`, `parts = "${address}"`, `project = ["${address}"]`];
+    for (const line of lines) {
+      writeFileSync(join(wrong, "config.toml"), `# made up\n${line}\n`);
+      const got = await cli(["health"], "", { BLUEPRINT_HOME: wrong });
+      assert.notEqual(got.code, 0);
+      assert.ok(got.err.includes(`${join(wrong, "config.toml")}, line 2: `), got.err);
+      assert.ok(!/secret|mysql/.test(got.out + got.err), got.err);
+    }
+  },
+
+  async "a second start says that one is running"() {
+    const second = await cli(["up", "--no-open"]);
+    assert.notEqual(second.code, 0);
+    assert.match(second.err, /running already/);
+  },
+
+  async "nobody adds a project without a terminal"() {
+    const before = file("config.toml");
+    const got = await cli(["add"], "\ny\n", {});
+    assert.notEqual(got.code, 0);
+    assert.match(got.err, /Only the owner does this/);
+    assert.equal(file("config.toml"), before);
+    const { projects } = await ok(key("owner"), { do: "list" });
+    assert.deepEqual(projects, {});
+  },
+
+  async "outside a project the CLI says what to do"() {
+    const got = await cli(["todo"]);
+    assert.notEqual(got.code, 0);
+    assert.match(got.err, /blueprint add/);
+  },
+
+  /** What `add` does after the owner said yes. Here nobody sits at a terminal, so it is done by hand. */
+  async "a plan goes to the owner through the CLI"() {
+    const seal = (key) => `sha256:${createHash("sha256").update(key).digest("hex")}`;
+    const grant = (to, can) => ok(key("owner"), { do: "grant", project, args: { to, can, key: seal(key(to)) } });
+    await grant("page", ["read", "search", "answer", "approve"]);
+    await grant("cli", ["read", "search", "write"]);
+    appendFileSync(join(home, "config.toml"), `\n[[project]]\nname = "${project}"\nfolder = ${JSON.stringify(join(home, "a folder"))}\n`);
+
+    const guide = await cli(["guide"]);
+    assert.match(guide.out, /^# Writing a plan/);
+    assert.match(guide.out, /`blueprint --help`/);
+
+    const set = { ...whole().ask.args.set, why: sentence };
+    const wrote = await said(["write", "zebras", "-"], JSON.stringify({ rev: 0, set }));
+    assert.equal(wrote.rev, 1);
+    const refused = await cli(["send", "zebras", "--rev", "9"]);
+    assert.equal(refused.code, 1);
+    assert.equal(JSON.parse(refused.out).why.field, "rev");
+    const sent = await said(["send", "zebras", '{"rev":1}']);
+    assert.equal(sent.page, `http://${address}/#/${project}/zebras`);
+    assert.equal((await see()).plan.why, sentence);
+  },
+
+  async "todo --wait comes back when there is work, and not before"() {
+    const waits = said(["todo", "--wait", "30"]);
+    await pause(1500);
+    await say({ on: "plan", words: "Only forty" });
+    const began = Date.now();
+    const got = await waits;
+    assert.ok(Date.now() - began < 3000, "it came late");
+    assert.equal(got.result[0].what[0].words, "Only forty");
+    // There is work: at once.
+    assert.ok((await cli(["todo", "--wait", "30"])).took < 3000);
+    await said(["send", "zebras", "-"], JSON.stringify({ rev: 1, handled: [{ n: 1, did: "done", how: "Forty" }] }));
+    await ok(key("page"), { do: "approve", project, plan: "zebras", args: { saw: (await see()).view } });
+    // Only the setup is missing, and that is the owner's: no work for the agent.
+    const idle = await cli(["todo", "--wait", "2"]);
+    assert.ok(idle.took >= 1900, `${idle.took} ms: ${idle.out}`);
+    assert.ok(JSON.parse(idle.out).result[0].what[0]["waits for the setup"], idle.out);
+    // The owner drops a plan that the agent waits for: at once too.
+    await said(["write", "dropped", "-"], JSON.stringify({ rev: 0, set: whole().ask.args.set }));
+    await said(["send", "dropped", '{"rev":1}']);
+    const over = said(["todo", "--wait", "30"]);
+    await pause(1500);
+    const dropped = Date.now();
+    await ok(key("page"), { do: "drop", project, plan: "dropped" });
+    assert.equal((await over).stages.dropped, "dropped");
+    assert.ok(Date.now() - dropped < 3000, "it came late");
+    // One that was over before is no news.
+    assert.ok((await cli(["todo", "--wait", "1"])).took >= 900);
+    const another = await cli(["todo", "--wait", "1"], "", { CLAUDE_CODE_SESSION_ID: "w2" });
+    assert.ok(another.took >= 900, another.out);
+  },
+
+  async "each command has an example in its help"() {
+    const all = (await cli(["--help"])).out;
+    const names = ["guide", "list", "read", "todo", "things", "search", "write", "send", "take", "report"];
+    for (const name of names) {
+      assert.match(all, new RegExp(`^  ${name} `, "m"));
+      assert.match((await cli([name, "--help"])).out, new RegExp(`Examples:\\n  # .+\\n  blueprint ${name}`));
+    }
+    // What its key may not do isn't offered.
+    for (const name of ["say", "approve", "drop", "grant", "revoke"]) assert.notEqual((await cli([name])).code, 0);
+  },
+
+  async "one id is in every line of an ask, and no text and no key"() {
+    const id = randomUUID();
+    const words = JSON.stringify({ id, do: "write", project, plan: "other", args: { rev: 0, set: { title: sentence } } });
+    await said(["ask", "-"], words);
+    const lines = file("telemetry.jsonl").trim().split("\n").map((line) => JSON.parse(line));
+    const heard = lines.filter((line) => line.span?.id === id).map((line) => line.fields.message);
+    assert.deepEqual(heard, ["in", "saved", "out"]);
+    for (const line of lines) {
+      const ids = [line.fields.id, line.span?.id].filter(Boolean);
+      assert.ok(new Set(ids).size <= 1, JSON.stringify(line));
+      if (line.target.startsWith("blueprint_core::gateway")) assert.equal(ids.length > 0, true, JSON.stringify(line));
+    }
+  },
+
+  async "what is kept for after the restart"() {
+    const again = { id: randomUUID(), do: "write", project, plan: "third", args: { rev: 0, set: { title: "Once" } } };
+    const answer = await said(["ask", "-"], JSON.stringify(again));
+    writeFileSync(kept, JSON.stringify({ zebras: await see(), again, answer }));
+  },
+};
+
+const after = {
+  async "a plan is the same after a restart of Dolt"() {
+    const before = JSON.parse(readFileSync(kept, "utf8"));
+    for (let tries = 0; ; tries++) {
+      if (JSON.parse((await http("GET", "/health")).text).store) break;
+      assert.ok(tries < 60, "Dolt didn't come back");
+      await pause(500);
+    }
+    assert.deepEqual(await see(), before.zebras);
+    assert.deepEqual(await said(["ask", "-"], JSON.stringify(before.again)), before.answer);
+  },
+};
+
+const stop = {
+  async "whoever waits gets an answer when Blueprint stops"() {
+    const { mark } = await said(["todo"]);
+    const waits = said(["todo", JSON.stringify({ wait: 600, mark })]);
+    await pause(1000);
+    const began = Date.now();
+    process.kill(Number(pid), "SIGTERM");
+    assert.equal((await waits).mark, mark);
+    while (existsSync(`/proc/${pid}`) && !/\) Z /.test(readFileSync(`/proc/${pid}/stat`, "utf8"))) {
+      assert.ok(Date.now() - began < 4000, "it didn't stop");
+      await pause(50);
+    }
+    assert.ok(!existsSync(join(home, "open.html")));
+    const away = await cli(["health"]);
+    assert.equal(away.code, 1);
+    assert.match(away.err, /Blueprint isn't up/);
+  },
+
+  async "no key and no sentence of a plan was written down"() {
+    const secret = [key("owner"), key("page"), key("cli"), sentence, "Only forty", "Forty", "/checks@", "sha256"];
+    const files = ["telemetry.jsonl", "up.log"].filter((name) => existsSync(join(home, name)));
+    for (const name of files) for (const one of secret) assert.ok(!file(name).includes(one), `${name} has ${one}`);
+  },
+};
+
+mkdirSync(folder, { recursive: true });
+const run = { before: checks, after, stop }[part];
+assert(run, "before, after or stop");
+for (const [name, check] of Object.entries(run)) {
+  try {
+    await check();
+    console.log(`ok: ${name}`);
+  } catch (e) {
+    console.error(`FAILED: ${name}\n${e.stack}`);
+    process.exit(1);
+  }
+}

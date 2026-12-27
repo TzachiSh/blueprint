@@ -19,6 +19,10 @@ while read -r file; do
     }' "$file" | sort -u | tr '\n' ' ')
   [ -z "$found" ] || say "$file uses: $found"
 done < <(find app/src -mindepth 2 -name '*.rs')
+# The CLI is a part too, in a package of its own.
+while read -r file; do
+  perl -0777 -ne 's{//[^\n]*}{}g; exit !/\bblueprint_cli\b/' "$file" && say "$file uses: blueprint_cli"
+done < <(find app/src -name '*.rs' -not -path app/src/main.rs)
 
 # Each setting stands once, in app/config. Checks may start programs and make folders.
 grep -rnE "env::|env!\(|process\.env|import\.meta\.env" --include=*.rs --include=*.ts --include=*.tsx core contract sdk app \

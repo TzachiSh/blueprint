@@ -34,6 +34,14 @@ export class Client {
     return (await got.json()) as Answer;
   }
 
+  /** The page's key, for the code that `blueprint up` put after the `#`. Nothing when the code is wrong or used. */
+  async enter(code: string): Promise<string | undefined> {
+    const headers = { "content-type": "application/json" };
+    const body = JSON.stringify({ code });
+    const got = await fetch(`${this.#address}/enter`, { method: "POST", headers, body });
+    return ((await got.json()) as { key?: string }).key;
+  }
+
   async health(): Promise<Health> {
     return (await (await fetch(`${this.#address}/health`)).json()) as Health;
   }

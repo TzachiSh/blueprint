@@ -7,12 +7,10 @@ mod shape;
 
 use crate::{
     Parts,
-    entities::{
-        access::{Table, seal},
-        plan::Form,
-    },
+    entities::{access::Table, plan::Form},
     ports::{Done, Events, Place, Refused, Store},
 };
+use blueprint_contract::seal;
 use serde_json::json;
 use std::sync::atomic::AtomicU64;
 use tokio::sync::watch;

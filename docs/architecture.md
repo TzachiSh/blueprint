@@ -27,9 +27,10 @@ blueprint/
   sdk/             for whoever connects: `ask`, and waiting. rust/, and ts/, which also hears the bell
   checks/          the stories, the random games, and what every store has to pass
   app/             runs the core, and brings the technology
-    main             starts, makes the keys, puts the parts together
+    main             starts, and puts the parts together
     config/          every setting, once
-    server/          listens on this computer, hands each ask to the core, serves the page
+    keys/            a file for each key, and the one that brings the page its key
+    server/          listens on this computer, hands each ask to the core, gives the page its key, serves the page
     store/           Dolt, and its backup
     events/          NATS
     telemetry/       notes what the core did in a file on this computer. `blueprint trace <id>` reads them
@@ -92,6 +93,7 @@ We find out on real projects what helps. So each of these can be turned off or r
 | entities/project | A plan that was approved, finished or dropped, or what an agent found | What is there, what is planned, the contract of each thing | It can't be read: `things` says so, and everything else goes on | features/things, read, write, answer, approve, report |
 | entities/access | A key, a project, a capability | Who it is, and that they may | A refusal | gateway, features/grant |
 | app/store | Records on top of version n, with the id of the ask | All of them are saved, or none | Somebody was first: load again. A known id: the first answer | gateway, by its port |
+| app/keys | Whose key | The key, from a file that only the owner's account can read | It isn't there: how to get one | main, which hands it on |
 | app/events | "Something changed" | "Look again" to whoever listens | It is lost: whoever waits hears it by `todo` | gateway, by its port |
 
 **How an ask goes through them:**

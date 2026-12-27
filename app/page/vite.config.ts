@@ -17,5 +17,5 @@ const server = { target, changeOrigin: true, headers: { origin: target } };
 
 export default defineConfig({
   plugins: [react()],
-  server: { host: "127.0.0.1", port: Number(`${ports}4`), strictPort: true, proxy: { "/ask": server, "/health": server } },
+  server: { host: "127.0.0.1", port: Number(`${ports}4`), strictPort: true, proxy: { "/ask": server, "/enter": server, "/health": server } },
 });

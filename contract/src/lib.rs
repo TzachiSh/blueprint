@@ -22,6 +22,9 @@ pub mod plan {
 pub const ASKS: &str = include_str!("../asks.schema.json");
 pub const PLAN: &str = include_str!("../plan.schema.json");
 
+/// A real ask and answer of each kind, in the order in which one plan goes through.
+pub const EXAMPLES: &str = include_str!("../examples.json");
+
 /// How to write a plan, for the agent.
 pub const GUIDE: &str = include_str!("../guide.md");
 
@@ -39,8 +42,26 @@ pub const VERSION: &str = "0.9";
 /// Takes an ask.
 pub const ASK_PATH: &str = "/ask";
 
+/// Gives the page its key, for a code that works once.
+pub const ENTER_PATH: &str = "/enter";
+
 /// Says which parts are up.
 pub const HEALTH_PATH: &str = "/health";
 
+/// The header with the name of the window.
+pub const WINDOW: &str = "blueprint-window";
+
+/// The first two connections, and the names of the files with their keys.
+pub const PAGE: &str = "page";
+pub const CLI: &str = "cli";
+
 /// The subject of NATS on which "look again" is said.
 pub const BELL: &str = "blueprint.again";
+
+/// What `grant` gets in place of a key: `sha256:` and its SHA-256 in hex.
+pub fn seal(key: &str) -> String {
+    use sha2::{Digest, Sha256};
+    let hash = Sha256::digest(key.as_bytes());
+    let hex: String = hash.iter().map(|byte| format!("{byte:02x}")).collect();
+    format!("sha256:{hex}")
+}
