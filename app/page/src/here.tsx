@@ -76,7 +76,6 @@ export function usePress() {
   const busy = isSending || now.began < answered;
   /** `true` when it is saved. */
   const go = async (ask: Asked): Promise<boolean> => {
-    if (busy) return false;
     setSending(true);
     setTrouble(undefined);
     const args = ask.do === "say" ? ask.args : undefined;

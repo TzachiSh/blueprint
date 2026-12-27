@@ -356,9 +356,9 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
         await agent.run({ do: "send", plan: "random", args: { rev, handled } });
         const shows = page.getByRole("button", { name: "Show the new one" });
         await expect(shows, `${steps.slice(-6).join(" | ")} | ${text(set)} -${remove}`).toBeVisible({ timeout: 15_000 });
-        await shows.click();
-        // While the agent writes, the page shows what there is, and nobody has seen it yet.
+        // It is offered already while the agent writes. What was shown then is old again when the agent answers a line.
         await expect(page.getByText("The agent is writing it")).toHaveCount(0, { timeout: 15_000 });
+        await shows.click();
         const next = (await read()).all;
         if (text(next) !== text(now)) [before, wasWhole] = [seen, isWhole];
         now = next;

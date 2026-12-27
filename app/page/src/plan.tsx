@@ -336,7 +336,7 @@ function ApproveBar() {
       trouble={problem ?? trouble}
       jump={isTheirs && why && !isWaiting && theirs === 0 ? () => jump(open > 0 ? "#waits" : ".unsent", show) : undefined}
       undo={saw === undefined ? undefined : undo}
-      stop={stage === "approved" && now.parts.stop && can.length > 0 ? () => say({ on: "plan", stop: true }) : undefined}
+      stop={stage === "approved" && now.parts.stop && can.length > 0 && !busy ? () => say({ on: "plan", stop: true }) : undefined}
       does={
         <>
           {first && !isBuilt(screen) && screen.stage !== "dropped" && <a className="alt" href={link(project, plan, "decide", first.key)}>Decisions</a>}
