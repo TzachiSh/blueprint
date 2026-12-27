@@ -49,14 +49,17 @@ Then, while `blueprint up` runs:
 2. Start a new session of Claude Code there and say what you want. The agent hears that the project uses Blueprint and writes a plan. Or type `/blueprint` and what you want.
 3. The agent gives you the address of the plan. Decide and approve there. The agent waits in the background and goes on by itself, as long as its session is open.
 
-- **It asks whether it may run `blueprint`.** To allow it once and for all, put these lines into `.claude/settings.json` of your project. Leave out `up` and `add`, which are yours, `ask`, which can do all that the others do, and `blueprint *`, which is all of them. It still asks about a command of more than 10,000 characters, so the guide has the agent write a long plan in parts:
+- **It asks whether it may run `blueprint`.** To allow it once and for all, put these lines into `.claude/settings.json` of your project. Leave out `up` and `add`, which are yours, `ask`, which can do all that the others do, and `blueprint *`, which is all of them. It still asks about a command of more than 10,000 characters, so the guide has the agent write a long plan in parts. What the building needs, such as changing files and running tests, it asks as in any project:
 
   ```
   { "permissions": { "allow": [
     "Bash(blueprint --help)", "Bash(blueprint guide *)", "Bash(blueprint list *)", "Bash(blueprint read *)",
-    "Bash(blueprint todo *)", "Bash(blueprint write *)", "Bash(blueprint send *)", "Bash(blueprint take *)"
+    "Bash(blueprint todo *)", "Bash(blueprint write *)", "Bash(blueprint send *)", "Bash(blueprint take *)",
+    "Bash(blueprint things *)", "Bash(blueprint search *)", "Bash(blueprint report *)"
   ] } }
   ```
+
+  Every command that the guide names is among them, and none of them can answer, approve or add for you. `things`, `search` and `report` come with the next epic: until then they only answer that this Blueprint can't do that yet.
 - **After `/clear`** the session has a new name, and the plan is still with the old one. Tell the agent to take it.
 - **In other folders** the plugin says nothing. Take it away: `claude plugin uninstall blueprint@blueprint`.
 
