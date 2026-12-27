@@ -142,7 +142,7 @@ fn is_approve(todo: &Value) -> bool {
 }
 
 pub async fn another_way_and_back<H: Harness>(on: impl Fn(&str) -> H) {
-    // The last press counts, and leaving it as it was is one too.
+    // The last choice counts, and the way that the agent decided is one too.
     let plan = Plan::sent(&on("back")).await;
     plan.write(json!({ D: decided("a", &["b", "c"]) })).await;
     plan.send(&[]).await;
@@ -152,7 +152,7 @@ pub async fn another_way_and_back<H: Harness>(on: impl Fn(&str) -> H) {
     let chosen = json!([{ "line": n, "on": D, "words": "c", "chosen": true }]);
     assert_eq!(todo, chosen);
     plan.cant_approve().await;
-    plan.look().await;
+    plan.choose("a").await;
     assert_eq!(plan.todo(AGENT).await, Value::Null);
     plan.approve().await;
 
@@ -353,10 +353,70 @@ pub async fn misclick<H: Harness>(h: &H) {
     let plan = Plan::approved(h).await;
     plan.choose("b").await;
     assert_eq!(plan.see().await["stage"], "with the owner");
-    plan.look().await;
+    plan.choose("a").await;
     assert_eq!(plan.todo(AGENT).await, Value::Null);
     assert!(is_approve(&plan.todo(OWNER).await));
     plan.approve().await;
+}
+
+/// Looking says nothing about a choice, whichever of the two arrives first.
+pub async fn looking_leaves_the_choice<H: Harness>(on: impl Fn(&str) -> H) {
+    for first in ["choose", "seen"] {
+        let plan = Plan::sent(&on(first)).await;
+        let saw = plan.mark(D).await;
+        let look = json!({ "on": D, "seen": true, "saw": saw });
+        let choose = json!({ "on": D, "choose": "b", "saw": saw });
+        let presses = match first {
+            "choose" => [choose, look],
+            _ => [look, choose],
+        };
+        for press in presses {
+            plan.ok(OWNER, "say", press).await;
+        }
+        let chosen = json!([{ "line": 1, "on": D, "words": "b", "chosen": true }]);
+        assert_eq!(plan.todo(AGENT).await, chosen);
+        plan.cant_approve().await;
+    }
+}
+
+/// The way that the agent decided is a choice too. It takes back what they chose before, and there is nothing to do for
+/// it: no line, no number, and an approved plan stays approved.
+pub async fn the_agents_own_way<H: Harness>(on: impl Fn(&str) -> H) {
+    let choose = async |plan: &Plan<H::Store>| {
+        let say = json!({ "on": D, "choose": "a", "saw": plan.mark(D).await });
+        let answer = plan.ok(OWNER, "say", say).await;
+        assert!(answer.get("n").is_none(), "{answer}");
+    };
+    let plan = Plan::sent(&on("sent")).await;
+    choose(&plan).await;
+    let see = plan.see().await;
+    assert_eq!(see["lines"], json!([]));
+    // They looked at it.
+    assert_eq!(see["seen"]["d"]["saw"], see["marks"][D]);
+    let words = plan.words(D, "why not both?").await;
+    plan.choose("b").await;
+    choose(&plan).await;
+    let lines = plan.see().await["lines"].clone();
+    assert_eq!(lines.as_array().unwrap().len(), 2, "{lines}");
+    assert_eq!(lines[1]["did"], "taken back");
+    // Their words are no choice.
+    assert_eq!(plan.todo(AGENT).await[0]["line"], words);
+
+    let plan = Plan::approved(&on("approved")).await;
+    choose(&plan).await;
+    let see = plan.see().await;
+    assert_eq!(
+        (&see["stage"], &see["lines"]),
+        (&json!("approved"), &json!([]))
+    );
+
+    // It stands among the other ways as well: it is still the agent's own.
+    let plan = Plan::sent(&on("twice")).await;
+    plan.write(json!({ D: decided("a", &["a", "b"]) })).await;
+    plan.send(&[]).await;
+    plan.choose("b").await;
+    choose(&plan).await;
+    assert_eq!(plan.todo(AGENT).await, Value::Null);
 }
 
 pub async fn old_screen_choice<H: Harness>(h: &H) {

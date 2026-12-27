@@ -36,9 +36,12 @@ def play(seed,turns=60):
         if do=="say" and a.get("stop") and (now["stage"]!="with the owner" or not now["stopped"]): bad("stopped, and it goes on")
         if do=="say" and "saw" in a and a["on"].startswith("decisions/"):
             saw[a["on"][10:]]=wrote[a["on"][10:]]      # what they looked at
-            for n in [n for n,(on,w) in said.items() if on==a["on"] and n in ways]: said.pop(n)      # a new press replaces the one before
-        if do=="say" and ("words" in a or "choose" in a): said[r["n"]]=(a["on"],a.get("words") or a["choose"]); said_at[r["n"]]=clock[0]
-        if do=="say" and "choose" in a: ways[r["n"]]=[x["says"] for x in now["plan"]["contract"] if x["key"]=="n/p1"]
+        if do=="say" and "choose" in a:
+            for n in [n for n,(on,w) in said.items() if on==a["on"] and n in ways]: said.pop(n)      # a new choice replaces the one before
+            if (a["choose"]==wrote[a["on"][10:]]["decided"])!=("n" not in r): bad("a line for the agent's own way, or none for another")
+            if "n" not in r and (len(now["lines"])!=len(before["lines"]) or now["stage"]!=before["stage"]): bad("the agent's own way gave it something to do")
+        if do=="say" and "n" in r and ("words" in a or "choose" in a): said[r["n"]]=(a["on"],a.get("words") or a["choose"]); said_at[r["n"]]=clock[0]
+        if do=="say" and "choose" in a and "n" in r: ways[r["n"]]=[x["says"] for x in now["plan"]["contract"] if x["key"]=="n/p1"]
         if do=="report":
             if before["stage"] not in("approved","done") or approved[0] is None: bad("built while it wasn't approved")
             if "step" in a:
