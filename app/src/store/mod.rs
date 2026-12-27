@@ -81,10 +81,12 @@ fn hint(e: &sqlx::Error) -> &'static str {
 
 /// Somebody else wrote the same row: the same version of a record, or the same id.
 /// Dolt lets both write, and refuses the one that commits second, with 40001.
-/// 23000 is for a row that was there before this transaction began.
+/// A row that was there before this transaction began is a duplicate, number 1062.
+/// Dolt 2.9.1 gives that the state HY000, which says nothing. MySQL gives it 23000.
 fn first(e: &sqlx::Error) -> bool {
-    let code = e.as_database_error().and_then(|e| e.code());
-    matches!(code.as_deref(), Some("40001" | "23000"))
+    let said = e.as_database_error();
+    let said = said.and_then(|e| e.try_downcast_ref::<MySqlDatabaseError>());
+    said.is_some_and(|e| e.number() == 1062 || matches!(e.code(), Some("40001" | "23000")))
 }
 
 /// Before the commit: nothing was saved.
