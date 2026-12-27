@@ -10,13 +10,14 @@ mod write;
 
 use crate::{
     No, Parts,
+    clock::By,
     entities::{
         access::Table,
         plan::{Form, Plan},
     },
     no,
 };
-use blueprint_contract::asks::{Capability, Press};
+use blueprint_contract::asks::Capability;
 use serde::Serialize;
 use serde_json::{Map, Value};
 
@@ -74,13 +75,12 @@ impl Loaded<'_> {
     }
 }
 
-/// Who asks: the connection, its window, the project, what it may do there, and the time of this ask.
+/// Who asks: the connection, its window, the project, and what it may do there.
 pub struct Who<'a> {
-    pub name: &'a str,
+    pub by: By<'a>,
     pub window: &'a str,
     pub can: &'a [Capability],
     pub project: Option<&'a str>,
-    pub at: u64,
 }
 
 /// Gets the records and the args, which fit the schema. Gives what stands beside `ok` in the answer.
@@ -102,16 +102,6 @@ pub const ON: &[Asks] = &[
     read::ASKS,
     write::ASKS,
 ];
-
-impl Who<'_> {
-    /// Who, and when.
-    fn press(&self) -> Press {
-        Press {
-            by: self.name.into(),
-            at: self.at,
-        }
-    }
-}
 
 /// A whole number, also one that is written as `1.0`. For the schema both are the same.
 pub fn whole(number: &Value) -> Option<u64> {

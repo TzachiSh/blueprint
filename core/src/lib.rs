@@ -1,6 +1,7 @@
 //! Decides. A library: it runs nothing by itself, and knows neither Dolt nor NATS.
 //! gateway -> features -> entities, and gateway -> ports. Never the other way.
 
+mod clock;
 mod entities;
 mod fault;
 mod features;

@@ -4,8 +4,8 @@ use super::{
     Chose, Plan,
     answers::{key, says, settles},
 };
-use crate::{No, no};
-use blueprint_contract::asks::{Press, SaidBy, SaidDid};
+use crate::{No, clock::By, no};
+use blueprint_contract::asks::{SaidBy, SaidDid};
 use std::collections::BTreeSet;
 
 /// What the agent did about a line.
@@ -17,12 +17,12 @@ pub struct Handled<'a> {
 
 impl Plan {
     /// Each open line of the owner has to be named, and `done` has to be true. Gives all that is wrong.
-    pub(super) fn handle(&mut self, handled: &[Handled], when: &Press) -> Vec<No> {
+    pub(super) fn handle(&mut self, handled: &[Handled], by: &By) -> Vec<No> {
         // All that is wrong at once, so that it takes one more round and not one for each.
         let mut named = BTreeSet::new();
         let all = handled.iter().map(|one| {
             let is_twice = !named.insert(one.n);
-            self.handle_one(one, is_twice, when).err()
+            self.handle_one(one, is_twice, by).err()
         });
         let mut wrong: Vec<No> = all.collect::<Vec<_>>().into_iter().flatten().collect();
         let left = self.lines.iter().filter(|x| x.open_of(SaidBy::Owner));
@@ -33,11 +33,11 @@ impl Plan {
             let says = format!("not handled yet: {}", left.join(", "));
             wrong.extend(no::<()>("handled", says, "say how, for each").err());
         }
-        wrong.extend(self.tell_what_was_written_over(when));
+        wrong.extend(self.tell_what_was_written_over(by));
         wrong
     }
 
-    fn handle_one(&mut self, one: &Handled, is_twice: bool, when: &Press) -> Result<(), No> {
+    fn handle_one(&mut self, one: &Handled, is_twice: bool, by: &By) -> Result<(), No> {
         let n = one.n;
         if is_twice {
             return no(
@@ -96,7 +96,7 @@ impl Plan {
         said.handled_rev = Some(self.rev);
         if !one.done {
             let words = format!("Not done, your line {n}: {}", one.how);
-            self.line(SaidBy::Agent, on, &words, when).said.rewritten = line.said.rewritten;
+            self.line(SaidBy::Agent, on, &words, by).said.rewritten = line.said.rewritten;
         }
         Ok(())
     }
@@ -137,7 +137,7 @@ impl Plan {
     }
 
     /// The owner takes it, or answers. They hear it once for each other text.
-    fn tell_what_was_written_over(&mut self, when: &Press) -> Vec<No> {
+    fn tell_what_was_written_over(&mut self, by: &By) -> Vec<No> {
         let mut wrong = Vec::new();
         let all: Vec<String> = self.wrote.keys().cloned().collect();
         for line in all {
@@ -155,7 +155,7 @@ impl Plan {
             let words = news.map(|now| format!("You wrote \"{}\", and {now}", wrote.sentence.says));
             wrote.told = now;
             if let Some(words) = words {
-                self.line(SaidBy::Agent, &on, &words, when).said.rewritten = Some(true);
+                self.line(SaidBy::Agent, &on, &words, by).said.rewritten = Some(true);
             }
         }
         wrong
