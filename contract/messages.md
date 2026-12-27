@@ -64,7 +64,7 @@ A plan is in one stage at a time: **writing, with the owner, approved, done, dro
 ### Reports
 | args | What it says |
 | --- | --- |
-| `{ rev, step, state, text, change? }`, with `state` built, stuck, accepted or back | How a step stands. `rev` is the approved one. `change` says where the change can be found, in the project's own words, such as an address or a commit. Blueprint doesn't open it |
+| `{ rev, step, state, text, cause?, change? }`, with `state` built, stuck, accepted or back | How a step stands. `rev` is the approved one. `cause` is for a step that came back: rule 10. `change` says where the change can be found, in the project's own words, such as an address or a commit. Blueprint doesn't open it |
 | `{ rev, tried: { <line>: { state: kept or not, text } } }` | Which lines of the contract are kept, once all steps are accepted. A line without an example is tried by reading the code, and `text` says so |
 | `{ rev, noticed: { <thing>/<line>: { says, check or no_check } } }` | What somebody would notice and nobody agreed on, looked for once all steps are accepted. The owner takes each one, and then it is a line of the contract, or answers. `{}` says that there is nothing |
 | `{ bug: { seen, cause, fix, issue? }, change? }` | A bug that was fixed. It stays with the plan of its feature |
@@ -160,7 +160,7 @@ A setting that a plan adds or changes is a line of the contract with `setting`, 
 
 **Building**
 
-10. **A step is built, then reviewed, then accepted.** `built` is refused while a step in its `depends_on` isn't accepted, and `accepted` while it isn't built. `back`, with what isn't as agreed, sends it to be built again, also one that was accepted and turns out wrong. `stuck` waits for the owner's answer. When something has to be otherwise than agreed, the plan is changed and approved again.
+10. **A step is built, then reviewed, then accepted.** `built` is refused while a step in its `depends_on` isn't accepted, and `accepted` while it isn't built. `back`, with what isn't as agreed, sends it to be built again, also one that was accepted and turns out wrong. A step that came back, or that has a line that isn't kept, is `built` again only with its `cause`, one sentence on why that could happen at all. Without it the report is refused, until the lines of the contract or the `checks` of that step change. In any other report a `cause` is kept, and changes nothing. The owner sees the cause beside what came back. `stuck` waits for the owner's answer. When something has to be otherwise than agreed, the plan is changed and approved again.
 11. **A plan is done** when every step is accepted, everything is set up, then every line of its contract is kept, somebody looked for what nobody agreed on, and no words of the agent are open. A line that isn't kept sends its step back, and any new report on a step means that all of that is done again.
 12. **A new approval keeps what is accepted.** A step stays built or accepted while it and its lines of the contract are the same. A changed one is built again, and one that the owner wrote on since, or on one of its lines, is reviewed again. The contract is always tried again. A late report on the approval before is refused.
 13. **Dropping** is final. Whatever comes after is refused with "the owner dropped it".
@@ -201,7 +201,7 @@ They stay until two real plans show that they matter.
 - When `write` is taken from a connection in the middle of a plan, its window hears that only at its next ask. The approval stays, and another window takes the plan.
 - With `answer` and `approve` on two connections, the agent's answers to words are named only beside `approve`.
 - Whoever has `answer` can stop a build, or open an approved plan again with words. That only ever stops a build. With `ready` it lets an approved one begin.
-- Blueprint can't prove that the agent that reviewed was another one.
+- Blueprint can't prove that the agent that reviewed was another one, and can't tell whether a `cause` is the real one, or whether a step under another key is one that came back. The review and the owner can.
 - A step that was taken out, and a line that was made weaker before its first approval, are seen only in `changed`.
 - Two plans that change the same thing: what the later one says of its `uses` stays.
 - When the owner answers a `noticed` line with "take that out" and the agent changes no line, no step is built again. The agent has to change the plan.

@@ -63,6 +63,7 @@ pub struct Parts {
     pub setup: bool,
     pub stop: bool,
     pub rewrite: bool,
+    pub cause: bool,
     pub small_decisions: bool,
     /// A file with another guide. Empty: the one of the contract.
     pub guide: PathBuf,
@@ -76,6 +77,7 @@ impl Default for Parts {
             setup,
             stop,
             rewrite,
+            cause,
             small_decisions,
             guide: _,
         } = blueprint_core::Parts::default();
@@ -85,6 +87,7 @@ impl Default for Parts {
             setup,
             stop,
             rewrite,
+            cause,
             small_decisions,
             guide: PathBuf::new(),
         }
@@ -180,6 +183,7 @@ impl Parts {
             setup,
             stop,
             rewrite,
+            cause,
             small_decisions,
             guide,
         } = self;
@@ -195,6 +199,7 @@ impl Parts {
             setup,
             stop,
             rewrite,
+            cause,
             small_decisions,
             guide,
         })
