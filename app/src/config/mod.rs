@@ -157,7 +157,12 @@ fn parse(path: &Path, text: &str) -> anyhow::Result<Config> {
             Some(at) => e.message().split_at(at),
             None => (e.message(), ""),
         };
-        let quotes = ['"', '`'];
+        // A part is on or off, so a number or a name there is no secret, and it helps to see it.
+        let quotes: &[char] = if typed.starts_with("parts.") {
+            &['"']
+        } else {
+            &['"', '`']
+        };
         let says = match (typed.find(quotes), typed.rfind(quotes)) {
             (Some(from), Some(to)) if !typed.starts_with("missing field") => {
                 format!("{}…{}", &typed[..from], &typed[to + 1..])
