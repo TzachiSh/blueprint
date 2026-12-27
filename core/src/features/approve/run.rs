@@ -10,11 +10,11 @@ type Out = Result<Map<String, Value>, No>;
 
 pub fn approve(got: &mut Loaded, args: &Value, who: &Who) -> Out {
     let plan = got.plan()?;
-    plan.approve(args["saw"].as_str().unwrap_or_default(), &who.press())?;
+    plan.approve(args["saw"].as_str().unwrap_or_default(), &who.by)?;
     Ok(Map::from_iter([("rev".into(), json!(plan.rev))]))
 }
 
 pub fn drop(got: &mut Loaded, _: &Value, who: &Who) -> Out {
-    got.plan()?.drop(&who.press());
+    got.plan()?.drop(&who.by);
     Ok(Map::new())
 }

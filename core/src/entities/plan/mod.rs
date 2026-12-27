@@ -12,7 +12,7 @@ mod handled;
 pub use form::Form;
 pub use handled::Handled;
 
-use crate::{No, fault::together, mark::mark, no};
+use crate::{No, clock::By, fault::together, mark::mark, no};
 use blueprint_contract::{
     asks::{
         Approved, Capability, Gone, Item, ItemApprove, ItemBuild, ItemElsewhere, ItemLine,
@@ -185,19 +185,14 @@ impl Plan {
     }
 
     /// To the owner. Gives the lines that are new in the contract: all of them, until #11 knows what is in it.
-    pub fn send(
-        &mut self,
-        handled: &[Handled],
-        form: &Form,
-        when: &Press,
-    ) -> Result<Vec<String>, No> {
+    pub fn send(&mut self, handled: &[Handled], form: &Form, by: &By) -> Result<Vec<String>, No> {
         let unfit = |says| No {
             field: "plan".into(),
             says,
             instead: "the form in `guide`".into(),
         };
         let mut wrong: Vec<No> = self.unfit(form)?.into_iter().map(unfit).collect();
-        wrong.extend(self.handle(handled, when));
+        wrong.extend(self.handle(handled, by));
         if self.state == Stage::Approved {
             wrong.extend(no::<()>("plan", "it is approved", "build, or write a change").err());
         }

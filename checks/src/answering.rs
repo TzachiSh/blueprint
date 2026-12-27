@@ -1079,6 +1079,26 @@ impl<S: Store> Plan<S> {
     }
 }
 
+/// One `send` that answers several lines writes several. Each has a time of its own, and what comes after is later,
+/// also after another start with a clock that is behind.
+pub async fn each_line_of_one_send_has_its_time<H: Harness>(h: &H) {
+    let plan = Plan::sent(h).await;
+    let ahead = SystemTime::now().duration_since(UNIX_EPOCH).unwrap();
+    let ahead = ahead.as_millis() as u64 + 60 * 60 * 1000;
+    let set_ahead = behind(h, "plan", |record| record["at"] = json!(ahead));
+    let plan = plan.again(h, set_ahead).await;
+    for words in ["one", "two", "three"] {
+        plan.words(P, words).await;
+    }
+    let all = [1, 2, 3].map(|n| not(&json!(n), "it can't be so"));
+    plan.send(&all).await;
+    let plan = plan.again(h, async {}).await;
+    plan.words(P, "after").await;
+    let times = times(&plan.see().await);
+    assert_eq!(times.len(), 7);
+    assert!(times.is_sorted_by(|a, b| a < b), "{times:?}");
+}
+
 /// Of asks at the same moment, on a runtime of several threads, a later line has a later time.
 pub async fn times_go_up_at_once<H: Harness>(h: &H) {
     let plan = Arc::new(Plan::sent(h).await);

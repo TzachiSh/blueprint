@@ -6,7 +6,7 @@ use crate::{
     features::{Loaded, Who},
     no,
 };
-use blueprint_contract::asks::Capability;
+use blueprint_contract::asks::{Capability, Press};
 use serde_json::{Map, Value, json};
 
 type Out = Result<Map<String, Value>, No>;
@@ -33,10 +33,8 @@ pub fn connections(got: &mut Loaded, _: &Value, _: &Who) -> Out {
 }
 
 fn when(who: &Who) -> Changed {
-    Changed {
-        by: who.name.into(),
-        at: who.at,
-    }
+    let Press { by, at } = who.by.press();
+    Changed { by, at }
 }
 
 /// The schema asks for a project where this is used.
