@@ -87,7 +87,7 @@ impl Client {
                 answered => return answered,
             }
         }
-        Err(Failed::Lost(ask["id"].to_string()))
+        Err(Failed::Lost(ask["id"].as_str().unwrap_or_default().into()))
     }
 
     /// Which parts are up.

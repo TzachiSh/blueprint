@@ -108,7 +108,7 @@ impl Plan {
     pub fn stop(&mut self, when: &Press) -> Result<(), No> {
         if self.state != Stage::Approved {
             let says = format!("nobody builds it: it is {}", self.state);
-            return no("plan", says, "-");
+            return no("plan", says, "nothing: there is no building to stop");
         }
         self.state = Stage::WithTheOwner;
         self.stopped = Some(when.clone());
@@ -130,7 +130,12 @@ impl Plan {
             return no("saw", "something is new since you looked", "read it again");
         }
         if self.state != Stage::WithTheOwner {
-            return no("plan", format!("it is {}", self.state), "-");
+            let instead = match self.state {
+                Stage::Writing => "wait until the agent sends it",
+                Stage::Approved => "nothing: the agent builds it",
+                _ => "nothing: it is over",
+            };
+            return no("plan", format!("it is {}", self.state), instead);
         }
         let open = self.lines.iter().filter(|line| !line.said.closed);
         let open: Vec<String> = open.map(|line| line.said.n.to_string()).collect();
