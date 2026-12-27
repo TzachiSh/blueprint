@@ -5,7 +5,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import type { Page } from "@playwright/test";
+import { expect, type Page } from "@playwright/test";
 
 const given = (name: string): string => {
   const value = process.env[name];
@@ -144,3 +144,10 @@ export const card = (page: Page) => page.getByRole("article");
 export const next = (page: Page) => page.getByRole("button", { name: "Next", exact: true });
 export const approve = (page: Page) => page.getByRole("button", { name: "Approve", exact: true });
 export const whole = (page: Page) => page.getByRole("heading", { name: "This is what you approve" });
+/** Shows what the agent sent. The page offers it already while the agent writes, and once more when `send` changes something. */
+export async function showSent(page: Page): Promise<void> {
+  const shows = page.getByRole("button", { name: "Show the new one" });
+  await expect(shows).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByText("The agent is writing it")).toHaveCount(0, { timeout: 15_000 });
+  await shows.click();
+}

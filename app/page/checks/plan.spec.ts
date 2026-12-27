@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import AxeBuilder from "@axe-core/playwright";
 import { expect, type Page } from "@playwright/test";
 import { test } from "./still.ts";
-import { type Agent, approve, card, example, next, plan, Trial, whole } from "./trial.ts";
+import { type Agent, approve, card, example, next, plan, showSent, Trial, whole } from "./trial.ts";
 
 const trial = new Trial();
 /** Whatever opens with a press, by that press. */
@@ -75,7 +75,7 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
         args: { rev: screen.rev, set: { "decisions/orders": orders, "contract/delete-user/orders": line } },
       });
       await agent.run({ do: "send", plan: "story", args: { rev, handled: [{ n: said.n, did: "done", how: "The orders go too" }] } });
-      await page.getByRole("button", { name: "Show the new one" }).click({ timeout: 15_000 });
+      await showSent(page);
       await page.goto(`${trial.page}/#/${agent.project}/story/plan`);
       const changes = page.locator(".changes").getByRole("listitem");
       await expect(changes).toHaveText(["They are deleted too", "The orders of a deleted user are deleted with them"]);
@@ -140,7 +140,7 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
         },
       });
       await agent.run({ do: "send", plan: "news", args: { rev } });
-      await page.getByRole("button", { name: "Show the new one" }).click({ timeout: 15_000 });
+      await showSent(page);
       const changes = page.locator(".changes");
       await expect(changes).toContainText("The rest is as it was");
       const all = [
@@ -234,7 +234,7 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
         const { rev } = await agent.read("before");
         await agent.run({ do: "write", plan: "before", args: { rev, set } });
         await agent.run({ do: "send", plan: "before", args: { rev: rev + 1, handled: [] } });
-        await page.getByRole("button", { name: "Show the new one" }).click({ timeout: 15_000 });
+        await showSent(page);
       };
       const { why } = example()["decisions/orders"];
       const was = () => card(page).locator("details").filter({ hasText: "Before" });
@@ -354,11 +354,7 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
         });
         const { rev } = await agent.run({ do: "write", plan: "random", args: { rev: screen.rev, set, ...(remove.length > 0 && { remove }) } });
         await agent.run({ do: "send", plan: "random", args: { rev, handled } });
-        const shows = page.getByRole("button", { name: "Show the new one" });
-        await expect(shows, `${steps.slice(-6).join(" | ")} | ${text(set)} -${remove}`).toBeVisible({ timeout: 15_000 });
-        // It is offered already while the agent writes. What was shown then is old again when the agent answers a line.
-        await expect(page.getByText("The agent is writing it")).toHaveCount(0, { timeout: 15_000 });
-        await shows.click();
+        await showSent(page);
         const next = (await read()).all;
         if (text(next) !== text(now)) [before, wasWhole] = [seen, isWhole];
         now = next;
