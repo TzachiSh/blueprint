@@ -1,29 +1,9 @@
 //! What a refusal says, on the smallest store.
 
-use blueprint_checks::passes::Harness;
+mod on_file;
+
 use blueprint_checks::refusals;
-use blueprint_checks::store::{Small, spoil};
-use blueprint_core::ports::Place;
-use std::path::PathBuf;
-
-struct OnFile(PathBuf);
-
-impl Harness for OnFile {
-    type Store = Small;
-    async fn open(&self) -> Result<Small, String> {
-        Small::open(&self.0).map_err(|e| e.to_string())
-    }
-    async fn spoil(&self, place: &Place) -> Result<(), String> {
-        spoil(&self.0, place).map_err(|e| e.to_string())
-    }
-}
-
-/// A store with nothing in it.
-fn new(story: &str) -> OnFile {
-    let file = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("refusals-{story}.jsonl"));
-    let _ = std::fs::remove_file(&file);
-    OnFile(file)
-}
+use on_file::new;
 
 #[tokio::test]
 async fn send_names_the_plan_and_the_lines_at_once() {

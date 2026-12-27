@@ -5,7 +5,7 @@ mod approve;
 mod grant;
 mod read;
 mod write;
-// report, search and things come with their tasks: each adds its `mod` here,
+// report, search and things come with their tasks, #10 to #12: each adds its folder and its `mod` here,
 // a function for each of its asks, and its line in `ON`. Until then the gateway refuses their asks.
 
 use crate::{
