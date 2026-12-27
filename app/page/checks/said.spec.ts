@@ -1,5 +1,5 @@
 // Whatever the owner said arrives, or they see that it didn't: when the tab closes, when Blueprint is slow, and when an answer gets lost.
-import { expect, type Page } from "@playwright/test";
+import { chromium, expect, type Page } from "@playwright/test";
 import { test } from "./still.ts";
 import { type Agent, approve, card, next, plan, showSent, Trial, whole } from "./trial.ts";
 
@@ -296,6 +296,51 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
       await expect(other.getByText("What you said is on its way.")).toBeVisible();
       await fourth.close();
       await expect(other.getByText("You stopped the building")).toBeVisible({ timeout: 15_000 });
+    });
+
+    test("when the whole browser closes, a choice and words arrive on return, and a yes is told", async () => {
+      const at = await agent.sends("browser", plan());
+      const yes = await agent.sends("browser-yes", plan());
+      const opens = async () => {
+        const context = await chromium.launchPersistentContext(test.info().outputPath("profile"), { viewport });
+        const page = context.pages()[0] ?? (await context.newPage());
+        await trial.known(page);
+        return { context, page };
+      };
+      const first = await opens();
+      try {
+        // Neither the choice nor the yes gets out, and the words wait behind the choice.
+        await stuck(first.page, "saw");
+        await first.page.goto(`${at}/decide/orders`);
+        await first.page.getByRole("button", { name: "They are deleted too" }).click();
+        await first.page.getByRole("link", { name: "To the end" }).click();
+        await first.page.getByRole("button", { name: "Write to the agent about the whole plan" }).click();
+        await first.page.getByRole("textbox").fill("Not on a Friday");
+        await first.page.getByRole("button", { name: "Send it to the agent" }).last().click();
+        await first.page.goto(`${yes}/plan`);
+        await approve(first.page).click();
+        await expect(undo(first.page)).toBeVisible();
+        expect(await lines("browser")).toEqual([]);
+      } finally {
+        await first.context.close();
+      }
+      const { context, page } = await opens();
+      try {
+        await page.goto(`${yes}/plan`);
+        await expect(page.getByRole("alert").filter({ hasText: "Your yes didn’t arrive: it isn’t approved. Press again." })).toBeVisible({ timeout: 15_000 });
+        expect((await agent.read("browser-yes")).stage).toBe("with the owner");
+        await page.goto(`${at}/plan`);
+        await expect(page.getByText("Your way", { exact: true }).filter({ visible: true })).toHaveCount(1, { timeout: 15_000 });
+        await expect(page.getByText("Not on a Friday").filter({ visible: true })).toHaveCount(1);
+        expect(await lines("browser")).toEqual(["They are deleted too", "Not on a Friday"]);
+        // Pressed again, the yes counts, and nothing is left to tell.
+        await page.goto(`${yes}/plan`);
+        await approve(page).click();
+        await expect(page.getByText("You approved this")).toBeVisible({ timeout: 15_000 });
+        await expect(page.getByRole("alert")).toHaveCount(0);
+      } finally {
+        await context.close();
+      }
     });
 
     test("nothing moves in a tab when another one says something", async ({ page, context }) => {
