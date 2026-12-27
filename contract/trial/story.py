@@ -51,11 +51,20 @@ def accepted_stays_and_a_changed_step_is_built_again():
     t=T().approved(); t.built(); t.kept(); t.ok(A,"write",rev=2,set={"why":"z"}); t.ok(A,"send",rev=3); t.approve(); assert "have another agent try" in t.what(A)[0]
 def step_is_reviewed_before_the_next():
     t=T().approved(); t.step("s2",f="no"); t.step("s1","accepted","no"); t.step("s1","back","no"); t.step("s1",change="https://example.com/1"); assert t.what(A)==[{"rev":2,"have another agent review":["s1"]}] and t.see()["told"][-1]["change"]=="https://example.com/1"; t.step("s2",f="no")
-    t.step("s1","back"); assert t.what(A)==[{"rev":2,"build":["s1"]}] and t.what(O)==[] and t.see()["told"][-1]["state"]=="back"; t.step("s1","accepted","no"); t.step("s1"); t.step("s1","accepted"); assert t.what(A)==[{"rev":2,"build":["s2"],"accepted":["s1"]}]
+    t.step("s1","back"); assert t.what(A)==[{"rev":2,"build":["s1"]}] and t.what(O)==[] and t.see()["told"][-1]["state"]=="back"; t.step("s1","accepted","no"); t.step("s1",cause="y"); t.step("s1","accepted"); assert t.what(A)==[{"rev":2,"build":["s2"],"accepted":["s1"]}]
 def owner_writes_on_an_accepted_step():
     t=T().approved(); t.step("s1"); t.step("s1","accepted"); t.ok(O,"say",on="steps/s1",words="wrong, do it again"); t.ok(A,"send",rev=2,handled=[{"n":1,"did":"done","how":"will do"}]); t.approve(); assert t.what(A)==[{"rev":3,"have another agent review":["s1"]}]; t.step("s1","accepted")
     t.ok(A,"write",rev=3,set={"why":"z"}); t.ok(A,"send",rev=4); t.approve(); assert t.what(A)==[{"rev":5,"build":["s2"],"accepted":["s1"]}]
-def accepted_and_then_found_wrong(): t=T().approved(); t.built(); t.kept(); t.step("s1","back"); assert t.see()["stage"]=="approved" and t.what(A)==[{"rev":2,"build":["s1"],"accepted":["s2"]}]; t.step("s1"); t.step("s1","accepted"); assert "have another agent try" in t.what(A)[0]
+def a_step_that_came_back_says_why():
+    t=T().approved(); t.step("s1"); t.step("s1","back"); r=t.step("s1",f="no"); assert r["field"]=="cause" and "came back" in r["says"] and t.what(A)==[{"rev":2,"build":["s1"]}]; t.step("s1",cause=" ",f="no"); t.step("s1",cause="Two places say when a loan ends"); x=t.see()["told"][-1]; assert x["cause"]=="Two places say when a loan ends" and x["state"]=="built"      # the owner sees it
+    t.step("s1","back"); t.step("s1",f="no"); t.step("s1",cause="The one place wasn't asked"); t.step("s1","accepted"); t.step("s2"); t.step("s2","accepted")      # each time anew, and nobody else has to say one
+    t.ok(A,"report",rev=2,tried={"new-one/p":{"state":"not","text":"missing"}}); assert t.step("s2",f="no")["field"]=="cause"      # a line that isn't kept sends its step back too
+    t.ok(O,"say",on="plan",stop=True); t.approve(); t.step("s2",f="no"); t.ok(A,"write",rev=3,set={"steps/s2":{**step(["s1"]),"inside":"otherwise"}}); t.ok(A,"send",rev=4); t.approve(); assert t.step("s2",f="no")["field"]=="cause"      # neither a stop nor another guess about the inside is an answer
+    t.step("s2","stuck"); n=t.what(O)[0]["line"]; t.ok(O,"say",on=f"line/{n}",words="go on"); t.ok(A,"send",rev=5,handled=[{"n":n+1,"did":"done","how":"-"}]); t.approve(); assert t.step("s2",f="no")["field"]=="cause"
+    t.ok(A,"write",rev=6,set={P1:L("p, but otherwise")}); t.ok(A,"send",rev=7); t.approve(); t.step("s2")      # another contract, so it is another step
+    t=T(); c=lambda x:{**step(),"checks":[{"does":x,"gives":"g"}]}; t.ok(A,"write",rev=0,set={**FULL,"steps/s3":c("d")}); t.ok(A,"send",rev=1); t.approve(); t.step("s3"); t.step("s3","back"); t.ok(A,"write",rev=2,set={"steps/s3":c("other")}); t.ok(A,"send",rev=3); t.approve(); t.step("s3")
+    t.step("s2",f="no"); t.step("s1"); t.step("s1","back"); t.ok(A,"write",rev=4,remove=[M1]); t.ok(A,"write",rev=5,set={M1:FULL[M1]}); t.ok(A,"send",rev=6); t.approve(); assert t.step("s1",f="no")["field"]=="cause"      # taken out and put back is no other one
+def accepted_and_then_found_wrong(): t=T().approved(); t.built(); t.kept(); t.step("s1","back"); assert t.see()["stage"]=="approved" and t.what(A)==[{"rev":2,"build":["s1"],"accepted":["s2"]}]; t.step("s1",cause="y"); t.step("s1","accepted"); assert "have another agent try" in t.what(A)[0]
 def another_window_goes_on(): t=T().approved(); t.step("s1"); t.step("s1","accepted"); t.ok(B,"take"); assert t.what(B)==[{"rev":2,"build":["s2"],"accepted":["s1"]}]; t.no(A,"report",rev=2,step="s2",state="built",text="x"); t.ok(B,"report",rev=2,step="s2",state="built",text="x")
 def bug_is_kept():
     g={"seen":"Two users with one email","cause":"Capital letters","fix":"Compared in small letters"}; t=T().start(); t.no(A,"report",bug=g); t=T().approved(); t.built(); t.kept(); t.no(O,"report",bug=g); t.no(A,"report",bug={"seen":"x"}); t.ok(B,"report",bug=g,change="abc123"); r=t.see(); assert r["stage"]=="done" and r["told"][-1]["bug"]==g and r["told"][-1]["by"].endswith("w2") and t.what(O)==[]
@@ -152,7 +161,7 @@ def what_nobody_agreed_on():
     t=T().approved(); t.no(A,"report",rev=2,noticed={}); t.built(); assert t.what(A)==[{"rev":2,"have another agent try":["new-one/p","new-one/m"],"and look for what nobody agreed on":True}]; t.ok(A,"report",rev=2,noticed={"new-one/order":X("The list is sorted by name now"),"new-one/date":X("It asks for a date")}); t.ok(A,"report",rev=2,tried={"new-one/p":{"state":"kept","text":"x"},"new-one/m":{"state":"kept","text":"x"}})
     assert t.see()["stage"]=="approved" and [x["words"] for x in t.what(O)]==["Nobody agreed on this: The list is sorted by name now","Nobody agreed on this: It asks for a date"]; assert t.ok(A,"things")["result"]["new-one"]["state"]=="planned"
     t.ok(O,"say",on="line/1",taken=True); t.ok(O,"say",on="line/2",taken=True); assert t.see()["stage"]=="done" and t.ok(A,"things")["result"]["new-one"]["state"]=="there"; k=t.ok(A,"things",thing="new-one")["result"]["contract"]; assert k["order"]["says"]=="The list is sorted by name now" and set(k)=={"p","m","order","date"}      # both kept, and now they are agreed
-    t.ok(A,"report",rev=2,step="s1",state="back",text="x"); t.built(); t.ok(A,"report",rev=2,noticed={"new-one/order":X("The list is sorted by name now")}); assert t.what(O)==[]; assert "other words" in t.no(A,"report",rev=2,noticed={"new-one/order":X("By date")})["says"]; t.no(A,"report",rev=2,noticed={"mail/x":X("x")})      # not asked twice
+    t.ok(A,"report",rev=2,step="s1",state="back",text="x"); t.step("s1",cause="y"); t.step("s1","accepted"); t.ok(A,"report",rev=2,noticed={"new-one/order":X("The list is sorted by name now")}); assert t.what(O)==[]; assert "other words" in t.no(A,"report",rev=2,noticed={"new-one/order":X("By date")})["says"]; t.no(A,"report",rev=2,noticed={"mail/x":X("x")})      # not asked twice
     t=T().approved(); t.built(); t.ok(A,"report",rev=2,noticed={"new-one/date":X("It asks for a date")}); t.ok(A,"report",rev=2,tried={"new-one/p":{"state":"kept","text":"x"},"new-one/m":{"state":"kept","text":"x"}}); t.ok(O,"say",on="line/1",words="take that out"); assert t.ok(A,"things")["result"]["new-one"]["state"]=="planned"; assert t.see()["stage"]=="with the owner" and t.what(A)[0]["about"]=="contract/new-one/date"
 def a_line_has_an_example():
     t=T(); x=L(); del x["check"]; t.ok(A,"write",rev=0,set={**FULL,P1:x}); assert "check" in t.no(A,"send",rev=1)["says"]; t.ok(A,"write",rev=1,set={P1:{**x,"no_check":"only a person can see it"}}); t.no(A,"write",rev=2,set={P1:{**x,"no_check":" "}}); t.ok(A,"send",rev=2)
@@ -192,12 +201,12 @@ def a_line_that_was_to_go_stays():
     w=World(); w.plan("a",things_k=thing("new"),contract_k_l=L("one","s1")); w.build("a"); w.sure(A,"write","b",rev=0,set=w.text(things_k=thing("changes"),contract_k_l=L("-","s1",ends=True))); w.sure(A,"send","b",rev=1); w.sure(O,"say","b",on="contract/k/l",says="two",saw=w.of("b")["marks"]["contract/k/l"]); x=[l for l in w.of("b")["plan"]["contract"] if l["key"]=="k/l"][0]; assert x["says"]=="two" and "ends" not in x      # a line that was to go stays, with their sentence
 def find(t,k): return next((x for x in t.see()["plan"]["contract"] if x["key"]==k),None)
 def parts_turned_off():
-    for k in("setup","stop","rewrite"): PARTS[k]=False
+    for k in("setup","stop","rewrite","cause"): PARTS[k]=False
     try:
-        t=T(); t.ok(A,"write",rev=0,set={**FULL,"setup/mail":{"what":"An account"}}); t.ok(A,"send",rev=1); t.approve(); m=t.see()["marks"]; assert t.what(O)==[] and "build" in t.what(A)[0]; t.step("s1")
+        t=T(); t.ok(A,"write",rev=0,set={**FULL,"setup/mail":{"what":"An account"}}); t.ok(A,"send",rev=1); t.approve(); m=t.see()["marks"]; assert t.what(O)==[] and "build" in t.what(A)[0]; t.step("s1"); t.step("s1","back"); t.step("s1")
         for a in({"on":"setup/mail","ready":True,"saw":m["setup/mail"]},{"on":"plan","stop":True},{"on":P1,"says":"z","saw":m[P1]}): assert "turned off" in t.no(O,"say",**a)["says"]
     finally:
-        for k in("setup","stop","rewrite"): PARTS[k]=True
+        for k in("setup","stop","rewrite","cause"): PARTS[k]=True
 def finds():
     t=T().start(); t.ok(O,"say",on="steps/s1",words="Keep the Photos"); q=lambda w:[x["at"] for x in t.ok(O,"search",words=w)["result"]]; assert q("photos keep")==["line/1"] and q("nothing-like-it")==[] and "title" in q("t") and not t(O,"search",words=" ")["ok"]
     for k in range(60): t.ok(O,"say",on="plan",words=f"many {k}")

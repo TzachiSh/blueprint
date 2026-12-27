@@ -5,10 +5,11 @@ from owner import Core,Sql,VER
 O={"name":"page","can":{"p":["read","search","answer","approve"]}}; A={x:{"name":"cli","can":{"p":["read","search","write"]},"session":x} for x in("w1","w2")}
 def play(seed,turns=60):
     R=random.Random(seed); b=Core(Sql(tempfile.mkdtemp()+"/x.db")); i=[0]; log=[]; cnt={}
-    said={}; ways={}; saw={}; wrote={}; t_step={}; t_kept=[-1]; approved=[None]; was=[None]; since=[0]; said_at={}; clock=[0]; named=set(); own={}; there=[False]; mk=[None]; ever=[False]
+    said={}; ways={}; saw={}; wrote={}; t_step={}; t_kept=[-1]; approved=[None]; was=[None]; since=[0]; said_at={}; clock=[0]; named=set(); own={}; there=[False]; came=set(); lines_of=[{}]; mk=[None]; ever=[False]
     def bad(w): raise AssertionError(f"seed {seed}: {w}\n"+"\n".join(map(str,log[-9:])))
     def raw(who,do,**a): i[0]+=1; return b.handle(who,{"v":VER,"id":str(i[0]),"do":do,"project":"p","plan":"x","args":a})
     def go(who,do,must=False,**a):
+        nonlocal came
         before=raw(O,"read").get("result"); r=raw(who,do,**a); clock[0]+=1; log.append((who.get("session","owner"),do,a,r.get("why") or "ok"))
         if must and not r["ok"]: bad("todo told to do it, and it was refused")
         if not r["ok"]: return r
@@ -44,6 +45,8 @@ def play(seed,turns=60):
                 k,st=a["step"],a["state"]; old=t_step.get(k,("",0))[0]
                 if st=="built" and k=="s2" and "s1" in now["plan"]["steps"][1].get("depends_on",[]) and t_step.get("s1",("",0))[0]!="accepted": bad("built on what isn't accepted")
                 if st=="built" and now["plan"].get("setup") and not there[0]: bad("built, and the owner hasn't set it up")
+                if st=="built" and k in came and "cause" not in a: bad("it came back, and nobody says why")
+                came=came-{k} if st=="built" else came|{k} if st=="back" else came
                 if st=="accepted" and old!="built": bad("accepted, and nobody built it")
                 t_step[k]=(st,clock[0]); t_kept[0]=-1
             elif any(t_step.get(k,("",0))[0]!="accepted" for k in("s1","s2")): bad("compared before all is accepted")
@@ -52,7 +55,7 @@ def play(seed,turns=60):
                 if t_kept[0]==-1: t_kept[0]={}
                 t_kept[0].update({k:v["state"] for k,v in a["tried"].items()}); by={"contract/"+x["key"]:x for x in now["plan"]["contract"]}
                 for k,v in a["tried"].items():
-                    if v["state"]=="not": t_step.pop(by["contract/"+k]["step"],None)
+                    if v["state"]=="not": came.add(by["contract/"+k]["step"]); t_step.pop(by["contract/"+k]["step"],None)
         if do=="approve":
             ap=now["approved"]["plan"]
             if ap!=shown["plan"] or shown["lines"]!=before["lines"] or shown["gone"]!=before["gone"]: bad("approved what wasn't on the screen")
@@ -69,7 +72,7 @@ def play(seed,turns=60):
             for n,(on,w) in said.items():
                 k=next((l["step"] for l in ap["contract"] if on=="contract/"+l["key"]),on[6:] if on.startswith("steps/") else "")
                 if k in t_step and said_at[n]>=since[0]: t_step[k]=("built",t_step[k][1])
-            was[0]=text; since[0]=clock[0]
+            came={k for k in came if k in text and lines_of[0].get(k)==text[k][1]}; lines_of[0]={k:v[1] for k,v in text.items()}; was[0]=text; since[0]=clock[0]
             if any((now["reports"].get("steps/"+k) in("built","accepted"))!=(k in t_step) or k in t_step and now["reports"]["steps/"+k]!=t_step[k][0] for k in text): bad("what was accepted didn't stay, or what was changed did")
         elif do in("write","say") and now["stage"] in("writing","with the owner"): approved[0]=None
         if now["stage"] in("approved","done") and now["plan"]!=now["approved"]["plan"]: bad("approved, and the plan is another")
@@ -138,7 +141,7 @@ def play(seed,turns=60):
                 if sw: go(who,"write",must=True,rev=r["rev"],set=sw); r=look(); go(who,"send",must=True,rev=r["rev"],handled=[{"n":x["line"],"did":did(x),"how":"h"} for x in w if "line" in x])
                 elif any("line" in x or "write and send" in x for x in w): go(who,"send",must=True,rev=r["rev"],handled=[{"n":x["line"],"did":how(x),"how":"h"} for x in w if "line" in x])
                 elif bu and bu.get("have another agent review"): go(who,"report",must=True,rev=r["rev"],step=R.choice(bu["have another agent review"]),state=R.choice(["accepted"]*4+["back"]),text="x")
-                elif bu and "build" in bu: go(who,"report",must=True,rev=r["rev"],step=R.choice(bu["build"]),state=R.choice(["built"]*7+["stuck"]),text="x")
+                elif bu and "build" in bu: go(who,"report",must=True,rev=r["rev"],step=(k:=R.choice(bu["build"])),state=R.choice(["built"]*7+["stuck"]),text="x",**({"cause":"c"} if k in came else {}))
                 elif ch and "and look for what nobody agreed on" in ch: go(who,"report",must=True,rev=r["rev"],noticed=R.choice([{},{},{"n/more":{"says":"n","no_check":"-"}}]))
                 elif ch: go(who,"report",must=True,rev=r["rev"],tried={k:{"state":R.choice(["kept"]*5+["not"]),"text":"x"} for k in ch["have another agent try"]})
         else:
@@ -153,7 +156,7 @@ def play(seed,turns=60):
             elif act=="old": go(O,"approve",saw=shown["view"])
             elif act=="choose": choose(R.choice(["d1","d2"]),R.choice(["a","b","c",None]))
             elif act=="send": go(who,"send",rev=r["rev"],handled=[])
-            elif act=="again": go(A[r["has"]],"report",rev=r["rev"],step=R.choice(["s1","s2"]),state=R.choice(["built","accepted","back"]),text="again")
+            elif act=="again": go(A[r["has"]],"report",rev=r["rev"],step=R.choice(["s1","s2"]),state=R.choice(["built","accepted","back"]),text="again",**R.choice([{},{"cause":"c"}]))
             elif R.random()<.1: go(O,"drop")
     cnt["done"]=look()["stage"]=="done"; return cnt
 if __name__=="__main__":
