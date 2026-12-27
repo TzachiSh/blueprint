@@ -2,9 +2,10 @@
 import type { Asked, Capability, Parts, Plan, Say, Screen } from "blueprint-sdk";
 import { createContext, type ReactNode, useCallback, useContext, useId, useRef, useState, useSyncExternalStore } from "react";
 import { flushSync } from "react-dom";
-import { press, type Refusal, refusal } from "./blueprint.ts";
-import { fields, isObject, type News, places } from "./compare.ts";
-import { isText, keep, kept, version, watch } from "./kept.ts";
+import type { Refusal } from "./blueprint.ts";
+import { fields, isObject, type News, places, same } from "./compare.ts";
+import { drafts, isText, keep, kept, version, watch } from "./kept.ts";
+import { isOut, leave as leaveUnsaved, type Said, say } from "./said.ts";
 import { wrote } from "./saw.ts";
 import { Press } from "./shell.tsx";
 
@@ -30,17 +31,11 @@ export type Here = Still & {
   /** What is so now, from a look that began then. Whatever shows something of it keeps its size. */
   now: Pick<Still, "screen" | "parts" | "can"> & { began: number };
   again: () => void;
-  pressed: Pressed;
-  /** What went wrong with the last press. It stands in the bar, on whichever screen they are by then. */
+  /** What they said in this tab and isn't saved yet, or couldn't be. */
+  said: readonly Said[];
+  /** What went wrong. It stands in the bar, on whichever screen they are by then. */
   trouble: string | undefined;
-  setTrouble: (text: string | undefined) => void;
   show: () => void;
-};
-/** What they pressed on a decision in this tab, by its mark. The plan that says so comes a moment later. */
-export type Pressed = {
-  looked: Set<string>;
-  /** The way that they took. It counts here until a look that began after `at`. */
-  took: Map<string, { way: string; at: number }>;
 };
 export const Where = createContext<Here | undefined>(undefined);
 export function useHere(): Here {
@@ -60,61 +55,54 @@ export const many = (n: number, one: string, more = `${one}s`) => `${n} ${n === 
 
 // An answer that got lost looks the same as an ask that never arrived.
 export const AWAY = "Blueprint is away. If this isn’t sent yet, nothing is lost: press again when it is back, and it counts once.";
-export function told(no: Refusal): string {
-  if (no.field === "saw") return "The agent wrote this anew since you looked. So this didn’t count. Look at the new one: what you typed is still here.";
-  if (no.field === "store") return "Blueprint can’t save right now. Nothing is lost: press again in a moment.";
+export function told(no: Refusal | "away"): string {
+  if (no === "away") return AWAY;
+  if (no.field === "saw") return "The agent wrote this anew since you looked.";
+  if (no.field === "store") return "Blueprint can’t save right now. Press again in a moment.";
   if (no.field === "connection") return "Blueprint doesn’t know this page any more. Start it again: blueprint up.";
   return `This was refused: ${no.says}.`;
 }
+/** What isn't saved, in one text. The choices are named, because they may be on another screen by then. */
+export function unsaved(at: string, said: readonly Said[]): string | undefined {
+  const all = said.filter((one) => one.why);
+  const last = all.findLast((one) => one.way) ?? all.at(-1);
+  if (!last?.why) return undefined;
+  const choices = all.filter((one) => one.way).map((one) => `“${one.way}” for “${one.about}”`);
+  const typed = drafts(at).some((name) => name.replace(/^says /, "") === last.on);
+  return `${choices.length > 0 ? `Not saved: ${choices.join(", ")}. ` : ""}${told(last.why)}${last.way === undefined && last.why !== "away" && last.why.field === "saw" ? " So this didn’t count." : ""}${typed ? " What you typed is still here." : ""}`;
+}
+
+/** The plan as the page has it when the owner wrote this line: it holds, and is new. */
+function written(screen: Screen, on: string, says: string): unknown {
+  const line = places(screen.plan)[on];
+  const { already: _, ends: __, ...others } = isObject(line) ? line : {};
+  return { ...others, says };
+}
+/** The mark of a line as the owner knows it: as it is on the screen, or as their own sentence left it since. */
+export function markOf({ screen, now }: Pick<Here, "screen" | "now">, on: string): string {
+  const says = now.screen.wrote[on.slice("contract/".length)]?.says;
+  const isTheirs = says !== undefined && same(places(now.screen.plan)[on], written(screen, on, says));
+  return (isTheirs ? now.screen : screen).marks[on] ?? "";
+}
 
 export type SayArgs = Say["args"];
-export function usePress() {
-  const { project, plan, at, screen, now, again, pressed, setTrouble } = useHere();
-  const [isSending, setSending] = useState(false);
-  const [answered, setAnswered] = useState(0);
-  // Until the page shows what the press led to.
-  const busy = isSending || now.began < answered;
-  /** `true` when it is saved. */
-  const go = async (ask: Asked): Promise<boolean> => {
-    setSending(true);
-    setTrouble(undefined);
-    const args = ask.do === "say" ? ask.args : undefined;
-    const mark = args && "saw" in args && args.on.startsWith("decisions/") ? args.saw : undefined;
-    const took = args && "choose" in args ? { way: args.choose, at: Infinity } : undefined;
-    if (mark && took) pressed.took.set(mark, took);
-    let isSaved = false;
-    try {
-      const no = refusal(await press(ask, now.screen.view));
-      setAnswered(performance.now());
-      if (no) {
-        setTrouble(told(no));
-        return false;
-      }
-      isSaved = true;
-      if (mark) pressed.looked.add(mark);
-      if (took) took.at = performance.now();
-      if (args && "says" in args) {
-        // As the core writes it: a line that the owner writes holds, and is new.
-        const { on, says } = args;
-        const line = places(screen.plan)[on];
-        const { already: _, ends: __, ...others } = isObject(line) ? line : {};
-        wrote(at, on, { ...others, says });
-      }
-      return true;
-    } catch {
-      setTrouble(AWAY);
-      return false;
-    } finally {
-      if (mark && !isSaved) pressed.took.delete(mark);
-      setSending(false);
-      again();
-    }
+/** Says something to Blueprint, and gives `true` when it is saved. `field` is where its words stand. */
+export function useSay(): (args: SayArgs | "drop", field?: string) => Promise<boolean> {
+  const { project, plan, at, screen, now, again } = useHere();
+  return async (args, field) => {
+    const ask: Asked = args === "drop" ? { do: "drop", project, plan } : { do: "say", project, plan, args };
+    const about = args !== "drop" && planOf(screen).decisions?.find((d) => args.on === `decisions/${d.key}`)?.about || undefined;
+    const text = field === undefined ? "" : (kept(`draft/${at}/${field}`, isText) ?? "");
+    const isSaved = await say(at, ask, now.screen.view, now.began, { about, field, text });
+    if (isSaved && args !== "drop" && "says" in args) wrote(at, args.on, written(screen, args.on, args.says));
+    again();
+    return isSaved;
   };
-  return {
-    busy,
-    say: (args: SayArgs) => go({ do: "say", project, plan, args }),
-    drop: () => go({ do: "drop", project, plan }),
-  };
+}
+/** Whether something like this is on its way. */
+export function useOut(fits: (one: Said) => boolean): boolean {
+  const { said, now } = useHere();
+  return said.some((one) => fits(one) && isOut(one, now.began));
 }
 
 /** Whether the owner can say something here. */
@@ -142,6 +130,17 @@ export function Fold({ title, note, children, open }: { title: string; note?: st
 /** Whether the agent wrote this place anew. `was` is nothing when it is new. */
 export function useNews(on: string): News | undefined {
   return useHere().news.find((news) => news.on === on);
+}
+/** One of these texts, in the room of the longest of those that may come. So nothing around it moves when it changes. */
+export function Swap({ all, is, className }: { all: (string | undefined)[]; is: string | undefined; className?: string }) {
+  const [first] = useState(all);
+  const texts = [...new Set([...first, is])].filter((one) => one !== undefined);
+  if (texts.length === 0) return null;
+  return (
+    <span className="swap">
+      {texts.map((one) => <span key={one} dir="auto" className={className} style={one === is ? undefined : { visibility: "hidden" }}>{one}</span>)}
+    </span>
+  );
 }
 /** The mark on a place that is new, or not as it was. */
 export function NewsTag({ on }: { on: string }) {
@@ -192,21 +191,25 @@ export function Stays({ children }: { children: ReactNode }) {
 export function useTyped(name: string) {
   const [draft, setDraft] = useDraft(name);
   const [all, setAll] = useContext(Leaves);
-  const leave = (isSent: boolean) => {
-    setAll((all) => ({ ...all, [name]: { text: draft, isSent } }));
-    setDraft("");
-  };
+  const leave = (isSent: boolean) => setAll((all) => ({ ...all, [name]: { text: draft, isSent } }));
   return { draft, setDraft, left: draft ? undefined : all[name], leave };
 }
 
 /** The buttons under what somebody typed. All of them stay, whichever was pressed. */
 export function Sends({ name, send, args }: { name: string; send: string; args: (text: string) => SayArgs }) {
   const { draft, setDraft, left, leave } = useTyped(name);
-  const { busy, say } = usePress();
+  const { at } = useHere();
+  const say = useSay();
+  const busy = useOut((one) => one.field === name);
+  const throwAway = () => {
+    leave(false);
+    leaveUnsaved(at, (one) => one.field === name);
+    setDraft("");
+  };
   return (
     <div className="row">
-      <Press className="main" aria-pressed={left?.isSent ?? false} isOff={busy || !draft} onClick={async () => (await say(args(draft.trim()))) && leave(true)}>{send}</Press>
-      <Press className="ghost" aria-pressed={left ? !left.isSent : false} isOff={busy || !draft} onClick={() => leave(false)}>Throw it away</Press>
+      <Press className="main" aria-pressed={left?.isSent ?? false} isOff={busy || !draft} onClick={async () => (await say(args(draft.trim()), name)) && leave(true)}>{send}</Press>
+      <Press className="ghost" aria-pressed={left ? !left.isSent : false} isOff={busy || !draft} onClick={throwAway}>Throw it away</Press>
       <Press className="link" isAway={!left || left.isSent} onClick={() => left && setDraft(left.text)}>Put it back</Press>
     </div>
   );
@@ -277,7 +280,8 @@ export function Talk({ on }: { on: string }) {
 export function OneLine({ n }: { n: number }) {
   const { screen, now } = useHere();
   const can = useCan();
-  const { busy, say } = usePress();
+  const say = useSay();
+  const busy = useOut((one) => one.on === `line/${n}`);
   const line = screen.lines.find((x) => x.n === n);
   if (!line) return null;
   const mine = line.by === "owner";

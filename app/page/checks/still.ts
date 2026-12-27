@@ -7,7 +7,8 @@ export const CAN = "button, a[href], input, textarea, select, summary, label, [r
 
 /** Runs in the page. `moved` tells. */
 function look(CAN: string) {
-  type Place = { name: string; x: number; y: number; width: number; height: number; layer: Element | null };
+  /** `does`: what a button was called while it could be pressed, and where a link leads. */
+  type Place = { does?: string | undefined; name: string; x: number; y: number; width: number; height: number; layer: Element | null };
   /** Since the owner went on: where each one stood, also one that is gone. */
   const places = new Map<Element, Place>();
   const layers = new WeakMap<Element, Element | null>();
@@ -60,6 +61,10 @@ function look(CAN: string) {
     }
     for (const [one, is] of now) {
       const was = places.get(one);
+      const isOff = one.matches(":disabled, [aria-disabled=true]");
+      const does = one.matches("a") ? one.getAttribute("href") ?? "" : one.matches("button") ? nameOf(one) : undefined;
+      if (!isOff && does !== undefined && was?.does !== undefined && !isSame(was.does, does)) tell(`"${was.does}" turned into "${does}"`);
+      is.does = isOff ? was?.does : does;
       const by = was && [Math.round(is.x - was.x), Math.round(is.y - was.y)];
       if (by && by.some((n) => Math.abs(n) > 1)) away.set(`${by}`, [...(away.get(`${by}`) ?? []), was.name]);
       else if (was && layers.get(one) === one && Math.abs(is.height - was.height) > 1) tell(`${was.name} is ${is.height - was.height} higher`);
@@ -105,7 +110,7 @@ function look(CAN: string) {
       last.height = 0;
     }
   }, true);
-  addEventListener("input", ({ target }) => opens(target as Element), true);
+  addEventListener("input", ({ target }) => (target as Element).matches("[type=checkbox], [type=radio]") || opens(target as Element), true);
   // Or they go on to another screen. The finger is still where it was.
   addEventListener("hashchange", () => {
     forget();

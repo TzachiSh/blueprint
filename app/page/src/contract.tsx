@@ -2,7 +2,7 @@
 import type { Agreed, Gone } from "blueprint-sdk";
 import { useState } from "react";
 import { fields, headField, headOf, kindOf, type News } from "./compare.ts";
-import { type Decision, Fold, type Line, link, many, NewsTag, OneLine, Pen, planOf, Rest, Sends, Talk, Text, type Thing, useCan, useDraft, useHere, useNews, usePress, useTyped, Was } from "./here.tsx";
+import { type Decision, Fold, type Line, link, many, NewsTag, OneLine, Pen, planOf, Rest, Sends, Talk, Text, type Thing, useCan, useDraft, markOf, useHere, useNews, useSay, Swap, useTyped, Was } from "./here.tsx";
 import { decisionsOf } from "./decision.tsx";
 import { Press } from "./shell.tsx";
 
@@ -156,23 +156,29 @@ function Decided() {
   );
 }
 
+/** What stands is what is saved. What is on its way says so, and what comes of it stands in the same place. */
 function OneDecided({ decision }: { decision: Decision }) {
   const here = useHere();
-  const { project, plan, screen } = here;
-  const [{ took, isLooked, isAnew }] = useState(() => {
-    const { looked, chosen, anew } = decisionsOf(here);
-    return { took: chosen(decision), isLooked: looked(decision), isAnew: anew(decision) };
-  });
+  const { project, plan, screen, now } = here;
+  const { looked, chosen, sends, fails, anew } = decisionsOf(here);
+  const [isAnew] = useState(() => anew(decision));
+  const [took, going, failed] = [chosen(decision), sends(decision), fails(decision)];
+  const not = (way: string) => `Not saved: ${way}`;
+  const goes = (way: string) => `On its way: ${way}`;
+  const isLooked = !!took || looked(decision) || screen.stage !== "with the owner";
+  const isSaved = !!took || now.screen.seen[decision.key]?.saw === screen.marks[`decisions/${decision.key}`];
+  const last = going.at(-1);
   return (
     <li>
       <a className="go" href={link(project, plan, "decide", decision.key)}>
         <small dir="auto">{decision.about}</small>
-        <b dir="auto">{took ?? decision.decided}</b>
+        <b><Swap all={[took ?? decision.decided, ...going]} is={took ?? decision.decided} /></b>
         <span>
-          {took && <span className="tag mine">Your way</span>}
+          <Swap className="tag mine" all={going.length > 0 || took ? ["Your way"] : []} is={took && "Your way"} />
+          <Swap className="tag hot" all={going.flatMap((way) => [goes(way), not(way)])} is={last !== undefined ? goes(last) : failed !== undefined ? not(failed) : undefined} />
           {decision.lasting && <span className="tag hot">Can’t be undone</span>}
           {isAnew ? <span className="tag new">Written anew since you looked</span> : <NewsTag on={`decisions/${decision.key}`} />}
-          {!took && !isLooked && screen.stage === "with the owner" && <span className="tag">Not looked at</span>}
+          <Swap className="tag" all={isSaved ? [] : ["Not looked at"]} is={isLooked ? undefined : "Not looked at"} />
         </span>
       </a>
     </li>
@@ -252,7 +258,8 @@ function OneThing({ thing }: { thing: Thing }) {
 }
 
 function OneOfContract({ line }: { line: Line }) {
-  const { screen, parts } = useHere();
+  const here = useHere();
+  const { screen, parts } = here;
   const can = useCan();
   const on = `contract/${line.key}`;
   const news = useNews(on);
@@ -312,7 +319,7 @@ function OneOfContract({ line }: { line: Line }) {
                   hint="Your sentence stands at once. The agent makes the rest fit it."
                   first={line.says}
                   send="This is how it should be"
-                  args={(says) => ({ on, says, saw: screen.marks[on] ?? "" })}
+                  args={(says) => ({ on, says, saw: markOf(here, on) })}
                 />
               )}
               <Pen name={on} open="Say something" label="About this line" send="Send it to the agent" args={(words) => ({ on, words })} />
@@ -327,7 +334,7 @@ function OneOfContract({ line }: { line: Line }) {
 function Setup() {
   const { screen, parts, now } = useHere();
   const can = useCan();
-  const { say } = usePress();
+  const say = useSay();
   const { setup = [] } = planOf(screen);
   if (setup.length === 0) return null;
   return (
@@ -436,7 +443,7 @@ function Steps() {
 function Drop() {
   const { screen, can, now } = useHere();
   const [sure, setSure] = useState(false);
-  const { busy, drop } = usePress();
+  const say = useSay();
   if (!can.includes("approve") || screen.stage === "dropped") return null;
   return (
     <>
@@ -445,7 +452,7 @@ function Drop() {
         <div className="talk">
           <p>Dropping is for good. The plan stays to read, and nobody can go on with it.</p>
           <div className="row">
-            <Press className="main" isOff={busy || now.screen.stage === "dropped"} onClick={drop}>Drop it for good</Press>
+            <Press className="main" isOff={now.screen.stage === "dropped"} onClick={() => say("drop")}>Drop it for good</Press>
           </div>
         </div>
       )}

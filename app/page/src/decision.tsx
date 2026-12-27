@@ -1,38 +1,45 @@
 // One decision on a screen: what the agent decided and why, and the other ways. The owner leaves it with Next, takes another way, or writes.
 import { useEffect, useRef, useState } from "react";
-import { type Decision, Fold, type Here, link, many, NewsTag, Pen, planOf, Rest, Talk, Text, useCan, useHere, useNews, usePress, Was } from "./here.tsx";
+import { type Decision, Fold, type Here, link, many, NewsTag, Pen, planOf, Rest, Talk, Text, useCan, useHere, useNews, useSay, Was } from "./here.tsx";
+import { isOut } from "./said.ts";
 import { Press } from "./shell.tsx";
 
-type Known = Pick<Here, "screen" | "parts" | "now" | "pressed">;
-export function decisionsOf({ screen, parts, now, pressed }: Known) {
+type Known = Pick<Here, "screen" | "parts" | "now" | "said">;
+export function decisionsOf({ screen, parts, now, said }: Known) {
   const all = planOf(screen).decisions ?? [];
   const mark = (d: Decision) => screen.marks[`decisions/${d.key}`] ?? "";
-  /** They looked at it as it is written here. */
-  const looked = (d: Decision) => pressed.looked.has(mark(d)) || now.screen.seen[d.key]?.saw === mark(d);
+  const pressed = (d: Decision) => said.filter((one) => one.on === `decisions/${d.key}` && one.saw === mark(d));
+  /** They looked at it as it is written here, or are saying so. */
+  const looked = (d: Decision) => pressed(d).some((one) => isOut(one, now.began)) || now.screen.seen[d.key]?.saw === mark(d);
   /** They looked at it, and then the agent wrote it anew. What they pressed doesn't count for this text. */
   const anew = (d: Decision) => !!now.screen.seen[d.key] && !looked(d) && !chosen(d);
-  /** The way that they took and that the agent didn't write yet. */
+  /** The way that they took, that is saved, and that the agent didn't write yet. */
   const chosen = (d: Decision) => {
-    const took = pressed.took.get(mark(d));
+    const took = pressed(d).findLast((one) => one.way !== undefined && one.ended !== undefined && isOut(one, now.began));
     const open = now.screen.lines.filter((line) => line.by === "owner" && line.on === `decisions/${d.key}` && !line.closed);
-    const said = took && now.began < took.at ? [took.way] : open.map((line) => line.words);
-    return said.findLast((words) => d.instead?.some((way) => way.says === words));
+    const ways = took ? [took.way] : open.map((line) => line.words);
+    return ways.findLast((words) => d.instead?.some((way) => way.says === words));
   };
+  /** The ways that they pressed and that aren't saved yet, the last one last. */
+  const sends = (d: Decision) => pressed(d).filter((one) => !one.why && one.ended === undefined).flatMap((one) => one.way ?? []);
+  /** The way that couldn't be saved. */
+  const fails = (d: Decision) => said.filter((one) => one.why && one.on === `decisions/${d.key}`).map((one) => one.way).findLast((way) => way !== undefined);
   const led = all.filter((d) => d.weight === "large" || d.lasting || parts.small_decisions);
-  return { all, led, small: all.filter((d) => !led.includes(d)), looked, chosen, anew, first: led.find((d) => !looked(d) && !chosen(d)) };
+  return { all, led, small: all.filter((d) => !led.includes(d)), looked, chosen, sends, fails, anew, first: led.find((d) => !looked(d) && !chosen(d)) };
 }
 
 export function DecisionCard({ decision }: { decision: Decision }) {
   const here = useHere();
   const { screen, news: all, project, plan } = here;
-  const { chosen } = decisionsOf(here);
+  const { chosen, sends, fails } = decisionsOf(here);
   const [isAnew] = useState(() => decisionsOf(here).anew(decision));
-  const { busy, say } = usePress();
+  const say = useSay();
   const can = useCan();
   const on = `decisions/${decision.key}`;
   const saw = screen.marks[on] ?? "";
   const took = chosen(decision);
   const stands = took ?? decision.decided;
+  const going = sends(decision).at(-1);
   const news = useNews(on);
   const more = all.filter((one) => one.on !== on).length;
   const title = useRef<HTMLHeadingElement>(null);
@@ -77,15 +84,19 @@ export function DecisionCard({ decision }: { decision: Decision }) {
                 className="way"
                 aria-pressed={stands === way.says}
                 disabled={!can}
-                isOff={busy}
-                onClick={() => stands !== way.says && say({ on, choose: way.says, saw })}
+                data-going={going === way.says || undefined}
+                onClick={() => (going ?? stands) !== way.says && say({ on, choose: way.says, saw })}
               >
                 <b dir="auto">{way.says}</b>
                 <span dir="auto" className="text">{way.means}</span>
                 <Rest of={way} but={["says", "means"]} />
               </Press>
             ))}
-            <p className="quiet took" role="status">{took ? "You take this one. The agent writes the plan for it." : "It stays as the agent decided."}</p>
+            <p className="quiet took" role="status">{going !== undefined ? "What you press is on its way."
+                : fails(decision) !== undefined ? `Your last press here isn’t saved. ${took ? "The way that you took before" : "What the agent decided"} stands.`
+                : took ? "You take this one. The agent writes the plan for it."
+                : "It stays as the agent decided."}
+            </p>
           </section>
         )}
       </div>

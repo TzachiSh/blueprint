@@ -232,6 +232,14 @@ button:is(:disabled, [aria-disabled]) {
 .go > small {
   flex-basis: 100%;
 }
+.swap {
+  display: inline-grid;
+  vertical-align: top;
+}
+.swap > * {
+  grid-area: 1 / 1;
+  justify-self: start;
+}
 .tag {
   display: inline-block;
   font-size: 13px;
@@ -348,6 +356,9 @@ button:is(:disabled, [aria-disabled]) {
   border-color: var(--mine);
   box-shadow: 0 0 0 2px var(--mine);
 }
+.way[data-going] {
+  border-style: dashed;
+}
 .way:hover:not(:disabled, [aria-disabled]) {
   border-color: var(--ink);
 }
@@ -456,16 +467,6 @@ summary::after {
 }
 .ends,
 .gone s,
-.pen s,
-.talk s {
-  color: var(--sub);
-  text-decoration: line-through;
-  overflow-wrap: anywhere;
-}
-.pen s {
-  display: block;
-  min-height: 80px;
-}
 .gone {
   border-top: 1px solid var(--line);
   padding: 10px 0;
@@ -658,7 +659,7 @@ summary::after {
   }
   .now {
     flex: 1;
-    height: 92px;
+    height: 112px;
   }
   .do {
     flex: 0 0 440px;
