@@ -9,16 +9,13 @@ use crate::{
     No, Parts,
     entities::{
         access::{OWNER, Table},
-        plan::{Form, Plan},
+        plan::Form,
     },
     ports::{Done, Events, Place, Refused, Store},
 };
 use blueprint_contract::seal;
 use serde_json::json;
-use std::{
-    collections::BTreeSet,
-    sync::atomic::{AtomicU64, Ordering},
-};
+use std::sync::atomic::{AtomicU64, Ordering};
 use tokio::sync::watch;
 
 pub struct Core<S: Store, E: Events> {
@@ -66,28 +63,24 @@ impl<S: Store, E: Events> Core<S, E> {
             news: watch::Sender::new(false),
             last: AtomicU64::new(0),
         };
-        let key = core.owner_key(false).await?;
+        // Before the key: it is given only once, so nothing may fail after it.
         let newest = core.newest().await;
         let newest = newest.map_err(|no| format!("{} {}", no.field, no.says))?;
         core.last.store(newest + 1, Ordering::SeqCst);
+        let key = core.owner_key(false).await?;
         Ok((core, key))
     }
 
-    /// The newest time in the store. The old tables name the projects too that nobody has any more.
+    /// The newest time in the store. A project that is in no table any more left it by a change of the table,
+    /// and that was later than its plans.
     async fn newest(&self) -> Result<u64, No> {
-        let (n, _) = self.table(None).await?;
-        let mut newest = 0;
-        let mut projects = BTreeSet::new();
-        for at in 1..=n {
-            let Some(table) = self.table(Some(at)).await?.1 else {
-                continue;
-            };
-            newest = newest.max(table.newest());
-            projects.extend(table.projects(OWNER).into_keys().map(str::to_string));
-        }
-        for project in projects {
-            let plans = self.plans(Some(&project)).await?.all;
-            newest = plans.iter().map(Plan::newest).fold(newest, u64::max);
+        let Some(table) = self.table().await?.1 else {
+            return Ok(0);
+        };
+        let mut newest = table.at;
+        for project in table.projects(OWNER).into_keys() {
+            let plans = self.plans(Some(project)).await?.all;
+            newest = plans.iter().map(|plan| plan.at).fold(newest, u64::max);
         }
         Ok(newest)
     }

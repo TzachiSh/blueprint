@@ -12,9 +12,12 @@ use blueprint_core::{
     ports::{Done, Place, Refused, Store, Version},
 };
 use serde_json::{Value, json};
-use std::sync::{
-    Arc,
-    atomic::{AtomicBool, Ordering},
+use std::{
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
+    time::{SystemTime, UNIX_EPOCH},
 };
 
 const P: &str = "contract/new-one/p";
@@ -801,21 +804,13 @@ fn times(seen: &Value) -> Vec<u64> {
     lines.map(|line| line["at"].as_u64().unwrap()).collect()
 }
 
-/// The clock was a day ahead when the owner wrote, and was set right before the next start.
-/// Meanwhile nobody had anything in the project any more, and got it back after the start.
+/// The clock was a day ahead, and was set right. From then on every start has to go on from what is in the store.
 pub async fn times_go_on_after_a_restart<H: Harness>(h: &H) {
     const DAY: u64 = 24 * 60 * 60 * 1000;
     let plan = Plan::sent(h).await;
-    // A number that the agent wrote is no time of Blueprint's.
-    let own = json!({ "extensions/client": { "at": 9_000_000_000_000_000_u64 } });
-    plan.write(own).await;
-    plan.words(P, "before").await;
-    let Plan { world, n } = plan;
-    for name in ["page", "cli"] {
-        let from = json!({ "from": name });
-        world.own("revoke", Some("p"), from).await;
-    }
-    let ahead = async {
+    let clock = SystemTime::now().duration_since(UNIX_EPOCH).unwrap();
+    let ahead = clock.as_millis() as u64 + DAY;
+    let set_ahead = async {
         let store = open(h).await;
         let place = Place {
             kind: "plan",
@@ -824,8 +819,7 @@ pub async fn times_go_on_after_a_restart<H: Harness>(h: &H) {
         };
         let kept = store.get(&place, None).await.unwrap().unwrap();
         let mut record = kept.value.unwrap();
-        let at = &mut record["lines"][0]["said"]["at"];
-        *at = json!(at.as_u64().unwrap() + DAY);
+        record["at"] = json!(ahead);
         let done = Done {
             who: "the clock".into(),
             id: "ahead".into(),
@@ -835,31 +829,75 @@ pub async fn times_go_on_after_a_restart<H: Harness>(h: &H) {
         let records = vec![(place, kept.n, record)];
         store.add(done, records).await.unwrap();
     };
-    let world = world.again(h, ahead).await;
+    let plan = plan.again(h, set_ahead).await;
+
+    // After each of these the plan is changed no more before the next start.
+    plan.approve().await;
+    let approved = plan.see().await["approved"]["at"].clone();
+    assert!(
+        approved.as_u64() > Some(ahead),
+        "{approved} isn't after {ahead}"
+    );
+    let plan = plan.later_than(h, &approved).await;
+
+    // The time of a stop goes away when the agent sends again.
+    let how = plan.see().await["lines"][0]["n"].clone();
+    plan.send(&[done(&how, "so")]).await;
+    plan.approve().await;
+    plan.ok(OWNER, "say", json!({ "on": "plan", "stop": true }))
+        .await;
+    let stopped = plan.see().await["stopped"]["at"].clone();
+    plan.send(&[]).await;
+    assert_eq!(plan.see().await["stopped"], Value::Null);
+    let plan = plan.later_than(h, &stopped).await;
+
+    // And so does the time of a setup that is taken back.
+    let key = json!({ "setup/key": { "what": "a key", "why": "w", "how": "h" } });
+    plan.write(key).await;
+    let say = |ready: bool, saw: Value| json!({ "on": "setup/key", "ready": ready, "saw": saw });
+    let saw = plan.mark("setup/key").await;
+    plan.ok(OWNER, "say", say(true, saw.clone())).await;
+    let ready = plan.see().await["ready"]["key"]["at"].clone();
+    plan.ok(OWNER, "say", say(false, saw)).await;
+    assert_eq!(plan.see().await["ready"], json!({}));
+    let plan = plan.later_than(h, &ready).await;
+
+    // Nobody has anything in the project any more, and gets it back after the start.
+    for name in ["page", "cli"] {
+        let from = json!({ "from": name });
+        plan.world.own("revoke", Some("p"), from).await;
+    }
+    let plan = plan.again(h, async {}).await;
     for (name, can) in [
         ("page", json!(["read", "answer"])),
         ("cli", json!(["read", "write"])),
     ] {
         let args = json!({ "to": name, "can": can });
-        world.own("grant", Some("p"), args).await;
+        plan.world.own("grant", Some("p"), args).await;
     }
-    let plan = Plan { world, n };
-    plan.words(P, "after").await;
-    // Another plan, which knows nothing of the first one.
-    let set = json!({ "rev": 0, "set": full() });
-    let ask = |by: (&'static str, &'static str), name: &'static str, args: Value| json!({ "v": VERSION, "id": format!("other-{name}-{}", by.1), "do": name, "project": "p", "plan": "y", "args": args });
-    let core = &plan.world.core;
-    core.ask(AGENT.0, AGENT.1, ask(AGENT, "write", set)).await;
-    let words = json!({ "on": P, "words": "there" });
-    core.ask(OWNER.0, OWNER.1, ask(OWNER, "say", words)).await;
-    let other = core
-        .ask(OWNER.0, OWNER.1, ask(OWNER, "read", json!({})))
-        .await;
-    let mut all = times(&plan.see().await);
-    all.extend(times(&other["result"]));
-    assert_eq!(all.len(), 3, "{other}");
+    plan.words(P, "here again").await;
+    let all = times(&plan.see().await);
+    assert_eq!(all.len(), 4);
     assert!(all.is_sorted_by(|a, b| a < b), "{all:?}");
-    assert!(all[2] < all[0] + DAY, "too far ahead: {all:?}");
+}
+
+impl<S: Store> Plan<S> {
+    /// Another start on the same data, after something was done to it.
+    async fn again<H: Harness<Store = S>>(self, h: &H, between: impl Future<Output = ()>) -> Self {
+        let Self { world, n } = self;
+        let world = world.again(h, between).await;
+        Self { world, n }
+    }
+
+    /// After another start the owner's next line is later than this.
+    async fn later_than<H: Harness<Store = S>>(self, h: &H, before: &Value) -> Self {
+        let plan = self.again(h, async {}).await;
+        plan.words(P, "after a start").await;
+        let last = times(&plan.see().await).pop();
+        assert!(before.is_u64(), "{before}");
+        assert!(last > before.as_u64(), "{last:?} isn't after {before}");
+        plan
+    }
 }
 
 /// Of asks at the same moment, on a runtime of several threads, a later line has a later time.

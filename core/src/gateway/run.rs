@@ -93,7 +93,7 @@ impl<S: Store, E: Events> Core<S, E> {
         id: Option<&str>,
     ) -> Result<Value, No> {
         let (fields, name, shape) = self.shapes.outside(ask)?;
-        let table = self.table(None).await?.1;
+        let table = self.table().await?.1;
         let who = who_is(table.as_ref(), key)?;
         let Some(table) = table else {
             return no("connection", "nobody has this key", "the owner grants");
@@ -158,7 +158,7 @@ impl<S: Store, E: Events> Core<S, E> {
             }
             let _ = timeout_at(until, news.changed()).await;
             // The key may be another one by now, and what it may do too.
-            let newest = self.table(None).await?.1;
+            let newest = self.table().await?.1;
             who = who_is(newest.as_ref(), asked.key)?;
             table = newest.unwrap_or(table);
             may(asked, &table, &who)?;
@@ -192,6 +192,12 @@ impl<S: Store, E: Events> Core<S, E> {
             // After the load, so that it is later than everything in what this ask changes.
             who.at = self.now();
             let answer = done(id, (feature.run)(&mut got, args, &who)?);
+            if let Some(plan) = &mut got.plan {
+                plan.at = who.at;
+            }
+            if let Some(table) = &mut got.access {
+                table.at = who.at;
+            }
             let done = Done {
                 who: asker.clone(),
                 id: id.into(),
@@ -262,7 +268,7 @@ impl<S: Store, E: Events> Core<S, E> {
             match *load {
                 Load::Access => got.access = table.cloned(),
                 Load::ChangeAccess => {
-                    let (n, table) = self.table(None).await?;
+                    let (n, table) = self.table().await?;
                     // Never write over one that can't be read.
                     if table.is_none() {
                         return no("connection", "nobody has this key", "the owner grants");
@@ -326,9 +332,13 @@ impl<S: Store, E: Events> Core<S, E> {
         Ok(plans)
     }
 
-    /// The newest table, or the one numbered `at`, and its number. Nothing when there is none, or when it can't be read.
-    pub(super) async fn table(&self, at: Option<u64>) -> Result<(u64, Option<Table>), No> {
-        let version = self.store.get(&table_place(), at).await.map_err(refused)?;
+    /// The newest table and its number. Nothing when there is none, or when it can't be read.
+    pub(super) async fn table(&self) -> Result<(u64, Option<Table>), No> {
+        let version = self
+            .store
+            .get(&table_place(), None)
+            .await
+            .map_err(refused)?;
         Ok(match version {
             Some(version) => (version.n, version.value.as_ref().and_then(Table::read)),
             None => (0, None),
