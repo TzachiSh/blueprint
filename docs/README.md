@@ -49,7 +49,16 @@ Then, while `blueprint up` runs:
 2. Start a new session of Claude Code there and say what you want. The agent hears that the project uses Blueprint and writes a plan. Or type `/blueprint` and what you want.
 3. The agent gives you the address of the plan. Decide and approve there. The agent waits in the background and goes on by itself, as long as its session is open.
 
-- **It asks whether it may run `blueprint`:** allow `guide`, `list`, `read`, `todo`, `write`, `send` and `take`, such as `Bash(blueprint write *)`. Not all of `blueprint`: `up` and `add` are yours.
+- **It asks whether it may run `blueprint`.** To allow it once and for all, put these lines into `.claude/settings.json` of your project. Leave out `up` and `add`, which are yours, `ask`, which can do all that the others do, and `blueprint *`, which is all of them:
+
+  ```
+  { "permissions": { "allow": [
+    "Bash(blueprint --help)", "Bash(blueprint guide *)", "Bash(blueprint list *)", "Bash(blueprint read *)",
+    "Bash(blueprint todo *)", "Bash(blueprint write *)", "Bash(blueprint send *)", "Bash(blueprint take *)"
+  ] } }
+  ```
+
+  It may still ask when it gives a long plan to `blueprint write` within the command and not from a file.
 - **After `/clear`** the session has a new name, and the plan is still with the old one. Tell the agent to take it.
 - **In other folders** the plugin says nothing. Take it away: `claude plugin uninstall blueprint@blueprint`.
 
