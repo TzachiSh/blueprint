@@ -282,7 +282,10 @@ async fn saves_until_dolt_is_gone() {
                 let value = json!([id, "long ".repeat(5000)]);
                 let both = vec![(a.clone(), n, value.clone()), (b.clone(), n, value)];
                 match store.add(ask("kill/w", &id, json!(id)), both).await {
-                    Ok(()) => writeln!(file, "{id}").expect("a line"),
+                    // In one write: `writeln!` makes two, and another writer could come between them.
+                    Ok(()) => file
+                        .write_all(format!("{id}\n").as_bytes())
+                        .expect("a line"),
                     Err(Refused::Busy(_) | Refused::Unknown(_)) => return,
                     Err(other) => panic!("{id}: {other:?}"),
                 }
