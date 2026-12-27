@@ -1,6 +1,0 @@
-{
-  "hookSpecificOutput": {
-    "hookEventName": "PostToolUse",
-    "additionalContext": "In Claude Code: give the JSON in the command itself, without indentation, in single quotes and with each ' in it as '\\''. Claude Code asks the owner for permission for a heredoc, for a file, and for a command over 10,000 characters, so write a longer plan in parts. To wait for the owner, run `blueprint todo --wait 3600` with `run_in_background`, and end your turn: you are woken when it comes back."
-  }
-}

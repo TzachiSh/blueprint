@@ -211,35 +211,33 @@ const checks = {
     }
   },
 
-  /** The command of the plugin as Claude Code runs it, through `sh`. */
-  async "the plugin's hook is quiet without blueprint, and with an old one"() {
-    const { hooks } = JSON.parse(readFileSync(new URL("../app/plugin/hooks/hooks.json", import.meta.url), "utf8"));
-    const [{ matcher, hooks: [hook] }] = hooks.SessionStart;
+  /** Whatever hooks the plugin has, as Claude Code runs them, through `sh`. */
+  async "the plugin speaks in a project, and nowhere else, also without blueprint or with an old one"() {
+    const plugin = new URL("../app/plugin/", import.meta.url);
+    const { hooks } = JSON.parse(readFileSync(new URL("hooks/hooks.json", plugin), "utf8"));
     // At every start: also after /clear and a compaction.
-    assert.equal(matcher, undefined);
+    assert.equal(hooks.SessionStart[0].matcher, undefined);
+    const commands = Object.values(hooks).flat().flatMap((one) => one.hooks.map((hook) => hook.command));
     const all = join(home, "hook");
     for (const name of ["none", "old", "new"]) mkdirSync(join(all, name), { recursive: true });
     writeFileSync(join(all, "old", "blueprint"), "#!/bin/sh\necho unknown command >&2; exit 2\n", { mode: 0o755 });
     symlinkSync(realpathSync(bin), join(all, "new", "blueprint"));
-    const run = (path) =>
-      new Promise((resolve) => {
-        const env = { ...process.env, BLUEPRINT_HOME: join(home, "hello", "settings"), PATH: join(all, path) };
-        execFile("/bin/sh", ["-c", hook.command], { cwd: join(home, "hello", "shop"), env }, (e, out, err) => resolve([e ? e.code : 0, out, err]));
-      });
-    assert.deepEqual(await run("none"), [0, "", ""]);
-    assert.deepEqual(await run("old"), [0, "", ""]);
-    assert.match((await run("new"))[1], /blueprint guide/);
-  },
-
-  /** Claude Code takes only this form after a tool, and drops anything else without a word. */
-  "what the plugin adds to the guide has the form that Claude Code takes"() {
-    const plugin = new URL("../app/plugin/", import.meta.url);
-    const [{ matcher, hooks: [hook] }] = JSON.parse(readFileSync(new URL("hooks/hooks.json", plugin), "utf8")).hooks.PostToolUse;
-    assert.deepEqual([matcher, hook.if], ["Bash", "Bash(blueprint guide *)"]);
-    const args = hook.args.map((one) => one.replace("${CLAUDE_PLUGIN_ROOT}", fileURLToPath(plugin)));
-    const { hookSpecificOutput: gives } = JSON.parse(execFileSync(hook.command, args, { encoding: "utf8" }));
-    assert.equal(gives.hookEventName, "PostToolUse");
-    assert.match(gives.additionalContext, /blueprint todo --wait/);
+    const run = async (path, folder) => {
+      const env = { ...process.env, CLAUDE_PLUGIN_ROOT: fileURLToPath(plugin), BLUEPRINT_HOME: join(home, "hello", "settings"), PATH: `${join(all, path)}:/usr/bin:/bin` };
+      const one = (command) =>
+        new Promise((resolve) => {
+          execFile("/bin/sh", ["-c", command], { cwd: join(home, "hello", folder), env }, (e, out, err) => resolve([e ? e.code : 0, out, err]));
+        });
+      const got = await Promise.all(commands.map(one));
+      for (const [code, , err] of got) assert.deepEqual([code, err], [0, ""]);
+      return got.map(([, out]) => out).join("");
+    };
+    assert.equal(await run("none", "shop"), "");
+    assert.equal(await run("old", "shop"), "");
+    assert.equal(await run("new", "shop-2"), "");
+    const said = await run("new", "shop");
+    assert.match(said, /blueprint guide/);
+    assert.match(said, /blueprint todo --wait .*run_in_background/);
   },
 
   async "outside a project the CLI says what to do"() {
