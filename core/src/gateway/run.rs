@@ -4,6 +4,7 @@
 use super::{Core, PLANS, plan_place, shape::Shape, table_place};
 use crate::{
     No,
+    clock::By,
     entities::{
         access::{Need, Table, who_is},
         plan::Plan,
@@ -14,10 +15,7 @@ use crate::{
     ports::{Done, Events, Place, Refused, Store},
 };
 use serde_json::{Map, Value, json};
-use std::{
-    sync::atomic::Ordering,
-    time::{Duration, SystemTime, UNIX_EPOCH},
-};
+use std::time::Duration;
 use tokio::time::{Instant, timeout, timeout_at};
 
 /// The first part of a field that the trace may hold, beside the fields of a plan that the contract names.
@@ -174,8 +172,8 @@ impl<S: Store, E: Events> Core<S, E> {
         who: &str,
     ) -> Result<Value, No> {
         let (id, plan, args) = (asked.id, asked.plan, &asked.args);
-        let mut who = self.who(asked, table, who);
-        let asker = format!("{}/{}", who.name, who.window);
+        let who = self.who(asked, table, who);
+        let asker = format!("{}/{}", who.by.name, who.window);
         let mark = mark(&json!([asked.name, who.project, plan, args]));
         let same = |known: Done| match known.mark == mark {
             true => Ok(known.answer),
@@ -189,14 +187,15 @@ impl<S: Store, E: Events> Core<S, E> {
                 return same(known);
             }
             let (mut got, on) = loaded?;
-            // After the load, so that it is later than everything in what this ask changes.
-            who.at = self.now();
+            // It takes its times now, after the load, so they are later than everything in what this ask changes.
             let answer = done(id, (feature.run)(&mut got, args, &who)?);
+            // Later than all of them: the next start goes on from this one.
+            let at = self.clock.now();
             if let Some(plan) = &mut got.plan {
-                plan.at = who.at;
+                plan.at = at;
             }
             if let Some(table) = &mut got.access {
-                table.at = who.at;
+                table.at = at;
             }
             let done = Done {
                 who: asker.clone(),
@@ -238,13 +237,15 @@ impl<S: Store, E: Events> Core<S, E> {
         self.news.send_modify(|_| {});
     }
 
-    fn who<'a>(&self, asked: &Asked<'a>, table: &'a Table, name: &'a str) -> Who<'a> {
+    fn who<'a>(&'a self, asked: &Asked<'a>, table: &'a Table, name: &'a str) -> Who<'a> {
         Who {
-            name,
+            by: By {
+                name,
+                clock: &self.clock,
+            },
             window: asked.window,
             can: table.can(name, asked.project),
             project: asked.project,
-            at: self.now(),
         }
     }
 
@@ -343,15 +344,6 @@ impl<S: Store, E: Events> Core<S, E> {
             Some(version) => (version.n, version.value.as_ref().and_then(Table::read)),
             None => (0, None),
         })
-    }
-
-    /// In milliseconds since 1970, and never the same twice.
-    fn now(&self) -> u64 {
-        let clock = SystemTime::now().duration_since(UNIX_EPOCH);
-        let clock = clock.map_or(0, |since| since.as_millis() as u64);
-        // `last` is the next free one: the clock, or one more than the ask before in the same millisecond.
-        self.last.fetch_max(clock, Ordering::SeqCst);
-        self.last.fetch_add(1, Ordering::SeqCst)
     }
 }
 

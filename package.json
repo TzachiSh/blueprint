@@ -1,1 +1,1 @@
-{"name":"blueprint","private":true,"type":"module","packageManager":"pnpm@10.28.0","engines":{"node":">=22"},"devDependencies":{"oxlint":"^1.99.0"}}
+{"name":"blueprint","private":true,"type":"module","packageManager":"pnpm@10.28.0","engines":{"node":">=22.19"},"devDependencies":{"oxlint":"^1.99.0"}}
