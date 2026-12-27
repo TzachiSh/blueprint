@@ -3,7 +3,7 @@
 use blueprint_sdk::{Client, Failed};
 use serde_json::json;
 use std::time::{Duration, Instant};
-use tokio::{net::TcpListener, sync::mpsc};
+use tokio::{net::TcpListener, sync::mpsc, time::timeout};
 
 #[test]
 fn what_no_ask_can_go_out_with_is_said_at_once() {
@@ -63,9 +63,11 @@ async fn an_answer_that_never_comes_ends_after_the_time_that_was_given() {
         (todo, None, 1.5),
     ] {
         let began = Instant::now();
-        let failed = client.ask(ask).await.unwrap_err();
+        // Without a limit nothing would end it, and this check neither.
+        let answer = timeout(Duration::from_secs_f64(longest + 5.0), client.ask(ask));
+        let failed = answer.await.expect("it ends").unwrap_err();
         let took = began.elapsed().as_secs_f64();
-        assert!(took >= longest && took < longest + 5.0, "{took}");
+        assert!(took >= longest, "{took}");
         let said = failed.to_string();
         assert!(
             said.contains(&format!("within {longest} seconds")),
@@ -77,6 +79,7 @@ async fn an_answer_that_never_comes_ends_after_the_time_that_was_given() {
         came.try_recv().unwrap();
         assert!(came.try_recv().is_err());
     }
-    let said = client.health().await.unwrap_err().to_string();
+    let health = timeout(Duration::from_secs(5), client.health()).await;
+    let said = health.expect("it ends").unwrap_err().to_string();
     assert!(said.contains("within 0.5 seconds"), "{said}");
 }

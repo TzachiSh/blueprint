@@ -30,14 +30,17 @@ test("an answer that never comes ends after the time that was given, and is aske
     const client = new Client(`http://127.0.0.1:${server.address().port}/`, "key", { longest: 500 });
     const ends = async (asks, path, longest) => {
       const began = performance.now();
-      await assert.rejects(asks, { name: "TimeoutError" });
+      // Without a limit nothing would end it, and this check neither.
+      const late = new Promise((done) => setTimeout(done, longest + 5000, "late").unref());
+      await assert.rejects(() => Promise.race([asks(), late]), { name: "TimeoutError" });
       const took = performance.now() - began;
-      assert.ok(took > longest - 50 && took < longest + 5000, `${took} ms`);
+      assert.ok(took > longest - 50, `${took} ms`);
       assert.deepEqual(came.splice(0), [path]);
     };
     await ends(() => client.ask({ do: "list" }), "/ask", 500);
     await ends(() => client.ask({ do: "todo", project: "p", args: { wait: 1 } }), "/ask", 1500);
     await ends(() => client.enter("code"), "/enter", 500);
+    await ends(() => client.health(), "/health", 500);
   } finally {
     server.close();
     server.closeAllConnections();

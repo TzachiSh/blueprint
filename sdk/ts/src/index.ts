@@ -89,8 +89,7 @@ export class Client {
   }
 
   async health(): Promise<Health> {
-    // The store may need five seconds to say that it is away.
-    const signal = AbortSignal.timeout(9000);
+    const signal = AbortSignal.timeout(this.#longest);
     return (await (await fetch(`${this.#address}/health`, { signal })).json()) as Health;
   }
 }
