@@ -8,6 +8,7 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync, realpathSync, stat
 import { request } from "node:http";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { createServer } from "node:http";
 
 const [bin, part, pid] = process.argv.slice(2);
 const home = process.env.BLUEPRINT_HOME;
@@ -297,6 +298,70 @@ const checks = {
       const ids = [line.fields.id, line.span?.id].filter(Boolean);
       assert.ok(new Set(ids).size <= 1, JSON.stringify(line));
       if (line.target.startsWith("blueprint_core::gateway")) assert.equal(ids.length > 0, true, JSON.stringify(line));
+    }
+  },
+
+  async "a server that never answers holds nobody for longer than half a minute, and a slow one is waited for"() {
+    const got = [];
+    // The commands go to servers of this check, each with a home of its own.
+    const listen = async (name, answer) => {
+      const server = createServer((from, to) => {
+        let text = "";
+        from.on("data", (more) => (text += more)).on("end", () => {
+          const one = text && JSON.parse(text);
+          got.push(one);
+          if (name === "lost") return from.socket.destroy();
+          answer?.(one, (what) => to.end(JSON.stringify({ id: one.id, ok: true, ...what })));
+        });
+      });
+      await new Promise((done) => server.listen(0, "127.0.0.1", done));
+      const at = join(home, name);
+      mkdirSync(join(at, "keys"), { recursive: true, mode: 0o700 });
+      writeFileSync(join(at, "config.toml"), file("config.toml").replace(address, `127.0.0.1:${server.address().port}`));
+      for (const name of ["owner", "page", "cli"]) writeFileSync(join(at, "keys", name), "made-up", { mode: 0o600 });
+      return { server, run: (args) => Promise.race([cli(args, "", { BLUEPRINT_HOME: at }), pause(45_000).then(() => ({ err: "it still waits" }))]) };
+    };
+    const silent = await listen("silent");
+    const lost = await listen("lost");
+    const idle = { result: [], stages: {}, mark: "m" };
+    const slow = await listen("slow", (one, answer) => setTimeout(() => answer(idle), one.do === "todo" ? (one.args.wait ?? 0) * 1000 + (one.args.wait ? 26_000 : 0) : 25_000));
+    try {
+      const looks = [["health"], ["guide"], ["list"], ["read", "zebras"], ["todo"], ["todo", "--wait", "600"], ["ask", JSON.stringify({ do: "list", project })]];
+      const changes = [["write", "zebras", '{"rev":0}'], ["send", "zebras", '{"rev":1}'], ["take", "zebras"], ["ask", JSON.stringify({ do: "write", project, plan: "zebras", args: { rev: 0 } })]];
+      const waits = slow.run(["todo", "--wait", "8"]);
+      const answered = slow.run(["list"]);
+      const gaveUp = async (args) => {
+        const { code, err, took } = await silent.run(args);
+        assert.equal(code, 1, `${args}: ${err}`);
+        assert.match(err, /no answer/, args[0]);
+        assert.match(err, /blueprint up/, args[0]);
+        assert.ok(took > 25_000 && took < 40_000, `${args}: ${took} ms`);
+        return err;
+      };
+      await Promise.all([
+        ...looks.map(async (args) => assert.doesNotMatch(await gaveUp(args), /saved|--id/, args[0])),
+        ...changes.map(async (args) => {
+          // `ask` has no `--id`: there it stands in the JSON.
+          const isWhole = args[0] === "ask";
+          const how = isWhole ? /exactly as it was, with the old `rev`, and put `"id":"(\w+)"` into its JSON/ : /exactly as it was, with the old `rev`, and add `--id (\w+)`/;
+          const sent = isWhole ? "write" : args[0];
+          const [, id] = how.exec(await gaveUp(args)) ?? [];
+          // It is the id of that ask, and it went out once.
+          assert.deepEqual(got.filter((one) => one.id === id).map((one) => one.do), [sent]);
+          // A connection that breaks each time says the same.
+          const { err } = await lost.run(args);
+          assert.match(err, /connection was lost/);
+          assert.equal(got.find((one) => one.id === how.exec(err)?.[1])?.do, sent, err);
+          if (isWhole) assert.doesNotMatch(err, /--id/);
+        }),
+      ]);
+      for (const args of [["list"], looks.at(-1)]) assert.match((await lost.run(args)).err, /saves nothing/);
+      assert.equal((await answered).code, 0, (await answered).err);
+      // As long as it was told, and then as long as anybody may take for an answer.
+      assert.equal((await waits).code, 0, (await waits).err);
+      assert.ok((await waits).took > 33_000);
+    } finally {
+      for (const { server } of [silent, slow, lost]) server.close(), server.closeAllConnections();
     }
   },
 
