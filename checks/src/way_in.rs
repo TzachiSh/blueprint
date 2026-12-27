@@ -844,6 +844,34 @@ impl<S: Store> Store for Busy<S> {
     }
 }
 
+/// A store that gives no plans, and says why.
+struct NoPlans<S>(S);
+impl<S: Store> Store for NoPlans<S> {
+    async fn add(&self, done: Done, records: Vec<(Place, u64, Value)>) -> Result<(), Refused> {
+        self.0.add(done, records).await
+    }
+    async fn get(&self, place: &Place, at: Option<u64>) -> Result<Option<Version>, Refused> {
+        self.0.get(place, at).await
+    }
+    async fn list(&self, _: &'static str, _: &str) -> Result<Vec<(String, Version)>, Refused> {
+        Err(Refused::Busy("the disk is full".into()))
+    }
+    async fn find(&self, who: &str, id: &str) -> Result<Option<Done>, Refused> {
+        self.0.find(who, id).await
+    }
+}
+
+/// A start that the store doesn't let through says what the store said.
+pub async fn a_start_without_the_store<H: Harness>(h: &H) {
+    let world = World::new(h).await;
+    let args = json!({ "to": "cli", "can": ["read"], "key": seal(CLI) });
+    world.own("grant", Some("p"), args).await;
+    drop(world);
+    let start = Core::open(NoPlans(open(h).await), Quiet, Parts::default()).await;
+    let says = start.err().expect("it doesn't start");
+    assert!(says.contains("the disk is full"), "{says}");
+}
+
 /// Any ask while the store is busy is refused, and says to ask again.
 pub async fn a_busy_store<H: Harness>(h: &H) {
     let owner = World::new(h).await.owner;

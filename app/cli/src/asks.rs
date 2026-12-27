@@ -182,10 +182,15 @@ impl Shape {
     fn examples(&self) -> Vec<(String, String)> {
         let all: Vec<Example> = serde_json::from_str(EXAMPLES).unwrap_or_default();
         let went_well = |e: &&Example| e.ask["do"] == self.name && e.answer["ok"] == true;
+        // The CLI names the project of the folder, so an example without one is of another ask.
+        let as_here = |e: &&Example| e.ask["project"].is_string() == self.has("project");
         let mut seen = BTreeSet::new();
         let mut examples = Vec::new();
-        let (mut mine, others): (Vec<_>, Vec<_>) =
-            all.iter().filter(went_well).partition(|e| e.who == CLI);
+        let (mut mine, others): (Vec<_>, Vec<_>) = all
+            .iter()
+            .filter(went_well)
+            .filter(as_here)
+            .partition(|e| e.who == CLI);
         if mine.is_empty() {
             mine = others;
         }

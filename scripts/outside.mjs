@@ -182,6 +182,13 @@ const checks = {
     assert.match(await says("parts = { review = 5 }"), /parts\.review: .*5.*boolean/);
     assert.match(await says("parts = { guide = 5 }"), /parts\.guide: .*5/);
     assert.match(await says('parts = "x"'), /expected a (map|table)/);
+    // Each on its own line, also what isn't a text at all.
+    for (const [line, name] of [["review = 5", "review"], ["guide = 1979-05-27", "guide"], ['gude = "/x"', "gude"]]) {
+      writeFileSync(join(wrong, "config.toml"), `[parts]\nsetup = true\n\n${line}\nstop = true\n`);
+      const got = await cli(["health"], "", { BLUEPRINT_HOME: wrong });
+      assert.notEqual(got.code, 0, line);
+      assert.match(got.err, new RegExp(`config\\.toml, line 4: .*parts\\.${name}\\b`), line);
+    }
   },
 
   async "a second start says that one is running"() {
@@ -357,6 +364,10 @@ const checks = {
       for (const [, line] of help.matchAll(/\n  (blueprint .+'\{.*)/g)) JSON.parse(execFileSync("bash", ["-c", `blueprint() { printf %s "\${@: -1}"; }; ${line}`], { encoding: "utf8" }));
       assert.doesNotMatch(help, /<</);
     }
+    // In the folder of a project it gives the plans, and the help says so.
+    assert.match((await cli(["list", "--help"])).out, /Examples:\n  # .*plan.*\n  blueprint list/);
+    // The examples are of one plan, with another write between these two. So it says where the `rev` is from.
+    assert.match((await cli(["send", "--help"])).out, /Examples:\n  # .*`rev`.*`write`.*\n  blueprint send/);
     // What the core can't do yet is said there, and only there.
     const args = { guide: [], list: [], todo: [], things: [], search: ['{"words":"x"}'], report: ["zebras", '{"rev":1,"step":"list","state":"built","text":"x","change":"x"}'] };
     for (const [name, more] of Object.entries(args)) {

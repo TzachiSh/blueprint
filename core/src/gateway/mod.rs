@@ -6,7 +6,7 @@ mod run;
 mod shape;
 
 use crate::{
-    No, Parts,
+    Parts,
     clock::Clock,
     entities::{
         access::{OWNER, Table},
@@ -64,7 +64,7 @@ impl<S: Store, E: Events> Core<S, E> {
         };
         // Before the key: it is given only once, so nothing may fail after it.
         let newest = core.newest().await;
-        let newest = newest.map_err(|no| format!("{} {}", no.field, no.says))?;
+        let newest = newest.map_err(|refused| silent(&refused))?;
         core.clock.after(newest);
         let key = core.owner_key(false).await?;
         Ok((core, key))
@@ -72,7 +72,7 @@ impl<S: Store, E: Events> Core<S, E> {
 
     /// The newest time in the store. A project that is in no table any more left it by a change of the table,
     /// and that was later than its plans.
-    async fn newest(&self) -> Result<u64, No> {
+    async fn newest(&self) -> Result<u64, Refused> {
         let Some(table) = self.table().await?.1 else {
             return Ok(0);
         };
@@ -103,7 +103,7 @@ impl<S: Store, E: Events> Core<S, E> {
         loop {
             let version = match self.store.get(&place, None).await {
                 Ok(version) => version,
-                Err(refused) => return Err(format!("the store doesn't answer: {refused:?}")),
+                Err(refused) => return Err(silent(&refused)),
             };
             let table = version
                 .as_ref()
@@ -137,10 +137,15 @@ impl<S: Store, E: Events> Core<S, E> {
             {
                 Ok(()) => return Ok(Some(key)),
                 Err(Refused::First | Refused::Known(_)) => {}
-                Err(refused) => return Err(format!("the store doesn't answer: {refused:?}")),
+                Err(refused) => return Err(silent(&refused)),
             }
         }
     }
+}
+
+/// It can't start, with what the store said.
+fn silent(refused: &Refused) -> String {
+    format!("the store doesn't answer: {refused}")
 }
 
 /// Random bytes, in hex.
