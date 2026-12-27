@@ -20,7 +20,7 @@ def form():          # the plan, as `write` takes it, made from the schema
         if "enum" in v: return json.dumps(" or ".join(v["enum"]))
         return "true or false" if v.get("type")=="boolean" else '"..."'
     return "{\n"+",\n".join(f' "{k}{"/<thing>/<line>" if k=="contract" else "/<key>" if "key" in v.get("items",{}).get("required",[]) else ""}"{"" if k in need else "?"}: {show(v["items"] if "key" in v.get("items",{}).get("required",[]) else v)}' for k,v in S["properties"].items() if v.get("x-form",True))+"\n}"
-PARTS={"review":True,"noticed":True,"setup":True,"stop":True,"rewrite":True,"small_decisions":False}      # how the parts to try are set. The trial does what `setup`, `stop` and `rewrite` say, and has no settings
+PARTS={"review":True,"noticed":True,"setup":True,"stop":True,"rewrite":True,"cause":True,"small_decisions":False}      # how the parts to try are set. The trial does what `setup`, `stop`, `rewrite` and `cause` say, and has no settings
 CAN=["read","search","write","answer","approve"]
 def fits(x,left=32):          # what every store can hold and give back exactly
     if left<0: no("ask","more than 32 levels deep","a flatter one")
@@ -31,7 +31,7 @@ class Known(Exception): pass   # the store: this id was done, here is its answer
 class Busy(Exception): pass
 
 # The one place that knows what a plan is, what is open on it, and where it stands. No ask, no store.
-def new_plan(p,me): return {"plan":{"v":VER,"id":p},"rev":0,"state":"writing","has":me,"lines":[],"gone":[],"seen":{},"ready":{},"wrote":{},"stopped":None,"approved":None,"reports":{},"told":[],"dropped":None,"done":False,"counted":{}}
+def new_plan(p,me): return {"plan":{"v":VER,"id":p},"rev":0,"state":"writing","has":me,"lines":[],"gone":[],"seen":{},"ready":{},"wrote":{},"stopped":None,"approved":None,"reports":{},"came_back":[],"told":[],"dropped":None,"done":False,"counted":{}}
 KEYED=[k for k,v in S["properties"].items() if "key" in v.get("items",{}).get("required",[])]
 def flat(pl): return {(k+"/"+x["key"] if k in KEYED else k):x for k,v in pl.items() if k!="extensions" for x in (v if k in KEYED else [v])}|{"extensions/"+k:x for k,x in pl.get("extensions",{}).items()}
 def find(pl,h,k): return next((x for x in pl.get(h,[]) if x["key"]==k),None)
@@ -60,6 +60,7 @@ def steps(r,*st): return [x["key"] for x in r["plan"]["steps"] if r["reports"].g
 def left(r): return [x["key"] for x in r["plan"]["steps"] if x["key"] not in steps(r,"accepted")]
 def before(r,k): return [d for d in find(r["plan"],"steps",k).get("depends_on",[]) if d in left(r)]      # what has to be accepted first
 def unkept(r): return [x["key"] for x in r["plan"]["contract"] if r["reports"].get("contract/"+x["key"])!="kept"]
+def asked(pl,k): return sorted(map(mark,(find(pl,"steps",k) or {}).get("checks") or [])),sorted((x["key"],mark(without(x,"already"))) for x in work(pl,k)[1])      # what has to be so once the step is built
 def work(pl,k): return find(pl,"steps",k),[x for x in pl.get("contract",[]) if x.get("step")==k]
 def complete(r): return r["state"]=="approved" and not left(r) and not unkept(r) and "noticed" in r["reports"] and not lines(r,"agent")
 def stage(r): return "done" if r["done"] and complete(r) else "writing" if r["state"] in("with the owner","approved") and r.get("outdated") else r["state"]
@@ -227,7 +228,7 @@ IN={"guide":shape([]),"list":shape([]),"read":shape([]),"todo":shape([],wait={"t
 def guide(a,who): return {"text":GUIDE().split("<!--")[0].rstrip()+"\n\n## The form\n`write` takes `rev`, 0 for a new plan and else the newest, and `set`: one object with any of these places. A place that you name is written whole, and the others stay. `remove` is a list of places. The id of a new plan and every key are yours to choose, of a-z, 0-9 and `-`. With `?` only when it is needed. `step` and `depends_on` name the key of a step, and `uses` the keys of other things. `settles` names the lines of the contract that say what you decided.\n\n```\n"+form()+"\n```\n"}
 def list_(rs,a,who): return {"result":[{"plan":r["plan"]["id"],"title":r["plan"].get("title"),"stage":stage(r),"has":r["has"],"steps":len(r["plan"].get("steps",[])),"accepted":len(steps(r,"accepted")),"bugs":len(bugs(r))} for r in rs],"can":sorted(who["can"]),"parts":PARTS}
 def without(x,*ks): return {k:v for k,v in x.items() if k not in ks}
-def read(r,p,a,who): return {"result":{**without(r,"state","counted","done","outdated"),"lines":[without(l,"lines","was") for l in r["lines"]],"wrote":{k:without(x,"told") for k,x in r["wrote"].items()},"approved":r["approved"] and without(r["approved"],"today","known"),"view":view(r,[today(p,r),holds(p,r)]),"marks":marks(r),"stage":stage(r),"changed":changed(r),"bugs":bugs(r),"today":today(p,r),"holds":holds(p,r),**({"outdated":r["outdated"]} if stage(r)=="writing" and r["outdated"] else {})}}
+def read(r,p,a,who): return {"result":{**without(r,"state","came_back","counted","done","outdated"),"lines":[without(l,"lines","was") for l in r["lines"]],"wrote":{k:without(x,"told") for k,x in r["wrote"].items()},"approved":r["approved"] and without(r["approved"],"today","known"),"view":view(r,[today(p,r),holds(p,r)]),"marks":marks(r),"stage":stage(r),"changed":changed(r),"bugs":bugs(r),"today":today(p,r),"holds":holds(p,r),**({"outdated":r["outdated"]} if stage(r)=="writing" and r["outdated"] else {})}}
 def bugs(r): t=[x for x in r["told"] if "bug" in x]; return [x["bug"] for i,x in enumerate(t) if "harm" in x["bug"] and not any(y["bug"].get("issue")==x["bug"]["issue"] and "fix" in y["bug"] for y in t[i:])]      # open ones
 def todos(rs,a,who): return {"result":[{"plan":r["plan"]["id"],"what":x} for r in rs if (x:=todo(r,who))],"stages":{r["plan"]["id"]:stage(r) for r in rs}}
 def todo(r,who):
@@ -420,6 +421,7 @@ def approve(r,p,a,who):
     if h:=for_owner(r)+for_agent(r): no("plan","still open: "+json.dumps(h,ensure_ascii=False),"-")
     old=(r["approved"] or {"plan":{}})["plan"]      # what was said of a step holds on while the step and its lines are the same. The contract is tried again
     r["reports"]={"steps/"+k:r["reports"]["steps/"+k] for k in steps(r,"built","accepted") if work(old,k)==work(pl,k)}
+    r["came_back"]=[k for k in r["came_back"] if find(pl,"steps",k) and asked(old,k)==asked(pl,k)]      # asked for something else, it is another step
     for l in r["lines"]:      # the owner wrote on it since: it is reviewed again
         on="steps/"+x["step"] if (x:=find(pl,"contract",l["on"][9:]) if l["on"].startswith("contract/") else None) else l["on"]
         if l["by"]=="owner" and on in r["reports"] and l["rev"]>=r["approved"]["rev"]: r["reports"][on]="built"
@@ -438,7 +440,7 @@ NEEDS_='write'
 LOADS={'report': 'plan!, project!'}
 FOUND={**S["properties"]["things"]["items"],"required":["name","label","about","state","uses"],"properties":{k:v for k,v in S["properties"]["things"]["items"]["properties"].items() if k!="key"}|{"state":{"enum":["there","goes"]}}}
 LINE={**shape(["says"],says=T,check=shape(["does","gives"],does=T,gives=T),no_check=T),"oneOf":[{"required":["check"]},{"required":["no_check"]}]}
-IN={'report':{'oneOf':[shape(["rev","step","state","text"],rev=N,step=T,state={"enum":["built","stuck","accepted","back"]},text=T,change=T),shape(["rev","tried"],rev=N,tried={"type":"object","minProperties":1,"additionalProperties":shape(["state","text"],state={"enum":["kept","not"]},text=T)}),shape(["bug"],bug={"oneOf":[shape(["seen","cause","fix"],seen=T,cause=T,fix=T,issue=T),shape(["seen","harm","issue"],seen=T,harm=T,issue=T)]},change=T),shape(["rev","noticed"],rev=N,noticed={"type":"object","propertyNames":{"pattern":"^[a-z0-9-]{1,64}/[a-z0-9-]{1,64}$"},"additionalProperties":LINE}),shape(["found"],found={"type":"object","minProperties":1,"propertyNames":{"pattern":"^[a-z0-9-]{1,64}$"},"additionalProperties":FOUND})]}}
+IN={'report':{'oneOf':[shape(["rev","step","state","text"],rev=N,step=T,state={"enum":["built","stuck","accepted","back"]},text=T,cause={"type":"string","pattern":"\\S"},change=T),shape(["rev","tried"],rev=N,tried={"type":"object","minProperties":1,"additionalProperties":shape(["state","text"],state={"enum":["kept","not"]},text=T)}),shape(["bug"],bug={"oneOf":[shape(["seen","cause","fix"],seen=T,cause=T,fix=T,issue=T),shape(["seen","harm","issue"],seen=T,harm=T,issue=T)]},change=T),shape(["rev","noticed"],rev=N,noticed={"type":"object","propertyNames":{"pattern":"^[a-z0-9-]{1,64}/[a-z0-9-]{1,64}$"},"additionalProperties":LINE}),shape(["found"],found={"type":"object","minProperties":1,"propertyNames":{"pattern":"^[a-z0-9-]{1,64}$"},"additionalProperties":FOUND})]}}
 def report(r,p,a,who):
     if "bug" in a or "found" in a:          # from any window. It changes nothing on the plan
         if not r["approved"]: no("plan","it was never approved","keep it where the project keeps such things")
@@ -459,11 +461,13 @@ def step(r,st,a,who):
     if not find(r["plan"],"steps",k): no("step","not in the approved plan")
     if st=="built" and before(r,k): no("step","first these have to be accepted: "+", ".join(before(r,k)),"todo")
     if st=="built" and unready(r): no("step","the owner hasn't set this up yet: "+", ".join(unready(r)),"wait")
+    if st=="built" and k in r["came_back"] and PARTS["cause"] and "cause" not in a: no("cause","it came back: say why that could happen at all","`cause`, one sentence. `told` has what came back")
     if st=="accepted" and k not in steps(r,"built"): no("step","it isn't reported as built","build")
     if st=="back" and k not in steps(r,"built","accepted"): no("step","it isn't reported as built","build")
     if st in("built","accepted") and any(l["on"]==q for l in lines(r,"agent")): no("step","the owner hasn't answered on it yet","wait")
     r["reports"]={x:v for x,v in r["reports"].items() if x.startswith("steps/") and x!=q}      # whatever changes on a step, all is tried again
     if st!="back": r["reports"][q]=st
+    r["came_back"]=[x for x in r["came_back"] if x!=k or st!="built"]+[k]*(st=="back" and k not in r["came_back"])
     if st=="stuck": line(r,"agent",q,"stuck: "+a["text"],who)
 def noticed(r,p,ts,who):      # each one is a line that the owner takes or answers
     if left(r): no("noticed","not all is accepted: "+", ".join(left(r)),"todo")
@@ -476,7 +480,9 @@ def tried(r,ts):
         if not find(r["plan"],"contract",k): no("tried/"+k,"not in the approved plan")
     for k,t in ts.items(): r["reports"]["contract/"+k]=t["state"]
     for k,t in ts.items():
-        if t["state"]=="not": r["reports"].pop("steps/"+find(r["plan"],"contract",k)["step"],None)
+        if t["state"]=="not":
+            s=find(r["plan"],"contract",k)["step"]; r["reports"].pop("steps/"+s,None)
+            if s not in r["came_back"]: r["came_back"].append(s)
 add(NEEDS_,LOADS,IN,globals())
 
 # grant: grant, revoke, connections

@@ -29,6 +29,7 @@ pub fn start(path: &Path, parts: &Parts) -> anyhow::Result<()> {
         setup,
         stop,
         rewrite,
+        cause,
         small_decisions,
         guide,
     } = parts;
@@ -42,6 +43,7 @@ pub fn start(path: &Path, parts: &Parts) -> anyhow::Result<()> {
         setup,
         stop,
         rewrite,
+        cause,
         small_decisions,
         guide = format!("{:x}", hash.finish()),
         "start"
