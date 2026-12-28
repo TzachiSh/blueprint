@@ -1,7 +1,7 @@
 // What the owner sees. It speaks only through the sdk.
 // In: answers. Out: asks. What it shows is in docs/spec.md, "The page".
 // Check: app/page/checks/plan.spec.ts
-import type { Asked, Item, ListGives, ProjectsGives, Stage, TodoGives } from "blueprint-sdk";
+import type { Answer, Asked, Item, ListGives, ProjectsGives, Stage, TodoGives } from "blueprint-sdk";
 import { useEffect, useState } from "react";
 import { isOut, useBlueprint, useLook } from "./blueprint.ts";
 import { same } from "./compare.ts";
@@ -80,18 +80,17 @@ function drawn(name: string, list: ListGives, todo: TodoGives) {
 }
 type Drawn = ReturnType<typeof drawn>;
 
+const namesOf = ([list]: Answer[]) => Object.keys((list as unknown as ProjectsGives | undefined)?.projects ?? {}).sort();
+const eachOf = (got: Answer[]) => namesOf(got).flatMap((project): Asked[] => [{ do: "list", project }, { do: "todo", project }]);
+
 function Projects() {
   const { entered, health } = useBlueprint();
-  const list = useLook([{ do: "list" }]);
-  const names = Object.keys((list.got?.[0] as unknown as ProjectsGives | undefined)?.projects ?? {}).sort();
-  const each = useLook(names.flatMap((project): Asked[] => [{ do: "list", project }, { do: "todo", project }]));
-  const now = list.got && each.got && names.map((name, n) => drawn(name, each.got?.[2 * n] as unknown as ListGives, each.got?.[2 * n + 1] as unknown as TodoGives));
+  const { got, no, away, isOld } = useLook([{ do: "list" }], eachOf);
+  const now = got && namesOf(got).map((name, n) => drawn(name, got[2 * n + 1] as unknown as ListGives, got[2 * n + 2] as unknown as TodoGives));
   // As with a plan: what is on the screen stays until the owner wants the new one.
   const [still, setStill] = useState<Drawn[]>([]);
   if (still.length === 0 && now && now.length > 0) setStill(now);
-  const no = list.no ?? each.no;
-  const isAway = list.away || each.away;
-  let says = <Waiting away={isAway || health === "away"} />;
+  let says = <Waiting away={away || health === "away"} />;
   if (still.length > 0) {
     says = <main><Now projects={still} />{still.map((one) => <OneProject key={one.name} project={one} />)}</main>;
   } else if (isOut(entered, no) || now) {
@@ -99,18 +98,17 @@ function Projects() {
   } else if (no) {
     says = <Problem title="This can’t be shown"><p>{no.says}.</p></Problem>;
   }
-  // A look that found the store away or busy comes back as both. It is asked again by itself, so it is no refusal.
-  const refusal = [list, each].find((one) => one.no && !one.away)?.no;
+  // While Blueprint is away the bar says it by itself.
+  const isTold = isOld && health !== "away";
+  const trouble = isOld && no && !away ? told(no) : isTold ? "Blueprint doesn’t answer everything right now." : undefined;
   const show = now && still.length > 0 && !same(still, now) ? () => setStill(now) : undefined;
   return (
     <>
       <Top path={[]} />
       <header className="head"><h1>Projects</h1></header>
       {says}
-      <Bar show={show} trouble={still.length > 0 && refusal ? told(refusal) : undefined}>
-        {show ? <b>Something changed. What you see is from before.</b>
-          : still.length > 0 && refusal ? <b>What you see is from before.</b>
-          : still.length > 0 && isAway && health !== "away" && <b>Blueprint doesn’t answer everything right now. What you see is from before.</b>}
+      <Bar show={show} trouble={trouble}>
+        {show ? <b>Something changed. What you see is from before.</b> : isTold && <b>What you see is from before.</b>}
         <State />
       </Bar>
     </>

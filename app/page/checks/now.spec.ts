@@ -15,6 +15,21 @@ const hears = (page: Page, agent: Agent, does: string, has: (got: any) => boolea
 /** The page has drawn what it knows by now. */
 const draws = (page: Page) => page.evaluate(() => new Promise((drawn) => requestAnimationFrame(() => requestAnimationFrame(drawn))));
 const before = (page: Page) => page.getByText("What you see is from before.");
+type Ask = { id: string; do: string; project?: string };
+/** Looks at each frame from now on. Gives what the bar said in those where this wasn't so. */
+const watches = async (page: Page, has: boolean, words: string): Promise<() => Promise<string[]>> => {
+  const wrong = await page.evaluateHandle(([has, words]) => {
+    const wrong = new Set<string>();
+    const look = () => {
+      const says = document.querySelector(".bar .says")?.textContent ?? "";
+      if (says.includes(words) !== has) wrong.add(says);
+      requestAnimationFrame(look);
+    };
+    look();
+    return wrong;
+  }, [has, words] as const);
+  return () => wrong.evaluate((all) => [...all]);
+};
 
 for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800 }, phone: { width: 390, height: 780 } })) {
   test.describe(name, () => {
@@ -216,5 +231,135 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
         await expect(show(page)).toBeVisible();
       });
     }
+
+    /** What becomes of the asks about a project from now on, and after how long. */
+    type Fate = { fails?: "busy" | "refused" | "lost" | "never" | undefined; only?: (ask: Ask) => boolean; after?: number; until?: Promise<void> };
+    const WHY = { busy: { field: "store", says: "it is away, or busy", instead: "ask again" }, refused: { field: "connection", says: "nobody knows this key", instead: "-" } };
+    const fated = async (page: Page, fate: Fate) => {
+      await page.route("**/ask", async (route) => {
+        const ask: Ask = route.request().postDataJSON();
+        const { fails, only, after = 0, until } = fate;
+        if (!(only?.(ask) ?? ask.project)) return route.fallback();
+        await until;
+        await new Promise((resolve) => setTimeout(resolve, after));
+        if (fails === "never") return;
+        if (fails === "lost") return route.abort();
+        if (!fails) return route.fallback();
+        await route.fulfill({ json: { id: ask.id, ok: false, why: WHY[fails] } });
+      });
+    };
+    /** The page asks this once more, and hears what became of it. */
+    const asks = (page: Page, fits: (ask: Ask) => boolean) => page.waitForEvent("requestfinished", { predicate: (one) => one.url().endsWith("/ask") && fits(one.postDataJSON()), timeout: 30_000 });
+
+    const FAILS: Record<string, { fails: "busy" | "refused" | "lost"; only?: (ask: Ask) => boolean; sets: ("both" | "first" | "second")[] }> = {
+      "the store is busy, and a project is added": { fails: "busy", sets: ["first", "both"] },
+      "the store is busy, and a project is taken away": { fails: "busy", sets: ["both", "first"] },
+      "only what waits is refused, and a project is added": { fails: "refused", only: (ask) => ask.do === "todo", sets: ["first", "both"] },
+      "answers get lost, and a project takes the place of another": { fails: "lost", sets: ["first", "second"] },
+      "the store is busy, and a project goes and comes back": { fails: "busy", sets: ["both", "first", "both"] },
+    };
+    for (const [what, { fails, only: which, sets }] of Object.entries(FAILS)) {
+      test(`what failed is told until a good answer has come, also a slow one: ${what}`, async ({ page }, { testId }) => {
+        test.setTimeout(120_000);
+        const [a, b] = [await trial.project(`now-fate-a-${testId}`), await trial.project(`now-fate-b-${testId}`)];
+        const all = { both: [a, b], first: [a], second: [b] };
+        const seen: Agent[] = [];
+        const sees = (set: keyof typeof all) => seen.splice(0, 2, ...all[set]);
+        sees(sets[0]!);
+        await trial.known(page);
+        await only(page, seen);
+        const fate: Fate = {};
+        await fated(page, fate);
+        await page.goto(`${trial.page}/#/`);
+        await expect(now(page).getByRole("heading")).toHaveText("Nothing waits for you");
+
+        Object.assign(fate, { fails, ...(which && { only: which }) });
+        await a.sends("one", plan());
+        await b.sends("one", plan());
+        await expect(before(page)).toBeVisible({ timeout: 15_000 });
+        const silent = await watches(page, true, "What you see is from before");
+        for (const set of sets.slice(1)) {
+          // It fails once more for these projects, and slowly. Only then the answers are good, and still slow.
+          Object.assign(fate, { fails, after: 5000 });
+          sees(set);
+          const last = all[set].at(-1)!;
+          if (fails === "lost") await page.waitForEvent("requestfailed", { predicate: (one) => one.postDataJSON()?.project === last.project, timeout: 30_000 });
+          else {
+            await a.sends(`more-${sets.indexOf(set)}-${Date.now()}`, plan());
+            await asks(page, (ask) => ask.project === last.project && (which?.(ask) ?? true));
+          }
+        }
+        fate.fails = undefined;
+        await a.sends("last", plan());
+        await expect(show(page)).toBeVisible({ timeout: 60_000 });
+        expect(await silent(), "it says all the time that what they see is from before").toEqual([]);
+        await expect(now(page).getByRole("heading")).toHaveText("Nothing waits for you");
+        await expect(page.locator(".trouble")).toHaveCount(0);
+      });
+    }
+
+    test("one ask that fails is told at once, also while others never answer", async ({ page }, { testId }) => {
+      const [a, b] = [await trial.project(`now-one-${testId}`), await trial.project(`now-other-${testId}`)];
+      await trial.known(page);
+      await only(page, [a, b]);
+      await page.goto(`${trial.page}/#/`);
+      await expect(now(page).getByRole("heading")).toHaveText("Nothing waits for you");
+      await fated(page, { fails: "never", only: (ask) => ask.project === a.project });
+      await fated(page, { fails: "busy", only: (ask) => ask.project === b.project });
+      await a.sends("one", plan());
+      await expect(before(page)).toBeVisible({ timeout: 15_000 });
+      await expect(page.getByText("Blueprint doesn’t answer everything right now.")).toBeVisible();
+      // Nobody waits for what never answers.
+      await page.unrouteAll({ behavior: "ignoreErrors" });
+    });
+
+    test("after Blueprint was away, what they see is told as old until a slow answer has come", async ({ page }, { testId }) => {
+      test.setTimeout(90_000);
+      const agent = await trial.project(`now-away-${testId}`);
+      await trial.known(page);
+      await only(page, [agent]);
+      const fate: Fate = {};
+      await fated(page, fate);
+      let isAway = false;
+      await page.route("**/health", (route) => (isAway ? route.abort() : route.continue()));
+      await page.goto(`${trial.page}/#/`);
+      await expect(now(page).getByRole("heading")).toHaveText("Nothing waits for you");
+      let answer = () => {};
+      fate.until = new Promise((resolve) => (answer = resolve));
+      isAway = true;
+      await expect(page.getByText("Blueprint is away. What you see is from before")).toBeVisible({ timeout: 25_000 });
+      const silent = await watches(page, true, "What you see is from before");
+      isAway = false;
+      await expect(page.getByText("Blueprint is away.")).toHaveCount(0, { timeout: 15_000 });
+      await page.waitForTimeout(3000);
+      expect(await silent()).toEqual([]);
+      await expect(page.getByText("Blueprint doesn’t answer everything right now.")).toBeVisible();
+      // Nothing else changed, so it is over with the answers.
+      answer();
+      await expect(before(page)).toHaveCount(0, { timeout: 30_000 });
+      await expect(page.locator(".trouble")).toHaveCount(0);
+    });
+
+    test("a look that is only slow isn't told as a failure, also when a project was added", async ({ page }, { testId }) => {
+      test.setTimeout(60_000);
+      const [a, b] = [await trial.project(`now-slow-a-${testId}`), await trial.project(`now-slow-b-${testId}`)];
+      const seen = [a];
+      await trial.known(page);
+      await only(page, seen);
+      const fate: Fate = {};
+      await fated(page, fate);
+      await page.goto(`${trial.page}/#/`);
+      await expect(now(page).getByRole("heading")).toHaveText("Nothing waits for you");
+      const told = await watches(page, false, "answer everything");
+      fate.after = 5000;
+      seen.push(b);
+      const begins = page.waitForRequest((one) => one.url().endsWith("/ask") && one.postDataJSON().project === b.project);
+      await b.sends("one", plan());
+      await begins;
+      await expect(before(page)).toHaveCount(0);
+      await expect(show(page)).toBeVisible({ timeout: 30_000 });
+      expect(await told()).toEqual([]);
+      await expect(page.locator(".trouble")).toHaveCount(0);
+    });
   });
 }
