@@ -2,7 +2,7 @@
 // Needs from scripts/up.sh: a Blueprint that runs, its BLUEPRINT_HOME, BLUEPRINT_PORTS, the CLI in BLUEPRINT_BIN, and an empty database `another`.
 import { type ChildProcess, execFile, spawn } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
-import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { expect, type Page } from "@playwright/test";
@@ -36,7 +36,7 @@ export class Trial {
   /** Another one beside the first, with keys of its own and the database `another`, so that a check can stop it. */
   static another(): Trial {
     const home = mkdtempSync(join(main, "another-"));
-    const config = readFileSync(join(main, "config.toml"), "utf8").replace(/^\[\[project\]\][^]*$/m, "");
+    const config = readFileSync(join(main, "config.toml"), "utf8");
     const address = `address = "127.0.0.1:${given("BLUEPRINT_PORTS")}5"`;
     writeFileSync(join(home, "config.toml"), config.replace(/^address = .+$/m, address).replace(/\/blueprint"$/m, '/another"'));
     return new Trial(home);
@@ -81,10 +81,14 @@ export class Trial {
       const can = examples.find((one) => one.ask.do === "grant" && one.ask.args.to === to)?.ask.args.can;
       await this.ask("owner", { do: "grant", project: name, args: { to, can, key: seal(this.key(to)) } });
     }
-    const folder = join(this.home, name);
-    mkdirSync(folder, { recursive: true });
-    appendFileSync(join(this.home, "config.toml"), `\n[[project]]\nname = "${name}"\nfolder = ${JSON.stringify(folder)}\n`);
-    return new Agent(this, name, folder);
+    // Many checks run at once, so none writes into a file that another one reads: each agent has settings of its own.
+    const home = mkdtempSync(join(this.home, "agent-"));
+    const folder = join(home, name);
+    mkdirSync(folder);
+    symlinkSync(join(this.home, "keys"), join(home, "keys"));
+    const telemetry = `telemetry = ${JSON.stringify(join(this.home, "telemetry.jsonl"))}\n`;
+    writeFileSync(join(home, "config.toml"), `${telemetry}${this.file("config.toml")}\n[[project]]\nname = "${name}"\nfolder = ${JSON.stringify(folder)}\n`);
+    return new Agent(this, name, home, folder);
   }
 
   /** A browser that got the page's key before. */
@@ -109,10 +113,12 @@ export const comesLate = (page: Page) =>
 export class Agent {
   readonly #trial: Trial;
   readonly project: string;
+  readonly #home: string;
   readonly #folder: string;
-  constructor(trial: Trial, project: string, folder: string) {
+  constructor(trial: Trial, project: string, home: string, folder: string) {
     this.#trial = trial;
     this.project = project;
+    this.#home = home;
     this.#folder = folder;
   }
 
@@ -125,7 +131,7 @@ export class Agent {
     return result.find((one: Got) => one.plan === plan)?.what ?? [];
   }
   #cli(words: string[], args?: object): Promise<Got> {
-    const env = { ...process.env, BLUEPRINT_HOME: this.#trial.home, CLAUDE_CODE_SESSION_ID: "w1" };
+    const env = { ...process.env, BLUEPRINT_HOME: this.#home, CLAUDE_CODE_SESSION_ID: "w1" };
     return new Promise((resolve, reject) => {
       const run = execFile(bin, [...words, "--json"], { cwd: this.#folder, env }, (e, out, err) =>
         e ? reject(new Error(`blueprint ${words[0]}: ${out}${err}`)) : resolve(JSON.parse(out)),
