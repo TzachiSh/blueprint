@@ -52,8 +52,12 @@ pub fn send(got: &mut Loaded, args: &Value, who: &Who) -> Out {
         Ok(Handled { n, done, how })
     });
     let handled: Vec<Handled> = handled.collect::<Result<_, No>>()?;
+    let before = plan.rev;
     let new = plan.send(&handled, form, &who.by)?;
     let mut out = Map::from_iter([("stage".into(), json!(plan.stage()))]);
+    if plan.rev != before {
+        out.insert("rev".into(), json!(plan.rev));
+    }
     if !new.is_empty() {
         out.insert("new".into(), json!(new));
     }
