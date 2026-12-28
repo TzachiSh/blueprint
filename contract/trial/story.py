@@ -313,6 +313,26 @@ def read_gives_what_it_knows():
     w=lambda: t.see()["wrote"]["new-one/p"]["mark"]==t.see()["marks"][P1]; t.ok(O,"say",on=P1,says="z",saw=t.see()["marks"][P1]); assert w(); t.ok(A,"write",rev=2,set={P1:L("z",detail="more")}); assert not w()
 def misclick():
     t=T().approved(); t.choose("a"); assert t.see()["stage"]=="approved" and t.see()["lines"]==[]; t.choose(); t.choose("a"); assert t.what(A)==[] and "approve" in t.what(O)[0]; t.approve()
+def the_way_they_chose_last():          # what they approve is the way that they chose last. The contract tells here for which way it is written
+    w=lambda t,**x: t.ok(A,"write",rev=t.see()["rev"],set={{"d":"decisions/d","p":P1}[k]:dec(v,*[o for o in "abc" if o!=v]) if k=="d" else L("for "+v) for k,v in x.items()})
+    def s(t,did="done"): t.ok(A,"send",rev=t.see()["rev"],handled=[{"n":l["line"],"did":did,"how":"-"} for l in t.what(A) if "line" in l])
+    def ends(t):
+        for l in t.what(O):
+            if "line" in l: t.ok(O,"say",on=f"line/{l['line']}",taken=True)
+        t.approve()
+    def new(): t=T().start(); w(t,d="a",p="a"); s(t); return t
+    b=lambda t: t.choose("b"); a=lambda t: t.choose("a")
+    for told,*order in(
+        (1,b,lambda t:w(t,p="b"),s,a),(1,b,lambda t:w(t,p="b"),s,ends,b,a),(1,b,lambda t:w(t,p="b"),s,b,lambda t:t.choose("c"),a),(1,b,lambda t:w(t,p="b"),a),(1,b,lambda t:w(t,p="b"),lambda t:t.choose("c"),a),
+        (1,b,lambda t:w(t,d="b"),b),(1,b,lambda t:w(t,p="b"),s,lambda t:w(t,p="b, 2"),s,a),(1,b,lambda t:w(t,d="a2",p="a2"),lambda t:w(t,p="b"),s,lambda t:t.choose("a2")),(1,b,lambda t:s(t,"not"),lambda t:w(t,d="b"),s,b),
+        (1,b,lambda t:w(t,p="b"),s,lambda t:w(t,p="a"),s,b,lambda t:w(t,d="b"),b),
+        (0,b,a),(0,b,lambda t:w(t,d="b",p="b"),s,lambda t:w(t,d="a2",p="a2"),s,ends,lambda t:t.choose("a2")),(0,b,lambda t:s(t,"not"),lambda t:w(t,d="a2",p="a2"),s,ends,lambda t:t.choose("a2")),(0,b,lambda t:w(t,p="b"),lambda t:t.choose("c"),lambda t:w(t,p="a"),a),
+        (0,b,lambda t:w(t,p="b"),s,a,lambda t:s(t,"not"),ends,a),(0,b,lambda t:s(t,"not"),lambda t:w(t,p="a, 2"),s,ends,a),(0,b,lambda t:s(t,"not"),lambda t:w(t,d="a, 2"),s,ends,lambda t:t.choose("a, 2")),(0,b,lambda t:w(t,p="b"),s,a,lambda t:w(t,p="a, 2"),a)):
+        t=new(); n=None
+        for f in order: before=t.see()["stage"]; n=f(t)
+        assert bool(n)==bool(told),(told,t.see()["lines"])
+        if told: t.cant()
+        else: assert t.see()["stage"]==before
 def approved_one_is_kept_and_no_early_compare():
     t=T().approved(); t.no(A,"report",rev=2,tried={"new-one/p":{"state":"kept","text":"x"}}); t.ok(A,"write",rev=2,set={"why":"z"}); r=t.see(); assert r["approved"]["plan"]["why"]=="w" and r["changed"]==["why"]
 def plans_that_dont_hold_together():

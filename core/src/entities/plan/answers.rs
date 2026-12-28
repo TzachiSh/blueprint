@@ -1,7 +1,7 @@
 //! The owner answers: a press, words, or a sentence of their own. And the one approval at the end.
 //! What they say is a line with a number. It never changes, and it is open until the agent handled exactly that number.
 
-use super::{Chose, Line, Plan, Wrote};
+use super::{Line, Plan, Wrote};
 use crate::{No, clock::By, mark::mark, no};
 use blueprint_contract::asks::{Approved, Look, Press, Said, SaidBy, SaidDid, Sentence, Stage};
 use serde_json::{Value, json};
@@ -26,8 +26,8 @@ impl Plan {
         self.seen.insert(key(on).into(), look);
     }
 
-    /// The newest choice counts. Another way than the agent decided is a line, and the agent writes it into the contract.
-    /// For the agent's own way there is nothing to do, so it only takes back what they chose before.
+    /// The newest choice counts. It is a line when the agent has something to do for it: always for another way than it
+    /// decided, and for its own when the contract isn't written for that.
     pub fn choose(&mut self, on: &str, way: &str, by: &By) -> Result<Option<u64>, No> {
         let decision = self.find("decisions", key(on)).cloned().unwrap_or_default();
         let own = decision["decided"] == way;
@@ -36,19 +36,17 @@ impl Plan {
             let instead = "`decided`, one of `instead`, or words";
             return no("choose", "no such way there", instead);
         }
+        self.follow(key(on));
+        let nothing_to_do = own && self.has_written(key(on), way);
         let before = self.lines.iter_mut();
         take_back(before.filter(|line| line.said.on == on && line.chose.is_some()));
-        if own {
+        if nothing_to_do {
             return Ok(None);
         }
-        let contract = self.entries("contract");
-        let chose = Chose {
-            was: decision["decided"].as_str().unwrap_or_default().into(),
-            settles: settles(&decision),
-            contract: contract.map(|(key, x)| (key.into(), says(x))).collect(),
-        };
+        let now = self.stands(key(on));
+        self.begin(key(on), &now);
         let line = self.line(SaidBy::Owner, on, way, by);
-        line.chose = Some(chose);
+        line.chose = Some(now);
         let n = line.said.n;
         self.opens();
         Ok(Some(n))
@@ -73,10 +71,12 @@ impl Plan {
         if line.get("says").is_some_and(|now| now == sentence) {
             return no("says", "it says that already", "another sentence, or words");
         }
+        let old = says(&json!(line));
         line.insert("says".into(), json!(sentence));
         line.shift_remove("already");
         line.shift_remove("ends");
-        let left = mark(&json!(line));
+        let (new, left) = (says(&json!(line)), mark(&json!(line)));
+        self.reworded(key(on), &old, &new);
         self.rev += 1;
         let before = self.lines.iter_mut();
         take_back(before.filter(|line| line.said.on == on && line.said.rewritten.is_some()));

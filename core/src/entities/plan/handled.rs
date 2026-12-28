@@ -18,6 +18,7 @@ pub struct Handled<'a> {
 impl Plan {
     /// Each open line of the owner has to be named, and `done` has to be true. Gives all that is wrong.
     pub(super) fn handle(&mut self, handled: &[Handled], by: &By) -> Vec<No> {
+        self.follow_all();
         // All that is wrong at once, so that it takes one more round and not one for each.
         let mut named = BTreeSet::new();
         let all = handled.iter().map(|one| {
@@ -94,6 +95,9 @@ impl Plan {
         });
         said.how = Some(one.how.into());
         said.handled_rev = Some(self.rev);
+        if one.done && line.chose.is_some() {
+            self.is_for(key(on), &line.said.words);
+        }
         if !one.done {
             let words = format!("Not done, your line {n}: {}", one.how);
             self.line(SaidBy::Agent, on, &words, by).said.rewritten = line.said.rewritten;

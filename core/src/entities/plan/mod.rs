@@ -8,6 +8,7 @@ mod answers;
 mod change;
 mod form;
 mod handled;
+mod ways;
 
 pub use form::Form;
 pub use handled::Handled;
@@ -51,6 +52,9 @@ pub struct Plan {
     /// The lines of the contract that the owner wrote themselves, by key.
     #[serde(default)]
     wrote: BTreeMap<String, Wrote>,
+    /// Which way the contract is written for, by decision. Only of those where the owner took another way.
+    #[serde(default)]
+    ways: BTreeMap<String, ways::Ways>,
     #[serde(default)]
     stopped: Option<Press>,
     #[serde(default)]
@@ -63,7 +67,7 @@ pub struct Plan {
 #[serde(deny_unknown_fields)]
 struct Line {
     said: Said,
-    /// There when the owner took another way with it.
+    /// There when the owner chose a way with it.
     chose: Option<Chose>,
 }
 
@@ -73,7 +77,8 @@ impl Line {
     }
 }
 
-/// How it was when the owner took another way. By that Blueprint knows whether the agent wrote it.
+/// A decision and the contract at one moment, such as when the owner chose a way. By that Blueprint knows whether the
+/// agent wrote something since.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Chose {
@@ -109,15 +114,17 @@ impl Plan {
             seen: BTreeMap::new(),
             ready: BTreeMap::new(),
             wrote: BTreeMap::new(),
+            ways: BTreeMap::new(),
             stopped: None,
             dropped: None,
             approved: None,
         }
     }
 
-    /// Nothing when it isn't a plan that this version knows. There is no older version to bring up yet.
+    /// Nothing when it isn't a plan that this version knows.
     pub fn read(record: &Value, form: &Form) -> Option<Self> {
-        let plan: Self = serde_json::from_value(record.clone()).ok()?;
+        let mut plan: Self = serde_json::from_value(record.clone()).ok()?;
+        plan.bring_up();
         let approved = &record["approved"];
         let fits = approved.is_null() || form.fits(&approved["plan"]);
         (fits && form.fits(&record["plan"]) && plan.typed().is_ok()).then_some(plan)

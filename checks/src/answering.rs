@@ -20,20 +20,20 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 
-const P: &str = "contract/new-one/p";
+pub(crate) const P: &str = "contract/new-one/p";
 const M: &str = "contract/new-one/m";
-const D: &str = "decisions/d";
+pub(crate) const D: &str = "decisions/d";
 
-fn done(n: &Value, how: &str) -> Value {
+pub(crate) fn done(n: &Value, how: &str) -> Value {
     json!({ "n": n, "did": "done", "how": how })
 }
 
-fn not(n: &Value, how: &str) -> Value {
+pub(crate) fn not(n: &Value, how: &str) -> Value {
     json!({ "n": n, "did": "not", "how": how })
 }
 
 /// What the agent decided for something else, with the other ways.
-fn decided(what: &str, ways: &[&str]) -> Value {
+pub(crate) fn decided(what: &str, ways: &[&str]) -> Value {
     let mut decision = decision(json!(what), json!("b"));
     let ways = ways.iter().map(|w| json!({ "says": w, "means": "-" }));
     decision["instead"] = ways.collect();
@@ -51,7 +51,7 @@ impl<S: Store> Plan<S> {
         answer["result"][0]["what"].clone()
     }
 
-    async fn write(&self, set: Value) -> Value {
+    pub(crate) async fn write(&self, set: Value) -> Value {
         let rev = self.see().await["rev"].clone();
         let write = json!({ "rev": rev, "set": set });
         self.ok(AGENT, "write", write).await
@@ -63,7 +63,7 @@ impl<S: Store> Plan<S> {
         self.ok(AGENT, "write", write).await
     }
 
-    async fn send(&self, handled: &[Value]) -> Value {
+    pub(crate) async fn send(&self, handled: &[Value]) -> Value {
         let rev = self.see().await["rev"].clone();
         let send = json!({ "rev": rev, "handled": handled });
         self.ok(AGENT, "send", send).await
@@ -90,28 +90,28 @@ impl<S: Store> Plan<S> {
         self.ok(OWNER, "say", say).await;
     }
 
-    async fn choose(&self, way: &str) -> Value {
+    pub(crate) async fn choose(&self, way: &str) -> Value {
         let say = json!({ "on": D, "choose": way, "saw": self.mark(D).await });
         self.ok(OWNER, "say", say).await["n"].clone()
     }
 
-    async fn words(&self, on: &str, words: &str) -> Value {
+    pub(crate) async fn words(&self, on: &str, words: &str) -> Value {
         let say = json!({ "on": on, "words": words });
         self.ok(OWNER, "say", say).await["n"].clone()
     }
 
     /// Their own sentence in place of the line `p`.
-    async fn rewrite(&self, says: &str) -> Value {
+    pub(crate) async fn rewrite(&self, says: &str) -> Value {
         let say = json!({ "on": P, "says": says, "saw": self.mark(P).await });
         self.ok(OWNER, "say", say).await["n"].clone()
     }
 
-    async fn take(&self, n: &Value) {
+    pub(crate) async fn take(&self, n: &Value) {
         let say = json!({ "on": format!("line/{n}"), "taken": true });
         self.ok(OWNER, "say", say).await;
     }
 
-    async fn approve(&self) -> Value {
+    pub(crate) async fn approve(&self) -> Value {
         let saw = self.see().await["view"].clone();
         self.ok(OWNER, "approve", json!({ "saw": saw })).await
     }
@@ -935,7 +935,7 @@ fn times(seen: &Value) -> Vec<u64> {
 }
 
 /// Behind Blueprint's back: the newest plan `x`, or the table of connections, is saved once more with this change.
-async fn behind<H: Harness>(h: &H, kind: &'static str, change: impl FnOnce(&mut Value)) {
+pub(crate) async fn behind<H: Harness>(h: &H, kind: &'static str, change: impl FnOnce(&mut Value)) {
     let (project, key) = match kind {
         "plan" => ("p", "x"),
         _ => ("", ""),
@@ -1062,7 +1062,11 @@ pub async fn times_go_on_after_a_restart<H: Harness>(h: &H) {
 
 impl<S: Store> Plan<S> {
     /// Another start on the same data, after something was done to it.
-    async fn again<H: Harness<Store = S>>(self, h: &H, between: impl Future<Output = ()>) -> Self {
+    pub(crate) async fn again<H: Harness<Store = S>>(
+        self,
+        h: &H,
+        between: impl Future<Output = ()>,
+    ) -> Self {
         let Self { world, n } = self;
         let world = world.again(h, between).await;
         Self { world, n }

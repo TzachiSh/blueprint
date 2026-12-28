@@ -95,6 +95,7 @@ impl Plan {
         wrong.extend(self.circle().err());
         together(wrong)?;
         self.typed()?;
+        self.follow_write();
         self.rev += 1;
         self.state = Stage::Writing;
         let texts = self.plan.iter();
