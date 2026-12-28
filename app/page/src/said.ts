@@ -37,7 +37,7 @@ export const isYes = ({ ask }: Said) => ask.do === "approve";
 export const isInDoubt = (one: Said, began: number) => !!one.why && one.why !== "past" && began < (one.ended ?? 0);
 
 /** It got no answer, and no look since then tells what became of it. */
-export const isUnknown = (one: Said, began: number) => one.why === "away" && began < (one.ended ?? 0);
+const isUnknown = (one: Said, began: number) => one.why === "away" && began < (one.ended ?? 0);
 
 /** The way that the owner took on a decision and the agent didn't write yet. */
 export const wayOn = ({ lines }: Screen, on: string) => lines.findLast((line) => line.on === on && line.chosen && !line.closed)?.words;
@@ -69,6 +69,30 @@ function stands(screen: Screen, one: Said): boolean {
 const isSame = (a: Said, b: Said) => a.ask.do === b.ask.do && kindOf(a) === kindOf(b) && argsOf(a).on === argsOf(b).on;
 /** It isn't saved, and stands in the way of a yes until they press there again or leave it. The others are over with the next press. */
 export const isLost = (one: Said) => !!one.why && !isYes(one) && one.ask.do !== "drop" && !["seen", "stop"].includes(kindOf(one) ?? "");
+
+/** All that the owner wrote or pressed and the plan doesn't have, each once. Their yes is told by itself. */
+export type Open = {
+  going: Said[];
+  maybe: Said[];
+  lost: Said[];
+  /** The names of the fields with words that never went out. */
+  typed: string[];
+};
+/** Whoever says something about all that the owner said has it from here: nothing else knows all of it. */
+export function openOf(at: string, said: Said[], began: number): Open {
+  const all = said.filter((one) => !isYes(one));
+  const typed = names(`draft/${at}/`).filter((name) => {
+    const text = kept(`draft/${at}/${name}`, isText)?.trim();
+    return !!text && !all.some((one) => one.field === name && textOf(one) === text);
+  });
+  return {
+    going: all.filter((one) => !one.why),
+    maybe: all.filter((one) => isUnknown(one, began)),
+    lost: all.filter((one) => one.why && !isUnknown(one, began)),
+    typed,
+  };
+}
+export const isAllIn = ({ going, maybe, lost, typed }: Open) => going.length + maybe.length + lost.length + typed.length === 0;
 
 const isSaid = (x: unknown): x is Said =>
   isObject(x) && isText(x.id) && isText(x.by) && typeof x.turn === "number" && typeof x.rev === "number" && isObject(x.ask) &&

@@ -1,6 +1,6 @@
 // What the owner last had on the screen of a plan. A place counts as seen only with the text that was shown, so what a
 // decision screen doesn't show stays as it was before. In a browser that never showed the plan, the approved one counts.
-import type { Screen } from "blueprint-sdk";
+import type { Plan, Screen } from "blueprint-sdk";
 import { compare, isObject, type News, type Places, places, same } from "./compare.ts";
 import { keep, kept } from "./kept.ts";
 
@@ -89,19 +89,29 @@ export function see(at: string, screen: Screen, only?: string[]): void {
   save(at, { ...saw, seen, all: saw.all || !only, rev: Math.max(saw.rev, screen.rev) });
 }
 
-/** What the page is drawn from beside the plan. What the owner presses on it shows where they pressed, and isn't in here. */
-const around = ({ today, holds, lines }: Screen) =>
-  [today, holds, lines.filter((line) => line.by === "agent" || line.how).map((line) => [line.n, line.how])];
-/** What was taken out is told until the owner approves. When they do, the plan is the same. */
-const isSameGone = (old: Screen, now: Screen) => now.stage === "approved" || now.stage === "done" || same(old.gone, now.gone);
-/** Whose doing it is that the plan isn't any more what stands on the screen. Nothing when it is the same. */
-export function changedBy(old: Screen, now: Screen): "agent" | "owner" | undefined {
-  if (old === now) return undefined;
-  const [was, is] = [places(old.plan), places(now.plan)];
-  const all = compare(was, is);
-  const isSameAround = isSameGone(old, now) && same(around(old), around(now)) && same(Object.keys(was), Object.keys(is));
-  if (!isSameAround || !all.every(({ on }) => isTheirs(now, on))) return "agent";
-  return all.length > 0 ? "owner" : undefined;
+/**
+ * The plan on the screen with what the owner did to it since. That is what the core did: their sentence went into its line, and
+ * their yes ended what was told as taken out. Whatever they can change later in a plan has its place here.
+ */
+function withOwner(old: Screen, now: Screen): Screen {
+  const contract = (old.plan as Partial<Plan>).contract?.map((line) => {
+    const wrote = now.wrote[line.key];
+    if (!wrote || same(wrote, old.wrote[line.key])) return line;
+    const { already: _, ends: __, ...rest } = line;
+    return { ...rest, says: wrote.says };
+  });
+  const isApproved = (now.approved?.rev ?? 0) > old.rev;
+  return { ...old, plan: contract ? { ...old.plan, contract } : old.plan, gone: isApproved ? [] : old.gone };
+}
+/** What the page is drawn from, in its order. What the owner presses on it shows where they pressed, and isn't in here. */
+const drawn = ({ plan, gone, today, holds, lines }: Screen) =>
+  [Object.entries(places(plan)), gone, today, holds, lines.filter((line) => line.by === "agent" || line.how).map((line) => [line.n, line.how])];
+/** What of the plan isn't any more as it stands on the screen: whether the owner changed it since, and whether anything else did. */
+export type Changes = { owner: boolean; agent: boolean };
+export function changes(old: Screen, now: Screen): Changes {
+  if (old === now) return { owner: false, agent: false };
+  const theirs = withOwner(old, now);
+  return { owner: !same(theirs.plan, old.plan), agent: !same(drawn(theirs), drawn(now)) };
 }
 
 /** Every place that isn't as the owner last saw it. What they never saw can't be compared. */

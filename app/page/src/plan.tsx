@@ -1,14 +1,14 @@
 // One plan. What is on the screen stays as it is until the owner goes on. What happens meanwhile, and what they do, is in the bar.
 import type { ListGives, Screen } from "blueprint-sdk";
-import { type ReactNode, useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { type ReactNode, useEffect, useMemo, useState } from "react";
 import { isOut, useBlueprint, useLook } from "./blueprint.ts";
 import { places } from "./compare.ts";
 import { Whole } from "./contract.tsx";
 import { DecisionCard, decisionsOf } from "./decision.tsx";
 import { type Decision, type Here, link, many, mayAnswer, planOf, refused, Stays, type Still, unsaved, useDraft, useHere, useOut, useSay, Where } from "./here.tsx";
-import { isText, kept as keptAt, names, version, watch } from "./kept.ts";
-import { arrive, changedBy, look, newsOf, see } from "./saw.ts";
-import { argsOf, hurry, isInDoubt, isLost, isUnknown, isYes, leave, type Said, textOf, undo, useSaid } from "./said.ts";
+import { isText, kept as keptAt, names } from "./kept.ts";
+import { arrive, changes, look, newsOf, see } from "./saw.ts";
+import { argsOf, hurry, isAllIn, isInDoubt, isLost, isYes, leave, openOf, type Said, textOf, undo, useSaid } from "./said.ts";
 import { Bar, NotIn, Press, Problem, Top, Waiting } from "./shell.tsx";
 
 /** A plan that is built is shown with where its steps stand. */
@@ -67,11 +67,13 @@ export function PlanPage({ project, plan, view }: { project: string; plan: strin
     take();
     scrollTo(0, 0);
   };
+  const open = openOf(at, said, began);
+  const trouble = [unsaved(at, said, open, began), no && refused(no)].filter(Boolean).join(" ") || undefined;
   return (
     <>
       <Top path={[{ name: project, to: "#/" }, { name: title, to: kept && view[0] === "decide" ? link(project, plan, "plan") : undefined }]} />
       {now && still ? (
-        <Where.Provider value={{ ...still, project, plan, at, now, said, trouble: [unsaved(at, said, began), no && refused(no)].filter(Boolean).join(" ") || undefined, show }}>
+        <Where.Provider value={{ ...still, project, plan, at, now, said, open, changed: changes(still.screen, now.screen), trouble, show }}>
           <Inside view={view} turn={still.turn} />
         </Where.Provider>
       ) : isOut(entered, no) ? (
@@ -89,7 +91,7 @@ export function PlanPage({ project, plan, view }: { project: string; plan: strin
 }
 
 function Inside({ view, turn }: { view: string[]; turn: number }) {
-  const { project, plan, screen, now, at, first } = useHere();
+  const { project, plan, screen, now, at, first, changed } = useHere();
   const whole = link(project, plan, "plan");
   // The address of a plan alone leads to where the owner goes on.
   const to = screen.stage === "with the owner" && first ? link(project, plan, "decide", first.key) : whole;
@@ -101,7 +103,7 @@ function Inside({ view, turn }: { view: string[]; turn: number }) {
   const decision = deciding ? planOf(screen).decisions?.find((d) => d.key === view[1]) : undefined;
   const key = decision?.key;
   // What the agent is still writing isn't something that the owner saw.
-  const isSeen = !alone && (!deciding || !!key) && now.screen.stage !== "writing" && !changedBy(screen, now.screen);
+  const isSeen = !alone && (!deciding || !!key) && now.screen.stage !== "writing" && !changed.owner && !changed.agent;
   useEffect(() => {
     if (!isSeen) return;
     const mark = () => document.visibilityState === "visible" && see(at, screen, key ? [`decisions/${key}`, "title"] : undefined);
@@ -175,13 +177,17 @@ function Way({ decision }: { decision: Decision }) {
   );
 }
 
-/** The bar of a plan. It says when the plan isn't any more what stands on the screen. */
-function PlanBar({ children, ...others }: { children: ReactNode; jump?: (() => void) | undefined; undo?: (() => void) | undefined; stop?: (() => void) | undefined; does?: ReactNode }) {
-  const { screen, now, trouble, show } = useHere();
-  const by = changedBy(screen, now.screen);
+/**
+ * The bar of a plan. `children` speak of the plan on the screen, and stand there only while it is the plan. `open` is what the
+ * owner said or wrote and the plan doesn't have. It always stands there, and nothing takes its place.
+ */
+function PlanBar({ open, children, ...others }: { open: string | undefined; children: ReactNode; jump?: (() => void) | undefined; undo?: (() => void) | undefined; stop?: (() => void) | undefined; does?: ReactNode }) {
+  const { screen, now, open: all, changed, trouble, show } = useHere();
+  const isOld = changed.owner || changed.agent;
+  const old = changed.agent ? "There is a newer plan. " : isAllIn(all) ? "What you wrote is saved. " : "";
   return (
-    <Bar trouble={trouble} {...others} show={by || isBuilt(screen) !== isBuilt(now.screen) ? show : undefined}>
-      {by ? <b>{by === "owner" ? "What you wrote is saved." : "There is a newer plan."} What you see is from before.</b> : children}
+    <Bar trouble={trouble} {...others} show={isOld || isBuilt(screen) !== isBuilt(now.screen) ? show : undefined}>
+      {isOld ? <b>{old}What you see is from before.</b> : children} {open && <b>{open}</b>}
     </Bar>
   );
 }
@@ -197,6 +203,11 @@ function NextBar({ on, decision }: { on: string; decision: Decision | undefined 
   const words = decision ? draft.trim() : "";
   const isGoing = useOut((one) => one.field === on && textOf(one) === words);
   const isNew = may && !!words && !isGoing;
+  const open =
+    isNew ? "Next sends what you wrote to the agent."
+    : isGoing || (decision && sends(decision).length > 0) ? "What you said is on its way."
+    : words ? "What you wrote here isn’t sent."
+    : undefined;
   const at = led.findIndex((d) => d === decision);
   const next = [...led.slice(at + 1), ...led.slice(0, Math.max(at, 0))].find((d) => !looked(d));
   const whole = link(project, plan, "plan");
@@ -216,11 +227,11 @@ function NextBar({ on, decision }: { on: string; decision: Decision | undefined 
           <Press className="main to-next" onClick={go}>{isNew ? "Send, and next" : "Next"}</Press>
         </>
       }
+      open={open}
     >
       {!decision ? "Next goes on without it."
-        : now.screen.stage === "dropped" ? `You dropped this plan.${words && " What you wrote here isn’t sent."}`
-        : isNew ? "Next sends what you wrote to the agent."
-        : isGoing || sends(decision).length > 0 ? "What you said is on its way."
+        : now.screen.stage === "dropped" ? "You dropped this plan."
+        : open ? undefined
         : chosen(decision) ? "Your way stays."
         : "Next leaves it like this."}
     </PlanBar>
@@ -237,50 +248,61 @@ function jump(one: Element | null, show: () => void) {
 }
 
 function ApproveBar() {
-  const { project, plan, first, screen, now, can, at, said, show } = useHere();
+  const { project, plan, first, screen, now, can, at, said, open, changed, show } = useHere();
   const say = useSay();
-  useSyncExternalStore(watch, version);
   const { stage } = now.screen;
   // Whoever goes elsewhere has no Undo there.
   useEffect(() => () => hurry(at), [at]);
 
   const missing = now.screen.not_ready.length > 0;
   const theirs = agentHas(now.screen);
-  const open = now.screen.lines.filter((line) => line.by === "agent" && !line.closed).length;
-  const unsent = names(`draft/${at}/`).length;
-  const isGoing = said.some((one) => !one.why && !isYes(one));
-  const lost = said.findLast(isLost);
+  const asked = now.screen.lines.filter((line) => line.by === "agent" && !line.closed).length;
+  const isGoing = open.going.length > 0;
+  const isTyped = open.typed.length > 0;
+  const lost = open.lost.findLast(isLost);
   /** The yes on its way, or in doubt. */
   const yes = said.findLast((one) => isYes(one) && (!one.why || isInDoubt(one, now.began)));
   const mayUndo = !!yes && !yes.isOut && yes.ended === undefined;
-  const why =
-    changedBy(screen, now.screen) ? "" // The bar says it.
-    : isGoing ? "What you said is on its way. You approve when it is saved."
-    : lost && isUnknown(lost, now.began) ? "The page looks whether what you said is saved. You approve after that."
-    : lost ? "Something that you said isn’t saved. You approve after you looked at it again."
-    : theirs > 0 ? `The agent still works on ${many(theirs, "thing")} you said. You approve after that.`
-    : open > 0 ? "The agent says something that waits for you."
-    : unsent > 0 ? "You wrote something and didn’t send it."
-    : undefined;
   const mayApprove = can.includes("approve");
+  const isTheirs = stage === "with the owner";
+  const isFree = isTheirs && !changed.owner && !changed.agent && !yes && !isGoing;
+  const toLost = ({ field, ...one }: Said) => {
+    const { on = "" } = argsOf(one);
+    if (field !== undefined) return jump(document.querySelector(".unsent"), show);
+    if (on.startsWith("decisions/")) return void (location.hash = link(project, plan, "decide", on.slice("decisions/".length)));
+    // They see there that it isn't so, and press again if they want it.
+    leave(at, ({ id }) => id === one.id);
+    jump(document.getElementById(on.replace("line/", "line-")), show);
+  };
+  /** What else keeps them from approving, and the way there. */
+  const why: { says: string; to?: () => void } | undefined =
+    lost ? { says: "Something that you said isn’t saved. You approve after you looked at it again.", to: () => toLost(lost) }
+    : open.maybe.some(isLost) ? { says: "The page looks whether what you said is saved. You approve after that." }
+    : theirs > 0 ? { says: `The agent still works on ${many(theirs, "thing")} you said. You approve after that.` }
+    : asked > 0 ? { says: "The agent says something that waits for you.", to: () => jump(document.querySelector("#waits"), show) }
+    : undefined;
+  /** What they said or wrote and the plan doesn't have, but for what isn't saved: the bar names that. */
+  const isntIn = [
+    mayUndo ? (isGoing ? "Your yes goes out when what you said is saved, and not before five seconds." : "Your yes goes out in five seconds.")
+    : yes && (yes.why ? "Blueprint didn’t say yes or no. The page looks whether it is approved." : "Your yes is on its way."),
+    isGoing && !mayUndo && "What you said is on its way.",
+    isTyped && (mayAnswer(now) ? "You wrote something and didn’t send it." : "What you wrote and didn’t send stays here."),
+  ].filter(Boolean).join(" ") || undefined;
   const says = () => {
     if (stage === "writing") return <b>The agent is writing. You approve when it sends the plan.</b>;
     if (stage === "done") return <b>This is done.</b>;
-    if (stage === "dropped") return <><b>You dropped this plan. Nobody goes on with it.</b>{unsent > 0 && <small>What you wrote and didn’t send stays here.</small>}</>;
+    if (stage === "dropped") return <b>You dropped this plan. Nobody goes on with it.</b>;
     if (stage === "approved") {
-      if (isGoing) return <b>What you said is on its way.</b>;
       const { approved } = now.screen;
       const unseen = approved?.not_looked_at.length ?? 0;
       return (
         <>
           <b>You approved this. {missing ? "The building waits for you." : "The agent builds it."}</b>
-          <small>{approved && new Date(approved.at).toLocaleString()}{unseen > 0 && `. You didn’t look at ${many(unseen, "decision")}`}</small>
+          {!isntIn && <small>{approved && new Date(approved.at).toLocaleString()}{unseen > 0 && `. You didn’t look at ${many(unseen, "decision")}`}</small>}
         </>
       );
     }
-    if (mayUndo) return <b>{isGoing ? "Your yes goes out when what you said is saved, and not before five seconds." : "Your yes goes out in five seconds."}</b>;
-    if (yes) return <b>{yes.why ? "Blueprint didn’t say yes or no. The page looks whether it is approved." : "Your yes is on its way."}</b>;
-    if (why !== undefined) return <b>{why}</b>;
+    if (why || isntIn) return !yes && why && <b>{why.says}</b>;
     if (!mayApprove) return <b>This page may answer here, and not approve.</b>;
     const not = now.screen.not_looked_at.length;
     return (
@@ -293,23 +315,9 @@ function ApproveBar() {
       </>
     );
   };
-  const isTheirs = stage === "with the owner";
-  const toLost = ({ field, ...one }: Said) => {
-    const { on = "" } = argsOf(one);
-    if (field !== undefined) return jump(document.querySelector(".unsent"), show);
-    if (on.startsWith("decisions/")) return void (location.hash = link(project, plan, "decide", on.slice("decisions/".length)));
-    // They see there that it isn't so, and press again if they want it.
-    leave(at, ({ id }) => id === one.id);
-    jump(document.getElementById(on.replace("line/", "line-")), show);
-  };
-  const jumps =
-    !isTheirs || !why || yes || isGoing ? undefined
-    : lost ? (isUnknown(lost, now.began) ? undefined : () => toLost(lost))
-    : theirs === 0 ? () => jump(document.querySelector(open > 0 ? "#waits" : ".unsent"), show)
-    : undefined;
   return (
     <PlanBar
-      jump={jumps}
+      jump={!isFree ? undefined : why ? why.to : isTyped ? () => jump(document.querySelector(".unsent"), show) : undefined}
       undo={mayUndo ? () => undo(at) : undefined}
       stop={stage === "approved" && now.parts.stop && can.length > 0 && !isGoing ? () => say({ on: "plan", stop: true }) : undefined}
       does={
@@ -318,13 +326,14 @@ function ApproveBar() {
           <Press
             className="main yes"
             isAway={!mayApprove || !(isTheirs || stage === "approved")}
-            isOff={!isTheirs || !!yes || why !== undefined}
+            isOff={!isFree || !!why || isTyped}
             onClick={() => say("approve")}
           >
             {stage === "approved" ? "Approved" : "Approve"}
           </Press>
         </>
       }
+      open={isntIn}
     >
       {says()}
     </PlanBar>
