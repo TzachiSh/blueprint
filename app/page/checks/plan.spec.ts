@@ -816,14 +816,54 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
       // The agent still writes it, so nobody has to look at it yet.
       await expect(orders).not.toContainText("Not looked at", { useInnerText: true });
 
-      // Once the agent handled it, what it wrote stands.
+      // Once the agent handled it, what it wrote stands, and that is their way.
       const { rev: last, lines } = await agent.read("way");
       const settled = { ...example()["contract/delete-user/orders"], says: "The orders go too" };
-      const { rev: now } = await agent.run({ do: "write", plan: "way", args: { rev: last, set: { "contract/delete-user/orders": settled } } });
+      const own = { says: "They stay, without the name", means: "Every order stays" };
+      const theirs = { ...example()["decisions/orders"], decided: "They are deleted too", instead: [own, other] };
+      const { rev: now } = await agent.run({ do: "write", plan: "way", args: { rev: last, set: { "decisions/orders": theirs, "contract/delete-user/orders": settled } } });
       await agent.run({ do: "send", plan: "way", args: { rev: now, handled: lines.map(({ n }: { n: number }) => ({ n, did: "done", how: "They go too" })) } });
       await showSent(page);
       await expect(yours).toBeHidden();
-      await expect(orders).toContainText("They stay, without the name", { useInnerText: true });
+      await expect(orders).toContainText("They are deleted too", { useInnerText: true });
+    });
+
+    test("going back to the agent's own way says what is so, whether the agent wrote for the other one or not", async ({ page }) => {
+      const at = await agent.sends("back", plan());
+      const card_ = card(page);
+      const [stays, takes] = [card_.getByText("It stays as the agent decided."), card_.getByText("You take this one")];
+      const [own, other] = ["They stay, without the name", "They are deleted too"].map((name) => page.getByRole("button", { name }));
+      await page.goto(`${at}/decide/orders`);
+      const { rev } = await agent.read("back");
+      await other!.click();
+      await expect(takes).toBeVisible();
+      await own!.click();
+      await expect(stays).toBeVisible();
+      await expect(own!).toHaveAttribute("aria-pressed", "true");
+      expect(await agent.todo("back")).toEqual([]);
+      // What the agent began for the other way is refused, and nothing new came for the owner.
+      const line = { ...example()["contract/delete-user/orders"], says: "The orders go too" };
+      const write = (rev: number) => agent.run({ do: "write", plan: "back", args: { rev, set: { "contract/delete-user/orders": line } } });
+      await expect(write(rev)).rejects.toThrow(/the newest is/);
+      await page.waitForTimeout(1000);
+      await expect(page.getByRole("button", { name: "Show the new one" })).toHaveCount(0);
+
+      // Now it writes for the other way first, so going back gives it something to do.
+      await other!.click();
+      await expect(takes).toBeVisible();
+      await expect.poll(async () => (await agent.todo("back")).length).toBe(1);
+      await write((await agent.read("back")).rev);
+      const shows = page.getByRole("button", { name: "Show the new one" });
+      if (await shows.waitFor({ timeout: 5000 }).then(() => true, () => false)) await shows.click();
+      await own!.click();
+      await expect.poll(async () => (await agent.todo("back"))[0]).toMatchObject({ words: "They stay, without the name", chosen: true });
+      await expect(own!).toHaveAttribute("aria-pressed", "true");
+      await expect(takes).toBeVisible();
+      await expect(stays).toBeHidden();
+      // The agent writes, so there is no yes.
+      await page.goto(`${at}/plan`);
+      await expect(page.getByRole("heading", { name: "What the agent wrote so far" })).toBeVisible();
+      await expect(approve(page)).toHaveCount(0);
     });
 
     test("a step is next only when nothing keeps it from being built", async ({ page }) => {

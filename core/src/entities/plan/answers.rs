@@ -27,7 +27,8 @@ impl Plan {
     }
 
     /// The newest choice counts. Another way than the agent decided is a line, and the agent writes it into the contract.
-    /// For the agent's own way there is nothing to do, so it only takes back what they chose before.
+    /// For the agent's own way there is nothing to do, unless the agent wrote something for one that is still open: then
+    /// it is a line too. If it didn't, a `write` begun for that one is refused by the new version.
     pub fn choose(&mut self, on: &str, way: &str, by: &By) -> Result<Option<u64>, No> {
         let decision = self.find("decisions", key(on)).cloned().unwrap_or_default();
         let own = decision["decided"] == way;
@@ -36,9 +37,19 @@ impl Plan {
             let instead = "`decided`, one of `instead`, or words";
             return no("choose", "no such way there", instead);
         }
-        let before = self.lines.iter_mut();
-        take_back(before.filter(|line| line.said.on == on && line.chose.is_some()));
-        if own {
+        let mut lines = self.lines.iter_mut();
+        let open = lines.find(|line| line.said.on == on && line.is_open_choice());
+        let since = open.as_ref().map(|line| line.said.rev);
+        if let Some(line) = open {
+            if line.said.words == way {
+                return Ok(Some(line.said.n));
+            }
+            take_back(std::iter::once(line));
+        }
+        if own && since.is_none_or(|rev| rev == self.rev) {
+            if since.is_some() {
+                self.owner_makes_a_version();
+            }
             return Ok(None);
         }
         let contract = self.entries("contract");
@@ -49,6 +60,7 @@ impl Plan {
         };
         let line = self.line(SaidBy::Owner, on, way, by);
         line.chose = Some(chose);
+        line.said.rev = since.unwrap_or(line.said.rev);
         let n = line.said.n;
         self.opens();
         Ok(Some(n))
@@ -77,7 +89,7 @@ impl Plan {
         line.shift_remove("already");
         line.shift_remove("ends");
         let left = mark(&json!(line));
-        self.rev += 1;
+        self.owner_makes_a_version();
         let before = self.lines.iter_mut();
         take_back(before.filter(|line| line.said.on == on && line.said.rewritten.is_some()));
         let line = self.line(SaidBy::Owner, on, sentence, by);
@@ -195,6 +207,16 @@ impl Plan {
         let n: u64 = on.strip_prefix("line/")?.parse().ok()?;
         let mut lines = self.lines.iter_mut();
         lines.find(|line| line.said.n == n && line.open_of(SaidBy::Agent))
+    }
+
+    /// The `rev` of an open choice is the last version in which the agent wrote nothing since they began to choose there.
+    /// So a version that comes from the owner moves it along, and a choice that takes the place of an open one keeps it.
+    fn owner_makes_a_version(&mut self) {
+        let open = self.lines.iter_mut().filter(|line| line.is_open_choice());
+        for line in open.filter(|line| line.said.rev == self.rev) {
+            line.said.rev += 1;
+        }
+        self.rev += 1;
     }
 
     /// There is something for the agent to do, so nobody builds.

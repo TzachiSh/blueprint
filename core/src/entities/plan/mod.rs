@@ -63,7 +63,7 @@ pub struct Plan {
 #[serde(deny_unknown_fields)]
 struct Line {
     said: Said,
-    /// There when the owner took another way with it.
+    /// There when the owner took a way with it.
     chose: Option<Chose>,
 }
 
@@ -71,9 +71,13 @@ impl Line {
     fn open_of(&self, by: SaidBy) -> bool {
         self.said.by == by && !self.said.closed
     }
+
+    fn is_open_choice(&self) -> bool {
+        self.chose.is_some() && !self.said.closed
+    }
 }
 
-/// How it was when the owner took another way. By that Blueprint knows whether the agent wrote it.
+/// How it was when the owner took a way. By that Blueprint knows whether the agent wrote it.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Chose {

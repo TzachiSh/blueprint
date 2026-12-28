@@ -62,6 +62,8 @@ export function DecisionCard({ decision }: { decision: Decision }) {
     title.current?.focus({ preventScroll: true });
     scrollTo(0, 0);
   }, [decision.key]);
+  // The agent's own way may be open too: it wrote something for another one before they went back.
+  const open = wayOn(here.now.screen, on);
   const contract = planOf(screen).contract ?? [];
   const settles = contract.filter((line) => decision.settles?.includes(line.key));
   const others = decision.instead ?? [];
@@ -71,6 +73,10 @@ export function DecisionCard({ decision }: { decision: Decision }) {
   const [STAYS, THIS] = ["It stays as the agent decided.", takes("You take this one")];
   /** One that the agent took out has no button any more, so it is named. */
   const named = (way: string) => (ways.some(({ says }) => says === way) ? THIS : known.includes(way) ? takes(`You take “${way}”`) : takes(TOOK));
+  // They went back, and no look tells yet whether that gave the agent something to do.
+  const isUnknown = open !== undefined && open !== decision.decided;
+  const stays = open === undefined ? STAYS : isUnknown ? undefined : THIS;
+  const says = took !== undefined ? named(took) : stands === decision.decided ? stays : `${CHANGED}.`;
   const [ON_ITS_WAY, NOT_SAVED] = ["What you press is on its way.", "Your last press here isn’t saved."];
   return (
     <article className="card one">
@@ -114,7 +120,7 @@ export function DecisionCard({ decision }: { decision: Decision }) {
             ))}
             {/* What stands, and what became of the last press. Neither knows of the other, and each has its room from the start. */}
             <p className="quiet took" role="status">
-              <Swap all={[STAYS, ...known.map(named), takes(TOOK), `${CHANGED}.`]} is={took !== undefined ? named(took) : stands === decision.decided ? STAYS : `${CHANGED}.`} />{" "}
+              <Swap all={[STAYS, ...known.map(named), takes(TOOK), `${CHANGED}.`]} is={says} />{" "}
               <Swap all={[ON_ITS_WAY, NOT_SAVED]} is={going !== undefined ? ON_ITS_WAY : failed !== undefined ? NOT_SAVED : undefined} />
             </p>
           </section>

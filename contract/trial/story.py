@@ -313,6 +313,10 @@ def read_gives_what_it_knows():
     w=lambda: t.see()["wrote"]["new-one/p"]["mark"]==t.see()["marks"][P1]; t.ok(O,"say",on=P1,says="z",saw=t.see()["marks"][P1]); assert w(); t.ok(A,"write",rev=2,set={P1:L("z",detail="more")}); assert not w()
 def misclick():
     t=T().approved(); t.choose("a"); assert t.see()["stage"]=="approved" and t.see()["lines"]==[]; t.choose(); t.choose("a"); assert t.what(A)==[] and "approve" in t.what(O)[0]; t.approve()
+def the_way_they_chose_last():          # all the orders of ways.py. And a plan that is done: going back in time leaves it with the owner, with all that was accepted
+    import ways; ways.orders()
+    t=T().approved(); t.built(); t.kept(); assert t.see()["stage"]=="done"; t.choose("a"); assert t.see()["stage"]=="done"; t.choose(); t.choose("a"); r=t.see(); assert r["stage"]=="with the owner" and r["plan"]==r["approved"]["plan"] and r["changed"]==[] and t.what(A)==[] and "approve" in t.what(O)[0]
+    t.no(A,"report",rev=2,step="s1",state="back",text="x"); t.approve(); assert "have another agent try" in t.what(A)[0]; t.kept(); assert t.see()["stage"]=="done"
 def approved_one_is_kept_and_no_early_compare():
     t=T().approved(); t.no(A,"report",rev=2,tried={"new-one/p":{"state":"kept","text":"x"}}); t.ok(A,"write",rev=2,set={"why":"z"}); r=t.see(); assert r["approved"]["plan"]["why"]=="w" and r["changed"]==["why"]
 def plans_that_dont_hold_together():
