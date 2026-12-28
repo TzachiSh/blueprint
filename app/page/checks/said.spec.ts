@@ -215,7 +215,7 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
         await (isAway ? route.abort() : route.continue());
       });
       await writes(page, at, "Not on a Friday");
-      const alert = page.getByRole("alert").filter({ hasText: "Not saved: “Not on a Friday”" });
+      const alert = page.getByRole("alert").filter({ hasText: "Maybe this isn’t sent: “Not on a Friday”" });
       await expect(alert).toBeVisible({ timeout: 15_000 });
       await page.getByRole("button", { name: "Send it to the agent" }).last().click();
       await expect(alert).toHaveCount(0);
@@ -473,8 +473,8 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
           await route.abort();
         });
         await press(page);
-        const alert = page.getByRole("alert").filter({ hasText: "Not saved" });
-        await expect(alert).toBeVisible({ timeout: 15_000 });
+        const alert = page.getByRole("alert");
+        await expect(alert).toContainText("Maybe this isn’t sent", { timeout: 15_000 });
         expect(stands(await agent.read(id))).toBe(true);
         await between(id);
         expect(stands(await agent.read(id))).toBe(false);
@@ -482,7 +482,7 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
         lets();
         await looked;
         await page.unrouteAll({ behavior: "wait" });
-        await expect(alert).toBeVisible();
+        await expect(alert).toContainText("Not saved");
 
         await press(page);
         await expect(alert).toHaveCount(0, { timeout: 15_000 });
@@ -500,7 +500,7 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
         await route.abort();
       });
       await press();
-      await expect(page.getByRole("alert").filter({ hasText: "Not saved" })).toBeVisible({ timeout: 15_000 });
+      await expect(page.getByRole("alert").filter({ hasText: "Maybe this isn’t sent" })).toBeVisible({ timeout: 15_000 });
       isAway = false;
       return lets;
     };

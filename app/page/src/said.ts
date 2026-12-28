@@ -30,12 +30,15 @@ export type Said = {
   /** Why it isn't saved. `past`: a yes, and something that they said before it isn't saved. `old`: they approved since. */
   why?: Refusal | "away" | "past" | "old";
 };
-type Args = { on?: string; saw?: string; choose?: string; words?: string; says?: string; ready?: boolean; taken?: true; stop?: true };
+type Args = { on?: string; seen?: true; saw?: string; choose?: string; words?: string; says?: string; ready?: boolean; taken?: true; stop?: true };
 export const argsOf = ({ ask }: Said): Args => (ask.do === "say" ? ask.args : {});
 export const textOf = (one: Said) => argsOf(one).words ?? argsOf(one).says;
 export const isYes = ({ ask }: Said) => ask.do === "approve";
 /** It went out and didn't come back with a yes. Only a look after that tells whether it is approved all the same. */
 export const isInDoubt = (one: Said, began: number) => !!one.why && one.why !== "past" && began < (one.ended ?? 0);
+
+/** It got no answer, and no look since then tells what became of it. */
+export const isUnknown = (one: Said, began: number) => one.why === "away" && began < (one.ended ?? 0);
 
 /** The way that the owner took on a decision and the agent didn't write yet. */
 export const wayOn = ({ lines }: Screen, on: string) => lines.findLast((line) => line.on === on && line.chosen && !line.closed)?.words;

@@ -84,10 +84,23 @@ export function wrote(at: string, on: string, says: string): void {
   save(at, { ...saw, seen: { ...saw.seen, ...is }, content: { ...saw.content, ...is }, base: { ...saw.base, ...is } });
 }
 
-/** What the page is drawn from. What the owner presses on it shows where they pressed, and isn't in here. */
-const drawn = ({ plan, gone, today, holds, lines }: Screen) =>
-  [plan, gone, today, holds, lines.filter((line) => line.by === "agent" || line.how).map((line) => [line.n, line.how])];
-export const hasChanged = (old: Screen, now: Screen): boolean => old !== now && !same(drawn(old), drawn(now));
+/** This line of the contract is as the owner's own sentence left it. */
+export const isTheirs = ({ wrote, marks }: Screen, on: string): boolean => !!marks[on] && wrote[on.slice("contract/".length)]?.mark === marks[on];
+
+/** What the page is drawn from beside the plan. What the owner presses on it shows where they pressed, and isn't in here. */
+const around = ({ today, holds, lines }: Screen) =>
+  [today, holds, lines.filter((line) => line.by === "agent" || line.how).map((line) => [line.n, line.how])];
+/** What was taken out is told until the owner approves. When they do, the plan is the same. */
+const isSameGone = (old: Screen, now: Screen) => now.stage === "approved" || now.stage === "done" || same(old.gone, now.gone);
+/** Whose doing it is that the plan isn't any more what stands on the screen. Nothing when it is the same. */
+export function changedBy(old: Screen, now: Screen): "agent" | "owner" | undefined {
+  if (old === now) return undefined;
+  const [was, is] = [places(old.plan), places(now.plan)];
+  const all = compare(was, is);
+  const isSameAround = isSameGone(old, now) && same(around(old), around(now)) && same(Object.keys(was), Object.keys(is));
+  if (!isSameAround || !all.every(({ on }) => isTheirs(now, on))) return "agent";
+  return all.length > 0 ? "owner" : undefined;
+}
 
 /** Every place that isn't as the owner last saw it. What they never saw can't be compared. */
 export const newsOf = (screen: Screen, { base, baseAll }: Base): News[] =>
