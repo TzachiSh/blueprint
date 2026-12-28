@@ -110,6 +110,15 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
       expect((await agent.read("story")).stage).toBe("with the owner");
     });
 
+    test("the decisions that the owner isn't led through stand by name, without a press", async ({ page }) => {
+      const { instead: _, ...who } = plan()["decisions/who"];
+      const names = Array.from({ length: 12 }, (_, n) => [`What about case ${n + 1}?`, `Case ${n + 1} stays as it is`]);
+      const small = names.map(([about, decided], n) => [`decisions/small-${n + 1}`, { ...who, about, decided, weight: "small" }]);
+      await page.goto(`${await agent.sends("small", { ...plan(), ...Object.fromEntries(small) })}/plan`);
+      await expect(whole(page)).toBeVisible();
+      for (const text of names.flat()) await expect(page.getByText(text, { exact: true })).toBeVisible();
+    });
+
     test("whatever the agent writes anew is named, also without a word of the owner", async ({ page }) => {
       const first = { ...plan(), "things/order": { ...plan()["things/order"], about: "What a user bought" }, odd: "One", list: ["a"] };
       const at = await agent.sends("news", first);

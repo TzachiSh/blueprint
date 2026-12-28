@@ -148,9 +148,10 @@ function Decided() {
       <ul className="plain">{led.map((d) => <OneDecided key={d.key} decision={d} />)}</ul>
       <TakenOut gone={gone} />
       {small.length > 0 && (
-        <Fold title={many(small.length, "small decision")} note="Of the agent">
+        <>
+          <h4>{many(small.length, "small decision")} of the agent</h4>
           <ul className="plain">{small.map((d) => <OneDecided key={d.key} decision={d} />)}</ul>
-        </Fold>
+        </>
       )}
     </section>
   );
