@@ -80,6 +80,11 @@ async fn taken_out_line_shows() {
 }
 
 #[tokio::test]
+async fn what_was_put_back_isnt_taken_out() {
+    answering::what_was_put_back_isnt_taken_out(&new("what_was_put_back_isnt_taken_out")).await;
+}
+
+#[tokio::test]
 async fn what_was_taken_out_shows_until_the_approval() {
     answering::what_was_taken_out_shows_until_the_approval(&new(
         "what_was_taken_out_shows_until_the_approval",
