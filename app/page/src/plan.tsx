@@ -293,7 +293,7 @@ function ApproveBar() {
     : undefined;
   /** What they said or wrote and the plan doesn't have, but for what isn't saved: the bar names that. */
   const isntIn = [
-    mayUndo ? (isGoing || isUnknown ? "Your yes goes out when what you said is saved, and not before five seconds." : "Your yes goes out in five seconds.")
+    mayUndo ? (isGoing ? "Your yes goes out when what you said is saved, and not before five seconds." : isUnknown ? "Your yes waits until that is saved." : "Your yes goes out in five seconds.")
     : yes && { going: "Your yes is on its way.", saved: "Your yes is saved.", unknown: "Blueprint didn’t say yes or no. The page looks whether it is approved.", not: "" }[yes.state.is],
     isGoing && !mayUndo && "What you said is on its way.",
     isSaved && !isGoing && "What you said is saved.",

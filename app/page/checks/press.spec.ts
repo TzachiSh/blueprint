@@ -258,7 +258,7 @@ for (const ends of ["saved", "not saved"] as const) {
     // Longer than the five seconds.
     await nap(6000);
     await expect(undo(page)).toBeVisible();
-    await expect(bar(page)).toContainText("Your yes goes out when what you said is saved, and not before five seconds.");
+    await expect(bar(page)).toContainText("Your yes waits until that is saved.");
     expect(is.out.filter((ask) => ask.do === "approve")).toEqual([]);
     back();
     if (ends === "saved") {
@@ -382,10 +382,17 @@ test("other words don't take the place of words that nobody knows of", async ({ 
   await expect(alert(page)).toContainText("Maybe this isn’t sent", { timeout: 15_000 });
   await page.getByRole("button", { name: "Throw it away" }).last().click();
   await expect(alert(page)).toContainText("Maybe this isn’t sent: “Not on a Friday”.");
-  net.back();
-  await expect(alert(page)).toHaveCount(0, { timeout: 15_000 });
+  // Nor does it come back when others are saved there.
+  const later = net.holdsLooks();
+  net.is.press = net.is.health = goes;
+  await field.fill("Nor in May");
+  await send.click();
+  await expect.poll(async () => (await agent.read("words")).lines.length).toBe(2);
+  await expect(alert(page)).toContainText("“Not on a Friday”");
+  later();
+  await expect(bar(page)).toHaveText("The agent still works on 2 things you said. You approve after that.", { timeout: 15_000 });
   await expect(page.locator(".unsent")).toHaveCount(0);
-  expect((await agent.read("words")).lines.map((line: Got) => line.words)).toEqual(["Nor on a Monday"]);
+  expect((await agent.read("words")).lines.map((line: Got) => line.words)).toEqual(["Nor on a Monday", "Nor in May"]);
 });
 
 /** Every sentence that the bar of a decision has of its own, letter by letter. */

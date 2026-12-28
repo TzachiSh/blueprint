@@ -39,6 +39,8 @@ export type Said = {
   isOwn?: boolean | undefined;
   /** A yes whose Undo is gone, because they left its screen. */
   isLast?: boolean | undefined;
+  /** They threw the words away while nobody knew whether they are saved. */
+  isThrown?: boolean | undefined;
   state: State;
 };
 type Args = { on?: string; seen?: true; saw?: string; choose?: string; words?: string; says?: string; ready?: boolean; taken?: true; stop?: true };
@@ -174,7 +176,7 @@ function after(at: string, one: Said, now: Now): Said | Over {
   if (state.is === "saved" || (state.is === "unknown" && isBefore(one, now.began))) return one;
   const why = state.is === "not" ? state.why : reason(one, state.no, now.screen);
   // Whoever empties the field throws the words away.
-  if (one.field !== undefined && !kept(draftOf(at, one), isText)) return "left";
+  if (one.isThrown || (one.field !== undefined && !kept(draftOf(at, one), isText))) return "left";
   // That they looked at something before they approved is nothing to tell.
   if (why === "old" && kindOf(one) === "seen") return "left";
   return state.is === "not" ? one : { ...one, state: { is: "not", since: state.since, why } };
@@ -194,7 +196,7 @@ function settle(at: string, one: Said, to: Said | Over): void {
   if (to !== "saved") return;
   // It leaves its field, unless they went on writing there. Words that aren't saved come back into it.
   if (one.field === undefined || kept(draftOf(at, one), isText)?.trim() !== textOf(one)) return;
-  const lost = saidOn(at).find((other) => !isGood(other) && other.field === one.field);
+  const lost = saidOn(at).find((other) => !isGood(other) && !other.isThrown && other.field === one.field);
   keep(draftOf(at, one), lost && textOf(lost));
 }
 /**
@@ -238,8 +240,13 @@ export function say(at: string, ask: Press, more: Pick<Said, "rev" | "about" | "
   for (const other of old) if (other === again || (isLeft(other, one) && !stays(other))) forget(at, other);
   put(at, one);
 }
-/** They saw that it isn't saved, and leave it like that. */
-export const leave = (at: string, fits: (one: Said) => boolean) => saidOn(at).filter((one) => isLeft(one) && fits(one)).forEach((one) => forget(at, one));
+/** They saw that it isn't saved, and leave it like that. Words that nobody knows of are still told, and don't come back. */
+export function leave(at: string, fits: (one: Said) => boolean): void {
+  for (const one of saidOn(at).filter(fits)) {
+    if (isLeft(one)) forget(at, one);
+    else if (one.state.is === "unknown" && one.field !== undefined) put(at, { ...one, isThrown: true });
+  }
+}
 export const undo = (at: string) => saidOn(at).filter(isWaiting).forEach((one) => forget(at, one));
 /** They leave the screen with the Undo, so the yes takes its turn at once. It doesn't wait without an Undo. */
 export function hurry(at: string): void {
