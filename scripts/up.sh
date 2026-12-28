@@ -11,8 +11,10 @@ for port in 0 1 2 3 5; do
     exit 1
   fi
 done
+export BLUEPRINT_PORTS="$ports" COMPOSE_PROJECT_NAME="blueprint-checks-$ports" STORE_PASSWORD=checks EVENTS_PASSWORD=checks
+docker compose pull --quiet --policy missing
 BLUEPRINT_HOME=$(mktemp -d)
-export BLUEPRINT_HOME BLUEPRINT_PORTS="$ports" COMPOSE_PROJECT_NAME="blueprint-checks-$ports" STORE_PASSWORD=checks EVENTS_PASSWORD=checks
+export BLUEPRINT_HOME
 cat > "$BLUEPRINT_HOME/config.toml" <<TOML
 address = "127.0.0.1:${ports}0"
 store = "mysql://root:checks@127.0.0.1:${ports}1/blueprint"
@@ -103,11 +105,16 @@ exec 3<>"$BLUEPRINT_HOME/ends"
 set -m
 end <"$BLUEPRINT_HOME/ends" 3>&- &
 ends=$!
+# Docker goes on making what was asked for, also when the asking was cut off. So this isn't, and it holds the pipe until then.
+docker compose create &
+made=$!
 works=
-trap 'trap "" INT TERM HUP; exec 3>&-; wait "$ends" || end <<<"$works"' EXIT # itself, when that one was killed
+# When the other one was killed, this one does it.
+trap 'trap "" INT TERM HUP; exec 3>&-; wait "$ends" || { wait "$made" || true; end <<<"$works"; }' EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 trap 'exit 129' HUP
+wait "$made"
 # It says who it is before it starts anything.
 { echo "$BASHPID" >&3; exec 3>&-; work; } </dev/null &
 works=$!
