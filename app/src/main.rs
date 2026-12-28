@@ -87,7 +87,7 @@ async fn main() -> anyhow::Result<ExitCode> {
             };
             let client = blueprint_cli::client(&address, &key, &config.window)?;
             let project = config.project_here().map(|p| p.name.as_str());
-            blueprint_cli::run(command, &client, project).await?
+            blueprint_cli::run(command, &client, &config.window, project).await?
         }
     };
     Ok(match went_well {
