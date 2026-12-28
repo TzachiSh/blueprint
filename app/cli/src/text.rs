@@ -247,7 +247,7 @@ fn words(page: &mut Page, one: &Value) {
     }
     let (n, by, on) = (one.take("n"), one.word("by"), one.word("on"));
     let how = match (one.is("chosen"), one.is("rewritten")) {
-        (true, _) => ", a way that they took",
+        (true, _) => ", another way",
         (_, true) => ", their own sentence",
         _ => "",
     };
