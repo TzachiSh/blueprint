@@ -645,6 +645,113 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
       await expect(other.getByText("You stopped the building")).toBeVisible({ timeout: 15_000 });
     });
 
+    // A yes goes out while its tab closes. Here Blueprint gets it only when the check says so, as over a slow network.
+    test.describe("a yes that went out while its tab closed", () => {
+      const NOT = /isn’t approved|nothing is approved/;
+      const isSlow = (page: Page) =>
+        page.addInitScript(() => {
+          if (sessionStorage.slow) return;
+          sessionStorage.slow = "yes";
+          const real = window.fetch;
+          window.fetch = (to, init) => {
+            if (!`${init?.body}`.includes('"do":"approve"')) return real(to, init);
+            localStorage.setItem("trial/yes", `${init?.body}`);
+            return new Promise(() => {});
+          };
+        });
+      /** It comes to Blueprint now, whatever the page did meanwhile. */
+      const arrives = async (page: Page) => trial.ask("page", JSON.parse(await page.evaluate(() => localStorage.getItem("trial/yes") ?? "")));
+      const opens = async (page: Page, at: string) => {
+        await trial.known(page);
+        await page.goto(`${at}/plan`);
+        await expect(whole(page).or(page.getByRole("heading", { name: "What you agreed on" }))).toBeVisible();
+        return page;
+      };
+      const says = async (page: Page, at: string) => {
+        await opens(page, at);
+        await approve(page).click();
+        await expect(undo(page)).toBeVisible();
+      };
+
+      for (const goes of ["closes", "closes beside another one", "reloads"]) {
+        test(`counts once and is never told as not approved: the tab ${goes}`, async ({ page, context }) => {
+          const id = `out-${goes.replaceAll(" ", "-")}`;
+          const at = await agent.sends(id, plan());
+          const wrong: string[] = [];
+          await context.exposeFunction("wrong", (says: string) => wrong.push(says));
+          await context.addInitScript((not) => {
+            const look = () => {
+              const says = new RegExp(not).exec(document.body?.innerText ?? "")?.[0];
+              if (says) (window as unknown as { wrong: (says: string) => void }).wrong(says);
+              requestAnimationFrame(look);
+            };
+            look();
+          }, NOT.source);
+          const beside = goes === "closes beside another one" ? await opens(await context.newPage(), at) : undefined;
+          await isSlow(page);
+          await says(page, at);
+          let back = beside ?? page;
+          if (goes === "reloads") await page.reload();
+          else await page.close();
+          if (goes === "closes") back = await opens(await context.newPage(), at);
+          await expect(back.getByText("You approved this")).toBeVisible({ timeout: 15_000 });
+          const { rev } = await agent.read(id);
+          await arrives(back);
+          expect(await agent.read(id)).toMatchObject({ rev, stage: "approved" });
+          await back.waitForTimeout(500);
+          expect(wrong).toEqual([]);
+        });
+      }
+
+      test("doesn't count for what the agent wrote since", async ({ page, context }) => {
+        const at = await agent.sends("out-changed", plan());
+        await isSlow(page);
+        await says(page, at);
+        await page.close();
+        const { rev } = await agent.run({ do: "write", plan: "out-changed", args: { rev: 1, set: { title: "Another title" } } });
+        await agent.run({ do: "send", plan: "out-changed", args: { rev, handled: [] } });
+        const back = await opens(await context.newPage(), at);
+        await expect(back.getByRole("alert")).toContainText("so nothing is approved", { timeout: 15_000 });
+        await expect(arrives(back)).rejects.toThrow('"saw"');
+        expect((await agent.read("out-changed")).stage).toBe("with the owner");
+      });
+
+      test("doesn't approve again what they stopped since", async ({ page, context }) => {
+        const at = await agent.sends("out-stopped", plan());
+        await isSlow(page);
+        await says(page, at);
+        await page.close();
+        const back = await context.newPage();
+        // Something of Blueprint that isn't the page: it only reaches what the browser keeps.
+        await back.goto(`${trial.page}/health`);
+        await arrives(back);
+        await trial.ask("page", { do: "say", project: agent.project, plan: "out-stopped", args: { on: "plan", stop: true } });
+        await opens(back, at);
+        await expect.poll(() => back.evaluate(() => Object.keys(localStorage).filter((one) => one.includes("/said/") && one.includes("/out-stopped/"))), { timeout: 15_000 }).toEqual([]);
+        await expect(back.getByRole("alert")).toHaveCount(0);
+        expect((await agent.read("out-stopped")).stage).toBe("with the owner");
+      });
+    });
+
+    test("a yes that was taken back, or whose tab crashed before it went out, never counts", async ({ page, context }) => {
+      const at = await agent.sends("never", plan());
+      await page.goto(`${at}/plan`);
+      await approve(page).click();
+      await undo(page).click();
+      await page.reload();
+      await expect(whole(page)).toBeVisible();
+      await approve(page).click();
+      await expect(undo(page)).toBeVisible();
+      await page.goto("chrome://crash").catch(() => {});
+      const back = await context.newPage();
+      await trial.known(back);
+      await back.goto(`${at}/plan`);
+      await expect(back.getByRole("alert")).toContainText("Your yes didn’t arrive: it isn’t approved. Press again.", { timeout: 15_000 });
+      // Longer than the five seconds.
+      await back.waitForTimeout(6000);
+      expect((await agent.read("never")).stage).toBe("with the owner");
+    });
+
     test("when the whole browser closes, a choice and words arrive on return, and a yes is told", async () => {
       const at = await agent.sends("browser", plan());
       const yes = await agent.sends("browser-yes", plan());
