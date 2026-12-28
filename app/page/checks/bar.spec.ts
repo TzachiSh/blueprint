@@ -132,7 +132,16 @@ const isOpen = ({ going, saved, maybe, not, typed }: Is) => going.length + saved
 const isNeeded = (one: Got) => one.ask.do === "say" && !one.ask.args.seen && !isStop(one);
 const isWayOn = (here: string) => (one: Got) => one.ask.args?.on === here && !!one.ask.args.choose;
 const isWith = ({ now }: Is) => now.stage === "with the owner";
-const [NAMES, TAIL] = ["(“.+?”(?: for “.+?”)?(?:, “.+?”(?: for “.+?”)?)*|.*?your Stop.*?|that you looked at .+?)", "(?= |$)"];
+const NAME = "(?:“.+?”(?: for “.+?”)?|your Stop|that you looked at “.+?”|your mark on “.+?”|that you took your mark away on “.+?”)";
+const [NAMES, TAIL] = [`(${NAME}(?:, ${NAME})*)`, "(?= |$)"];
+/** What a press is called there. Of words and a way, that is what they say. */
+const nameOf = (one: Got): string => {
+  const { ready, seen } = one.ask.args ?? {};
+  return isStop(one) ? "your Stop" : ready === true ? "your mark on" : ready === false ? "that you took your mark away" : seen ? "that you looked at" : (textOf(one) ?? "");
+};
+/** Each name stands for a press that is so. */
+const isNamed = (all: Got[], names: string) => all.some((one) => names.includes(nameOf(one))) &&
+  [...names.matchAll(/your Stop|your mark on|that you took your mark away|that you looked at/g)].every(([name]) => all.some((one) => nameOf(one) === name));
 
 /** Every sentence of the bar, and when it is so. */
 const SAYS: [string, (is: Is, names: string) => boolean][] = [
@@ -141,11 +150,11 @@ const SAYS: [string, (is: Is, names: string) => boolean][] = [
   ["Blueprint is away\\. What you see is from before, and what you type stays here\\.", ({ health }) => health === "away"],
   ["The store is away, so nothing can be saved right now\\. What you type stays here\\.", ({ health }) => health.store === false],
   ["What you see is from before\\.", ({ agents, owners }) => agents || owners],
-  [`Not saved: ${NAMES}\\.`, ({ not }, names) => not.some((one) => !textOf(one) || names.includes(textOf(one)))],
+  [`Not saved: ${NAMES}\\.`, ({ not }, names) => isNamed(not, names)],
   ["Maybe this isn’t sent: your Stop\\. Until it arrives, the agent may go on building\\.", ({ maybe }) => maybe.some((one) => isStop(one) && one.why === "away")],
   ["Maybe this isn’t saved: your Stop\\. Until it is, the agent may go on building\\.", ({ maybe }) => maybe.some((one) => isStop(one) && one.why !== "away")],
-  [`Maybe this isn’t sent: ${NAMES}\\. Blueprint didn’t answer\\. The page looks again\\.`, ({ maybe }, names) => maybe.some((one) => one.why === "away" && (!textOf(one) || names.includes(textOf(one))))],
-  [`Maybe this isn’t saved: ${NAMES}\\. Blueprint couldn’t tell\\. The page looks again\\.`, ({ maybe }, names) => maybe.some((one) => one.why !== "away" && (!textOf(one) || names.includes(textOf(one))))],
+  [`Maybe this isn’t sent: ${NAMES}\\. Blueprint didn’t answer\\. The page looks again\\.`, ({ maybe }, names) => isNamed(maybe.filter((one) => one.why === "away"), names)],
+  [`Maybe this isn’t saved: ${NAMES}\\. Blueprint couldn’t tell\\. The page looks again\\.`, ({ maybe }, names) => isNamed(maybe.filter((one) => one.why !== "away"), names)],
   ["It didn’t arrive\\. Press again\\.", ({ not }) => isNot(not, "away")],
   ["It isn’t (?:there|so) now\\. Press again\\.", ({ not }) => isNot(not, "gone")],
   ["It broke in Blueprint\\. Press again\\.", ({ not, yes }) => isNot([...not, ...yes], "blueprint")],
@@ -226,8 +235,8 @@ function wrongIn(frame: Frame, agentWrote: number[], core: Got): string[] {
   const needs = (so: boolean, says: RegExp) => so && !says.test(text) && wrong.push(`it doesn't say ${says}`);
   needs(is.agents, /There is a newer plan/);
   needs(is.owners, /There is a newer plan|A line you wrote is saved\. What you see is from before/);
-  for (const one of is.not) needs(true, new RegExp(`Not saved: .*${textOf(one) ?? ""}`));
-  for (const one of is.maybe) needs(true, new RegExp(`Maybe this isn’t ${one.why !== "away" ? "saved" : "sent"}: .*${textOf(one) ?? ""}`));
+  for (const one of is.not) needs(true, new RegExp(`Not saved: .*${nameOf(one)}`));
+  for (const one of is.maybe) needs(true, new RegExp(`Maybe this isn’t ${one.why !== "away" ? "saved" : "sent"}: .*${nameOf(one)}`));
   for (const one of is.yes) if (isNot([one])) needs(true, /Your yes didn’t|othing is approved/);
   if (where === "plan") {
     needs(is.typed.length > 0, /didn’t send/);
