@@ -6,7 +6,6 @@ import { useEffect, useLayoutEffect, useMemo, useSyncExternalStore } from "react
 import { ask as send, type Refusal, refusal } from "./blueprint.ts";
 import { isObject, same } from "./compare.ts";
 import { isText, keep, kept, names, version, watch } from "./kept.ts";
-import { wrote } from "./saw.ts";
 
 export type Press = Extract<Asked, { do: "say" | "approve" | "drop" }>;
 export type Said = {
@@ -101,8 +100,6 @@ const isOver = (at: string, one: Said, now: Now) =>
 function settle(at: string, one: Said, now: Now): void {
   forget(at, one);
   if (!isThere(one, now)) return;
-  const { on, says } = argsOf(one);
-  if (on && says !== undefined) wrote(at, on, says);
   // It leaves its field, unless they went on writing there. Words that aren't saved come back into it.
   if (one.field === undefined || kept(draftOf(at, one), isText)?.trim() !== textOf(one)) return;
   const lost = saidOn(at).find((other) => other.why && other.field === one.field);

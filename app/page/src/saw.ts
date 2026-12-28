@@ -50,6 +50,21 @@ function save(at: string, { rev, seen, all, content, base, baseAll }: Saw): void
 
 const isOver = ({ stage }: Screen) => stage === "done" || stage === "dropped";
 
+/** This line of the contract is as the owner's own sentence left it. */
+export const isTheirs = ({ wrote, marks }: Screen, on: string): boolean => !!marks[on] && wrote[on.slice("contract/".length)]?.mark === marks[on];
+/** With the lines that they wrote themselves since they saw it: those are nothing new to them. */
+function withTheirs(saw: Saw, screen: Screen): Saw {
+  const theirs = screen.lines.filter((line) => line.by === "owner" && line.rewritten && line.rev > saw.rev && isTheirs(screen, line.on));
+  const now = places(screen.plan);
+  const is = Object.fromEntries(theirs.map(({ on }) => [on, now[on]]));
+  return { ...saw, seen: { ...saw.seen, ...is }, content: { ...saw.content, ...is }, base: { ...saw.base, ...is } };
+}
+/** Each look at a plan. The agent may change a line of theirs before they ask for the new plan. */
+export function look(at: string, screen: Screen): void {
+  const saw = load(at);
+  if (saw) save(at, withTheirs(saw, screen));
+}
+
 /** What the owner saw before this plan. It keeps nothing: that is for `see`. */
 export function arrive(at: string, screen: Screen): Saw {
   const now = places(screen.plan);
@@ -60,6 +75,7 @@ export function arrive(at: string, screen: Screen): Saw {
     const seen = places(approved.plan);
     saw = { rev: approved.rev, seen, all: true, content: seen, base: seen, baseAll: true };
   }
+  saw = withTheirs(saw, screen);
   if (!same(saw.content, now)) saw = { ...saw, content: now, base: saw.seen, baseAll: saw.all };
   return saw;
 }
@@ -71,17 +87,6 @@ export function see(at: string, screen: Screen, only?: string[]): void {
   const now = places(screen.plan);
   const seen = only ? { ...saw.seen, ...Object.fromEntries(only.filter((on) => on in now).map((on) => [on, now[on]])) } : now;
   save(at, { ...saw, seen, all: saw.all || !only, rev: Math.max(saw.rev, screen.rev) });
-}
-
-/** The owner wrote this line of the contract themselves, and it was saved. */
-export function wrote(at: string, on: string, says: string): void {
-  const saw = load(at);
-  const line = saw?.seen[on];
-  if (!saw || !isObject(line)) return;
-  // It holds then, and is new.
-  const { already: _, ends: __, ...others } = line;
-  const is = { [on]: { ...others, says } };
-  save(at, { ...saw, seen: { ...saw.seen, ...is }, content: { ...saw.content, ...is }, base: { ...saw.base, ...is } });
 }
 
 /** What the page is drawn from. What the owner presses on it shows where they pressed, and isn't in here. */

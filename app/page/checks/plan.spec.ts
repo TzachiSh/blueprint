@@ -744,6 +744,91 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
       await expect(page.getByRole("alert")).toHaveCount(0);
     });
 
+    test("a sentence of the owner is nothing new to them in any browser, and what the agent changes beside it is", async ({ page, browser }) => {
+      const at = `${await agent.sends("own", plan())}/plan`;
+      const { "contract/delete-user/ask": ask } = example();
+      const [closed, open] = await Promise.all([1, 2].map(async () => (await browser.newContext({ viewport })).newPage()));
+      const line = (tab: Page) => tab.locator('[id="contract/delete-user/ask"]');
+      for (const tab of [closed!, open!]) {
+        await trial.known(tab);
+        await tab.goto(at);
+        await expect(whole(tab)).toBeVisible();
+      }
+      await closed!.goto("about:blank");
+      await page.goto(at);
+      await line(page).locator("summary").first().click();
+      await line(page).getByRole("button", { name: "Write this line anew" }).click();
+      await line(page).getByRole("textbox").fill("It asks twice");
+      await line(page).getByRole("button", { name: "This is how it should be" }).click();
+      await expect(open!.getByRole("button", { name: "Show the new one" })).toBeVisible({ timeout: 15_000 });
+      await closed!.goto(at);
+      for (const again of [false, true]) {
+        if (again) await closed!.reload();
+        await expect(line(closed!).getByText("Your words")).toBeVisible();
+        await expect(closed!.locator(".changes")).toHaveCount(0);
+      }
+
+      // Nobody asked for the new one in the others yet, and they still know the sentence.
+      const { rev } = await agent.read("own");
+      const check = { ...ask.check, gives: "Two questions" };
+      await agent.run({ do: "write", plan: "own", args: { rev, set: { "contract/delete-user/ask": { ...ask, says: "It asks twice", check } } } });
+      await agent.run({ do: "send", plan: "own", args: { rev: rev + 1, handled: [{ n: 1, did: "done", how: "It does" }] } });
+      for (const tab of [page, open!, closed!]) {
+        await showSent(tab);
+        await expect(tab.locator(".changes li")).toHaveText(["It asks twice (check)"]);
+        await expect(line(tab).getByText("Your words")).toBeVisible();
+      }
+      for (const tab of [closed!, open!]) await tab.context().close();
+    });
+
+    test("the way that they took is shown also when the decision doesn't have it any more, and words are no way", async ({ page }) => {
+      const at = await agent.sends("way", plan());
+      const orders = page.locator(".go", { hasText: "The orders of a deleted user" });
+      const yours = orders.getByText("Your way", { exact: true });
+      // The same words, only typed.
+      await trial.ask("page", { do: "say", project: agent.project, plan: "way", args: { on: "decisions/orders", words: "They are deleted too" } });
+      await page.goto(`${at}/plan`);
+      await expect(orders).toContainText("They stay, without the name", { useInnerText: true });
+      await expect(yours).toBeHidden();
+      await page.goto(`${at}/decide/orders`);
+      await expect(card(page).getByText("It stays as the agent decided.")).toBeVisible();
+
+      await page.getByRole("button", { name: "They are deleted too" }).click();
+      await expect(card(page).getByText("You take this one")).toBeVisible();
+      const { rev } = await agent.read("way");
+      const [, other] = example()["decisions/orders"].instead;
+      await agent.run({ do: "write", plan: "way", args: { rev, set: { "decisions/orders": { ...example()["decisions/orders"], instead: [other] } } } });
+      await page.getByRole("button", { name: "Show the new one" }).click({ timeout: 15_000 });
+      await expect(card(page).getByText("Written anew since you looked")).toBeVisible();
+      await expect(card(page).getByRole("status")).toContainText("You take “They are deleted too”.");
+      await page.goto(`${at}/plan`);
+      await expect(yours).toBeVisible();
+      await expect(orders).toContainText("They are deleted too", { useInnerText: true });
+      // The agent still writes it, so nobody has to look at it yet.
+      await expect(orders).not.toContainText("Not looked at", { useInnerText: true });
+
+      // Once the agent handled it, what it wrote stands.
+      const { rev: last, lines } = await agent.read("way");
+      const settled = { ...example()["contract/delete-user/orders"], says: "The orders go too" };
+      const { rev: now } = await agent.run({ do: "write", plan: "way", args: { rev: last, set: { "contract/delete-user/orders": settled } } });
+      await agent.run({ do: "send", plan: "way", args: { rev: now, handled: lines.map(({ n }: { n: number }) => ({ n, did: "done", how: "They go too" })) } });
+      await showSent(page);
+      await expect(yours).toBeHidden();
+      await expect(orders).toContainText("They stay, without the name", { useInnerText: true });
+    });
+
+    test("a step is next only when nothing keeps it from being built", async ({ page }) => {
+      await page.goto(`${await agent.sends("next", { ...plan(), "steps/after": { title: "After the list", depends_on: ["list"], checks: [{ does: "Look", gives: "It is there" }] } })}/plan`);
+      await approve(page).click();
+      await expect(page.getByText("You approved this. The building waits for you.")).toBeVisible({ timeout: 15_000 });
+      await page.reload();
+      const steps = page.locator(".steps > li");
+      await expect(steps.locator(".tag")).toHaveText(["Later", "Later"]);
+      await page.getByRole("checkbox", { name: /The mail service/ }).click();
+      await expect(page.getByText("You approved this. The agent builds it.")).toBeVisible();
+      await expect(steps.locator(".tag")).toHaveText(["Next", "Later"]);
+    });
+
     test("a text of a plan is only text, and nothing is loaded from elsewhere", async ({ page }) => {
       const asked: string[] = [];
       page.on("request", (one) => asked.push(new URL(one.url()).origin));
