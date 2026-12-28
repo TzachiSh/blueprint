@@ -1,7 +1,7 @@
 // What the owner sees. It speaks only through the sdk.
 // In: answers. Out: asks. What it shows is in docs/spec.md, "The page".
 // Check: app/page/checks/plan.spec.ts
-import type { Asked, ListGives, ProjectsGives, Stage, TodoGives } from "blueprint-sdk";
+import type { Asked, Item, ListGives, ProjectsGives, Stage, TodoGives } from "blueprint-sdk";
 import { useEffect, useState } from "react";
 import { isOut, useBlueprint, useLook } from "./blueprint.ts";
 import { same } from "./compare.ts";
@@ -51,11 +51,18 @@ export function Page() {
   return <Projects />;
 }
 
+/** What a plan waits for, when that is the owner. */
+function waitsFor(what: Item[]): string | undefined {
+  if (what.length === 0) return undefined;
+  const has = (name: string) => what.some((one) => name in one);
+  return has("line") ? "Waits for your answer" : has("approve") ? "Waits for your yes" : has("set up") ? "Waits for your setup" : "Waits for you";
+}
+
 /** What stands there of one project. Those that wait for the owner come first. */
 function drawn(name: string, list: ListGives, todo: TodoGives) {
-  const yours = new Set(todo.result.filter((one) => one.what.length > 0).map((one) => one.plan));
-  const plans = list.result.map(({ plan, title, stage }) => ({ plan, title: title ?? plan, stage, isYours: yours.has(plan) }));
-  return { name, plans: plans.sort((a, b) => Number(b.isYours) - Number(a.isYours)), unreadable: list.unreadable ?? [] };
+  const yours = new Map(todo.result.map((one) => [one.plan, waitsFor(one.what)]));
+  const plans = list.result.map(({ plan, title, stage }) => ({ plan, title: title ?? plan, stage, waits: yours.get(plan) }));
+  return { name, plans: plans.sort((a, b) => Number(!!b.waits) - Number(!!a.waits)), unreadable: list.unreadable ?? [] };
 }
 type Drawn = ReturnType<typeof drawn>;
 
@@ -101,11 +108,11 @@ function OneProject({ project: { name, plans, unreadable } }: { project: Drawn }
       <h2 dir="auto">{name}</h2>
       {plans.length === 0 && <p className="quiet">No plan yet. Ask your agent for something, and its plan stands here.</p>}
       <ul className="plain">
-        {plans.map(({ plan, title, stage, isYours }) => (
+        {plans.map(({ plan, title, stage, waits }) => (
           <li key={plan}>
             <a className="go" href={link(name, plan)}>
               <b dir="auto">{title}</b>
-              <span className={isYours ? "tag hot" : "tag"}>{isYours ? "Waits for you" : STAGES[stage]}</span>
+              <span className={waits ? "tag hot" : "tag"}>{waits ?? STAGES[stage]}</span>
             </a>
           </li>
         ))}
