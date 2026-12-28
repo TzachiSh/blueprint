@@ -21,16 +21,17 @@ bell = "ws://page:local@127.0.0.1:${ports}3"
 page = "$PWD/app/page/dist"
 TOML
 up=
-# What a failed run leaves: which asks came when, and what the browser did in each check that failed. The next run throws it away.
-left=app/page/test-results
+passed=
+# What a run leaves that failed or was stopped: which asks came when, and what the browser did in each check that failed.
+# The next run on these ports throws it away.
+left="$PWD/target/up-$ports"
 rm -rf "$left"
 stop() {
-  local failed=$?
   trap "" INT TERM # a second Ctrl-C doesn't leave Dolt and NATS behind
   [ -z "$up" ] || kill "$up" 2>/dev/null || true
   wait
   docker compose down --volumes >/dev/null 2>&1
-  if [ "$failed" != 0 ] && [ -f "$BLUEPRINT_HOME/telemetry.jsonl" ]; then
+  if [ -z "$passed" ] && [ -f "$BLUEPRINT_HOME/telemetry.jsonl" ]; then
     mkdir -p "$left" && cp "$BLUEPRINT_HOME/telemetry.jsonl" "$left/" && echo "See $left" >&2
   fi
   rm -r "$BLUEPRINT_HOME"
@@ -86,5 +87,6 @@ if ! unshare --net --map-root-user ip link set lo up 2>/dev/null; then
   echo "No network of its own for the browser here. A container that starts or stops now can fail a check." >&2
   alone=()
 fi
-"${alone[@]}" pnpm --fail-if-no-match --filter page exec playwright test --trace retain-on-failure
+"${alone[@]}" pnpm --fail-if-no-match --filter page exec playwright test --trace retain-on-failure --output "$left"
 node scripts/outside.mjs "$bin" stop "$up"
+passed=yes
