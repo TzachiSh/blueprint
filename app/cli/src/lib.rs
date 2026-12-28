@@ -161,14 +161,15 @@ async fn in_text(
 }
 
 /// `todo` with what its work takes, which `read` has, and with the plans of this window that are over, which `list`
-/// has. When something changed while it asked for them, it begins again: what it says is of one moment.
+/// has. When a plan of this window changed while it asked for them, it begins again: what it says is of one moment. What
+/// other windows do meanwhile doesn't matter to it.
 async fn todo_in_text(
     client: &Client,
     window: &str,
     project: &Value,
     mut answer: Value,
 ) -> anyhow::Result<String> {
-    loop {
+    for _ in 0..ROUNDS {
         let mut asked = Vec::new();
         for one in answer["result"].as_array().into_iter().flatten() {
             if !is_elsewhere(one) {
@@ -184,13 +185,13 @@ async fn todo_in_text(
         if !asked.is_empty() {
             let again = json!({ "do": "todo", "project": project });
             let again = client.ask(again).await?;
-            let is_same = again["mark"] == answer["mark"];
+            let is_same = what_it_needs(&again) == what_it_needs(&answer);
             asked.push(again.clone());
             if let Some(no) = asked.iter().find(|one| one["ok"] != true) {
                 return Ok(text::other(no));
             }
+            answer = again;
             if !is_same {
-                answer = again;
                 continue;
             }
         }
@@ -206,6 +207,21 @@ async fn todo_in_text(
         }
         return Ok(text::todo(&answer, &screens, &over, is_work(&answer)));
     }
+    Ok(text::restless())
+}
+
+/// How often the text of `todo` begins again. Somebody who writes without a pause doesn't hold it for longer.
+const ROUNDS: usize = 10;
+
+/// What this window can do, and which plans are over. By that `todo_in_text` knows what to read.
+fn what_it_needs(answer: &Value) -> (Vec<&Value>, Vec<&String>) {
+    let plans = answer["result"].as_array().into_iter().flatten();
+    let stages = answer["stages"].as_object().into_iter().flatten();
+    let over = stages.filter(|(_, stage)| is_over(stage));
+    (
+        plans.filter(|one| !is_elsewhere(one)).collect(),
+        over.map(|(plan, _)| plan).collect(),
+    )
 }
 
 /// How to get what a refusal says is missing.

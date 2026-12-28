@@ -108,9 +108,9 @@ const rules = [
   ["assumes", /^- ([^]*)$/, ([, text], { S }) => S.plan.assumes.includes(text)],
   ["top", /^Also in the plan$/, (_, __, { S }) => ["raw", { extensions: S.plan.extensions, odd: S.plan.odd }]],
   part("What was said", "said"),
-  ["said", /^(\d+)\. The (owner|agent) on (.+?)(, another way|, their own sentence|, where the owner wrote a sentence)?: ([^]*)$/, ([, n, by, on, how, words], { S }) => {
+  ["said", /^(\d+)\. The (owner|agent) on (.+?)(, a way that they took|, their own sentence|, where the owner wrote a sentence)?: ([^]*)$/, ([, n, by, on, how, words], { S }) => {
     const one = S.lines[n - 1];
-    const was = one.chosen ? ", another way" : !one.rewritten ? undefined : one.by === "owner" ? ", their own sentence" : ", where the owner wrote a sentence";
+    const was = one.chosen ? ", a way that they took" : !one.rewritten ? undefined : one.by === "owner" ? ", their own sentence" : ", where the owner wrote a sentence";
     return one.by === by && one.on === on && one.words === words && how === was && ["line", one];
   }],
   ["line", /^(open|closed|done|not|taken back)(?:: ([^]*))?$/, ([, did, how], one) => (one.did ?? (one.closed ? "closed" : "open")) === did && one.how === how],
@@ -133,9 +133,9 @@ const rules = [
   }],
   ["todos", /^The owner stopped the build\.$/, (_, __, { S }) => S.stopped !== null],
   ["todos", /^The owner on (.+)$/, ([, on], _, all) => openLines(all).some((item) => placeOf(item, all.S) === on) && ["owner", on]],
-  ["owner", /^(\d+)(, they took another way|, they wrote this sentence into the contract)?: ([^]*)$/, ([, n, how, words], on, all) => {
+  ["owner", /^(\d+)(, they took this way|, they wrote this sentence into the contract)?: ([^]*)$/, ([, n, how, words], on, all) => {
     const item = openLines(all).find((item) => item.line === +n);
-    const was = item.chosen ? ", they took another way" : item.rewritten ? ", they wrote this sentence into the contract" : undefined;
+    const was = item.chosen ? ", they took this way" : item.rewritten ? ", they wrote this sentence into the contract" : undefined;
     return item.words === words && how === was && placeOf(item, all.S) === on && ["item", item];
   }],
   ["item", /^(That answers you|That is on their own words): ([^]*)$/, ([, whose, words], item, { S }) => {
@@ -170,6 +170,7 @@ const rules = [
   ["todos", /^(?:Another window has|Other windows have) (\d+) more plans?\. Leave (?:it|them) alone\.$/, ([, n], _, all) => elsewhere(all) === +n],
   ["todos", /^These can't be read: (.*)$/, ([, ids], _, { todo }) => todo.unreadable.join(", ") === ids],
   ["todos", /^To hear of them: `blueprint todo --wait 3600`, in the background\. It needs no `mark`\.$/, (_, __, all) => living(all)],
+  ["todos", /^Your plans changed each time while this read them, so it can't say how they stand\. Ask `blueprint todo` again\.$/, (_, __, all) => all.isRestless],
   ["todos", /^You have no plan to wait for\.$/, (_, __, all) => !living(all) && !all.todo.unreadable],
 ];
 
@@ -243,6 +244,7 @@ function sentences(kind, text, all) {
 function compare(kind, text, json, plan) {
   const all = asPrinted(json);
   all.S = all.screens[plan];
+  if (json.isRestless) return assert.equal(sentences(kind, text, all).length, 1);
   const said = sentences(kind, text, all);
   const has = (re, what) => assert.ok(said.some((one) => re.test(one.text)), `It doesn't say ${what}`);
   const is = (kind, one) => assert.ok(said.some((x) => x.kind === kind && x.of === one), `It leaves out ${kind}: ${JSON.stringify(one)}`);
@@ -514,7 +516,7 @@ export async function game(outside, project, seed, turns) {
 /** Of the plans of a window that are over, a wait tells once it is over itself. It never makes the agent ask in a circle. */
 export async function waiting(outside, project) {
   const proxy = await between(outside, `${project} proxy`);
-  const { run, agent, owner, all } = sides(outside, project, proxy.home);
+  const { run, text, agent, owner, all } = sides(outside, project, proxy.home);
   const wait = (seconds, ...more) => run("todo", "--wait", String(seconds), ...more);
   try {
     for (const id of ["one", "two"]) await agent("write", id, { rev: 0, set: { title: `Z ${id}` } });
@@ -540,6 +542,29 @@ export async function waiting(outside, project) {
     assert.ok(got.took > 1400 && got.took < 6000, `${got.took} ms`);
     assert.match(got.out, /Zagain/);
     compare("todos", got.out, await all());
+    // One is over and another one is open: it says both.
+    proxy.twist = undefined;
+    const both = await text("todo");
+    assert.match(both, /^one is dropped now\.$/m);
+    assert.match(both, /^three is writing, rev 1/m);
+    // Somebody writes each time that it reads. In another window that is nothing to it. On its own plan it comes to rest
+    // too, and says that it can't tell.
+    let asks = 0;
+    const each = (speaks) => (proxy.before = async (ask) => (asks++, ask.do === "read" && (await speaks())));
+    each(() => agent("write", `other-${asks}`, { rev: 0, set: { title: "Z" } }, "w2"));
+    const besides = await text("todo");
+    // `todo`, `read`, `list`, and `todo` once more.
+    assert.equal(asks, 4);
+    proxy.before = undefined;
+    compare("todos", besides, await all());
+    asks = 0;
+    each(() => owner("say", "three", { on: "plan", words: "Zmore" }));
+    const restless = await text("todo");
+    assert.ok(asks < 40, `${asks} asks`);
+    proxy.before = undefined;
+    compare("todos", restless, { ...(await all()), isRestless: true });
+    // As soon as they pause, everything that they said is there.
+    compare("todos", await text("todo"), await all());
   } finally {
     proxy.close();
   }

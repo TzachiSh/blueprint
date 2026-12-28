@@ -267,7 +267,7 @@ fn words(page: &mut Page, one: &Value) {
     }
     let (n, by, on) = (one.take("n"), one.word("by"), one.word("on"));
     let how = match (one.is("chosen"), one.is("rewritten")) {
-        (true, _) => ", another way",
+        (true, _) => ", a way that they took",
         (_, true) if by == "owner" => ", their own sentence",
         (_, true) => ", where the owner wrote a sentence",
         _ => "",
@@ -433,6 +433,12 @@ pub fn plan(screen: &Value) -> String {
     page.0
 }
 
+/// What `todo` says when the plans of this window changed each time while it read them.
+pub fn restless() -> String {
+    "Your plans changed each time while this read them, so it can't say how they stand. Ask `blueprint todo` again.\n"
+        .into()
+}
+
 fn is_empty(value: &Value) -> bool {
     match value {
         Value::String(text) => text.is_empty(),
@@ -546,7 +552,7 @@ fn owners_words(page: &mut Page, id: &str, items: &[&Value], screen: &Value) {
             let mut item = Fields::of(item);
             let (n, words) = (item.take("line"), item.word("words"));
             let how = match (item.is("chosen"), item.is("rewritten")) {
-                (true, _) => ", they took another way",
+                (true, _) => ", they took this way",
                 (_, true) => ", they wrote this sentence into the contract",
                 _ => "",
             };

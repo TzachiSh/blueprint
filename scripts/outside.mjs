@@ -501,7 +501,7 @@ const checks = {
     }
   },
 
-  async "a wait tells what ended before it, asks in no circle, and hears words on a plan that is done"() {
+  async "a wait tells what ended before it, asks in no circle, hears words on a plan that is done, and comes to rest"() {
     await add("waiting", join(home, "waiting"));
     await waiting({ cli, ask, key, address, home }, "waiting");
   },
