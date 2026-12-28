@@ -1,6 +1,6 @@
 // What the owner last had on the screen of a plan. A place counts as seen only with the text that was shown, so what a
 // decision screen doesn't show stays as it was before. In a browser that never showed the plan, the approved one counts.
-import type { Screen } from "blueprint-sdk";
+import type { Plan, Screen } from "blueprint-sdk";
 import { compare, isObject, type News, type Places, places, same } from "./compare.ts";
 import { keep, kept } from "./kept.ts";
 
@@ -89,10 +89,30 @@ export function see(at: string, screen: Screen, only?: string[]): void {
   save(at, { ...saw, seen, all: saw.all || !only, rev: Math.max(saw.rev, screen.rev) });
 }
 
-/** What the page is drawn from. What the owner presses on it shows where they pressed, and isn't in here. */
+/**
+ * The plan on the screen with what the owner did to it since, as the core tells it: their sentence stands in its line, and their
+ * yes ended what was told as taken out. It decides nothing. When the core does more than that with a press, bar.spec.ts fails.
+ */
+function withOwner(old: Screen, now: Screen): Screen {
+  const contract = (old.plan as Partial<Plan>).contract?.map((line) => {
+    const wrote = now.wrote[line.key];
+    if (!wrote || same(wrote, old.wrote[line.key])) return line;
+    const { already: _, ends: __, ...rest } = line;
+    return { ...rest, says: wrote.says };
+  });
+  const isApproved = (now.approved?.rev ?? 0) > old.rev;
+  return { ...old, plan: contract ? { ...old.plan, contract } : old.plan, gone: isApproved ? [] : old.gone };
+}
+/** What the page is drawn from, in its order. What the owner presses on it shows where they pressed, and isn't in here. */
 const drawn = ({ plan, gone, today, holds, lines }: Screen) =>
-  [plan, gone, today, holds, lines.filter((line) => line.by === "agent" || line.how).map((line) => [line.n, line.how])];
-export const hasChanged = (old: Screen, now: Screen): boolean => old !== now && !same(drawn(old), drawn(now));
+  [Object.entries(places(plan)), gone, today, holds, lines.filter((line) => line.by === "agent" || line.how).map((line) => [line.n, line.how])];
+/** What of the plan isn't any more as it stands on the screen: whether the owner changed it since, and whether anything else did. */
+export type Changes = { owner: boolean; agent: boolean };
+export function changes(old: Screen, now: Screen): Changes {
+  if (old === now) return { owner: false, agent: false };
+  const theirs = withOwner(old, now);
+  return { owner: !same(theirs.plan, old.plan), agent: !same(drawn(theirs), drawn(now)) };
+}
 
 /** Every place that isn't as the owner last saw it. What they never saw can't be compared. */
 export const newsOf = (screen: Screen, { base, baseAll }: Base): News[] =>
