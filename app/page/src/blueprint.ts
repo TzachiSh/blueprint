@@ -172,4 +172,4 @@ export function useLook(asks: Asked[]): Look {
 }
 
 /** Something that the owner says. It throws when Blueprint is away. */
-export const ask = (ask: Asked, last?: boolean): Promise<Answer> => client.ask(ask, last);
+export const ask = (ask: Asked, last?: boolean, lost?: () => void): Promise<Answer> => client.ask(ask, last, lost);
