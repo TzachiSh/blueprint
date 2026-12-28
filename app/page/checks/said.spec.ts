@@ -1,13 +1,13 @@
 // Whatever the owner said arrives, or they see that it didn't: when the tab closes, when Blueprint is slow, and when an answer gets lost.
-import { chromium, expect, type Page } from "@playwright/test";
+import { type BrowserContext, chromium, expect, type Page } from "@playwright/test";
 import { test } from "./still.ts";
-import { type Agent, approve, card, example, next, plan, showSent, Trial, whole } from "./trial.ts";
+import { type Agent, approve, card, comesLate, example, next, plan, showSent, Trial, TURNS, whole } from "./trial.ts";
 
 const trial = new Trial();
 type Ask = { id: string; do: string; args: Record<string, unknown> };
 
 /** Holds back what `fits` until the check lets it go. `came` has what the page sent, in that order. */
-async function holds(page: Page, fits: (ask: Ask) => boolean) {
+async function holds(page: Page | BrowserContext, fits: (ask: Ask) => boolean) {
   const { promise, resolve } = Promise.withResolvers<void>();
   const came: Ask[] = [];
   await page.route("**/ask", async (route) => {
@@ -583,35 +583,52 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
       });
     }
 
-    test("another open tab goes on when the one that sends closes", async ({ page, context }) => {
-      const at = await agent.sends("line", plan());
+    for (const sends of TURNS) test(`another open tab goes on when the pressed one closes, and ${sends} had the turn to send`, async ({ page, context }) => {
+      const id = `line-${TURNS.indexOf(sends)}`;
+      const isPressed = sends === "the pressed tab";
+      const at = await agent.sends(id, plan());
       const other = await context.newPage();
       await trial.known(other);
+      if (isPressed) await comesLate(other);
+      /** Nothing with this field gets out before the pressed tab is closed, whichever tab sends it. */
+      const closes = async (pressed: Page, field: string, press: () => Promise<void>) => {
+        const { came, lets } = await holds(other, (ask) => field in ask.args);
+        await press();
+        if (isPressed) await other.waitForTimeout(1500);
+        else await expect.poll(() => came.length).toBe(1);
+        expect(came.length).toBe(isPressed ? 0 : 1);
+        await pressed.close();
+        lets();
+      };
       await other.goto(`${at}/plan`);
       await expect(whole(other)).toBeVisible();
       await stuck(page, "choose");
+      if (!isPressed) await comesLate(page);
       await page.goto(`${at}/decide/orders`);
-      await page.getByRole("button", { name: "They are deleted too" }).click();
-      await expect(other.getByText("What you said is on its way.")).toBeVisible();
-      await page.close();
+      await closes(page, "choose", async () => {
+        await page.getByRole("button", { name: "They are deleted too" }).click();
+        await expect(other.getByText("What you said is on its way.")).toBeVisible();
+      });
       await expect(other.getByText("Your way", { exact: true }).filter({ visible: true })).toHaveCount(1, { timeout: 15_000 });
-      expect(await lines("line")).toEqual(["They are deleted too"]);
+      expect(await lines(id)).toEqual(["They are deleted too"]);
 
       // A yes stays with the tab that has the Undo. When that one is gone, the other one tells.
-      const yes = await agent.sends("line-yes", plan());
+      const yes = await agent.sends(`${id}-yes`, plan());
       const third = await context.newPage();
       await trial.known(third);
       await stuck(third, "ready");
+      if (!isPressed) await comesLate(third);
       await other.goto(`${yes}/plan`);
       await third.goto(`${yes}/plan`);
       await expect(whole(other)).toBeVisible();
-      await approve(third).click();
-      await mail(third).click();
-      await expect(undo(third)).toBeVisible();
-      await third.close();
+      await closes(third, "ready", async () => {
+        await approve(third).click();
+        await mail(third).click();
+        await expect(undo(third)).toBeVisible();
+      });
       await expect(other.getByRole("alert").filter({ hasText: "it isn’t approved" })).toBeVisible({ timeout: 15_000 });
       await expect(mail(other)).toBeChecked();
-      expect((await agent.read("line-yes")).stage).toBe("with the owner");
+      expect((await agent.read(`${id}-yes`)).stage).toBe("with the owner");
 
       // Stop, on its way in one and told in the other.
       await approve(other).click();
@@ -619,10 +636,12 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
       const fourth = await context.newPage();
       await trial.known(fourth);
       await stuck(fourth, "stop");
+      if (!isPressed) await comesLate(fourth);
       await fourth.goto(`${yes}/plan`);
-      await fourth.getByRole("button", { name: "Stop", exact: true }).click();
-      await expect(other.getByText("What you said is on its way.")).toBeVisible();
-      await fourth.close();
+      await closes(fourth, "stop", async () => {
+        await fourth.getByRole("button", { name: "Stop", exact: true }).click();
+        await expect(other.getByText("What you said is on its way.")).toBeVisible();
+      });
       await expect(other.getByText("You stopped the building")).toBeVisible({ timeout: 15_000 });
     });
 
@@ -671,13 +690,14 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
       }
     });
 
-    test("nothing moves in a tab when another one says something", async ({ page, context }) => {
-      const at = await agent.sends("moves", plan());
+    for (const sends of TURNS) test(`nothing moves in a tab when another one says something, and ${sends} sends it`, async ({ page, context }) => {
+      const at = await agent.sends(`moves-${TURNS.indexOf(sends)}`, plan());
       const other = await context.newPage();
       await trial.known(other);
+      await comesLate(sends === "the pressed tab" ? other : page);
       await other.goto(`${at}/plan`);
       await expect(whole(other)).toBeVisible();
-      const { lets } = await holds(page, (ask) => "choose" in ask.args);
+      const { lets } = await holds(context, (ask) => "choose" in ask.args);
       // still.ts looks at each frame of both.
       await page.goto(`${at}/decide/orders`);
       const going = other.getByText(/^On its way: /).filter({ visible: true });

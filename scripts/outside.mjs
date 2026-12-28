@@ -10,6 +10,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { createServer } from "node:http";
 import { fileURLToPath } from "node:url";
+import { game, waiting } from "./text.mjs";
 
 const [bin, part, pid] = process.argv.slice(2);
 const home = process.env.BLUEPRINT_HOME;
@@ -489,6 +490,20 @@ const checks = {
     assert.match(many, /50/);
     assert.equal(many.replace("50", "2"), few);
     assert.equal((await read("list")).trim().split("\n").length, 51);
+  },
+
+  async "what the text says is true by the JSON, in random games"() {
+    const outside = { cli, ask, key, address, home };
+    const first = Math.floor(Math.random() * 1e6);
+    for (let seed = first; seed < first + 6; seed++) {
+      await add(`game-${seed}`, join(home, `game-${seed}`));
+      await game(outside, `game-${seed}`, seed, 30);
+    }
+  },
+
+  async "a wait tells what ended before it, asks in no circle, hears words on a plan that is done, and comes to rest"() {
+    await add("waiting", join(home, "waiting"));
+    await waiting({ cli, ask, key, address, home }, "waiting");
   },
 
   async "each command has an example in its help"() {
