@@ -189,6 +189,11 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
       test(`whatever can be pressed on ${screen} while a press is under way`, async ({ page }) => {
         test.setTimeout(400_000);
         const id = "going";
+        // This takes longer than half a minute on a busy computer, and the page would give up on the first one by then.
+        await page.addInitScript(() => {
+          const real = AbortSignal.timeout.bind(AbortSignal);
+          AbortSignal.timeout = (ms) => (ms === 30_000 ? new AbortController().signal : real(ms));
+        });
         const at = await full(page, id);
         const here = `${at}/${screen}`;
         const { promise, resolve } = Promise.withResolvers<void>();

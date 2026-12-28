@@ -6,7 +6,7 @@
   "exports": "./src/index.ts",
   "scripts": {
     "types": "mkdir -p src/contract && json2ts -i ../../contract/asks.schema.json -o src/contract/asks.ts --unreachableDefinitions && json2ts -i ../../contract/plan.schema.json -o src/contract/plan.ts",
-    "check": "tsc --noEmit"
+    "check": "tsc --noEmit && node --test checks/*.mjs"
   },
   "dependencies": {
     "@nats-io/nats-core": "^3.5.0"
