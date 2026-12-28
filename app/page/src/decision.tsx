@@ -1,10 +1,13 @@
 // One decision on a screen: what the agent decided and why, and the other ways. The owner leaves it with Next, takes another way, or writes.
 import { useEffect, useRef, useState } from "react";
-import { type Decision, Fold, type Here, link, many, NewsTag, Pen, planOf, Rest, Talk, Text, useCan, useHere, useNews, useSay, Was } from "./here.tsx";
+import { type Decision, Fold, type Here, link, many, NewsTag, Pen, planOf, Rest, Swap, Talk, Text, useCan, useHere, useNews, useSay, Was } from "./here.tsx";
 import { argsOf, type Said, wayOn } from "./said.ts";
 import { Press } from "./shell.tsx";
 
 type Known = Pick<Here, "screen" | "parts" | "now" | "said">;
+/** What is said of a way that isn't on this screen. Only the agent writes what was decided, so without a choice of theirs it is its change. */
+export const [TOOK, CHANGED] = ["You took another way", "The agent changed this"];
+
 export function decisionsOf({ screen, parts, now, said }: Known) {
   const all = planOf(screen).decisions ?? [];
   const mark = (d: Decision) => screen.marks[`decisions/${d.key}`] ?? "";
@@ -15,30 +18,39 @@ export function decisionsOf({ screen, parts, now, said }: Known) {
   const looked = (d: Decision) => goes(d).length > 0 || now.screen.seen[d.key]?.saw === mark(d);
   /** They looked at it, and then the agent wrote it anew. What they pressed doesn't count for this text. */
   const anew = (d: Decision) => !!now.screen.seen[d.key] && !looked(d);
-  /** The way that they took, that is saved, and that the agent didn't write yet. */
-  const chosen = (d: Decision) => {
-    const took = ways(goes(d).filter((one) => one.ended !== undefined)).at(-1) ?? wayOn(now.screen, `decisions/${d.key}`);
-    return took === d.decided ? undefined : took;
+  /** Which way stands. Room is kept for the ways of this screen only, so one that isn't among them has no name here. */
+  const standing = (d: Decision) => {
+    const on = `decisions/${d.key}`;
+    const taken = wayOn(screen, on);
+    const known = [...new Set([d.decided, ...(d.instead ?? []).map((way) => way.says), ...(taken === undefined ? [] : [taken])])];
+    // Its answer came, and no look shows it yet.
+    const saved = ways(goes(d).filter((one) => one.ended !== undefined)).at(-1);
+    const took = saved ?? wayOn(now.screen, on);
+    // What the agent does with its own way is told in the bar. A way of theirs that was open here, or came since, is told in its place.
+    const isTheirs = now.screen.lines.some((line) => line.on === on && line.chosen && !screen.lines.some(({ n, closed }) => n === line.n && closed));
+    const is = took ?? (isTheirs ? planOf(now.screen).decisions?.find((one) => one.key === d.key)?.decided : d.decided);
+    return { known, took: took === d.decided ? undefined : took, stands: known.find((way) => way === is) };
   };
+  /** The way that they took, that is saved, and that the agent didn't write yet. */
+  const chosen = (d: Decision) => standing(d).took;
   /** The ways that they pressed and that aren't saved yet, the last one last. */
   const sends = (d: Decision) => ways(goes(d).filter((one) => one.ended === undefined));
   /** The way that couldn't be saved. */
   const fails = (d: Decision) => ways(pressed(d).filter((one) => one.why)).at(-1);
   const led = all.filter((d) => d.weight === "large" || d.lasting || parts.small_decisions);
-  return { all, led, small: all.filter((d) => !led.includes(d)), looked, chosen, sends, fails, anew, first: led.find((d) => !looked(d)) };
+  return { all, led, small: all.filter((d) => !led.includes(d)), looked, standing, chosen, sends, fails, anew, first: led.find((d) => !looked(d)) };
 }
 
 export function DecisionCard({ decision }: { decision: Decision }) {
   const here = useHere();
   const { screen, news: all, project, plan } = here;
-  const { chosen, sends, fails } = decisionsOf(here);
+  const { standing, sends, fails } = decisionsOf(here);
   const [isAnew] = useState(() => decisionsOf(here).anew(decision));
   const say = useSay();
   const can = useCan();
   const on = `decisions/${decision.key}`;
   const saw = screen.marks[on] ?? "";
-  const took = chosen(decision);
-  const stands = took ?? decision.decided;
+  const { known, took, stands } = standing(decision);
   const going = sends(decision).at(-1);
   const failed = fails(decision);
   const news = useNews(on);
@@ -53,6 +65,16 @@ export function DecisionCard({ decision }: { decision: Decision }) {
   const others = decision.instead ?? [];
   // The agent's own way is one like the others: whoever took another one goes back with it.
   const ways = others.length > 0 ? [{ says: decision.decided, means: "The agent’s own way" }, ...others] : [];
+  const writes = "The agent writes the plan for it.";
+  const takes = (way: string) => (others.some(({ says }) => says === way) ? `You take this one. ${writes}` : known.includes(way) ? `You take “${way}”. ${writes}` : `${TOOK}. ${writes}`);
+  // One that the agent took out has no button any more. The others of these sentences are short, and have two lines.
+  const out = known.filter((way) => !ways.some(({ says }) => says === way) && way !== decision.decided);
+  const says =
+    going !== undefined ? "What you press is on its way."
+    : failed !== undefined ? `Your last press here isn’t saved. ${took ? "The way that you took before" : "What the agent decided"} stands.`
+    : took ? takes(took)
+    : stands === decision.decided ? "It stays as the agent decided."
+    : `${CHANGED}.`;
   return (
     <article className="card one">
       {more > 0 && (
@@ -93,11 +115,7 @@ export function DecisionCard({ decision }: { decision: Decision }) {
                 <Rest of={way} but={["says", "means"]} />
               </Press>
             ))}
-            <p className="quiet took" role="status">{going !== undefined ? "What you press is on its way."
-                : failed !== undefined ? `Your last press here isn’t saved. ${took ? "The way that you took before" : "What the agent decided"} stands.`
-                : took ? `You take ${others.some((way) => way.says === took) ? "this one" : `“${took}”`}. The agent writes the plan for it.`
-                : "It stays as the agent decided."}
-            </p>
+            <p className="quiet took" role="status"><Swap all={out.map(takes)} is={says} /></p>
           </section>
         )}
       </div>

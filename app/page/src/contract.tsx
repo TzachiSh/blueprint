@@ -3,8 +3,8 @@ import type { Agreed, Gone } from "blueprint-sdk";
 import { useState } from "react";
 import { fields, headField, headOf, kindOf, type News } from "./compare.ts";
 import { type Decision, Fold, type Line, link, many, NewsTag, OneLine, Pen, planOf, Rest, Sends, Talk, Text, type Thing, useCan, useDraft, markOf, useHere, useNews, useSay, Swap, useTyped, Was } from "./here.tsx";
-import { decisionsOf } from "./decision.tsx";
-import { argsOf, wayOn } from "./said.ts";
+import { CHANGED, decisionsOf, TOOK } from "./decision.tsx";
+import { argsOf } from "./said.ts";
 import { Press } from "./shell.tsx";
 
 export function Whole() {
@@ -159,9 +159,6 @@ function Decided() {
 
 const NOT_LOOKED = "Not looked at";
 const ANEW = "Written anew since you looked";
-/** What the row says of a way that isn't on this screen, so that no room was kept for its name. The bar names a press.
- * Only the agent writes what was decided, so a text that this screen doesn't have, without an open choice of theirs, is its change. */
-const [TOOK, CHANGED] = ["You took another way", "The agent changed this"];
 
 /**
  * The text says which way stands, and the marks say whether they looked and what became of their last press. The room for
@@ -170,7 +167,7 @@ const [TOOK, CHANGED] = ["You took another way", "The agent changed this"];
 function OneDecided({ decision }: { decision: Decision }) {
   const here = useHere();
   const { project, plan, screen, now, said } = here;
-  const { key, decided } = decision;
+  const { key } = decision;
   const on = `decisions/${key}`;
   const mark = screen.marks[on];
   const [was, is] = [screen.seen[key], now.screen.seen[key]];
@@ -181,17 +178,10 @@ function OneDecided({ decision }: { decision: Decision }) {
   if (looks && !isLooked) setLooked(true);
   const [isAnew] = useState(!!is && !isLooked);
 
-  const took = wayOn(now.screen, on);
-  const taken = wayOn(screen, on);
-  const ways = [...new Set([decided, ...(decision.instead ?? []).map((way) => way.says), ...(taken === undefined ? [] : [taken])])];
-  const hasOthers = ways.length > 1;
-  // What the agent does with its own way is told in the bar. A way of theirs that was open here, or came since, is told in the row.
-  const isTheirs = now.screen.lines.some((line) => line.on === on && line.chosen && !screen.lines.some(({ n, closed }) => n === line.n && closed));
-  const stands = isTheirs ? (took ?? planOf(now.screen).decisions?.find((one) => one.key === key)?.decided) : decided;
-  const text = stands !== undefined && ways.includes(stands) ? stands : took === undefined ? CHANGED : TOOK;
-
+  const { known, took, stands } = decisionsOf(here).standing(decision);
+  const hasOthers = known.length > 1;
   const last = pressed.findLast((one) => argsOf(one).choose !== undefined);
-  const named = hasOthers ? ways : [];
+  const named = hasOthers ? known : [];
   const tell = (what: string, way = "") => (named.includes(way) ? `${what}: ${way}` : what);
   const press = last && tell(last.why ? "Not saved" : "On its way", argsOf(last).choose);
   const presses = ["On its way", "Not saved"].flatMap((what) => [what, ...named.map((way) => tell(what, way))]);
@@ -200,14 +190,14 @@ function OneDecided({ decision }: { decision: Decision }) {
     <li>
       <a className="go" href={link(project, plan, "decide", key)}>
         <small dir="auto">{decision.about}</small>
-        <b><Swap all={[...ways, TOOK, CHANGED]} is={text} /></b>
+        <b><Swap all={[...known, TOOK, CHANGED]} is={stands ?? (took === undefined ? CHANGED : TOOK)} /></b>
         <span>
           {decision.lasting && <span className="tag hot">Can’t be undone</span>}
           {isAnew ? <Swap className="tag new" all={[]} is={isLooked ? undefined : ANEW} /> : <NewsTag on={on} />}
           {hasOthers ? (
             <>
               <Swap className="tag" all={[]} is={look} />
-              <Swap className="tag mine" all={["Your way"]} is={took !== undefined && took !== decided && text === took ? "Your way" : undefined} />
+              <Swap className="tag mine" all={["Your way"]} is={took !== undefined && stands === took ? "Your way" : undefined} />
               <Swap className="tag hot" all={presses} is={press} />
             </>
           ) : (

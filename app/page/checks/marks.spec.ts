@@ -281,5 +281,85 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
         await keeps(page, shows);
       }
     });
+
+    // The same on the screen of the decision itself. still.ts looks at each frame that nothing moves.
+    for (const letters of [60, 300]) {
+      const long = (start: string) => `${start} ${"and what else somebody did there ".repeat(10)}`.slice(0, letters - 1) + ".";
+      const [first, second, third] = [long("By the day"), long("By the week"), long("By the month")];
+      const button = (page: Page, says: string) => card(page).locator(".way").filter({ has: page.getByText(says, { exact: true }) });
+      const status = (page: Page, says: string | RegExp) => expect(card(page).getByRole("status")).toHaveText(says, { useInnerText: true, timeout: 15_000 });
+      /** One press, and what becomes of it. */
+      const press = async (page: Page, says: string, ends: "saved" | "late" | "lost" | "away" | "refused") => {
+        const answer = Promise.withResolvers<void>();
+        await page.route("**/ask", async (route) => {
+          const ask: Ask = route.request().postDataJSON();
+          if (ask.do !== "say") return route.continue();
+          if (ends !== "saved") await answer.promise;
+          if (ends === "saved" || ends === "late") return route.continue();
+          if (ends === "refused") return route.fulfill({ json: { id: ask.id, ok: false, why: { field: "store", says: "it is away", instead: "again" } } });
+          if (ends === "lost") await route.fetch();
+          await route.abort();
+        });
+        await button(page, says).click();
+        if (ends !== "saved") await status(page, "What you press is on its way.");
+        answer.resolve();
+        await status(page, says === OWN && ends !== "away" && ends !== "refused" ? "It stays as the agent decided."
+          : ends === "away" || ends === "refused" ? /^Your last press here isn’t saved\. .+ stands\.$/
+          : "You take this one. The agent writes the plan for it.");
+        await page.waitForTimeout(300);
+        await page.unrouteAll({ behavior: "wait" });
+      };
+
+      test(`on the decision with ways of ${letters} letters: whatever becomes of a press, nothing moves`, async ({ page }) => {
+        const id = `card-${letters}`;
+        const at = await agent.sends(id, { ...plan(), ...decision(OWN, [first, second]) });
+        await page.goto(`${at}/decide/sort`);
+        await status(page, "It stays as the agent decided.");
+        for (const ends of ["saved", "late", "lost", "away", "refused"] as const) {
+          await press(page, first, ends);
+          await press(page, second, ends);
+          // Back to the agent's own, while a way of theirs stands.
+          if (ends === "away" || ends === "refused") await press(page, second, "saved");
+          await press(page, OWN, ends);
+          if (ends === "away" || ends === "refused") await press(page, OWN, "saved");
+        }
+      });
+
+      test(`on the decision with ways of ${letters} letters: one that the agent took out`, async ({ page }) => {
+        const id = `card-out-${letters}`;
+        const at = await agent.sends(id, { ...plan(), ...decision(OWN, [first, second]) });
+        await page.goto(`${at}/decide/sort`);
+        await press(page, first, "saved");
+        await writes(id, decision(OWN, [second]));
+        await page.getByRole("button", { name: "Show the new one" }).click({ timeout: 15_000 });
+        const out = `You take “${first}”. The agent writes the plan for it.`;
+        await status(page, out);
+        for (const ends of ["refused", "away"] as const) await press(page, second, ends);
+        await press(page, second, "saved");
+        await press(page, OWN, "lost");
+      });
+
+      test(`on the decision with ways of ${letters} letters: a newer one from another tab`, async ({ page }) => {
+        const id = `card-new-${letters}`;
+        const at = await agent.sends(id, { ...plan(), ...decision(OWN, [first]) });
+        await page.goto(`${at}/decide/sort`);
+        await status(page, "It stays as the agent decided.");
+        await writes(id, decision(OWN, [second, third]));
+        const other = await tab(page, at);
+        await button(other, third).click();
+        await status(page, "You took another way. The agent writes the plan for it.");
+        await expect(card(page).locator('.way[aria-pressed="true"]')).toHaveCount(0);
+        await button(page, first).click();
+        await status(page, "Your last press here isn’t saved. The way that you took before stands.");
+        await button(other, second).click();
+        await status(other, "You take this one. The agent writes the plan for it.");
+        await status(page, "You took another way. The agent writes the plan for it.");
+        // The agent writes it in, and its old way doesn't come back.
+        await writes(id, decision(second, [first]), true);
+        await status(page, "The agent changed this.");
+        await expect(card(page).locator('.way[aria-pressed="true"]')).toHaveCount(0);
+        await page.waitForTimeout(300);
+      });
+    }
   });
 }
