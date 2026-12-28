@@ -176,6 +176,7 @@ impl Plan {
             on: on.into(),
             closed: false,
             words: words.into(),
+            id: (side == SaidBy::Owner).then(|| by.ask.into()),
             chosen: None,
             rev: self.rev,
             did: None,

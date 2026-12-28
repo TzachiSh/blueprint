@@ -241,6 +241,7 @@ impl<S: Store, E: Events> Core<S, E> {
         Who {
             by: By {
                 name,
+                ask: asked.id,
                 clock: &self.clock,
             },
             window: asked.window,
