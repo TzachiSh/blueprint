@@ -431,6 +431,30 @@ test("the bar of a decision says what Next does", async ({ page }) => {
   await says("Next goes on without it.");
 });
 
+for (const width of [320, 360, 390, 1280]) {
+  test(`what has no room in the bar has a sign at ${width}`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 700 });
+    await opens(page, `room-${width}`, "decide/orders");
+    const { is } = await network(page);
+    const says = bar(page);
+    /** Whether text goes on below, and whether that end looks otherwise than the rest of the bar. */
+    const looks = async () => {
+      await page.addStyleTag({ content: ".says, .says * { color: transparent !important }" });
+      const { x, y, width, height } = (await says.boundingBox())!;
+      const strip = (top: number) => page.screenshot({ clip: { x: Math.ceil(x) + 2, y: Math.round(top), width: Math.floor(width) - 24, height: 4 } });
+      const [middle, end] = [await strip(y + height / 2), await strip(y + height - 5)];
+      return { goesOn: await says.evaluate((one) => one.scrollHeight - one.clientHeight - one.scrollTop > 1), isLit: !middle.equals(end) };
+    };
+    expect(await looks()).toEqual({ goesOn: false, isLit: false });
+    is.press = refuses({ ...STORE, field: "on", says: "nobody knows why, and it takes many words to say so ".repeat(12) });
+    await way(page).click();
+    await expect(alert(page)).toContainText("Not saved", { timeout: 15_000 });
+    expect(await looks()).toEqual({ goesOn: true, isLit: true });
+    await says.evaluate((one) => one.scrollTo(0, one.scrollHeight));
+    expect(await looks()).toEqual({ goesOn: false, isLit: false });
+  });
+}
+
 test("what an earlier version of the page kept has its state, and nothing of it is lost", async ({ page }) => {
   const at = await agent.sends("older", plan());
   const { marks } = await agent.read("older");
