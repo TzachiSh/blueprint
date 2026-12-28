@@ -175,7 +175,7 @@ AGENTS=("careful","careless","slow")
 def play(seed,agent,turns=40):
     """The careful agent writes the decision and the contract for one way and says what is true. The careless one leaves one of them behind, and says `done` whenever Blueprint takes it. What the slow one writes and sends arrives late.
     The game keeps for itself for which way each was written and what the agent heard. A press does what the rule says. At an approval the contract is for the way in the decision, or the agent parted the two while nothing was open, or as it answered."""
-    R=random.Random(f"{seed}{agent}"); g=G(); log=[]; cnt=dict.fromkeys(("back, a line","back, none","same","late","refused","approved","parted"),0); wrote=False; excuse=last=late=None; careless=agent=="careless"
+    R=random.Random(f"{seed}{agent}"); g=G(); log=[]; cnt=dict.fromkeys(("back, a line","back, none","same","late","refused","approved","parted"),0); wrote=False; excuse=last=late=then=None; careless=agent=="careless"
     def bad(w): raise AssertionError(f"seed {seed}, {agent}: {w}: "+"; ".join(log))
     opened=lambda v: next((l["words"] for l in v["lines"] if l["on"]==D and l.get("chosen") and not l["closed"]),None)
     for i in range(turns):
@@ -188,6 +188,7 @@ def play(seed,agent,turns=40):
             if g.see()["rev"]!=v["rev"]+back: bad("the version")
             cnt["back, a line"]+=c==d and is_=="line"; cnt["back, none"]+=back; cnt["same"]+=is_=="same"
             if op is None or back: wrote=False
+            if is_=="line": then=None if c==d else p          # what the contract said as they took another way
             last=c
         elif x<7:
             w=f"new{i}" if R.random()<(.4 if careless else .3) else op or f"{of(d)}, {i}"; s=R.choice([w,f"{of(w)}, {i}"]); only=R.randrange(3) if careless else 2
@@ -212,6 +213,7 @@ def play(seed,agent,turns=40):
         if handled:
             if next(l for l in reversed(w_["lines"]) if l["on"]==D and l.get("chosen"))["did"]=="not": last=None
             elif d_!=op: bad("`done`, and `decided` isn't that way")
+            elif p_==then: bad("`done` to another way, and the contract says the same")
         if not op and not op_ and d_!=d: last=None          # by itself. The owner sees it
         if of(d_)==of(p_): excuse=None
         elif handled or not op and of(d)==of(p): excuse=True

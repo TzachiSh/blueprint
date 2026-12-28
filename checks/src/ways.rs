@@ -860,6 +860,8 @@ pub async fn random_orders<H: Harness>(h: &H, seed: u64, agent: Agent) -> Seen {
     // The last choice. Nothing when the agent answered `not` to it, or wrote another way since: the owner sees that.
     let mut last: Option<String> = None;
     let mut late: Option<(&str, Value)> = None;
+    // What the contract said as they took another way.
+    let mut then: Option<String> = None;
     for turn in 0..40 {
         let now = game.now().await;
         let open = now.open().map(|x| x["words"].as_str().unwrap().to_string());
@@ -906,6 +908,9 @@ pub async fn random_orders<H: Harness>(h: &H, seed: u64, agent: Agent) -> Seen {
                 seen.same += u64::from(is == Is::Same);
                 if open.is_none() || back {
                     wrote = false;
+                }
+                if is == Is::Line {
+                    then = (!own).then(|| now.contract.clone());
                 }
                 last = Some(of);
             }
@@ -1023,6 +1028,12 @@ pub async fn random_orders<H: Harness>(h: &H, seed: u64, agent: Agent) -> Seen {
                     open.as_ref(),
                     "{}",
                     wrong("`done`, and `decided` isn't that way", &log)
+                );
+                assert_ne!(
+                    Some(&after.contract),
+                    then.as_ref(),
+                    "{}",
+                    wrong("`done`, and the contract says the same", &log)
                 );
             }
         }

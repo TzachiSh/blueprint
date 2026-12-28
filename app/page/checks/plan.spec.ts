@@ -866,6 +866,37 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
       await expect(approve(page)).toHaveCount(0);
     });
 
+    test("an approved plan that the owner opened and left as it was waits for their approval, and the page says so", async ({ page }) => {
+      const at = await agent.sends("opened", plan());
+      const stage = async () => (await agent.read("opened")).stage;
+      const [own, other] = ["They stay, without the name", "They are deleted too"].map((name) => page.getByRole("button", { name }));
+      const says = page.getByText("You approved this");
+      await page.goto(`${at}/plan`);
+      await approve(page).click();
+      await expect(says).toBeVisible({ timeout: 9000 });
+
+      // The way that stands opens nothing.
+      await page.goto(`${at}/decide/orders`);
+      await own!.click();
+      await page.goto(`${at}/plan`);
+      await expect(says).toBeVisible();
+      expect(await stage()).toBe("approved");
+
+      await page.goto(`${at}/decide/orders`);
+      await other!.click();
+      await expect(card(page).getByText("You take this one")).toBeVisible();
+      await own!.click();
+      await expect(card(page).getByText("It stays as the agent decided.")).toBeVisible();
+      await page.goto(`${at}/plan`);
+      await expect(approve(page)).toBeEnabled();
+      await expect(says).toBeHidden();
+      expect(await stage()).toBe("with the owner");
+      expect(await agent.todo("opened")).toEqual([]);
+      await approve(page).click();
+      await expect(says).toBeVisible({ timeout: 9000 });
+      expect(await stage()).toBe("approved");
+    });
+
     test("a step is next only when nothing keeps it from being built", async ({ page }) => {
       await page.goto(`${await agent.sends("next", { ...plan(), "steps/after": { title: "After the list", depends_on: ["list"], checks: [{ does: "Look", gives: "It is there" }] } })}/plan`);
       await approve(page).click();
