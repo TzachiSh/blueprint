@@ -173,14 +173,23 @@ const checks = {
     const wrong = join(home, "wrong settings");
     mkdirSync(wrong, { recursive: true });
     const address = "mysql://root:made-up-secret@127.0.0.1:1/blueprint";
-    const lines = [`store = ${address}`, `store = "${address}`, `events = "${address}" x`, `parts = "${address}"`, `project = ["${address}"]`];
+    const lines = [`store = ${address}`, `store = "${address}`, `events = "${address}" x`, `parts = "${address}"`, `project = ["${address}"]`, "store = 47114711", `"${address}" = 1`, "made-up-secret = 1"];
     for (const line of lines) {
       writeFileSync(join(wrong, "config.toml"), `# made up\n${line}\n`);
       const got = await cli(["health"], "", { BLUEPRINT_HOME: wrong });
       assert.notEqual(got.code, 0);
       assert.ok(got.err.includes(`${join(wrong, "config.toml")}, line 2: `), got.err);
-      assert.ok(!/secret|mysql/.test(got.out + got.err), got.err);
+      assert.ok(!/secret|mysql|4711/.test(got.out + got.err), got.err);
     }
+  },
+
+  async "a place for the telemetry that can't be is named, with its setting"() {
+    const wrong = join(home, "wrong settings");
+    const place = join(wrong, "config.toml", "telemetry.jsonl");
+    writeFileSync(join(wrong, "config.toml"), `address = "127.0.0.1:0"\ntelemetry = ${JSON.stringify(place)}\n`);
+    const got = await cli(["up", "--no-open"], "", { BLUEPRINT_HOME: wrong });
+    assert.notEqual(got.code, 0);
+    assert.ok(got.err.includes(place) && got.err.includes("`telemetry` in config.toml"), got.err);
   },
 
   async "a mistake under parts says what there is"() {

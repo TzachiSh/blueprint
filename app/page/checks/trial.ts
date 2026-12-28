@@ -1,0 +1,161 @@
+// What the checks of the page need: an agent at the CLI, an owner's key that is made up, and a browser that has the page's key.
+// Needs from scripts/up.sh: a Blueprint that runs, its BLUEPRINT_HOME, BLUEPRINT_PORTS, the CLI in BLUEPRINT_BIN, and an empty database `another`.
+import { type ChildProcess, execFile, spawn } from "node:child_process";
+import { createHash, randomUUID } from "node:crypto";
+import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { join } from "node:path";
+import { expect, type Page } from "@playwright/test";
+
+const given = (name: string): string => {
+  const value = process.env[name];
+  // No default: that would be the owner's own copy.
+  if (!value) throw new Error(`${name} isn't set. Run scripts/up.sh, or say which copy to look at.`);
+  return value;
+};
+const bin = given("BLUEPRINT_BIN");
+const main = given("BLUEPRINT_HOME");
+// These checks answer and approve with made-up keys. In the owner's own Blueprint nobody does that.
+if (realpathSync(main) === join(homedir(), ".blueprint")) throw new Error("BLUEPRINT_HOME has to be a folder for the trial");
+
+type Got = any;
+const examples: Got[] = JSON.parse(readFileSync(new URL("../../../contract/examples.json", import.meta.url), "utf8"));
+const seal = (key: string) => `sha256:${createHash("sha256").update(key).digest("hex")}`;
+
+/** One Blueprint, with its folder of settings and keys. */
+export class Trial {
+  readonly home: string;
+  readonly page: string;
+  #runs: ChildProcess | undefined;
+
+  constructor(home = main) {
+    this.home = home;
+    this.page = `http://${/^address = "(.+)"$/m.exec(this.file("config.toml"))?.[1]}`;
+  }
+
+  /** Another one beside the first, with keys of its own and the database `another`, so that a check can stop it. */
+  static another(): Trial {
+    const home = mkdtempSync(join(main, "another-"));
+    const config = readFileSync(join(main, "config.toml"), "utf8").replace(/^\[\[project\]\][^]*$/m, "");
+    const address = `address = "127.0.0.1:${given("BLUEPRINT_PORTS")}5"`;
+    writeFileSync(join(home, "config.toml"), config.replace(/^address = .+$/m, address).replace(/\/blueprint"$/m, '/another"'));
+    return new Trial(home);
+  }
+
+  file(name: string): string {
+    return readFileSync(join(this.home, name), "utf8");
+  }
+  key(whose: "owner" | "page" | "cli"): string {
+    return this.file(`keys/${whose}`).trim();
+  }
+
+  async start(): Promise<void> {
+    this.#runs = spawn(bin, ["up", "--no-open"], { env: { ...process.env, BLUEPRINT_HOME: this.home }, stdio: "ignore" });
+    for (let tries = 0; tries < 80; tries++) {
+      const up = await fetch(`${this.page}/health`).then((got) => got.json(), () => undefined);
+      if ((up as Got)?.store) return;
+      await new Promise((resolve) => setTimeout(resolve, 250));
+    }
+    throw new Error("the other Blueprint didn't start");
+  }
+  async stop(): Promise<void> {
+    const runs = this.#runs;
+    this.#runs = undefined;
+    if (!runs || runs.exitCode !== null) return;
+    const ended = new Promise((resolve) => runs.once("exit", resolve));
+    runs.kill("SIGTERM");
+    await ended;
+  }
+
+  async ask(whose: "owner" | "page" | "cli", ask: object): Promise<Got> {
+    const headers = { "content-type": "application/json", authorization: `Bearer ${this.key(whose)}` };
+    const body = JSON.stringify({ v: "0.9", id: randomUUID(), ...ask });
+    const answer: Got = await (await fetch(`${this.page}/ask`, { method: "POST", headers, body })).json();
+    if (!answer.ok) throw new Error(JSON.stringify(answer));
+    return answer;
+  }
+
+  /** What `blueprint add` does after the owner said yes. Here nobody sits at a terminal. */
+  async project(name: string): Promise<Agent> {
+    for (const to of ["page", "cli"] as const) {
+      const can = examples.find((one) => one.ask.do === "grant" && one.ask.args.to === to)?.ask.args.can;
+      await this.ask("owner", { do: "grant", project: name, args: { to, can, key: seal(this.key(to)) } });
+    }
+    const folder = join(this.home, name);
+    mkdirSync(folder, { recursive: true });
+    appendFileSync(join(this.home, "config.toml"), `\n[[project]]\nname = "${name}"\nfolder = ${JSON.stringify(folder)}\n`);
+    return new Agent(this, name, folder);
+  }
+
+  /** A browser that got the page's key before. */
+  async known(page: Page): Promise<void> {
+    await page.addInitScript((key) => localStorage.setItem("blueprint/key", JSON.stringify(key)), this.key("page"));
+  }
+}
+
+/** An agent in a terminal: the real CLI, in the folder of its project. */
+export class Agent {
+  readonly #trial: Trial;
+  readonly project: string;
+  readonly #folder: string;
+  constructor(trial: Trial, project: string, folder: string) {
+    this.#trial = trial;
+    this.project = project;
+    this.#folder = folder;
+  }
+
+  run({ do: command, plan, args }: { do: string; plan: string; args: object }): Promise<Got> {
+    return this.#cli([command, plan, "-"], args);
+  }
+  /** What there is to do for the agent on this plan. */
+  async todo(plan: string): Promise<Got[]> {
+    const { result } = await this.#cli(["todo"]);
+    return result.find((one: Got) => one.plan === plan)?.what ?? [];
+  }
+  #cli(words: string[], args?: object): Promise<Got> {
+    const env = { ...process.env, BLUEPRINT_HOME: this.#trial.home, CLAUDE_CODE_SESSION_ID: "w1" };
+    return new Promise((resolve, reject) => {
+      const run = execFile(bin, words, { cwd: this.#folder, env }, (e, out, err) =>
+        e ? reject(new Error(`blueprint ${words[0]}: ${out}${err}`)) : resolve(JSON.parse(out)),
+      );
+      run.stdin?.end(args && JSON.stringify(args));
+    });
+  }
+  /** Writes a plan and sends it to the owner. Gives the address that the terminal shows. */
+  async sends(plan: string, set: object): Promise<string> {
+    const { rev } = await this.run({ do: "write", plan, args: { rev: 0, set } });
+    return (await this.run({ do: "send", plan, args: { rev } })).page;
+  }
+  read(plan: string): Promise<Got> {
+    return this.#trial.ask("page", { do: "read", project: this.project, plan }).then((got) => got.result);
+  }
+}
+
+/** The plan of the example in the contract, whole. */
+export function example(): Record<string, Got> {
+  return examples.find((one) => one.ask.do === "write" && one.ask.args.set.build).ask.args.set;
+}
+/** One more large decision, so that there is something that stays as it is. */
+export const plan = () => ({
+  ...example(),
+  "decisions/who": {
+    about: "Who may delete",
+    decided: "Only an admin",
+    why: "A mistake here can't be taken back",
+    instead: [{ says: "Whoever works here", means: "Nobody waits for an admin" }],
+    weight: "large",
+    settles: ["delete-user/admin"],
+  },
+});
+
+export const card = (page: Page) => page.getByRole("article");
+export const next = (page: Page) => page.getByRole("button", { name: "Next", exact: true });
+export const approve = (page: Page) => page.getByRole("button", { name: "Approve", exact: true });
+export const whole = (page: Page) => page.getByRole("heading", { name: "This is what you approve" });
+/** Shows what the agent sent. The page offers it already while the agent writes, and once more when `send` changes something. */
+export async function showSent(page: Page): Promise<void> {
+  const shows = page.getByRole("button", { name: "Show the new one" });
+  await expect(shows).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByText("The agent is writing it")).toHaveCount(0, { timeout: 15_000 });
+  await shows.click();
+}

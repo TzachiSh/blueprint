@@ -1,0 +1,346 @@
+// The plan that is on the screen, what the owner presses on it, and the small pieces that every part of it is made of.
+import type { Capability, Parts, Plan, Say, Screen } from "blueprint-sdk";
+import { createContext, type ReactNode, useCallback, useContext, useId, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+import { flushSync } from "react-dom";
+import type { Refusal } from "./blueprint.ts";
+import { fields, type News } from "./compare.ts";
+import { isText, keep, kept, names, version, watch } from "./kept.ts";
+import { argsOf, isInDoubt, isYes, leave as leaveUnsaved, type Press as Pressed, type Said, say, textOf } from "./said.ts";
+import { Press } from "./shell.tsx";
+
+/** What is on the screen. It stays as it is until the owner goes on, so nothing in it moves by itself. */
+export type Still = {
+  screen: Screen;
+  parts: Parts;
+  can: Capability[];
+  /** What the agent wrote anew since the owner saw it: every place that isn't as it was. */
+  news: News[];
+  /** They saw the whole plan before, so whatever isn't in `news` is as it was. */
+  isAll: boolean;
+  /** Where they had typed something that wasn't sent. */
+  typed: string[];
+  /** The first decision that they didn't look at. */
+  first: Decision | undefined;
+};
+export type Here = Still & {
+  project: string;
+  plan: string;
+  /** The name of the plan among what this browser keeps. */
+  at: string;
+  /** What is so now, from a look that began then. Whatever shows something of it keeps its size. */
+  now: Pick<Still, "screen" | "parts" | "can"> & { began: number };
+  /** What they said and the plan doesn't have yet. */
+  said: Said[];
+  /** What went wrong. It stands in the bar, on whichever screen they are by then. */
+  trouble: string | undefined;
+  show: () => void;
+};
+export const Where = createContext<Here | undefined>(undefined);
+export function useHere(): Here {
+  const here = useContext(Where);
+  if (!here) throw new Error("this stands in a plan");
+  return here;
+}
+
+export type Decision = NonNullable<Plan["decisions"]>[number];
+export type Line = NonNullable<Plan["contract"]>[number];
+export type Thing = NonNullable<Plan["things"]>[number];
+/** What the agent wrote. A plan that isn't sent yet may miss anything. */
+export const planOf = (screen: Screen) => screen.plan as unknown as Partial<Plan>;
+
+export const link = (...parts: string[]) => `#/${parts.map(encodeURIComponent).join("/")}`;
+export const many = (n: number, one: string, more = `${one}s`) => `${n} ${n === 1 ? one : more}`;
+
+// An answer that got lost looks the same as an ask that never arrived.
+export const AWAY = "Blueprint is away. If this isn’t sent yet, nothing is lost: press again when it is back, and it counts once.";
+export function told(no: Refusal | "away" | "old"): string {
+  if (no === "away") return AWAY;
+  if (no === "old") return "You approved the plan after that, so it doesn’t count any more. Press again if you still want it.";
+  if (no.field === "saw") return "The agent wrote this anew since you looked.";
+  if (no.field === "store") return "Blueprint can’t save right now. Press again in a moment.";
+  if (no.field === "connection") return "Blueprint doesn’t know this page any more. Start it again: blueprint up.";
+  return `This was refused: ${no.says}.`;
+}
+function named(one: Said): string | undefined {
+  const { choose, ready, taken, stop } = argsOf(one);
+  if (stop) return "your Stop";
+  if (taken) return "your “All right”";
+  if (one.ask.do === "drop") return "that you drop the plan";
+  if (choose !== undefined) return `“${choose}” for “${one.about}”`;
+  if (ready !== undefined) return `${ready ? "your mark" : "that you took your mark away"} on “${one.about}”`;
+  return textOf(one) && `“${textOf(one)}”`;
+}
+/** What isn't saved, in one text. All of it is named, because it may be on another screen by then. */
+export function unsaved(at: string, said: Said[], began: number): string | undefined {
+  const says: string[] = [];
+  const all = said.filter((one) => one.why && !isYes(one));
+  const last = all.findLast((one) => argsOf(one).choose) ?? all.at(-1);
+  if (last?.why && last.why !== "past") {
+    const known = all.flatMap((one) => named(one) ?? []);
+    if (known.length > 0) says.push(`Not saved: ${known.join(", ")}.`);
+    says.push(told(last.why));
+    if (typeof last.why === "object" && last.why.field === "saw" && !argsOf(last).choose) says.push("So this didn’t count.");
+    if (names(`draft/${at}/`).some((name) => name.replace(/^says /, "") === argsOf(last).on)) says.push("What you typed is still here.");
+  }
+  const no = said.findLast((one) => isYes(one) && !isInDoubt(one, began))?.why;
+  if (no === "past") says.push("Something that you said isn’t saved, so nothing is approved.");
+  else if (no === "away") says.push("Your yes didn’t arrive: it isn’t approved. Press again.");
+  else if (typeof no === "object") says.push(no.field === "saw" ? "The plan changed since you looked, so nothing is approved. Look at the new one." : told(no));
+  return says.length > 0 ? says.join(" ") : undefined;
+}
+
+/** The mark of a line as the owner knows it: as it is on the screen, or as their own sentence left it since. */
+export function markOf({ screen, now }: Pick<Here, "screen" | "now">, on: string): string {
+  const { marks, wrote } = now.screen;
+  const isTheirs = wrote[on.slice("contract/".length)]?.mark === marks[on];
+  return (isTheirs ? marks : screen.marks)[on] ?? "";
+}
+
+export type SayArgs = Say["args"];
+/** Says something to Blueprint. What becomes of it is in `said`. `field` is where its words stand. */
+export function useSay(): (args: SayArgs | "approve" | "drop", field?: string) => void {
+  const { project, plan, at, screen, now } = useHere();
+  return (args, field) => {
+    const ask: Pressed =
+      args === "drop" ? { do: args, project, plan }
+      : args === "approve" ? { do: args, project, plan, args: { saw: now.screen.view } }
+      : { do: "say", project, plan, args };
+    const on = typeof args === "object" ? args.on : "";
+    const { decisions, setup } = planOf(screen);
+    const about = decisions?.find((one) => on === `decisions/${one.key}`)?.about ?? setup?.find((one) => on === `setup/${one.key}`)?.what;
+    say(at, ask, { rev: now.screen.rev, about, field });
+  };
+}
+/** Whether something like this is on its way. */
+export const useOut = (fits: (one: Said) => boolean): boolean => useHere().said.some((one) => !one.why && fits(one));
+
+/** Whether the owner can say something here. */
+export function useCan(): boolean {
+  const { can, screen } = useHere();
+  return can.includes("answer") && screen.stage !== "dropped";
+}
+
+/** A text of the plan: as text, in the direction of its own language. */
+export function Text({ children, className }: { children: unknown; className?: string }) {
+  return <p dir="auto" className={className ? `text ${className}` : "text"}>{String(children ?? "")}</p>;
+}
+
+export function Fold({ title, note, children, open }: { title: string; note?: string; children: ReactNode; open?: boolean }) {
+  return (
+    <details className="fold" open={open}>
+      <summary>
+        <b>{title}</b> {note && <small>{note}</small>}
+      </summary>
+      <div>{children}</div>
+    </details>
+  );
+}
+
+/** Whether the agent wrote this place anew. `was` is nothing when it is new. */
+export function useNews(on: string): News | undefined {
+  return useHere().news.find((news) => news.on === on);
+}
+/** One of these texts, in the room of the longest of those that may come. So nothing around it moves when it changes. */
+export function Swap({ all, is, className }: { all: (string | undefined)[]; is: string | undefined; className?: string }) {
+  const [first] = useState([...all, is]);
+  const texts = [...new Set([...first, is])].filter((one) => one !== undefined);
+  if (texts.length === 0) return null;
+  return (
+    <span className="swap">
+      {texts.map((one) => <span key={one} dir="auto" className={className} style={one === is ? undefined : { visibility: "hidden" }}>{one}</span>)}
+    </span>
+  );
+}
+/** The mark on a place that is new, or not as it was. */
+export function NewsTag({ on }: { on: string }) {
+  const news = useNews(on);
+  return news && <span className="tag new">{news.was === undefined ? "New" : "Written anew"}</span>;
+}
+
+/** The fields that this page doesn't know, by their name and as text. */
+export function Rest({ of, but }: { of: Record<string, unknown>; but: string[] }) {
+  const others = Object.entries(of).filter(([name]) => !but.includes(name));
+  if (others.length === 0) return null;
+  return (
+    <dl className="facts">
+      {others.map(([name, value]) => (
+        <div key={name}>
+          <dt>{name}</dt>
+          <dd dir="auto" className="text">{typeof value === "string" ? value : JSON.stringify(value, null, 1)}</dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
+/** What somebody typed stays in the browser with each letter, until it is sent or they throw it away. */
+export function useDraft(name: string): [string, (text: string) => void] {
+  useSyncExternalStore(watch, version);
+  const key = `draft/${useHere().at}/${name}`;
+  return [kept(key, isText) ?? "", (text) => keep(key, text || undefined)];
+}
+
+type Left = { text: string; isSent: boolean };
+const Leaves = createContext<[Record<string, Left>, (change: (all: Record<string, Left>) => Record<string, Left>) => void]>([{}, () => {}]);
+/** What the owner sent or threw away on this screen stays in its place until they go on. */
+export function Stays({ children }: { children: ReactNode }) {
+  // It gets no shorter either: when a fold is closed at the end of the page, the browser would push all of it down.
+  const keeps = (box: HTMLDivElement) => {
+    const grows = new ResizeObserver(() => void (box.style.minHeight = `${box.offsetHeight}px`));
+    grows.observe(box);
+    return () => grows.disconnect();
+  };
+  const [all, setAll] = useState<Record<string, Left>>({});
+  // Whatever is on its way, also from another screen or tab, stays in its field once it is saved.
+  const goes = useHere().said.filter((one) => one.field !== undefined && !one.why);
+  const ids = goes.map(({ id }) => id).join();
+  useLayoutEffect(() => {
+    if (ids) setAll((all) => ({ ...all, ...Object.fromEntries(goes.map((one) => [one.field, { text: textOf(one) ?? "", isSent: true }])) }));
+    // oxlint-disable-next-line react/exhaustive-deps
+  }, [ids]);
+  return (
+    <Leaves.Provider value={[all, setAll]}>
+      <div className="stays" ref={useCallback(keeps, [])}>{children}</div>
+    </Leaves.Provider>
+  );
+}
+/** What stands typed at a place, and what became of it. */
+export function useTyped(name: string) {
+  const [draft, setDraft] = useDraft(name);
+  const [all, setAll] = useContext(Leaves);
+  const leave = () => setAll((all) => ({ ...all, [name]: { text: draft, isSent: false } }));
+  return { draft, setDraft, left: draft ? undefined : all[name], leave };
+}
+
+/** The buttons under what somebody typed. All of them stay, whichever was pressed. */
+export function Sends({ name, send, args }: { name: string; send: string; args: (text: string) => SayArgs }) {
+  const { draft, setDraft, left, leave } = useTyped(name);
+  const { at } = useHere();
+  const say = useSay();
+  const busy = useOut((one) => one.field === name);
+  const throwAway = () => {
+    leave();
+    leaveUnsaved(at, (one) => one.field === name);
+    setDraft("");
+  };
+  return (
+    <div className="row">
+      <Press className="main" aria-pressed={!busy && !!left?.isSent} isOff={busy || !draft} onClick={() => say(args(draft.trim()), name)}>{send}</Press>
+      <Press className="ghost" aria-pressed={left ? !left.isSent : false} isOff={busy || !draft} onClick={throwAway}>Throw it away</Press>
+      <Press className="link" isAway={!left || left.isSent} onClick={() => left && setDraft(left.text)}>Put it back</Press>
+    </div>
+  );
+}
+
+/** Where the owner writes. It opens below its button, and is open when something stands in it already. */
+export function Pen(props: {
+  /** The name of what is kept. */
+  name: string;
+  open: string;
+  label: string;
+  send: string;
+  /** What stands there at first. */
+  first?: string;
+  hint?: string;
+  args: (text: string) => SayArgs;
+}) {
+  const { draft, setDraft, left } = useTyped(props.name);
+  const [isOpen, setOpen] = useState(!!draft);
+  /** What stands in the field when nobody wrote anything: only spaces, or what stood there at first. */
+  const [blank, setBlank] = useState<string>();
+  const field = useRef<HTMLTextAreaElement>(null);
+  const id = useId();
+  const open = () => {
+    flushSync(() => setOpen(true));
+    field.current?.focus({ preventScroll: true });
+  };
+  return (
+    <>
+      <Press className="link" aria-expanded={isOpen} isOff={isOpen} onClick={open}>{props.open}</Press>
+      {isOpen && (
+        <div className={draft ? "pen unsent" : "pen"}>
+          <label htmlFor={id}>{props.label}</label>
+          {props.hint && <p className="quiet">{props.hint}</p>}
+          <textarea
+            id={id}
+            ref={field}
+            dir="auto"
+            value={draft || (left?.text ?? blank ?? props.first ?? "")}
+            onChange={(e) => {
+              const { value } = e.target;
+              const isBlank = ["", props.first?.trim()].includes(value.trim());
+              setBlank(isBlank ? value : undefined);
+              setDraft(isBlank ? "" : value);
+            }}
+          />
+          <Sends name={props.name} send={props.send} args={props.args} />
+        </div>
+      )}
+    </>
+  );
+}
+
+/** The words of both sides on a place, the newest last. */
+export function Talk({ on }: { on: string }) {
+  const { screen } = useHere();
+  const about = (at: string): boolean => {
+    if (at === on) return true;
+    const line = /^line\/(\d+)$/.exec(at);
+    const of = line && screen.lines.find((x) => x.n === Number(line[1]));
+    return !!of && about(of.on);
+  };
+  const lines = screen.lines.filter((line) => about(line.on) && line.did !== "taken back");
+  return lines.map((line) => <OneLine key={line.n} n={line.n} />);
+}
+
+/** One line of either side. One of the agent that is open has two answers. */
+export function OneLine({ n }: { n: number }) {
+  const { screen, now } = useHere();
+  const can = useCan();
+  const say = useSay();
+  const busy = useOut((one) => argsOf(one).on === `line/${n}`);
+  const line = screen.lines.find((x) => x.n === n);
+  if (!line) return null;
+  const mine = line.by === "owner";
+  const open = !line.closed;
+  const isClosed = !!now.screen.lines.find((x) => x.n === n)?.closed;
+  const isAnswered = now.screen.lines.some((x) => x.on === `line/${n}`);
+  return (
+    <div className={open && !mine ? "talk hot" : "talk"} id={`line-${n}`}>
+      <p dir="auto" className="text">
+        <b>{mine ? "You" : "The agent"}: </b>
+        {line.words}
+      </p>
+      {mine && line.how && (
+        <p dir="auto" className="text">
+          <b>{line.did === "not" ? "The agent didn’t do it: " : "The agent: "}</b>
+          {line.how}
+        </p>
+      )}
+      {mine && open && <p className="quiet">The agent has this now.</p>}
+      {!mine && open && can && (
+        <div className="row">
+          <Press className="main" aria-pressed={isClosed && !isAnswered} isOff={busy || isClosed} onClick={() => say({ on: `line/${n}`, taken: true })}>All right</Press>
+          <Pen name={`line/${n}`} open="Answer it" label="Your answer" send="Send it" args={(words) => ({ on: `line/${n}`, words })} />
+        </div>
+      )}
+      {!mine && !open && <p className="quiet">{isAnswered ? "You answered this." : "You said: all right."}</p>}
+    </div>
+  );
+}
+
+/** What stood there before, of each field that isn't as it was. */
+export function Was({ news }: { news: News }) {
+  if (news.was === undefined) return null;
+  const changed = fields(news);
+  const was = news.was as Record<string, unknown>;
+  return (
+    <Fold title="Before" note={changed.join(", ")}>
+      {changed.length === 0 ? (
+        <Text className="quiet">{typeof news.was === "string" ? news.was : JSON.stringify(news.was, null, 1)}</Text>
+      ) : (
+        <Rest of={Object.fromEntries(changed.map((name) => [name, was[name] ?? "It wasn’t there"]))} but={[]} />
+      )}
+    </Fold>
+  );
+}
