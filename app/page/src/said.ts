@@ -184,16 +184,16 @@ const run = (at: string): Promise<void> =>
       const one = saidOn(at).find((one) => one.ended === undefined);
       if (!one) return;
       if (isYes(one) && one.by !== ME) {
-        // Only the page with the Undo sends a yes. When that page is gone, the yes didn't go out.
+        // Only the page with the Undo sends a yes.
         void navigator.locks.request(one.by, () => {
-          end(at, one, "away");
+          inherit(at, one);
           void run(at);
         });
         return;
       }
       const wait = one.turn - Date.now();
-      if (isYes(one) && wait > 0) return void setTimeout(run, wait, at);
-      if (isYes(one) && saidOn(at).some(isLost)) {
+      if (isWaiting(one) && wait > 0) return void setTimeout(run, wait, at);
+      if (isWaiting(one) && saidOn(at).some(isLost)) {
         end(at, one, "past");
         continue;
       }
@@ -213,6 +213,16 @@ const run = (at: string): Promise<void> =>
       end(at, out, await send({ ...one.ask, id: one.id }).then(refusal, () => "away" as const));
     }
   });
+
+/**
+ * The page with this yes is gone. When it went out, nobody heard what became of it, and the same one tells: Blueprint counts
+ * it once, and only for the text that they saw. Otherwise its Undo was still there, and it never goes out.
+ */
+function inherit(at: string, { id, by }: Said): void {
+  const left = saidOn(at).find((one) => one.id === id && one.by === by && one.ended === undefined);
+  if (left?.isOut) put(at, { ...left, by: ME });
+  else if (left) end(at, left, "away");
+}
 
 function end(at: string, one: Said, why: Said["why"]): void {
   // A look may have ended it before its answer came.
@@ -234,6 +244,8 @@ addEventListener("pagehide", () => {
   for (const at of plans()) {
     const all = saidOn(at);
     const one = all.find((one) => one.ended === undefined);
-    if (one && isWaiting(one) && !all.some(isLost)) void send({ ...one.ask, id: one.id }, true).catch(() => {});
+    if (!one || !isWaiting(one) || all.some(isLost)) continue;
+    put(at, { ...one, isOut: true, turn: tick() });
+    void send({ ...one.ask, id: one.id }, true).catch(() => {});
   }
 });
