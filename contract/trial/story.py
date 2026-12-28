@@ -34,8 +34,8 @@ def story():
     t=T().start(); assert t.what(O)==[{"approve":1,"handled":[],"not looked at":["d"]}] and t.what(A)==[]      # whole from the start. What wasn't looked at stops nothing, and is told
     n=t.choose("b"); m=t.ok(O,"say",on="steps/s1",words="smaller")["n"]; assert t.what(A)==[{"line":n,"on":"decisions/d","words":"b","chosen":True},{"line":m,"on":"steps/s1","words":"smaller"}] and t.what(O)==[]; t.cant(); h=lambda: [{"n":n,"did":"done","how":"for b"},{"n":m,"did":"done","how":"cut"}]
     t.no(A,"send",rev=1,handled=h()[1:]); t.ok(A,"write",rev=1,set={"steps/s1":step(t="small"),"decisions/d":dec("b","a")}); assert "says the same as before" in t.no(A,"send",rev=2,handled=h())["says"]; t.ok(A,"write",rev=2,set={P1:L("for b")})
-    t.ok(A,"send",rev=3,handled=h()); assert t.what(O)==[{"approve":3,"handled":[n,m],"not looked at":["d"]}] and t.see()["lines"][1]["how"]=="cut"; t.seen(); t.approve(); assert t.see()["approved"]["not_looked_at"]==[]
-    assert t.what(A)==[{"rev":4,"build":["s1"]}]; t.built(); assert "have another agent try" in t.what(A)[0]; t.kept(); assert t.see()["stage"]=="done" and t.what(A)==t.what(O)==[]
+    t.ok(A,"send",rev=3,handled=h()); assert t.what(O)==[{"approve":4,"handled":[n,m],"not looked at":["d"]}] and t.see()["lines"][1]["how"]=="cut"; t.seen(); t.approve(); assert t.see()["approved"]["not_looked_at"]==[]
+    assert t.what(A)==[{"rev":5,"build":["s1"]}]; t.built(); assert "have another agent try" in t.what(A)[0]; t.kept(); assert t.see()["stage"]=="done" and t.what(A)==t.what(O)==[]
 def one_press_approves_the_whole(): t=T().start(); t.approve(); assert t.see()["approved"]["not_looked_at"]==["d"] and "build" in t.what(A)[0]
 def another_way_and_back():
     t=T().start(); t.ok(A,"write",rev=1,set={"decisions/d":dec("a","b","c")}); t.ok(A,"send",rev=2); t.choose("b"); n=t.choose("c"); assert [x["line"] for x in t.what(A)]==[n]; t.seen(); assert [x["line"] for x in t.what(A)]==[n]; t.choose("a"); assert t.what(A)==[]; t.approve()      # the last choice counts, and the agent's own way is one too. Looking changes none
@@ -316,6 +316,10 @@ def read_gives_what_it_knows():
     w=lambda: t.see()["wrote"]["new-one/p"]["mark"]==t.see()["marks"][P1]; t.ok(O,"say",on=P1,says="z",saw=t.see()["marks"][P1]); assert w(); t.ok(A,"write",rev=2,set={P1:L("z",detail="more")}); assert not w()
 def misclick():
     t=T().approved(); t.choose("a"); assert t.see()["stage"]=="approved" and t.see()["lines"]==[]; t.choose(); t.choose("a"); assert t.what(A)==[] and "approve" in t.what(O)[0]; t.approve()
+def the_way_they_chose_last():          # all the orders of ways.py. And a plan that is done: going back in time leaves it with the owner, with all that was accepted
+    import ways; ways.orders()
+    t=T().approved(); t.built(); t.kept(); assert t.see()["stage"]=="done"; t.choose("a"); assert t.see()["stage"]=="done"; t.choose(); t.choose("a"); r=t.see(); assert r["stage"]=="with the owner" and r["plan"]==r["approved"]["plan"] and r["changed"]==[] and t.what(A)==[] and "approve" in t.what(O)[0]
+    t.no(A,"report",rev=2,step="s1",state="back",text="x"); t.approve(); assert "have another agent try" in t.what(A)[0]; t.kept(); assert t.see()["stage"]=="done"
 def approved_one_is_kept_and_no_early_compare():
     t=T().approved(); t.no(A,"report",rev=2,tried={"new-one/p":{"state":"kept","text":"x"}}); t.ok(A,"write",rev=2,set={"why":"z"}); r=t.see(); assert r["approved"]["plan"]["why"]=="w" and r["changed"]==["why"]
 def plans_that_dont_hold_together():

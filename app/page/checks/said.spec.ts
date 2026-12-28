@@ -523,7 +523,7 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
       };
     };
     for (const [name, between, lines, todo] of [
-      ["nothing came in between", undefined, [[OTHER, "taken back"], [OTHER, "open"]], [OTHER]],
+      ["nothing came in between", undefined, [[OTHER, "open"]], [OTHER]],
       ["another browser took it back", (id: string) => says(id, ORDERS, { choose: OWN }), [[OTHER, "taken back"], [OTHER, "open"]], [OTHER]],
       ["the agent wrote it", async (id: string) => {
         const { rev, lines } = await agent.read(id);

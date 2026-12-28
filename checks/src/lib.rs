@@ -12,3 +12,4 @@ pub mod planning;
 pub mod refusals;
 pub mod store;
 pub mod way_in;
+pub mod ways;

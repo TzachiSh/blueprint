@@ -27,7 +27,11 @@ impl Plan {
     }
 
     /// The newest choice counts. Another way than the agent decided is a line, and the agent writes it into the contract.
-    /// For the agent's own way there is nothing to do, so it only takes back what they chose before.
+    /// For the agent's own way there is nothing to do, unless the agent or they wrote something since they took one that is
+    /// still open: then it is a line too. If nobody did, a `write` begun for that one is refused by the new version.
+    ///
+    /// The `rev` of an open choice is the last version in which nobody wrote anything since they began to choose there.
+    /// So one that takes the place of an open one keeps it, and the version that going back makes moves it along.
     pub fn choose(&mut self, on: &str, way: &str, by: &By) -> Result<Option<u64>, No> {
         let decision = self.find("decisions", key(on)).cloned().unwrap_or_default();
         let own = decision["decided"] == way;
@@ -36,9 +40,23 @@ impl Plan {
             let instead = "`decided`, one of `instead`, or words";
             return no("choose", "no such way there", instead);
         }
-        let before = self.lines.iter_mut();
-        take_back(before.filter(|line| line.said.on == on && line.chose.is_some()));
-        if own {
+        let mut lines = self.lines.iter_mut();
+        let open = lines.find(|line| line.said.on == on && line.is_open_choice());
+        let since = open.as_ref().map(|line| line.said.rev);
+        if let Some(line) = open {
+            if line.said.words == way {
+                return Ok(Some(line.said.n));
+            }
+            take_back(std::iter::once(line));
+        }
+        if own && since.is_none_or(|rev| rev == self.rev) {
+            if since.is_some() {
+                let open = self.lines.iter_mut().filter(|line| line.is_open_choice());
+                for line in open.filter(|line| line.said.rev == self.rev) {
+                    line.said.rev += 1;
+                }
+                self.rev += 1;
+            }
             return Ok(None);
         }
         let contract = self.entries("contract");
@@ -49,6 +67,7 @@ impl Plan {
         };
         let line = self.line(SaidBy::Owner, on, way, by);
         line.chose = Some(chose);
+        line.said.rev = since.unwrap_or(line.said.rev);
         let n = line.said.n;
         self.opens();
         Ok(Some(n))
