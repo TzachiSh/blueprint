@@ -9,7 +9,7 @@ use super::{
     Chose, Line, Plan,
     answers::{key, says, settles},
 };
-use blueprint_contract::asks::{Said, SaidBy, SaidDid};
+use blueprint_contract::asks::{SaidBy, SaidDid};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -55,10 +55,13 @@ impl Ways {
         both
     }
 
-    /// After one `write`. What it tells for certain is kept, because the next one may be for something else.
-    fn written(&mut self, now: Chose, open: Option<&str>) {
-        let both = open.is_some() && self.both(&now, open);
-        if !both && self.says(&now.was, &now) {
+    /// After one `write`. Several of them may be parts of one change, so they are looked at together, before the next
+    /// choice or `send`. Not while the contract is for another way than the decision says, or a choice is open: then two
+    /// of them may be about two ways, and each has to tell by itself.
+    fn written(&mut self, now: Chose, open: Option<&str>, chosen: bool) {
+        if open.is_none() && !self.says(&self.since.was, &self.since) {
+            self.follow(now, open, chosen);
+        } else if !(open.is_some() && self.both(&now, open)) && self.says(&now.was, &now) {
             self.since = now;
         }
     }
@@ -131,29 +134,32 @@ impl Plan {
 
     /// After each `write`.
     pub(super) fn follow_write(&mut self) {
-        let all: Vec<String> = self.ways.keys().cloned().collect();
-        for decision in all {
-            let (now, open) = (self.stands(&decision), self.open_choice(&decision));
-            if let Some(ways) = self.ways.get_mut(&decision) {
-                ways.written(now, open.as_deref());
-            }
-        }
+        self.follow_all(Ways::written);
     }
 
-    /// Before a choice, and before `send`: what the agent wrote on this decision since the last one.
-    pub(super) fn follow(&mut self, decision: &str) {
+    /// Before `send`.
+    pub(super) fn follow_send(&mut self) {
+        self.follow_all(Ways::follow);
+    }
+
+    /// Before a choice.
+    pub(super) fn follow_choice(&mut self, decision: &str) {
+        self.follow(decision, Ways::follow);
+    }
+
+    fn follow(&mut self, decision: &str, how: fn(&mut Ways, Chose, Option<&str>, bool)) {
         let now = self.stands(decision);
         let open = self.open_choice(decision);
         let mut lines = self.lines.iter();
         let chosen = lines.any(|line| line.chose_on(decision) && line.said.words == now.was);
         if let Some(ways) = self.ways.get_mut(decision) {
-            ways.follow(now, open.as_deref(), chosen);
+            how(ways, now, open.as_deref(), chosen);
         }
     }
 
-    pub(super) fn follow_all(&mut self) {
+    fn follow_all(&mut self, how: fn(&mut Ways, Chose, Option<&str>, bool)) {
         let all: Vec<String> = self.ways.keys().cloned().collect();
-        all.iter().for_each(|decision| self.follow(decision));
+        all.iter().for_each(|decision| self.follow(decision, how));
     }
 
     /// The agent wrote the contract for this choice, and says so.
@@ -192,38 +198,29 @@ impl Plan {
         }
     }
 
-    /// A plan from before Blueprint kept this. Its choices tell how the contract was at each of them.
+    /// A plan from before Blueprint kept this. Its choices tell how the contract was at each of them, and nothing of what
+    /// was written in between. So it knows less, and a line too many can come.
     pub(super) fn bring_up(&mut self) {
         if !self.ways.is_empty() {
             return;
         }
-        let mut all: BTreeMap<String, (Ways, &Said)> = BTreeMap::new();
-        for line in &self.lines {
-            let Some(now) = &line.chose else { continue };
-            let decision = key(&line.said.on).to_string();
-            let new = || (Ways::new(now.clone()), &line.said);
-            let (ways, before) = all.entry(decision).or_insert_with(new);
-            ways.go_on(before, now.clone());
-            *before = &line.said;
-        }
-        let all = all.into_iter().map(|(decision, (mut ways, last))| {
-            ways.go_on(last, self.stands(&decision));
-            (decision, ways)
+        let choices = self.lines.iter().filter_map(|line| {
+            let chose = line.chose.as_ref()?;
+            Some((key(&line.said.on).to_string(), &line.said, chose))
         });
-        self.ways = all.collect();
-    }
-}
-
-impl Ways {
-    /// From one choice to the next in an old plan. It has nothing of what was written in between. So only an answer of
-    /// the agent tells something: before that anything may be half written.
-    fn go_on(&mut self, choice: &Said, now: Chose) {
-        if choice.did == Some(SaidDid::Done) {
-            self.is_for(&choice.words, &now);
+        let choices: Vec<_> = choices.collect();
+        let mut all = BTreeMap::new();
+        for (at, (decision, said, chose)) in choices.iter().enumerate() {
+            let ways = all.entry(decision.clone());
+            let ways = ways.or_insert_with(|| Ways::new((*chose).clone()));
+            let mut later = choices[at + 1..].iter();
+            let next = later.find(|(of, ..)| of == decision);
+            let next = next.map_or_else(|| self.stands(decision), |(.., chose)| (*chose).clone());
+            if said.did == Some(SaidDid::Done) {
+                ways.is_for(&said.words, &next);
+            }
+            ways.since = next;
         }
-        if choice.handled_rev.is_some() && choice.words != now.was {
-            self.both(&now, None);
-        }
-        self.since = now;
+        self.ways = all;
     }
 }

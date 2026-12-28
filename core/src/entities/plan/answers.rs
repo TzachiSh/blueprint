@@ -36,7 +36,7 @@ impl Plan {
             let instead = "`decided`, one of `instead`, or words";
             return no("choose", "no such way there", instead);
         }
-        self.follow(key(on));
+        self.follow_choice(key(on));
         let nothing_to_do = own && self.has_written(key(on), way);
         let before = self.lines.iter_mut();
         take_back(before.filter(|line| line.said.on == on && line.chose.is_some()));

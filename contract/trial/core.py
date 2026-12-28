@@ -52,15 +52,20 @@ def both(r,k):          # new lines are for what the decision says when that is 
 def follow(r,k):          # what the agent wrote on it since the last choice or `send`
     if not (w:=r["ways"].get(k)) or both(r,k): return
     now,old=stands(r,k),w["since"]; decided=now["was"]!=old["was"]; is_open=waits(r,k)
-    renamed=decided and not is_open and old["was"] in w["known"] and same_lines(w["known"][old["was"]],old) and now["was"] not in [l["words"] for l in choices(r,k)]
+    renamed=decided and not is_open and says(w,old) and now["was"] not in [l["words"] for l in choices(r,k)]
     if renamed: w["known"][now["was"]]=now
     elif not decided and not is_open and not any(same_lines(x,now) for x in w["known"].values()):          # the same way in other words
         for q in {*old["contract"],*now["contract"]}: reword(w,q,old["contract"].get(q),now["contract"].get(q))
     w["since"]=now
+def says(w,x): return x["was"] in w["known"] and same_lines(w["known"][x["was"]],x)
+def written(r,k):          # after one `write`. Several may be parts of one change. Not while the contract is for another way than the decision says, or a choice is open: then each has to tell by itself
+    w=r["ways"][k]; now=stands(r,k); is_open=waits(r,k)
+    if not is_open and not says(w,w["since"]): follow(r,k)
+    elif not(is_open and both(r,k)) and says(w,now): w["since"]=now
 def reword(w,q,old,new): w["known"]={k:{**x,"contract":{**x["contract"],q:new}} if x["contract"].get(q)==old else x for k,x in w["known"].items()}; x=w["since"]; w["since"]={**x,"contract":{**x["contract"],q:new}} if x["contract"].get(q)==old else x
 def has_written(r,k,way):          # nothing to do for its own way: the contract is for it, or the agent said why not when they chose the same the last time
     if not (w:=r["ways"].get(k)): return True
-    l=choices(r,k)[-1]; return l["words"]==l["was"]==way and l.get("did")=="not" or way in w["known"] and same_lines(w["known"][way],stands(r,k))
+    l=choices(r,k)[-1]; return l["words"]==l["was"]==way and l.get("did")=="not" or says(w,{**stands(r,k),"was":way})
 def lines(r,by): return [l for l in r["lines"] if l["by"]==by and not l["closed"]]
 def missing(pl):
     m=[f for f in S["x-to-send"] if not pl.get(f)]; ks=[x["key"] for x in pl.get("steps",[])]; ls=pl.get("contract",[]); ts=[x["key"] for x in pl.get("things",[])]
@@ -347,8 +352,7 @@ def write(r,a,who):
         if k in b: no("steps","a circle: "+" > ".join(b+[k]),"take one out")
         for d in ks.get(k,[]): walk(d,b+[k])
     for k in ks: walk(k,[])
-    for k,w in r["ways"].items():          # what one `write` tells for certain is kept: the next one may be for something else
-        if not(waits(r,k) and both(r,k)) and (z:=stands(r,k))["was"] in w["known"] and same_lines(w["known"][z["was"]],z): w["since"]=z
+    for k in r["ways"]: written(r,k)
     r["rev"]+=1; r["state"]="writing"; new["rev"]=r["rev"]; new["words"]=words(pl)
     return new
 def send(r,p,a,who):

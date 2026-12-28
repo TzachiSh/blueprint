@@ -204,6 +204,10 @@ pub async fn the_contract_is_for_another_way<H: Harness>(on: impl Fn(&str) -> H)
             "press b; contract b; send done; decision a, 2; send; press a, 2",
         ),
         (
+            "reworded-in-two-writes",
+            "press b; contract b; send done; contract b, 2; decision a, 2; press a, 2",
+        ),
+        (
             "two-writes",
             "press b; both a2; contract b; send done; press a2",
         ),
@@ -229,7 +233,7 @@ pub async fn there_is_nothing_to_do<H: Harness>(on: impl Fn(&str) -> H) {
         ),
         (
             "both-anew-in-parts",
-            "press b; contract b; send done; decision a2; contract a2; send; approve; press a2",
+            "press b; both b; send done; decision a2; contract a2; send; approve; press a2",
         ),
         (
             "refused",
@@ -244,6 +248,10 @@ pub async fn there_is_nothing_to_do<H: Harness>(on: impl Fn(&str) -> H) {
             "press b; contract b; send done; press a; send not; approve; press a",
         ),
         ("written-already", "press b; both b; press b"),
+        (
+            "written-for-its-own",
+            "press b; contract b; send done; press a; contract a, 2; press a",
+        ),
         (
             "another-one-instead",
             "press b; both a2; send not; approve; press a2",
@@ -293,14 +301,15 @@ pub async fn an_older_plan<H: Harness>(on: impl Fn(&str) -> H) {
             "decision-only",
             "press b; decision b; press c; old; press b",
         ),
-    ];
-    orders(&on, &told, true).await;
-    let quiet = [
-        ("nothing-written", "press b; old; press a"),
+        // It can't know that both were written anew. One line too many, and none too few.
         (
             "both-anew",
             "press b; both b; send done; both a2; send; approve; old; press a2",
         ),
+    ];
+    orders(&on, &told, true).await;
+    let quiet = [
+        ("nothing-written", "press b; old; press a"),
         ("never", "old; approve; press a"),
     ];
     orders(&on, &quiet, false).await;
@@ -344,10 +353,12 @@ pub async fn random_orders<H: Harness>(h: &H, seed: u64) -> Seen {
     // How the contract said each way when the agent was last through with it.
     let mut texts = std::collections::BTreeMap::from([("a".to_string(), "a".to_string())]);
     // And how the decision did.
-    let mut names = std::collections::BTreeMap::new();
+    let mut names = std::collections::BTreeMap::from([("a".to_string(), "a".to_string())]);
     // Before the first other way Blueprint keeps nothing.
     let mut begun = false;
     let mut was_old = false;
+    // The contract at the last choice or `send`.
+    let mut before = String::new();
     for turn in 0..30 {
         let now = game.now().await;
         let open = now.see["lines"].as_array().unwrap().iter();
@@ -358,7 +369,9 @@ pub async fn random_orders<H: Harness>(h: &H, seed: u64) -> Seen {
         let (decided, contract) = (way(&json!(now.decided)), way(&json!(now.contract)));
         let is_said =
             texts.get(&contract) == Some(&now.contract.trim_start_matches("for ").to_string());
+        let is_named = names.get(&decided) == Some(&now.decided);
         let mut steps: Vec<String> = Vec::new();
+        let so_far = log.len();
         match (dice.below(10), &open) {
             (0..4, _) => {
                 let others = OFFERED.into_iter().filter(|x| *x != decided);
@@ -384,7 +397,8 @@ pub async fn random_orders<H: Harness>(h: &H, seed: u64) -> Seen {
                 (0, _) => steps.push(format!("contract {contract}, {turn}")),
                 (1, _) => steps.push(format!("decision {decided}, {turn}")),
                 (2, _) => steps.push(format!("both new{turn}")),
-                (3, _) => {
+                // In parts only from a plan that hangs together. Else Blueprint can't know, and a line too many comes.
+                (3, _) if decided == contract && is_said && is_named => {
                     let mut parts = [format!("decision new{turn}"), format!("contract new{turn}")];
                     if dice.below(2) == 0 {
                         parts.reverse();
@@ -430,7 +444,7 @@ pub async fn random_orders<H: Harness>(h: &H, seed: u64) -> Seen {
                 assert!(own || told, "{}", wrong("another way, and no line"));
                 // Blueprint can't know what the agent never said, and an older plan doesn't tell all. Then a line too many
                 // is no harm.
-                let needless = own && told && of == contract && is_said && !was_old;
+                let needless = own && told && of == contract && is_said && is_named && !was_old;
                 assert!(!needless, "{}", wrong("a line, and there is nothing to do"));
                 begun |= !own;
                 seen.told += u64::from(own && told);
@@ -450,24 +464,34 @@ pub async fn random_orders<H: Harness>(h: &H, seed: u64) -> Seen {
                 );
             }
         }
-        // The agent said it: with `done`, with the decision and its lines, or in other words for what it said before.
+        // What the agent said with this: for which way the contract is, and how both put it.
         let after = game.now().await;
         let says = after.contract.trim_start_matches("for ").to_string();
-        let last = log.last().map_or("", String::as_str);
-        let anew = last == "send done"
-            || (last.starts_with("both") && after.contract != now.contract)
-            || parts;
-        if anew || (open.is_none() && is_said && way(&json!(says)) == contract) {
-            let of = way(&json!(says));
-            if way(&json!(after.decided)) == of {
-                names.insert(of.clone(), after.decided);
-            } else {
-                names.entry(of.clone()).or_insert(of.clone());
-            }
+        let of = way(&json!(says));
+        let decides = way(&json!(after.decided));
+        let last = log.get(so_far..).and_then(<[String]>::last);
+        let last = last.map_or("", String::as_str);
+        let own = open.as_ref() == Some(&after.decided) && of == decides;
+        let wrote = last.starts_with("both") || last.starts_with("contract") && own;
+        let both = parts || wrote && after.contract != now.contract && after.contract != before;
+        let reworded = open.is_none() && is_said && of == contract;
+        if last == "send done" {
+            names.insert(of.clone(), open.unwrap_or_default());
             texts.insert(of, says);
+        } else if both {
+            names.insert(of.clone(), after.decided);
+            texts.insert(of, says);
+        } else if last.starts_with("contract") && reworded {
+            texts.insert(of, says);
+        } else if last.starts_with("decision") && reworded && decided == contract && is_named {
+            names.insert(way(&json!(after.decided)), after.decided);
+        }
+        // What was written since then is what is new.
+        if both || last.starts_with("press") || last.starts_with("send") {
+            before = after.contract;
         }
         if !begun {
-            texts.retain(|of, _| *of == way(&json!(now.decided)));
+            texts.retain(|of, _| *of == decides);
         }
     }
     seen

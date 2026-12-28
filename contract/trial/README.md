@@ -6,6 +6,7 @@ With Python and `jsonschema`:
 
 - `python3 story.py` runs the stories. They are the first list of what the real core has to pass.
 - `python3 fuzz.py 0 40` plays random games on one plan, and `python3 games.py 0 40` with three plans on one contract. They look that no rule breaks.
+- `python3 ways.py 0 40` plays an agent that leaves decisions behind and writes in parts, against an owner who chooses again and again. It looks that nobody approves the contract of a way that the owner didn't choose last.
 - `python3 both.py 0 40 <command>` plays the same games on this core and on another one, and stops at the first answer that differs. It doesn't play everything, so the stories are needed too. The top of the file says what the command has to speak.
 - `python3 examples.py` writes `../examples.json` from a real run.
 

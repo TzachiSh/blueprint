@@ -326,7 +326,9 @@ def the_way_they_chose_last():          # what they approve is the way that they
         (1,b,lambda t:w(t,p="b"),s,a),(1,b,lambda t:w(t,p="b"),s,ends,b,a),(1,b,lambda t:w(t,p="b"),s,b,lambda t:t.choose("c"),a),(1,b,lambda t:w(t,p="b"),a),(1,b,lambda t:w(t,p="b"),lambda t:t.choose("c"),a),
         (1,b,lambda t:w(t,d="b"),b),(1,b,lambda t:w(t,p="b"),s,lambda t:w(t,p="b, 2"),s,a),(1,b,lambda t:w(t,d="a2",p="a2"),lambda t:w(t,p="b"),s,lambda t:t.choose("a2")),(1,b,lambda t:s(t,"not"),lambda t:w(t,d="b"),s,b),
         (1,b,lambda t:w(t,p="b"),s,lambda t:w(t,p="a"),s,b,lambda t:w(t,d="b"),b),
-        (0,b,a),(0,b,lambda t:w(t,d="b",p="b"),s,lambda t:w(t,d="a2",p="a2"),s,ends,lambda t:t.choose("a2")),(0,b,lambda t:s(t,"not"),lambda t:w(t,d="a2",p="a2"),s,ends,lambda t:t.choose("a2")),(0,b,lambda t:w(t,p="b"),lambda t:t.choose("c"),lambda t:w(t,p="a"),a),
+        (1,b,lambda t:w(t,p="b"),s,lambda t:w(t,p="b, 2"),lambda t:w(t,d="a, 2"),lambda t:t.choose("a, 2")),
+        (0,b,lambda t:w(t,p="b"),s,lambda t:w(t,d="b"),s,ends,b),(0,b,lambda t:w(t,p="b"),s,lambda t:w(t,p="a"),lambda t:w(t,p="a, 2"),a),(0,b,lambda t:t.ok(O,"say",on=P1,says="mine",saw=t.see()["marks"][P1]),a),
+        (0,b,lambda t:w(t,d="a2",p="a2"),lambda t:s(t,"not"),ends,lambda t:t.choose("a2")),(0,b,a),(0,b,lambda t:w(t,d="b",p="b"),s,lambda t:w(t,d="a2",p="a2"),s,ends,lambda t:t.choose("a2")),(0,b,lambda t:s(t,"not"),lambda t:w(t,d="a2",p="a2"),s,ends,lambda t:t.choose("a2")),(0,b,lambda t:w(t,p="b"),lambda t:t.choose("c"),lambda t:w(t,p="a"),a),
         (0,b,lambda t:w(t,p="b"),s,a,lambda t:s(t,"not"),ends,a),(0,b,lambda t:s(t,"not"),lambda t:w(t,p="a, 2"),s,ends,a),(0,b,lambda t:s(t,"not"),lambda t:w(t,d="a, 2"),s,ends,lambda t:t.choose("a, 2")),(0,b,lambda t:w(t,p="b"),s,a,lambda t:w(t,p="a, 2"),a)):
         t=new(); n=None
         for f in order: before=t.see()["stage"]; n=f(t)
