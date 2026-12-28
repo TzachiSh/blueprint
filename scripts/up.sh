@@ -80,5 +80,11 @@ node scripts/outside.mjs "$bin" before
 docker compose restart dolt
 docker compose up --detach --wait
 node scripts/outside.mjs "$bin" after
-pnpm --fail-if-no-match --filter page exec playwright test --trace retain-on-failure
+# The browser doesn't notice the containers that others start and stop on this computer meanwhile.
+alone=(node scripts/alone.mjs "$BLUEPRINT_HOME" "${ports}0,${ports}1,${ports}2,${ports}3")
+if ! unshare --net --map-root-user ip link set lo up 2>/dev/null; then
+  echo "No network of its own for the browser here. A container that starts or stops now can fail a check." >&2
+  alone=()
+fi
+"${alone[@]}" pnpm --fail-if-no-match --filter page exec playwright test --trace retain-on-failure
 node scripts/outside.mjs "$bin" stop "$up"
