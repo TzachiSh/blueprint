@@ -31,7 +31,7 @@ blueprint/
     config/          every setting, once
     keys/            a file for each key, and the one that brings the page its key
     server/          listens on this computer, hands each ask to the core, gives the page its key, serves the page
-    store/           Dolt, and its backup
+    store/           Dolt, and its backup. sql/ has its SQL
     events/          NATS
     telemetry/       notes what the core did in a file on this computer. `blueprint trace <id>` reads them
     cli/             what the agent and the owner type
@@ -118,11 +118,15 @@ One `id` goes the whole way, and every line in the telemetry has it.
 - **A plan and the project are saved together,** in one `add`, so what is known never disagrees with what was approved. A finished plan counts once for each approval.
 - **A plan is always looked at together with the contract as it is now.** Whether it still stands on it is worked out each time and never saved. So one plan that changes the contract doesn't have to write to the others.
 - **Times only go up.** After a restart they go on from the newest in the store, also when the clock was set back.
-- **One core for each store.** A second start says that one is running.
+- **One core for each store.** A second start on the same address says that one is running. On another one nothing stops it, and then a `wait` in one core doesn't hear what the other saves.
 - **The page is served from a folder.** If it isn't built, the server says how to build it.
 - **Only the page listens to NATS.** The CLI waits with `todo`, so nothing stops without NATS.
 - **The core says what it does through `tracing`** and doesn't know where that goes. The app writes them into a file. Sending them on with OpenTelemetry comes later, as a setting that is off.
 - **The backup is the store's:** `dolt backup`. The settings and the keys aren't in it.
+- **Dolt keeps the versions.** A record is one row, and each save is one Dolt commit that names the connection and the `id` of the ask. An old version comes from Dolt's history. The core knows only the number of a version, so a simpler store can keep them its own way.
+- **No branches and no tags.** A plan and the project are saved in one commit, and the approved plan stands in its record.
+- **The connections and the done asks have tables of their own,** which are in no commit, because a push sends every table that a commit has. Only the plans and the project may ever be pushed to somebody else. A save writes all of them at once.
+- **The SQL of the store** is in `app/src/store/sql/`, one statement in each file, and built into the program. Every start makes what isn't there yet. A database from before the commits is filled over once: its old tables stay as they are, and Dolt refuses an older Blueprint that writes into them.
 
 ## What a store has to pass
 `checks/` has this list as one function, and the smallest real store, in one file, that passes it. So the core is checked without Dolt. `scripts/up.sh` runs the same on a Dolt of its own.

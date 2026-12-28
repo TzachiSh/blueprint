@@ -1,38 +1,23 @@
-//! Keeps everything, in Dolt.
+//! Keeps everything, in Dolt. Each save is one Dolt commit, and an old version comes from Dolt's history.
+//! All SQL is in sql/: `tables` and `old` run at every start, `fill` once, and `queries` are what the store asks.
 //! In and out: `Store` in core/src/ports.rs. What it has to hold to is tried by checks/.
 //! Check: scripts/up.sh
 
 use blueprint_core::ports::{Done, Place, Refused, Store, Version};
-use serde_json::Value;
+use serde_json::{Value, json};
 use sqlx::{
-    MySql, MySqlPool,
-    mysql::{MySqlDatabaseError, MySqlPoolOptions},
+    Connection, MySql, MySqlConnection, MySqlPool,
+    mysql::{MySqlArguments, MySqlDatabaseError, MySqlPoolOptions},
+    query::QueryAs,
 };
 use std::time::Duration;
 
-/// Made at the first start. Names are kept as bytes, so they count to the letter.
-/// A record and an answer are kept as text: as JSON, Dolt would give `1.0` back as `1`.
-/// A record names the ask that wrote it. Dolt lets two transactions write the same row
-/// when both write the same into it, and so two asks never do.
-const TABLES: [&str; 2] = [
-    "create table if not exists records (
-        kind varbinary(16) not null,
-        project varbinary(400) not null,
-        name varbinary(256) not null,
-        n bigint unsigned not null,
-        value longtext not null,
-        who varbinary(1024) not null,
-        id varbinary(800) not null,
-        primary key (kind, project, name, n)
-    )",
-    "create table if not exists done (
-        who varbinary(1024) not null,
-        id varbinary(800) not null,
-        mark text not null,
-        answer longtext not null,
-        primary key (who, id)
-    )",
-];
+/// A statement in a file of its own under sql/. It says there what it is for.
+macro_rules! sql {
+    ($file:literal) => {
+        include_str!(concat!("sql/", $file, ".sql"))
+    };
+}
 
 #[derive(Clone)]
 pub struct Dolt {
@@ -46,16 +31,62 @@ impl Dolt {
             .acquire_timeout(Duration::from_secs(5));
         let pool = pool.connect(address).await;
         let pool = pool.map_err(|e| anyhow::anyhow!("Dolt: {e}. {}", hint(&e)))?;
-        for table in TABLES {
-            sqlx::query(table).execute(&pool).await?;
-        }
+        tables(&pool).await?;
         Ok(Self { pool })
     }
 
     pub async fn up(&self) -> bool {
-        let version = sqlx::query_scalar::<_, String>("select dolt_version()");
+        let version = sqlx::query_scalar::<_, String>(sql!("queries/version"));
         version.fetch_one(&self.pool).await.is_ok()
     }
+}
+
+/// All that has to be there before the first save. Each file is sent alone: Dolt ends the transaction at a `create`.
+async fn tables(pool: &MySqlPool) -> anyhow::Result<()> {
+    // Of several starts at once, one does this. Its lock ends with its connection, however that comes about.
+    let mut one = pool.acquire().await?.detach();
+    let lock = sqlx::query_scalar::<_, Option<i64>>(sql!("tables/lock"));
+    let got = lock.fetch_one(&mut one).await?;
+    anyhow::ensure!(got == Some(1), "Dolt: another start didn't end in a minute");
+    for file in [
+        // Before the first commit, or the keys would be in it.
+        sql!("tables/ignored"),
+        sql!("tables/plans"),
+        sql!("tables/connections"),
+        sql!("tables/asks"),
+        sql!("old/records"),
+        sql!("old/done"),
+    ] {
+        sqlx::raw_sql(file).execute(&mut one).await?;
+    }
+    for (name, file) in [
+        ("records_closed", sql!("old/records_closed")),
+        ("done_closed", sql!("old/done_closed")),
+    ] {
+        let there = sqlx::query_scalar::<_, i64>(sql!("old/is_closed")).bind(name);
+        if there.fetch_one(&mut one).await? == 0 {
+            sqlx::raw_sql(file).execute(&mut one).await?;
+        }
+    }
+    // Once, and all of it or nothing: what is there already was filled, or saved since.
+    let mut all = one.begin().await?;
+    let filled = sqlx::query_scalar::<_, bool>(sql!("fill/is_filled"));
+    if !filled.fetch_one(&mut *all).await? {
+        for file in [
+            sql!("fill/plans"),
+            sql!("fill/connections"),
+            sql!("fill/asks"),
+        ] {
+            sqlx::raw_sql(file).execute(&mut *all).await?;
+        }
+    }
+    all.commit().await?;
+    // Also what a start that was cut off here left without a commit.
+    for file in [sql!("tables/add"), sql!("tables/commit")] {
+        sqlx::raw_sql(file).execute(&mut one).await?;
+    }
+    one.close().await?;
+    Ok(())
 }
 
 /// What to do when it doesn't open.
@@ -114,9 +145,7 @@ async fn known<'e>(
     who: &str,
     id: &str,
 ) -> Result<Option<Done>, Refused> {
-    let row = sqlx::query_as::<_, (String, String)>(
-        "select mark, answer from done where who = ? and id = ?",
-    );
+    let row = sqlx::query_as::<_, (String, String)>(sql!("queries/known"));
     let row = row.bind(who.as_bytes()).bind(id.as_bytes());
     let Some((mark, answer)) = row.fetch_optional(on).await.map_err(busy)? else {
         return Ok(None);
@@ -130,6 +159,81 @@ async fn known<'e>(
     }))
 }
 
+/// Whatever isn't about a plan or a project stays out of the commits.
+fn is_plan(kind: &str) -> bool {
+    matches!(kind, "plan" | "project")
+}
+
+type Row<'q> = QueryAs<'q, MySql, (u64, String), MySqlArguments>;
+
+/// One version of the record at this place. Each of these files begins with the three names.
+fn placed<'q>(file: &'static str, place: &'q Place) -> Row<'q> {
+    sqlx::query_as(file)
+        .bind(place.kind.as_bytes())
+        .bind(place.project.as_bytes())
+        .bind(place.key.as_bytes())
+}
+
+async fn one<'e>(
+    row: Row<'_>,
+    on: impl sqlx::Executor<'e, Database = MySql>,
+) -> Result<Option<Version>, sqlx::Error> {
+    let row = row.fetch_optional(on).await?;
+    Ok(row.map(|(n, text)| version(n, &text)))
+}
+
+/// One record on top of version `on`, or `First` when another one is the newest.
+async fn write(
+    all: &mut MySqlConnection,
+    done: &Done,
+    place: &Place,
+    on: u64,
+    value: &Value,
+) -> Result<(), Refused> {
+    let file = match (is_plan(place.kind), on) {
+        (true, 0) => sql!("queries/plan_first"),
+        (true, _) => sql!("queries/plan_next"),
+        (false, _) => {
+            let newest = placed(sql!("queries/connection"), place);
+            let newest = newest.bind(None::<u64>).bind(None::<u64>);
+            let newest = one(newest, &mut *all).await.map_err(before)?;
+            if newest.map_or(0, |newest| newest.n) != on {
+                return Err(Refused::First);
+            }
+            sql!("queries/connection_next")
+        }
+    };
+    let row = sqlx::query(file)
+        .bind(value.to_string())
+        .bind(done.who.as_bytes())
+        .bind(done.id.as_bytes())
+        .bind(place.kind.as_bytes())
+        .bind(place.project.as_bytes())
+        .bind(place.key.as_bytes())
+        .bind(on);
+    let row = row.execute(&mut *all).await.map_err(before)?;
+    match row.rows_affected() {
+        1 => Ok(()),
+        _ => Err(Refused::First),
+    }
+}
+
+/// The ask and the places, and never a text of a plan. The connection is the author.
+fn message(done: &Done, records: &[(Place, u64, Value)]) -> String {
+    // As JSON, so that no name can begin a line of its own.
+    let mut lines = vec![format!("ask {} of {}", json!(done.id), json!(done.who))];
+    let places = records.iter();
+    lines.extend(places.map(|(Place { kind, project, key }, on, _)| {
+        format!(
+            "{kind} {} {}, version {}",
+            json!(project),
+            json!(key),
+            on + 1
+        )
+    }));
+    lines.join("\n")
+}
+
 impl Store for Dolt {
     async fn add(&self, done: Done, records: Vec<(Place, u64, Value)>) -> Result<(), Refused> {
         // When this returns before the commit, the transaction is dropped, and that rolls it back.
@@ -138,61 +242,50 @@ impl Store for Dolt {
             return Err(Refused::Known(Box::new(first)));
         }
         for (place, on, value) in &records {
-            let newest = sqlx::query_scalar::<_, u64>(
-                "select n from records where kind = ? and project = ? and name = ?
-                 order by n desc limit 1",
-            );
-            let newest = newest
-                .bind(place.kind.as_bytes())
-                .bind(place.project.as_bytes())
-                .bind(place.key.as_bytes());
-            let newest = newest.fetch_optional(&mut *all).await.map_err(before)?;
-            if newest.unwrap_or(0) != *on {
-                return Err(Refused::First);
-            }
-            let record = sqlx::query(
-                "insert into records (kind, project, name, n, value, who, id)
-                 values (?, ?, ?, ?, ?, ?, ?)",
-            );
-            let record = record
-                .bind(place.kind.as_bytes())
-                .bind(place.project.as_bytes())
-                .bind(place.key.as_bytes())
-                .bind(on + 1)
-                .bind(value.to_string())
-                .bind(done.who.as_bytes())
-                .bind(done.id.as_bytes());
-            record.execute(&mut *all).await.map_err(before)?;
+            write(&mut all, &done, place, *on, value).await?;
         }
-        let ask = sqlx::query("insert into done (who, id, mark, answer) values (?, ?, ?, ?)");
-        let ask = ask
+        let ask = sqlx::query(sql!("queries/done"))
             .bind(done.who.as_bytes())
             .bind(done.id.as_bytes())
             .bind(&done.mark)
             .bind(done.answer.to_string());
         ask.execute(&mut *all).await.map_err(before)?;
-        all.commit().await.map_err(|e| {
+        let connection = done.who.split('/').next().unwrap_or_default();
+        let commit = sqlx::query(sql!("queries/commit"))
+            .bind(message(&done, &records))
+            .bind(format!("{connection} <{connection}@blueprint>"));
+        // It ends the transaction, so nothing is left to roll back after it.
+        commit.execute(&mut *all).await.map_err(|e| {
             if first(&e) {
                 Refused::First
             } else {
                 Refused::Unknown(e.to_string())
             }
-        })
+        })?;
+        Ok(())
     }
 
     async fn get(&self, place: &Place, at: Option<u64>) -> Result<Option<Version>, Refused> {
-        let row = sqlx::query_as::<_, (u64, String)>(
-            "select n, value from records where kind = ? and project = ? and name = ?
-             and (? is null or n = ?) order by n desc limit 1",
-        );
-        let row = row
-            .bind(place.kind.as_bytes())
-            .bind(place.project.as_bytes())
-            .bind(place.key.as_bytes())
-            .bind(at)
-            .bind(at);
-        let row = row.fetch_optional(&self.pool).await.map_err(busy)?;
-        Ok(row.map(|(n, text)| version(n, &text)))
+        if !is_plan(place.kind) {
+            let row = placed(sql!("queries/connection"), place).bind(at).bind(at);
+            return one(row, &self.pool).await.map_err(busy);
+        }
+        let newest = one(placed(sql!("queries/plan"), place), &self.pool)
+            .await
+            .map_err(busy)?;
+        let Some(at) = at else { return Ok(newest) };
+        if newest.as_ref().is_none_or(|newest| newest.n == at) {
+            return Ok(newest);
+        }
+        for file in [sql!("queries/plan_old"), sql!("queries/plan_older")] {
+            let old = one(placed(file, place).bind(at), &self.pool)
+                .await
+                .map_err(busy)?;
+            if old.is_some() {
+                return Ok(old);
+            }
+        }
+        Ok(None)
     }
 
     async fn list(
@@ -200,11 +293,11 @@ impl Store for Dolt {
         kind: &'static str,
         project: &str,
     ) -> Result<Vec<(String, Version)>, Refused> {
-        let rows = sqlx::query_as::<_, (Vec<u8>, u64, String)>(
-            "select name, n, value from records r where kind = ? and project = ? and n =
-             (select max(n) from records where kind = r.kind and project = r.project and name = r.name)
-             order by name",
-        );
+        let file = match is_plan(kind) {
+            true => sql!("queries/plans"),
+            false => sql!("queries/connections"),
+        };
+        let rows = sqlx::query_as::<_, (Vec<u8>, u64, String)>(file);
         let rows = rows.bind(kind.as_bytes()).bind(project.as_bytes());
         let rows = rows.fetch_all(&self.pool).await.map_err(busy)?;
         let newest = rows.into_iter().map(|(name, n, text)| {
