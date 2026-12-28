@@ -7,7 +7,7 @@ import { Whole } from "./contract.tsx";
 import { DecisionCard, decisionsOf } from "./decision.tsx";
 import { type Decision, type Here, link, many, planOf, Stays, type Still, told, unsaved, useDraft, useHere, useOut, useSay, Where } from "./here.tsx";
 import { isText, kept as keptAt, names, version, watch } from "./kept.ts";
-import { arrive, hasChanged, newsOf, see } from "./saw.ts";
+import { arrive, hasChanged, look, newsOf, see } from "./saw.ts";
 import { argsOf, hurry, isInDoubt, isLost, isYes, leave, type Said, textOf, undo, useSaid } from "./said.ts";
 import { Bar, NotIn, Press, Problem, Top, Waiting } from "./shell.tsx";
 
@@ -43,6 +43,9 @@ export function PlanPage({ project, plan, view }: { project: string; plan: strin
   useEffect(() => {
     if (isBehind) again();
   }, [isBehind, began, again]);
+  useEffect(() => {
+    if (now) look(at, now.screen);
+  }, [at, now]);
   /** The owner went on, or asks for the new one. */
   const take = () => {
     if (!now) return;
@@ -129,13 +132,9 @@ function Inside({ view, turn }: { view: string[]; turn: number }) {
   );
 }
 
-/** Something that only the owner can set up isn't marked, or was written anew since. */
-const setupMissing = (screen: Screen) =>
-  (planOf(screen).setup ?? []).some((one) => screen.ready[one.key]?.saw !== screen.marks[`setup/${one.key}`]);
-
 /** Where the plan stands, in one sentence. */
 function Stands() {
-  const { screen, parts } = useHere().now;
+  const { screen } = useHere().now;
   const says = {
     writing: "The agent is writing it",
     "with the owner": agentHas(screen) > 0 ? "The agent works on what you said" : screen.stopped ? "You stopped the building" : "It waits for you",
@@ -143,7 +142,7 @@ function Stands() {
     done: "Done",
     dropped: "Dropped",
   }[screen.stage];
-  const waits = screen.stage === "approved" && parts.setup && setupMissing(screen);
+  const waits = screen.stage === "approved" && screen.not_ready.length > 0;
   return <>{says}{waits && ". The building waits for what only you can set up"}</>;
 }
 
@@ -151,7 +150,7 @@ function Stands() {
 function Way({ decision }: { decision: Decision }) {
   const here = useHere();
   const { project, plan } = here;
-  const { led, looked, chosen } = decisionsOf(here);
+  const { led, looked } = decisionsOf(here);
   const at = led.findIndex((d) => d.key === decision.key);
   if (at < 0) return <p className="count">A small decision of the agent</p>;
   return (
@@ -162,8 +161,8 @@ function Way({ decision }: { decision: Decision }) {
             <a
               href={link(project, plan, "decide", d.key)}
               aria-current={n === at ? "step" : undefined}
-              className={looked(d) || chosen(d) ? "seen" : undefined}
-              aria-label={`${n + 1}. ${d.about}${looked(d) || chosen(d) ? ", looked at" : ""}`}
+              className={looked(d) ? "seen" : undefined}
+              aria-label={`${n + 1}. ${d.about}${looked(d) ? ", looked at" : ""}`}
             >
               <i />
             </a>
@@ -197,7 +196,7 @@ function NextBar({ on, decision }: { on: string; decision: Decision | undefined 
   const isGoing = useOut((one) => one.field === on && textOf(one) === words);
   const isNew = !!words && !isGoing;
   const at = led.findIndex((d) => d === decision);
-  const next = [...led.slice(at + 1), ...led.slice(0, Math.max(at, 0))].find((d) => !looked(d) && !chosen(d));
+  const next = [...led.slice(at + 1), ...led.slice(0, Math.max(at, 0))].find((d) => !looked(d));
   const whole = link(project, plan, "plan");
   const go = () => {
     leave(name, (one) => argsOf(one).on === on && !!argsOf(one).choose);
@@ -242,7 +241,7 @@ function ApproveBar() {
   // Whoever goes elsewhere has no Undo there.
   useEffect(() => () => hurry(at), [at]);
 
-  const missing = now.parts.setup && setupMissing(now.screen);
+  const missing = now.screen.not_ready.length > 0;
   const theirs = agentHas(now.screen);
   const open = now.screen.lines.filter((line) => line.by === "agent" && !line.closed).length;
   const unsent = names(`draft/${at}/`).length;
@@ -279,7 +278,7 @@ function ApproveBar() {
     if (yes) return <b>{yes.why ? "Blueprint didn’t say yes or no. The page looks whether it is approved." : "Your yes is on its way."}</b>;
     if (why !== undefined) return <b>{why}</b>;
     if (!mayApprove) return <b>This page may answer here, and not approve.</b>;
-    const not = unlooked(now.screen);
+    const not = now.screen.not_looked_at.length;
     return (
       <>
         <b>Your yes covers all of it: {many(planOf(screen).contract?.length ?? 0, "line")} of the contract.</b>
@@ -327,6 +326,3 @@ function ApproveBar() {
     </PlanBar>
   );
 }
-
-const unlooked = (screen: Screen) =>
-  (planOf(screen).decisions ?? []).filter((d) => screen.seen[d.key]?.saw !== screen.marks[`decisions/${d.key}`]).length;

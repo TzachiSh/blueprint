@@ -389,7 +389,6 @@ button:is(:disabled, [aria-disabled]) {
 }
 .took {
   margin-top: 8px;
-  min-height: 2lh;
 }
 .talk,
 .changes {
