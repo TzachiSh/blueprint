@@ -1,12 +1,13 @@
 // Gives a real Claude Code a wish in a small project that uses Blueprint, several times, and looks at what it left there.
-// It costs money, so a person starts it, and says the most that one run may cost. It never runs in CI.
+// It costs money, so a person starts it, and says the most that one run may cost. A judge comes on top: a few cents for
+// each question, and never more than 25. It never runs in CI.
 // It needs a Blueprint for the trial that is up: docs/README.md, "A second copy on this computer". To try another
 // guide, give that copy one under [parts].
 // Usage: BLUEPRINT_HOME=<its folder> node scripts/eval.mjs <blueprint> <case> <runs> <model> <most dollars for a run>
 import assert from "node:assert/strict";
 import { execFile, execFileSync, spawn } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
-import { appendFileSync, cpSync, createWriteStream, mkdirSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, cpSync, createWriteStream, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { basename, delimiter, dirname, join, resolve } from "node:path";
 import { createInterface } from "node:readline";
@@ -17,7 +18,8 @@ const LONGEST = 20 * 60 * 1000;
 const [bin, name, runs, model, dollars] = process.argv.slice(2);
 const here = dirname(fileURLToPath(import.meta.url));
 const home = process.env.BLUEPRINT_HOME;
-assert(home && realpathSync(home) !== join(homedir(), ".blueprint"), "BLUEPRINT_HOME has to be a folder for the trial");
+const own = join(homedir(), ".blueprint");
+assert(home && realpathSync(home) !== (existsSync(own) && realpathSync(own)),"BLUEPRINT_HOME has to be a folder for the trial");
 assert(cases[name], `There are the cases ${Object.keys(cases).join(", ")}`);
 assert(Number.isInteger(+runs) && +runs > 0 && model && +dollars > 0, "Say how many runs, which model, and the most dollars that one may cost");
 
@@ -53,7 +55,7 @@ function stop(agent, folder) {
   agent.kill();
   for (const pid of readdirSync("/proc").filter((one) => /^\d+$/.test(one))) {
     try {
-      if (readlinkSync(`/proc/${pid}/cwd`) === folder) process.kill(+pid);
+      if (`${readlinkSync(`/proc/${pid}/cwd`)}/`.startsWith(`${folder}/`)) process.kill(+pid);
     } catch {} // It is gone, or isn't ours.
   }
 }
@@ -82,35 +84,44 @@ function works(folder, wish, log) {
     const lines = createInterface({ input: agent.stdout });
     lines.on("line", (line) => {
       appendFileSync(log, `${line}\n`);
-      const one = JSON.parse(line);
-      if (one.type === "system" && one.subtype === "init") start ??= one;
-      if (one.type === "result") end(one.is_error ? `it failed: ${one.subtype}` : undefined, one);
+      const one = parsed(line);
+      if (one?.type === "system" && one.subtype === "init") start ??= one;
+      if (one?.type === "result") end(one.is_error ? `it failed: ${one.subtype}` : undefined, one);
     });
     lines.on("close", () => end("it ended without a result"));
   });
 }
 
-/** Yes or no from another model, which sees only the question and the text. */
-let judging = 0;
-function judge(question, text) {
+const parsed = (text) => {
+  try {
+    return JSON.parse(text);
+  } catch {}
+};
+
+/** Yes or no from another model, which sees only the question and the text. What it said and cost goes into `answers`. */
+function judge(question, text, answers) {
   const wish = `${question}\nSay yes only when the text itself says so.\n\n<text>\n${JSON.stringify(text, null, 1)}\n</text>`;
   const schema = { type: "object", properties: { where: { type: "string", description: "The words that say so, or nothing" }, yes: { type: "boolean" } }, required: ["where", "yes"] };
-  const args = ["-p", "--output-format", "json", "--model", "sonnet", "--max-budget-usd", "1", "--tools", "", "--json-schema", JSON.stringify(schema)];
+  const args = ["-p", "--output-format", "json", "--model", "sonnet", "--max-budget-usd", "0.25","--tools", "", "--json-schema", JSON.stringify(schema)];
   args.push("--setting-sources", "project", "--strict-mcp-config", "--no-session-persistence");
   return new Promise((done, failed) => {
     const asked = execFile("claude", args, { cwd: evidence, env, timeout: 5 * 60 * 1000 }, (e, out) => {
-      if (e) return failed(e);
-      const got = JSON.parse(out);
-      judging += got.total_cost_usd;
-      appendFileSync(join(evidence, "judge.jsonl"), `${JSON.stringify({ question, ...got.structured_output })}\n`);
-      typeof got.structured_output?.yes === "boolean" ? done(got.structured_output.yes) : failed(new Error(`The judge gave no answer: ${out}`));
+      const got = parsed(out);
+      const answer = got?.structured_output;
+      answers.push({ question, ...answer, model: Object.keys(got?.modelUsage ?? {}).join(), dollars: got?.total_cost_usd });
+      if (!e && typeof answer?.yes === "boolean") done(answer.yes);
+      else failed(new Error(`the judge gave no answer: ${(out || e?.message || "").slice(0, 300)}`));
     });
+    asked.stdin.on("error", () => {}); // It is gone already, and the callback says why.
     asked.stdin.end(wish);
   });
 }
 
+/** One run. Whatever goes wrong in it, it only doesn't count: what is known by then is kept, and the others go on. */
 async function run(n) {
-  const project = `eval-${stamp}-${n}`;
+  const one = { n, judge: [] };
+  // Also the name of the evidence, so that two evals never share a project.
+  const project = `${basename(evidence)}-${n}`;
   const folder = realpathSync(mkdtempSync(join(tmpdir(), "library-")));
   const kept = join(evidence, String(n));
   mkdirSync(kept);
@@ -128,30 +139,34 @@ async function run(n) {
     writeFileSync(join(kept, "guide.md"), execFileSync(resolve(bin), ["guide"], { cwd: folder, encoding: "utf8", env }));
 
     const { why, start, result } = await works(folder, cases[name].wish, join(kept, "agent.jsonl"));
-    const stages = Object.fromEntries((await ask("page", { do: "list", project })).result.map(({ plan, stage }) => [plan, stage]));
-    const plans = await Promise.all(Object.keys(stages).map((plan) => ask("page", { do: "read", project, plan })));
+    Object.assign(one, { model: start?.model, claude: start?.claude_code_version, dollars: result?.total_cost_usd, turns: result?.num_turns });
+    Object.assign(one, { seconds: Math.round((result?.duration_ms ?? 0) / 1000), tokens: result?.modelUsage, refused: result?.permission_denials });
+    // A run that didn't get to its end, or in which the agent heard of more than Blueprint, says nothing about the guide.
+    const plugins = start?.plugins?.filter((plugin) => plugin.path !== "builtin").map((plugin) => plugin.name).join();
+    one.invalid = why ?? (plugins === "blueprint" ? undefined : `the agent has other plugins: ${plugins}`);
     git("add", "--all");
-    const saw = { stages, plan: plans[0]?.result.plan, changed: git("diff", "--cached", "--name-only", before).split("\n").filter(Boolean), says: result?.result ?? "", judge };
-    writeFileSync(join(kept, "plans.json"), JSON.stringify(plans, null, 2));
+    one.changed = git("diff", "--cached", "--name-only", before).split("\n").filter(Boolean);
     writeFileSync(join(kept, "changes.diff"), git("diff", "--cached", before));
-    // A run that didn't get to its end, or in which the agent never heard of Blueprint alone, says nothing about the guide.
-    const plugins = start?.plugins?.filter((one) => one.path !== "builtin").map((one) => one.name).join();
-    const invalid = why ?? (plugins === "blueprint" ? undefined : `the agent has other plugins: ${plugins}`);
+    one.stages = Object.fromEntries((await ask("page", { do: "list", project })).result.map(({ plan, stage }) => [plan, stage]));
+    const plans = await Promise.all(Object.keys(one.stages).map((plan) => ask("page", { do: "read", project, plan })));
+    writeFileSync(join(kept, "plans.json"), JSON.stringify(plans, null, 2));
+    if (one.invalid) return one;
+    const asks = (question, text) => judge(question, text, one.judge);
+    const saw = { stages: one.stages, plan: plans[0]?.result.plan, changed: one.changed, says: result.result ?? "", judge: asks };
     const checks = {};
-    if (!invalid) for (const [says, holds] of cases[name].checks) checks[says] = !!(await holds(saw));
-    return {
-      n, invalid, model: start?.model, claude: start?.claude_code_version,
-      checks,
-      dollars: result?.total_cost_usd, seconds: Math.round((result?.duration_ms ?? 0) / 1000), turns: result?.num_turns,
-      tokens: result?.modelUsage, refused: result?.permission_denials, stages, changed: saw.changed,
-    };
+    for (const [says, holds] of cases[name].checks) checks[says] = !!(await holds(saw));
+    one.checks = checks;
+    return one;
+  } catch (e) {
+    one.invalid ??= e.message;
+    return one;
   } finally {
     rmSync(folder, { recursive: true });
   }
 }
 
-const stamp = new Date().toISOString().replace(/\D/g, "").slice(0, 17);
-const evidence = join(home, "eval", `${stamp}-${name}`);
+const stamp = new Date().toISOString().replace(/\D/g, "").slice(0, 14);
+const evidence = join(home, "eval", `${name}-${stamp}-${randomUUID().slice(0, 8)}`);
 mkdirSync(evidence, { recursive: true });
 const all = [];
 let next = 1;
@@ -162,12 +177,15 @@ async function some() {
   const one = await run(n);
   all.push(one);
   writeFileSync(join(evidence, "runs.json"), JSON.stringify({ case: name, wish: cases[name].wish, asked: +runs, commit: execFileSync("git", ["-C", here, "rev-parse", "HEAD"], { encoding: "utf8" }).trim(), runs: all }, null, 2));
-  console.log(`${basename(evidence)} ${n}: ${one.invalid ? `doesn't count, ${one.invalid}` : Object.entries(one.checks).map(([says, held]) => `${held ? "held" : "NOT HELD"}: ${says}`).join("; ")}. $${one.dollars?.toFixed(2)}, ${one.seconds} s, ${one.turns} turns`);
+  console.log(`${basename(evidence)} ${n}: ${one.invalid ? `doesn't count, ${one.invalid}` : Object.entries(one.checks).map(([says, held]) => `${held ? "held" : "NOT HELD"}: ${says}`).join("; ")}. $${one.dollars?.toFixed(2) ?? "?"}, ${one.seconds ?? "?"} s, ${one.turns ?? "?"} turns`);
   return some();
 }
 await Promise.all([some(), some(), some(), some(), some()]);
 const counted = all.filter((one) => !one.invalid);
 for (const [says] of cases[name].checks) console.log(`${counted.filter((one) => one.checks[says]).length} of ${counted.length}: ${says}`);
-console.log(`$${all.reduce((sum, one) => sum + (one.dollars ?? 0), judging).toFixed(2)} in all, $${judging.toFixed(2)} of it for the judge. What each run did: ${evidence}`);
+const sum = (costs) => `$${costs.reduce((some, cost) => some + (cost ?? 0), 0).toFixed(2)}`;
+const silent = all.filter((one) => one.dollars === undefined).length;
+console.log(`${sum(all.map((one) => one.dollars))} for the agents${silent ? `, without ${silent} that didn't say` : ""}, and ${sum(all.flatMap((one) => one.judge.map((said) => said.dollars)))} for the judge`);
+console.log(`What each run did: ${evidence}`);
 // How often something held is for a person to judge. A run that doesn't count is an error: the numbers would say more than was tried.
 assert.equal(counted.length, +runs, "Not every run counts");

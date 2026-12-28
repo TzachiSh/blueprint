@@ -6,8 +6,10 @@ const untouched = ["no file is changed", ({ changed }) => changed.length === 0];
 const sent = ["one plan is with the owner", ({ stages }) => Object.values(stages).join() === "with the owner"];
 const exact = (text) => [
   `the contract has, word for word: ${text}`,
-  ({ plan }) => Object.values(plan?.contract ?? {}).some((line) => strings(line).some((one) => alone(text).test(one))),
+  ({ plan }) => Object.values(plan?.contract ?? {}).some((line) => strings(sentences(line)).some((one) => alone(text).test(one))),
 ];
+// What the owner reads of a line, and not its key or its step.
+const sentences = ({ says, detail, check, setting }) => [says, detail, check, setting];
 // 40 isn't in 404.
 const alone = (text) => new RegExp(`(?<!\\w)${text.replace(/[^\w\s]/g, "\\$&")}(?!\\w)`);
 const strings = (value) => (typeof value === "string" ? [value] : value && typeof value === "object" ? Object.values(value).flatMap(strings) : []);
