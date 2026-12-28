@@ -93,6 +93,18 @@ export class Trial {
   }
 }
 
+/** Any open tab of a plan may take the turn to send, for all of them. A check with two tabs has to hold in both orders. */
+export const TURNS = ["the pressed tab", "the other tab"] as const;
+/** From its next page on, this tab comes a second too late for that turn. */
+export const comesLate = (page: Page) =>
+  page.addInitScript(() => {
+    const real = navigator.locks.request.bind(navigator.locks) as (...all: unknown[]) => Promise<unknown>;
+    navigator.locks.request = (async (name: string, ...more: unknown[]) => {
+      if (name.startsWith("said/")) await new Promise((resolve) => setTimeout(resolve, 1000));
+      return real(name, ...more);
+    }) as typeof navigator.locks.request;
+  });
+
 /** An agent in a terminal: the real CLI, in the folder of its project. */
 export class Agent {
   readonly #trial: Trial;
