@@ -18,18 +18,20 @@ export function decisionsOf({ screen, parts, now, said }: Known) {
   const looked = (d: Decision) => goes(d).length > 0 || now.screen.seen[d.key]?.saw === mark(d);
   /** They looked at it, and then the agent wrote it anew. What they pressed doesn't count for this text. */
   const anew = (d: Decision) => !!now.screen.seen[d.key] && !looked(d);
-  /** Which way stands. Room is kept for the ways of this screen only, so one that isn't among them has no name here. */
+  /**
+   * Which way stands, and nothing else says it. Room is kept for the ways of this screen only, so one that isn't among them
+   * has no name here. `took`: it is theirs, and the agent didn't write it yet. `isTheirs`: they had one open here, or took one since.
+   */
   const standing = (d: Decision) => {
     const on = `decisions/${d.key}`;
     const taken = wayOn(screen, on);
     const known = [...new Set([d.decided, ...(d.instead ?? []).map((way) => way.says), ...(taken === undefined ? [] : [taken])])];
-    // Its answer came, and no look shows it yet.
+    // Its answer came, and no look shows it yet. It was given on this text.
     const saved = ways(goes(d).filter((one) => one.ended !== undefined)).at(-1);
-    const took = saved ?? wayOn(now.screen, on);
-    // What the agent does with its own way is told in the bar. A way of theirs that was open here, or came since, is told in its place.
-    const isTheirs = now.screen.lines.some((line) => line.on === on && line.chosen && !screen.lines.some(({ n, closed }) => n === line.n && closed));
-    const is = took ?? (isTheirs ? planOf(now.screen).decisions?.find((one) => one.key === d.key)?.decided : d.decided);
-    return { known, took: took === d.decided ? undefined : took, stands: known.find((way) => way === is) };
+    const agents = saved === undefined ? planOf(now.screen).decisions?.find((one) => one.key === d.key)?.decided : d.decided;
+    const is = saved ?? wayOn(now.screen, on) ?? agents;
+    const isTheirs = saved !== undefined || now.screen.lines.some((line) => line.on === on && line.chosen && !screen.lines.some(({ n, closed }) => n === line.n && closed));
+    return { known, took: is === agents ? undefined : is, stands: known.find((way) => way === is), isTheirs };
   };
   /** The way that they took, that is saved, and that the agent didn't write yet. */
   const chosen = (d: Decision) => standing(d).took;
@@ -65,16 +67,11 @@ export function DecisionCard({ decision }: { decision: Decision }) {
   const others = decision.instead ?? [];
   // The agent's own way is one like the others: whoever took another one goes back with it.
   const ways = others.length > 0 ? [{ says: decision.decided, means: "The agent’s own way" }, ...others] : [];
-  const writes = "The agent writes the plan for it.";
-  const takes = (way: string) => (others.some(({ says }) => says === way) ? `You take this one. ${writes}` : known.includes(way) ? `You take “${way}”. ${writes}` : `${TOOK}. ${writes}`);
-  // One that the agent took out has no button any more. The others of these sentences are short, and have two lines.
-  const out = known.filter((way) => !ways.some(({ says }) => says === way) && way !== decision.decided);
-  const says =
-    going !== undefined ? "What you press is on its way."
-    : failed !== undefined ? `Your last press here isn’t saved. ${took ? "The way that you took before" : "What the agent decided"} stands.`
-    : took ? takes(took)
-    : stands === decision.decided ? "It stays as the agent decided."
-    : `${CHANGED}.`;
+  const takes = (what: string) => `${what}. The agent writes the plan for it.`;
+  const [STAYS, THIS] = ["It stays as the agent decided.", takes("You take this one")];
+  /** One that the agent took out has no button any more, so it is named. */
+  const named = (way: string) => (ways.some(({ says }) => says === way) ? THIS : known.includes(way) ? takes(`You take “${way}”`) : takes(TOOK));
+  const [ON_ITS_WAY, NOT_SAVED] = ["What you press is on its way.", "Your last press here isn’t saved."];
   return (
     <article className="card one">
       {more > 0 && (
@@ -115,7 +112,11 @@ export function DecisionCard({ decision }: { decision: Decision }) {
                 <Rest of={way} but={["says", "means"]} />
               </Press>
             ))}
-            <p className="quiet took" role="status"><Swap all={out.map(takes)} is={says} /></p>
+            {/* What stands, and what became of the last press. Neither knows of the other, and each has its room from the start. */}
+            <p className="quiet took" role="status">
+              <Swap all={[STAYS, ...known.map(named), takes(TOOK), `${CHANGED}.`]} is={took !== undefined ? named(took) : stands === decision.decided ? STAYS : `${CHANGED}.`} />{" "}
+              <Swap all={[ON_ITS_WAY, NOT_SAVED]} is={going !== undefined ? ON_ITS_WAY : failed !== undefined ? NOT_SAVED : undefined} />
+            </p>
           </section>
         )}
       </div>

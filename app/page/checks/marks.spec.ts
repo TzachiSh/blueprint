@@ -283,82 +283,141 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
     });
 
     // The same on the screen of the decision itself. still.ts looks at each frame that nothing moves.
+    const STAYS = "It stays as the agent decided.";
+    const THIS = "You take this one. The agent writes the plan for it.";
+    const ANOTHER = "You took another way. The agent writes the plan for it.";
+    const CHANGED = "The agent changed this.";
+    const NOT_SAVED = "Your last press here isn’t saved.";
+    const button = (page: Page, says: string) => card(page).locator(".way").filter({ has: page.getByText(says, { exact: true }) });
+    /** All that is said under the ways, and the one that is marked there. */
+    const status = async (page: Page, marked: string | undefined, ...says: string[]) => {
+      await expect(card(page).getByRole("status")).toHaveText(says.join(" "), { useInnerText: true, timeout: 15_000 });
+      await expect(card(page).locator('.way[aria-pressed="true"] b')).toHaveText(marked === undefined ? [] : [marked]);
+    };
+    type Ends = "saved" | "late" | "lost" | "away" | "refused";
+    /** One press while `was` stands, and what becomes of it. */
+    const press = async (page: Page, says: string, ends: Ends, was: [string | undefined, string]) => {
+      const answer = Promise.withResolvers<void>();
+      await page.route("**/ask", async (route) => {
+        const ask: Ask = route.request().postDataJSON();
+        if (ask.do !== "say") return route.continue();
+        if (ends !== "saved") await answer.promise;
+        if (ends === "saved" || ends === "late") return route.continue();
+        if (ends === "refused") return route.fulfill({ json: { id: ask.id, ok: false, why: { field: "store", says: "it is away", instead: "again" } } });
+        if (ends === "lost") await route.fetch();
+        await route.abort();
+      });
+      await button(page, says).click();
+      if (ends !== "saved") await status(page, ...was, "What you press is on its way.");
+      answer.resolve();
+      if (ends === "away" || ends === "refused") await status(page, ...was, NOT_SAVED);
+      else await status(page, says, says === OWN ? STAYS : THIS);
+      await page.waitForTimeout(300);
+      await page.unrouteAll({ behavior: "wait" });
+    };
+
     for (const letters of [60, 300]) {
       const long = (start: string) => `${start} ${"and what else somebody did there ".repeat(10)}`.slice(0, letters - 1) + ".";
       const [first, second, third] = [long("By the day"), long("By the week"), long("By the month")];
-      const button = (page: Page, says: string) => card(page).locator(".way").filter({ has: page.getByText(says, { exact: true }) });
-      const status = (page: Page, says: string | RegExp) => expect(card(page).getByRole("status")).toHaveText(says, { useInnerText: true, timeout: 15_000 });
-      /** One press, and what becomes of it. */
-      const press = async (page: Page, says: string, ends: "saved" | "late" | "lost" | "away" | "refused") => {
-        const answer = Promise.withResolvers<void>();
-        await page.route("**/ask", async (route) => {
-          const ask: Ask = route.request().postDataJSON();
-          if (ask.do !== "say") return route.continue();
-          if (ends !== "saved") await answer.promise;
-          if (ends === "saved" || ends === "late") return route.continue();
-          if (ends === "refused") return route.fulfill({ json: { id: ask.id, ok: false, why: { field: "store", says: "it is away", instead: "again" } } });
-          if (ends === "lost") await route.fetch();
-          await route.abort();
-        });
-        await button(page, says).click();
-        if (ends !== "saved") await status(page, "What you press is on its way.");
-        answer.resolve();
-        await status(page, says === OWN && ends !== "away" && ends !== "refused" ? "It stays as the agent decided."
-          : ends === "away" || ends === "refused" ? /^Your last press here isn’t saved\. .+ stands\.$/
-          : "You take this one. The agent writes the plan for it.");
-        await page.waitForTimeout(300);
-        await page.unrouteAll({ behavior: "wait" });
-      };
 
-      test(`on the decision with ways of ${letters} letters: whatever becomes of a press, nothing moves`, async ({ page }) => {
-        const id = `card-${letters}`;
-        const at = await agent.sends(id, { ...plan(), ...decision(OWN, [first, second]) });
-        await page.goto(`${at}/decide/sort`);
-        await status(page, "It stays as the agent decided.");
-        for (const ends of ["saved", "late", "lost", "away", "refused"] as const) {
-          await press(page, first, ends);
-          await press(page, second, ends);
-          // Back to the agent's own, while a way of theirs stands.
-          if (ends === "away" || ends === "refused") await press(page, second, "saved");
-          await press(page, OWN, ends);
-          if (ends === "away" || ends === "refused") await press(page, OWN, "saved");
-        }
-      });
+      // The text of the page may be larger too: what fits on two lines then is another matter.
+      for (const font of [100, 150, 200]) {
+        test(`on the decision with ways of ${letters} letters and a font of ${font} %: whatever becomes of a press, nothing moves`, async ({ page }) => {
+          test.setTimeout(90_000);
+          await page.route("**/*.css", async (route) => {
+            const css = await (await route.fetch()).text();
+            const larger = css.replace(/(font(?:-size)?:[^;}]*?)(\d+)px/g, (_, before, size) => `${before}${(size * font) / 100}px`);
+            expect(font === 100 || larger !== css).toBe(true);
+            await route.fulfill({ contentType: "text/css", body: larger });
+          });
+          const id = `card-${letters}-${font}`;
+          const at = await agent.sends(id, { ...plan(), ...decision(OWN, [first, second]) });
+          await page.goto(`${at}/decide/sort`);
+          await status(page, OWN, STAYS);
+          for (const ends of ["saved", "late", "lost"] as const) {
+            await press(page, first, ends, [OWN, STAYS]);
+            await press(page, second, ends, [first, THIS]);
+            await press(page, OWN, ends, [second, THIS]);
+          }
+          for (const ends of ["away", "refused"] as const) {
+            await press(page, first, ends, [OWN, STAYS]);
+            await press(page, second, "saved", [OWN, STAYS]);
+            // Another one, and back to the agent's own, while a way of theirs stands.
+            for (const says of [first, OWN]) await press(page, says, ends, [second, THIS]);
+            await press(page, OWN, "saved", [second, THIS]);
+          }
+        });
+      }
 
       test(`on the decision with ways of ${letters} letters: one that the agent took out`, async ({ page }) => {
         const id = `card-out-${letters}`;
         const at = await agent.sends(id, { ...plan(), ...decision(OWN, [first, second]) });
         await page.goto(`${at}/decide/sort`);
-        await press(page, first, "saved");
+        await press(page, first, "saved", [OWN, STAYS]);
         await writes(id, decision(OWN, [second]));
         await page.getByRole("button", { name: "Show the new one" }).click({ timeout: 15_000 });
         const out = `You take “${first}”. The agent writes the plan for it.`;
-        await status(page, out);
-        for (const ends of ["refused", "away"] as const) await press(page, second, ends);
-        await press(page, second, "saved");
-        await press(page, OWN, "lost");
+        await status(page, undefined, out);
+        for (const ends of ["refused", "away"] as const) await press(page, second, ends, [undefined, out]);
+        await press(page, second, "saved", [undefined, out]);
+        await press(page, OWN, "lost", [second, THIS]);
       });
 
       test(`on the decision with ways of ${letters} letters: a newer one from another tab`, async ({ page }) => {
         const id = `card-new-${letters}`;
         const at = await agent.sends(id, { ...plan(), ...decision(OWN, [first]) });
         await page.goto(`${at}/decide/sort`);
-        await status(page, "It stays as the agent decided.");
+        await status(page, OWN, STAYS);
         await writes(id, decision(OWN, [second, third]));
         const other = await tab(page, at);
         await button(other, third).click();
-        await status(page, "You took another way. The agent writes the plan for it.");
-        await expect(card(page).locator('.way[aria-pressed="true"]')).toHaveCount(0);
+        await status(page, undefined, ANOTHER);
         await button(page, first).click();
-        await status(page, "Your last press here isn’t saved. The way that you took before stands.");
+        await status(page, undefined, ANOTHER, NOT_SAVED);
         await button(other, second).click();
-        await status(other, "You take this one. The agent writes the plan for it.");
-        await status(page, "You took another way. The agent writes the plan for it.");
+        await status(other, second, THIS);
+        await status(page, undefined, ANOTHER);
         // The agent writes it in, and its old way doesn't come back.
         await writes(id, decision(second, [first]), true);
-        await status(page, "The agent changed this.");
-        await expect(card(page).locator('.way[aria-pressed="true"]')).toHaveCount(0);
+        await status(page, undefined, CHANGED);
         await page.waitForTimeout(300);
+      });
+    }
+
+    test("on the decision: they take the agent's old way back after it wrote theirs in", async ({ page }) => {
+      const at = await agent.sends("back", { ...plan(), ...decision(OWN, [DATE, SIZE]) });
+      await page.goto(`${at}/decide/sort`);
+      await takes(page, DATE);
+      const row = await page.context().newPage();
+      await trial.known(row);
+      await opens(row, at);
+      await writes("back", decision(DATE, [OWN]), true);
+      const other = await tab(page, at);
+      await takes(other, OWN);
+      await status(page, OWN, THIS);
+      await says(row, OWN, "Your way");
+      await isRefused(page, SIZE);
+      await status(page, OWN, THIS, NOT_SAVED);
+      await says(row, OWN, "Your way", `Not saved: ${SIZE}`);
+    });
+
+    for (const [id, when, isTaken, isOut] of [
+      ["theirs", "they took a way and the agent wrote another one", true, false],
+      ["agents", "the agent wrote it otherwise", false, false],
+      ["none", "the agent took it out", false, true],
+    ] as const) {
+      test(`on the decision: a refused press after ${when}`, async ({ page }) => {
+        const at = await agent.sends(`old-${id}`, { ...plan(), ...decision(OWN, [DATE, SIZE]) });
+        await page.goto(`${at}/decide/sort`);
+        await status(page, OWN, STAYS);
+        if (isTaken) await takes(page, DATE);
+        if (isOut) {
+          const { rev } = await agent.run({ do: "write", plan: `old-${id}`, args: { rev: 1, set: {}, remove: ["decisions/sort"] } });
+          await agent.run({ do: "send", plan: `old-${id}`, args: { rev, handled: [] } });
+        } else await writes(`old-${id}`, decision("By the day", [OWN]), true);
+        await expect(page.getByRole("button", { name: "Show the new one" })).toBeVisible({ timeout: 15_000 });
+        await button(page, SIZE).click();
+        await status(page, undefined, CHANGED, NOT_SAVED);
       });
     }
   });

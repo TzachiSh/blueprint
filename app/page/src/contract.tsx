@@ -178,7 +178,9 @@ function OneDecided({ decision }: { decision: Decision }) {
   if (looks && !isLooked) setLooked(true);
   const [isAnew] = useState(!!is && !isLooked);
 
-  const { known, took, stands } = decisionsOf(here).standing(decision);
+  const { known, took, stands, isTheirs } = decisionsOf(here).standing(decision);
+  // What the agent does with its own way is told in the bar, and the text that they read here stays.
+  const text = isTheirs ? (stands ?? (took === undefined ? CHANGED : TOOK)) : decision.decided;
   const hasOthers = known.length > 1;
   const last = pressed.findLast((one) => argsOf(one).choose !== undefined);
   const named = hasOthers ? known : [];
@@ -190,14 +192,14 @@ function OneDecided({ decision }: { decision: Decision }) {
     <li>
       <a className="go" href={link(project, plan, "decide", key)}>
         <small dir="auto">{decision.about}</small>
-        <b><Swap all={[...known, TOOK, CHANGED]} is={stands ?? (took === undefined ? CHANGED : TOOK)} /></b>
+        <b><Swap all={[...known, TOOK, CHANGED]} is={text} /></b>
         <span>
           {decision.lasting && <span className="tag hot">Can’t be undone</span>}
           {isAnew ? <Swap className="tag new" all={[]} is={isLooked ? undefined : ANEW} /> : <NewsTag on={on} />}
           {hasOthers ? (
             <>
               <Swap className="tag" all={[]} is={look} />
-              <Swap className="tag mine" all={["Your way"]} is={took !== undefined && stands === took ? "Your way" : undefined} />
+              <Swap className="tag mine" all={["Your way"]} is={took !== undefined && text === took ? "Your way" : undefined} />
               <Swap className="tag hot" all={presses} is={press} />
             </>
           ) : (
