@@ -71,6 +71,41 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
       return screens;
     };
 
+    /** The page has drawn what is so now, and still.ts has looked at it. */
+    const draws = (page: Page) => page.evaluate(() => new Promise((drawn) => requestAnimationFrame(() => requestAnimationFrame(drawn))));
+    /** Presses the first thing on the screen that isn't in `pressed` yet. Nothing when there is none. */
+    const presses = async (page: Page, pressed: string[]) => {
+      for (;;) {
+        const found = await page.evaluate(({ CAN, pressed }) => {
+          const all = [...document.querySelectorAll<HTMLElement>(CAN)];
+          for (const [nth, one] of all.entries()) {
+            if (!one.checkVisibility({ visibilityProperty: true }) || one.matches(":disabled, [aria-disabled=true]")) continue;
+            const around = one.closest("li, .talk, .gone, section, article, nav")?.textContent?.slice(0, 40);
+            const name = `${location.hash} ${one.tagName} ${one.getAttribute("aria-label") ?? (one as HTMLInputElement).labels?.[0]?.textContent ?? one.textContent} in ${around}`;
+            if (pressed.includes(name)) continue;
+            one.scrollIntoView({ block: "center" });
+            return { nth, name };
+          }
+          return undefined;
+        }, { CAN, pressed });
+        if (!found) return undefined;
+        const { nth, name } = found;
+        pressed.push(name);
+        const one = page.locator(CAN).nth(nth);
+        const box = await one.boundingBox();
+        if (!box) continue;
+        const top = await page.evaluate(() => scrollY);
+        await page.mouse.click(box.x + Math.min(box.width / 2, 60), box.y + box.height / 2);
+        if (name.includes(" TEXTAREA ")) await page.keyboard.type("More");
+        return {
+          /** Pressing didn't scroll, apart from what is there to do that. */
+          stood: async () => {
+            if (!/ Show (it|the new one) in /.test(name)) expect.soft(await page.evaluate(() => scrollY), `${name} moved the page`).toBe(top);
+          },
+        };
+      }
+    };
+
     /** Presses each thing once. `between` runs after each tenth press, or after the next one when a yes still has its Undo: it may go out meanwhile. */
     const walk = async (page: Page, at: string, between: () => Promise<unknown>) => {
       /** What the owner pressed and the page doesn't know the end of. It keeps that before the click is over. A yes has an Undo until its turn. */
@@ -80,13 +115,11 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
         const hasUndo = left.some((one) => one.ask.do === "approve" && !one.isOut && one.turn > Date.now());
         return { hasUndo, isGoing: left.length > (hasUndo ? 1 : 0) || !!document.querySelector(".asking") };
       }, `blueprint/said/${at.split("#/")[1]}/`);
-      /** The page has drawn what is so now, and still.ts has looked at it. */
-      const draws = () => page.evaluate(() => new Promise((drawn) => requestAnimationFrame(() => requestAnimationFrame(drawn))));
       // Looks don't count: they go on for as long as anybody saves something.
       const settles = async () => {
-        await draws();
+        await draws(page);
         await expect.poll(async () => (await waits()).isGoing, { timeout: 20_000 }).toBe(false);
-        await draws();
+        await draws(page);
       };
       const screens = await screensOf(page, at);
       const pressed: string[] = [];
@@ -97,27 +130,8 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
         await go(page, at, screen);
         for (;;) {
           await settles();
-          const found = await page.evaluate(({ CAN, pressed }) => {
-            const all = [...document.querySelectorAll<HTMLElement>(CAN)];
-            for (const [nth, one] of all.entries()) {
-              if (!one.checkVisibility({ visibilityProperty: true }) || one.matches(":disabled, [aria-disabled=true]")) continue;
-              const around = one.closest("li, .talk, .gone, section, article, nav")?.textContent?.slice(0, 40);
-              const name = `${location.hash} ${one.tagName} ${one.getAttribute("aria-label") ?? (one as HTMLInputElement).labels?.[0]?.textContent ?? one.textContent} in ${around}`;
-              if (pressed.includes(name)) continue;
-              one.scrollIntoView({ block: "center" });
-              return { nth, name };
-            }
-            return undefined;
-          }, { CAN, pressed });
-          if (!found) break;
-          const { nth, name } = found;
-          pressed.push(name);
-          const one = page.locator(CAN).nth(nth);
-          const box = await one.boundingBox();
-          if (!box) continue;
-          const top = await page.evaluate(() => scrollY);
-          await page.mouse.click(box.x + Math.min(box.width / 2, 60), box.y + box.height / 2);
-          if (name.includes(" TEXTAREA ")) await page.keyboard.type("More");
+          const one = await presses(page, pressed);
+          if (!one) break;
           await settles();
           if (pressed.length >= due && !(await waits()).hasUndo) {
             due += 10;
@@ -125,7 +139,7 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
             await settles();
           }
           if (page.url() !== here) await page.goto(here);
-          else if (!/ Show (it|the new one) in /.test(name)) expect.soft(await page.evaluate(() => scrollY), `${name} moved the page`).toBe(top);
+          else await one.stood();
         }
       }
       expect(pressed.length).toBeGreaterThan(70);
@@ -170,6 +184,55 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
         await expect(away).toHaveCount(0, { timeout: 25_000 });
       });
     });
+
+    for (const [screen, first] of [["decide/orders", "button:has-text('They are deleted too')"], ["decide/who", "button:has-text('Whoever works here')"], ["plan", "input[type=checkbox]"]] as const) {
+      test(`whatever can be pressed on ${screen} while a press is under way`, async ({ page }) => {
+        test.setTimeout(400_000);
+        const id = "going";
+        const at = await full(page, id);
+        const here = `${at}/${screen}`;
+        const { promise, resolve } = Promise.withResolvers<void>();
+        const answers: { ask: { id: string; do: string; args?: { words?: string } }; ok: boolean }[] = [];
+        let out = 0;
+        await page.route("**/ask", async (route) => {
+          const ask = route.request().postDataJSON();
+          if (["read", "list", "todo"].includes(ask.do)) return route.continue();
+          out++;
+          await promise;
+          const response = await route.fetch();
+          answers.push({ ask, ok: (await response.json()).ok });
+          await route.fulfill({ response });
+        });
+        const kept = () => page.evaluate((start) => Object.keys(localStorage).filter((one) => one.startsWith(start)).length, `blueprint/said/${agent.project}/${id}/`);
+
+        await go(page, at, screen);
+        await page.locator(first).first().click();
+        await expect.poll(() => out).toBe(1);
+        const pressed: string[] = [];
+        for (;;) {
+          await draws(page);
+          const one = await presses(page, pressed);
+          if (!one) break;
+          await draws(page);
+          if (page.url() === here) await one.stood();
+          else await go(page, at, screen);
+        }
+        // All of that was while the first one had no answer.
+        expect(out).toBe(1);
+        const all = await kept();
+        expect(all).toBeGreaterThan(3);
+        resolve();
+        // On the whole plan these are some forty, one after the other.
+        await expect.poll(kept, { timeout: 90_000 }).toBe(0);
+        await draws(page);
+        // Each of them counts, and the words are there. On the whole plan they also drop it, and what they pressed after that is refused.
+        expect(answers).toHaveLength(all);
+        const dropped = answers.findIndex(({ ask }) => ask.do === "drop");
+        expect(answers.map(({ ok }) => ok)).toEqual(answers.map((_, n) => dropped < 0 || n <= dropped));
+        const ids = (await agent.read(id)).lines.map((line: { id?: string }) => line.id);
+        expect(ids).toEqual(expect.arrayContaining(answers.filter(({ ask, ok }) => ok && ask.args?.words).map(({ ask }) => ask.id)));
+      });
+    }
 
     test("a double click on a link opens its screen, and presses nothing there", async ({ page }) => {
       test.setTimeout(400_000);
