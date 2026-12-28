@@ -296,7 +296,7 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
     };
     type Ends = "saved" | "late" | "lost" | "away" | "refused";
     /** One press while `was` stands, and what becomes of it. */
-    const press = async (page: Page, says: string, ends: Ends, was: [string | undefined, string]) => {
+    const press = async (page: Page, says: string, ends: Ends, was: [string | undefined, string], then = says === OWN ? STAYS : THIS) => {
       const answer = Promise.withResolvers<void>();
       await page.route("**/ask", async (route) => {
         const ask: Ask = route.request().postDataJSON();
@@ -311,7 +311,7 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
       if (ends !== "saved") await status(page, ...was, "What you press is on its way.");
       answer.resolve();
       if (ends === "away" || ends === "refused") await status(page, ...was, NOT_SAVED);
-      else await status(page, says, says === OWN ? STAYS : THIS);
+      else await status(page, says, then);
       await page.waitForTimeout(300);
       await page.unrouteAll({ behavior: "wait" });
     };
@@ -360,7 +360,8 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
         await status(page, undefined, out);
         for (const ends of ["refused", "away"] as const) await press(page, second, ends, [undefined, out]);
         await press(page, second, "saved", [undefined, out]);
-        await press(page, OWN, "lost", [second, THIS]);
+        // The agent wrote since they took one, so going back gives it something to do too.
+        await press(page, OWN, "lost", [second, THIS], THIS);
       });
 
       test(`on the decision with ways of ${letters} letters: a newer one from another tab`, async ({ page }) => {
