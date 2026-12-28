@@ -2,7 +2,7 @@
 // settings, keys and data of its own, and runs the three parts of this in order.
 // Usage: BLUEPRINT_HOME=<a folder for the trial> node scripts/outside.mjs <blueprint> before | after | stop <pid>
 import assert from "node:assert/strict";
-import { execFile, execFileSync } from "node:child_process";
+import { execFile, execFileSync, spawn } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import { appendFileSync, existsSync, mkdirSync, readFileSync, realpathSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { request } from "node:http";
@@ -60,8 +60,9 @@ function cli(args, stdin = "", env = { CLAUDE_CODE_SESSION_ID: "w1" }, cwd = fol
     run.stdin.end(stdin);
   });
 }
+/** The answer as a program takes it. `ask` gives no other. */
 async function said(args, stdin) {
-  const got = await cli(args, stdin);
+  const got = await cli(args[0] === "ask" ? args : [...args, "--json"], stdin);
   assert.equal(got.code, 0, `blueprint ${args.join(" ")}: ${got.out}${got.err}`);
   return JSON.parse(got.out);
 }
@@ -73,6 +74,64 @@ const whole = () => {
   return examples.find((e) => e.ask.do === "write" && e.ask.args.set.build);
 };
 const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/** Lets the page and the CLI into this project, as `add` does after the owner said yes. Nobody sits at a terminal here. */
+async function add(project, folder) {
+  const seal = (key) => `sha256:${createHash("sha256").update(key).digest("hex")}`;
+  const grant = (to, can) => ok(key("owner"), { do: "grant", project, args: { to, can, key: seal(key(to)) } });
+  await grant("page", ["read", "search", "answer", "approve"]);
+  await grant("cli", ["read", "search", "write"]);
+  appendFileSync(join(home, "config.toml"), `\n[[project]]\nname = "${project}"\nfolder = ${JSON.stringify(folder)}\n`);
+}
+
+/** The words of an agent in a project of its own: what its window reads, and what the owner does there. */
+async function texts(project, window) {
+  const folder = join(home, project);
+  if (!existsSync(folder)) {
+    mkdirSync(folder);
+    await add(project, folder);
+  }
+  const read = async (...args) => {
+    const got = await cli(args, "", { CLAUDE_CODE_SESSION_ID: window }, folder);
+    assert.equal(got.code, 0, `blueprint ${args.join(" ")}: ${got.out}${got.err}`);
+    return got.out;
+  };
+  const writes = (plan, set, window) => ask(key("cli"), { do: "write", project, plan, args: { rev: 0, set } }, { "blueprint-window": window });
+  const owner = (what, plan, args) => ok(key("page"), { do: what, project, plan, args });
+  const seen = (plan) => owner("read", plan).then((got) => got.result);
+  return { read, writes, owner, seen };
+}
+
+/**
+ * A plan with all that contract/plan.schema.json has, and a field that nobody knows in each place. Each text is one of
+ * its own. `words` has them, by their place in the schema.
+ */
+function everything() {
+  const { properties } = JSON.parse(readFileSync(new URL("../contract/plan.schema.json", import.meta.url), "utf8"));
+  const words = {};
+  const word = (path) => (words[path] = `Z${path.replace(/\W/g, "")}Z`);
+  // The keys, and what is no text.
+  const fixed = {
+    "things.label": "entity", "things.state": "changes", "things.uses": [], "contract.step": "step", "contract.ends": false,
+    "contract.setting.secret": false, "decisions.weight": "large", "decisions.settles": ["thing/line"], "steps.depends_on": [],
+  };
+  const fill = (of, path) => {
+    if (path in fixed) return fixed[path];
+    if (of.type === "boolean") return true;
+    if (of.type === "string") return word(path);
+    if (of.type === "array") return [fill(of.items, path)];
+    const all = Object.entries(of.properties).filter(([name]) => name !== "key" || path.includes("."));
+    return { ...Object.fromEntries(all.map(([name, one]) => [name, fill(one, `${path}.${name}`)])), odd: word(`${path}.odd`) };
+  };
+  const keys = { decisions: "decision", things: "thing", contract: "thing/line", steps: "step", setup: "setup" };
+  const set = { odd: word("odd"), "extensions/client": { odd: word("extensions.odd") } };
+  for (const [name, of] of Object.entries(properties)) {
+    if (["v", "id", "extensions"].includes(name)) continue;
+    if (keys[name]) set[`${name}/${keys[name]}`] = fill(of.items, name);
+    else set[name] = fill(of, name);
+  }
+  return { set, words };
+}
 
 const checks = {
   async "nobody else can read the keys"() {
@@ -297,17 +356,14 @@ const checks = {
     assert.match(got.err, /blueprint add/);
   },
 
-  /** What `add` does after the owner said yes. Here nobody sits at a terminal, so it is done by hand. */
   async "a plan goes to the owner through the CLI"() {
-    const seal = (key) => `sha256:${createHash("sha256").update(key).digest("hex")}`;
-    const grant = (to, can) => ok(key("owner"), { do: "grant", project, args: { to, can, key: seal(key(to)) } });
-    await grant("page", ["read", "search", "answer", "approve"]);
-    await grant("cli", ["read", "search", "write"]);
-    appendFileSync(join(home, "config.toml"), `\n[[project]]\nname = "${project}"\nfolder = ${JSON.stringify(join(home, "a folder"))}\n`);
+    await add(project, join(home, "a folder"));
 
     const guide = await cli(["guide"]);
     assert.match(guide.out, /^# Writing a plan/);
     assert.match(guide.out, /`blueprint --help`/);
+    // The commands that it names are typed at its end.
+    for (const name of ["read", "todo", "write", "send", "take"]) assert.match(guide.out, new RegExp(`^- \`blueprint ${name}\\b`, "m"));
 
     const set = { ...whole().ask.args.set, why: sentence };
     const write = ["write", "zebras", "-", "--id", randomUUID()];
@@ -320,13 +376,13 @@ const checks = {
     mkdirSync(join(stranger, "keys"), { recursive: true, mode: 0o700 });
     writeFileSync(join(stranger, "config.toml"), file("config.toml"));
     for (const name of ["owner", "page", "cli"]) writeFileSync(join(stranger, "keys", name), "made-up", { mode: 0o600 });
-    const unknown = await cli(["list"], "", { BLUEPRINT_HOME: stranger });
+    const unknown = await cli(["list", "--json"], "", { BLUEPRINT_HOME: stranger });
     assert.equal(JSON.parse(unknown.out).why.field, "connection");
     assert.match(unknown.err, /blueprint add/);
     const nameless = await cli(["write", "zebras", "-"], JSON.stringify({ rev: 1, set }), { CLAUDE_CODE_SESSION_ID: "" });
     assert.match(nameless.err, /CLAUDE_CODE_SESSION_ID/);
     assert.doesNotMatch(nameless.err, /blueprint add/);
-    const refused = await cli(["send", "zebras", "--rev", "9"]);
+    const refused = await cli(["send", "zebras", "--rev", "9", "--json"]);
     assert.equal(refused.code, 1);
     assert.equal(JSON.parse(refused.out).why.field, "rev");
     const sent = await said(["send", "zebras", '{"rev":1}']);
@@ -347,7 +403,7 @@ const checks = {
     await said(["send", "zebras", "-"], JSON.stringify({ rev: 1, handled: [{ n: 1, did: "done", how: "Forty" }] }));
     await ok(key("page"), { do: "approve", project, plan: "zebras", args: { saw: (await see()).view } });
     // Only the setup is missing, and that is the owner's: no work for the agent.
-    const idle = await cli(["todo", "--wait", "2"]);
+    const idle = await cli(["todo", "--wait", "2", "--json"]);
     assert.ok(idle.took >= 1900, `${idle.took} ms: ${idle.out}`);
     assert.ok(JSON.parse(idle.out).result[0].what[0]["waits for the setup"], idle.out);
     // The owner drops a plan that the agent waits for: at once too.
@@ -377,6 +433,62 @@ const checks = {
     assert.equal((await cli(["write", "of-another", "-"], JSON.stringify({ rev: 0, set: { title: "Another" } }), other)).code, 0);
     for (const took of await Promise.all([flags, typed])) assert.ok(took > 1400 && took < 5000, `${took} ms`);
     for (const got of await Promise.all(work)) assert.ok(got.took >= 4900, `${got.took} ms: ${got.out}`);
+  },
+
+  async "an agent reads each text of a plan once, and in todo all that its work takes"() {
+    const { read, writes, owner, seen } = await texts("in-text", "w1");
+    const { set, words } = everything();
+    const all = Object.values(words);
+    assert.ok(all.length > 35, `${all.length} texts`);
+    const once = (text) => {
+      const times = Object.entries(words).map(([path, one]) => [path, text.split(one).length - 1]);
+      assert.deepEqual(times.filter(([, n]) => n !== 1), [], text);
+    };
+    const has = (text, parts) => {
+      const wanted = Object.entries(words).filter(([path]) => parts.some((part) => path.startsWith(`${part}.`)));
+      assert.ok(wanted.length > 3, parts.join());
+      assert.deepEqual(wanted.filter(([, one]) => !text.includes(one)).map(([path]) => path), [], text);
+    };
+    const wrote = await writes("whole", set, "w1");
+    assert.equal(wrote.ok, true, JSON.stringify(wrote));
+    once(await read("read", "whole"));
+    await read("send", "whole", "--rev", "1");
+    assert.match(await read("todo"), /owner's turn on: whole/);
+
+    // Words of the owner come with the place that they are on.
+    const asked = read("todo", "--wait", "30");
+    await pause(1000);
+    await owner("say", "whole", { on: "decisions/decision", words: "Make it forty" });
+    const words1 = await asked;
+    assert.match(words1, /Make it forty/);
+    assert.match(words1, /decisions\/decision/);
+    has(words1, ["decisions", "contract"]);
+    await read("send", "whole", '{"rev":1,"handled":[{"n":1,"did":"not","how":"It is forty"}]}');
+
+    // The approval brings the step, with its lines. Before it, somebody sets up what is missing.
+    await owner("say", "whole", { on: "setup/setup", ready: true, saw: (await seen("whole")).marks["setup/setup"] });
+    const { n } = (await seen("whole")).lines.find((line) => line.by === "agent");
+    await owner("say", "whole", { on: `line/${n}`, taken: true });
+    const waits = read("todo", "--wait", "30");
+    await pause(1000);
+    await owner("approve", "whole", { saw: (await seen("whole")).view });
+    const build = await waits;
+    assert.match(build, /^Build now$/m);
+    has(build, ["steps", "contract"]);
+    // The plan is there twice now, as approved and as it is. An agent reads it once.
+    once(await read("read", "whole"));
+
+    // Plans of other windows are a number.
+    const others = async (from, to) => {
+      for (let n = from; n < to; n++) assert.equal((await writes(`other-${n}`, { title: `Another ${n}` }, "w2")).ok, true);
+    };
+    await others(0, 2);
+    const few = await read("todo");
+    await others(2, 50);
+    const many = await read("todo");
+    assert.match(many, /50/);
+    assert.equal(many.replace("50", "2"), few);
+    assert.equal((await read("list")).trim().split("\n").length, 51);
   },
 
   async "each command has an example in its help"() {
@@ -519,6 +631,49 @@ const stop = {
     const away = await cli(["health"]);
     assert.equal(away.code, 1);
     assert.match(away.err, /Blueprint isn't up/);
+  },
+
+  /** That one is stopped. So here is one on the same store that this check kills. */
+  async "todo --wait goes on when Blueprint was killed and is there again"() {
+    let runs;
+    const start = async () => {
+      runs = spawn(bin, ["up", "--no-open"], { env: { ...process.env, BLUEPRINT_HOME: home }, stdio: "ignore" });
+      for (let tries = 0; (await cli(["health"])).code !== 0; tries++) {
+        assert.ok(tries < 80, "it didn't start");
+        await pause(250);
+      }
+    };
+    const end = async (signal) => {
+      const ended = new Promise((resolve) => runs.once("exit", resolve));
+      runs.kill(signal);
+      await ended;
+    };
+    try {
+      await start();
+      const { read, writes, owner } = await texts("killed", "w1");
+      await writes("waits", whole().ask.args.set, "w1");
+      await read("send", "waits", "--rev", "1");
+      const waits = read("todo", "--wait", "60");
+      // When it ends too early, that is said below, where the answer is looked at.
+      waits.catch(() => {});
+      await pause(1500);
+      await end("SIGKILL");
+      // Longer than an ask is sent again by itself.
+      await pause(8000);
+      await start();
+      await owner("say", "waits", { on: "plan", words: "Only on Sundays" });
+      const began = Date.now();
+      assert.match(await waits, /Only on Sundays/);
+      assert.ok(Date.now() - began < 3000, "it came late");
+      // Nobody is there at the first ask: at once.
+      await end("SIGTERM");
+      const away = await cli(["todo", "--wait", "60"]);
+      assert.equal(away.code, 1);
+      assert.match(away.err, /Blueprint isn't up/);
+      assert.ok(away.took < 3000, `${away.took} ms`);
+    } finally {
+      if (runs.exitCode === null && runs.signalCode === null) await end("SIGKILL");
+    }
   },
 
   async "no key and no sentence of a plan was written down"() {

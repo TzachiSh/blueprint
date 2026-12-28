@@ -4,7 +4,7 @@
 
 - **Before every push** run `scripts/check.sh`. It needs no Docker, so it says nothing about Dolt, NATS or the browser. After a change to something that runs, also run `scripts/up.sh`: it tries the real thing, with data of its own.
 - **How work goes in:** one task, one branch, one pull request into `dev`. When it's finished, have the agent `reviewer` compare it with its issue, and a new one after each round of fixes, because whoever wrote it no longer sees what is missing. Merge it into `dev` yourself when the check is green and nothing has to change.
-- **A fix starts with its cause:** one sentence on why this could happen at all. Change the design so that the whole kind can't happen, and take out what is no longer needed. A delay, a retry, a special case or one more guard means that the cause is still there.
+- **A fix takes the cause away.** See the fault yourself first, then the same one in another place, and then made harder: later, slower, or more of it. The fix has to hold in all of them. One that holds only for a while or only in that place, such as a delay, a retry, a guard or a special case, leaves the cause there: change what makes the fault possible, and take out the guards that nobody needs any more.
 - **When the same kind of fault comes back a second time,** don't fix that code again. A new agent that hasn't seen the fixes gets what goes wrong and how to see it, finds the cause, and writes that part anew. If it still comes back, stop and ask the owner.
 - **`staging` and `main`** move only when the owner asks for it, even if GitHub would let you.
 - **Settled and open** are parts of [docs/spec.md](docs/spec.md). Ask the owner before you build against the first or on the second.
