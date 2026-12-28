@@ -335,6 +335,7 @@ def the_way_they_chose_last():          # what they approve is the way that they
         assert bool(n)==bool(told),(told,t.see()["lines"])
         if told: t.cant()
         else: assert t.see()["stage"]==before
+    t=new(); n=b(t); rev=t.see()["rev"]; t.ok(A,"write",rev=rev,remove=["decisions/d"]); assert "new-one/p says the same as before" in t.no(A,"send",rev=rev+1,handled=[{"n":n,"did":"done","how":"-"}])["says"]          # also when the decision is gone
 def approved_one_is_kept_and_no_early_compare():
     t=T().approved(); t.no(A,"report",rev=2,tried={"new-one/p":{"state":"kept","text":"x"}}); t.ok(A,"write",rev=2,set={"why":"z"}); r=t.see(); assert r["approved"]["plan"]["why"]=="w" and r["changed"]==["why"]
 def plans_that_dont_hold_together():

@@ -75,6 +75,7 @@ def play(seed,turns=60):
             for (k,t),n in list(own.items()):
                 if next((l["says"] for l in ap["contract"] if l["key"]==k),None)!=t:
                     is_=next((l["says"] for l in ap["contract"] if l["key"]==k),None)
+                    if not is_ and now["holds"].get(k,{}).get("says")==t: continue          # left out of the plan, and it holds as before
                     if not any(l["by"]=="agent" and l["on"]=="contract/"+k and l["n"]>n and (f"your line {n}:" in l["words"] or (f'"{is_}"' if is_ else "taken out") in l["words"]) for l in now["lines"]): bad("the agent changed the owner's sentence, and didn't say so")
             approved[0]=now["rev"]; t_kept[0]=-1; text={x["key"]:(x,[l for l in ap["contract"] if l["step"]==x["key"]]) for x in ap["steps"]}
             for k in list(t_step):

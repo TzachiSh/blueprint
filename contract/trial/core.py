@@ -39,10 +39,13 @@ def marks(r): return {h+"/"+x["key"]:mark(x) for h in("decisions","contract","se
 def unready(r): return [x["key"] for x in r["plan"].get("setup",[]) if r["ready"].get(x["key"],{}).get("saw")!=mark(x)] if PARTS["setup"] else []      # what only the owner can do, and they didn't say that it is there
 def view(r,around): return mark([r[k] for k in("rev","state","plan","lines","gone")]+[around])
 def unseen(r): return [d["key"] for d in r["plan"].get("decisions",[]) if r["seen"].get(d["key"],{}).get("saw")!=mark(d)]      # what the owner didn't look at, as it is now. It stops nothing
-def settled(r,d): return mark([{k:x[k] for k in("key","says","detail","setting") if k in x} for q in d["settles"] if (x:=find(r["plan"],"contract",q))])      # what the contract says about this decision
 # Which way the contract is written for, by decision. The agent says it with `done` to a choice, or when it writes a decision and its lines anew. Kept from the first other way that the owner took
 def stands(r,k): d=find(r["plan"],"decisions",k) or {"decided":"","settles":[]}; return {"was":d["decided"],"settles":d["settles"],"contract":{x["key"]:mark([x.get("says"),x.get("detail"),x.get("setting"),bool(x.get("ends"))]) for x in r["plan"].get("contract",[])}}
 def same_lines(x,y): return all(x["contract"].get(q)==y["contract"].get(q) for q in x["settles"]+y["settles"])
+def same_as_before(r,l):          # after another way, one of the lines that `settles` names or named has to say something else. A sentence of the owner stays, so then the decision itself may change
+    old,new=l["lines"],stands(r,l["on"][10:]); ks=sorted({*old["settles"],*new["settles"]}); own=[q for q in ks if q in r["wrote"] and (x:=find(r["plan"],"contract",q)) and not x.get("ends") and x["says"]==r["wrote"][q]["says"]]
+    if any(old["contract"].get(q)!=new["contract"].get(q) for q in ks if q not in own): return ""
+    return ", ".join(ks) if not own else "the decision" if new["was"]==old["was"] else ""
 def choices(r,k): return [l for l in r["lines"] if "lines" in l and l["on"]=="decisions/"+k]
 def waits(r,k): return [l["words"] for l in choices(r,k) if not l["closed"]]
 def both(r,k):          # new lines are for what the decision says when that is new too, or is the open choice
@@ -365,10 +368,8 @@ def send(r,p,a,who):
     by={l["n"]:l for l in lines(r,"owner")}
     for h in a.get("handled",[]):
         if h["n"] not in by: no("handled",f"line {h['n']} isn't open","todo")
-        l=by.pop(h["n"]); d=find(pl,"decisions",l["on"][10:]) if "lines" in l else None
-        if h["did"]=="done" and d and any(q in r["wrote"] and not written_over(p,r,q) for q in d["settles"]):      # the owner wrote the line that settles it
-            if d["decided"]==l["was"]: no("handled",f"line {l['n']}: the owner chose \"{l['words']}\", and the decision says the same as before","write the decision for it, or say why not")
-        elif h["did"]=="done" and d and settled(r,d)==l["lines"]: no("handled",f"line {l['n']}: the owner chose \"{l['words']}\", and "+", ".join(d["settles"])+" says the same as before","write these lines for it, or say why not")
+        l=by.pop(h["n"])
+        if h["did"]=="done" and "lines" in l and (same:=same_as_before(r,l)): no("handled",f"line {l['n']}: the owner chose \"{l['words']}\", and {same} says the same as before","write it for that, or say why not")
         if "rewritten" in l:
             z=written_over(p,r,l["on"][9:])
             if z and h["did"]=="done": no("handled",f"line {l['n']}: the owner wrote \"{l['words']}\", and {z}","leave their sentence as it is, or `not` and why")
@@ -414,7 +415,7 @@ def say(r,p,a,who):
         k=on[10:]; follow(r,k); own=own and has_written(r,k,a["choose"])
         for l in lines(r,"owner"):
             if l["on"]==on and "lines" in l: l["closed"]=True; l["did"]="taken back"
-        if not own: r["ways"].setdefault(k,{"known":{d["decided"]:stands(r,k)},"since":stands(r,k)}); new["n"]=line(r,"owner",on,a["choose"],who,lines=settled(r,d),was=d["decided"]); opens=True
+        if not own: r["ways"].setdefault(k,{"known":{d["decided"]:stands(r,k)},"since":stands(r,k)}); new["n"]=line(r,"owner",on,a["choose"],who,lines=stands(r,k),was=d["decided"]); opens=True
     elif "words" in a:
         if its: its["closed"]=True
         new["n"]=line(r,"owner",on,a["words"],who); opens=True
