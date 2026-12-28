@@ -1,0 +1,464 @@
+// The whole plan, which the owner approves: what was decided, the contract line by line, what only they can set up, and the rest.
+import type { Agreed, Gone } from "blueprint-sdk";
+import { useState } from "react";
+import { fields, headField, headOf, kindOf, type News } from "./compare.ts";
+import { type Decision, Fold, type Line, link, many, NewsTag, OneLine, Pen, planOf, Rest, Sends, Talk, Text, type Thing, useCan, useDraft, markOf, useHere, useNews, useSay, Swap, useTyped, Was } from "./here.tsx";
+import { decisionsOf } from "./decision.tsx";
+import { Press } from "./shell.tsx";
+
+export function Whole() {
+  const { screen, now } = useHere();
+  const plan = planOf(screen);
+  const can = useCan();
+  const asked = screen.lines.filter((line) => !line.closed && line.by === "agent");
+  const answers = screen.lines.filter((line) => line.by === "owner" && line.how);
+  const known = ["v", "id", "title", "about", "why", "today", "decisions", "things", "contract", "steps", "setup", "assumes", "build", "extensions"];
+  return (
+    <div className="card whole">
+      <h2 id="whole">
+        {now.screen.stage === "with the owner" ? "This is what you approve" : now.screen.stage === "writing" ? "What the agent wrote so far" : "What you agreed on"}
+      </h2>
+      <Changes />
+      {asked.length > 0 && (
+        <section id="waits">
+          <h3 className="hot">The agent says</h3>
+          {asked.map(({ n }) => <OneLine key={n} n={n} />)}
+        </section>
+      )}
+      <Unsent />
+      {plan.about && (
+        <section>
+          <h3>What it gives</h3>
+          <NewsTag on="about" />
+          <Text>{plan.about}</Text>
+          <Before on="about" />
+          <Talk on="about" />
+        </section>
+      )}
+      <Decided />
+      <Contract />
+      <Setup />
+      {answers.length > 0 && (
+        <Fold title="What you said" note={many(answers.length, "reply", "replies")}>
+          {answers.map((line) => <OneLine key={line.n} n={line.n} />)}
+        </Fold>
+      )}
+      {(plan.why || plan.today) && (
+        <Fold title="Why, and how it is today">
+          <NewsTag on="why" />
+          <Text>{plan.why}</Text>
+          <Before on="why" />
+          <NewsTag on="today" />
+          <Text>{plan.today}</Text>
+          <Before on="today" />
+        </Fold>
+      )}
+      <Steps />
+      {plan.assumes && plan.assumes.length > 0 && (
+        <Fold title="What it takes as true" note={many(plan.assumes.length, "thing")}>
+          <NewsTag on="assumes" />
+          <ul className="plain">{plan.assumes.map((one, n) => <li key={n}><Text>{one}</Text></li>)}</ul>
+          <Before on="assumes" />
+        </Fold>
+      )}
+      {plan.extensions && (
+        <Fold title="Settings of other programs" note="Blueprint keeps them and does nothing with them">
+          <Rest of={plan.extensions} but={[]} />
+        </Fold>
+      )}
+      <Rest of={screen.plan} but={known} />
+      <section>
+        <h3>Anything else?</h3>
+        <Talk on="plan" />
+        {can && (
+          <Pen name="plan" open="Write to the agent about the whole plan" label="About the whole plan" send="Send it to the agent" args={(words) => ({ on: "plan", words })} />
+        )}
+        <Drop />
+      </section>
+    </div>
+  );
+}
+
+/** Every place that the agent wrote anew or took out. It is said that the rest is as it was: `news` has to be all of it. */
+function Changes() {
+  const { news, isAll } = useHere();
+  if (news.length === 0) return null;
+  return (
+    <section className="changes">
+      <h3>New since you saw it. {isAll ? "The rest is as it was" : "The rest you see for the first time"}</h3>
+      <ul className="plain">{news.map((one) => <OneChange key={one.on} news={one} />)}</ul>
+    </section>
+  );
+}
+
+function OneChange({ news }: { news: News }) {
+  const { project, plan } = useHere();
+  const { on, was, now } = news;
+  const kind = kindOf(on);
+  const head = headOf(on, now ?? was);
+  // When the sentence itself is as it was, the names of what isn't.
+  const others = fields(news);
+  const inside = was !== undefined && !others.includes(headField(on) ?? "") ? others.join(", ") : "";
+  return (
+    <li dir="auto" data-on={on}>
+      {kind && <small>{kind}: </small>}
+      {now === undefined ? <><span className="tag hot">Taken out</span> <s>{head}</s></>
+        : on.startsWith("decisions/") ? <a href={link(project, plan, "decide", on.slice("decisions/".length))}>{head}</a>
+        : head}
+      {inside && <small> ({inside})</small>}
+    </li>
+  );
+}
+
+/** What they typed at a place that isn't on this screen, or is gone. */
+function Unsent() {
+  const { typed } = useHere();
+  if (typed.length === 0) return null;
+  return (
+    <section>
+      <h3 className="hot">You wrote this and didn’t send it</h3>
+      {typed.map((name) => <OneUnsent key={name} name={name} />)}
+    </section>
+  );
+}
+
+function OneUnsent({ name }: { name: string }) {
+  const { draft, left } = useTyped(name);
+  return (
+    <div className={draft ? "talk unsent" : "talk"}>
+      <Text>{draft || left?.text}</Text>
+      {useCan() && <Sends name={name} send="Send it as words" args={(words) => ({ on: name.replace(/^says /, ""), words })} />}
+    </div>
+  );
+}
+
+function Before({ on }: { on: string }) {
+  const news = useNews(on);
+  return news ? <Was news={news} /> : null;
+}
+
+function Decided() {
+  const { screen } = useHere();
+  const { led, small } = decisionsOf(useHere());
+  const gone = screen.gone.filter((one) => "decision" in one);
+  if (led.length + small.length + gone.length === 0) return null;
+  return (
+    <section>
+      <h3>What was decided</h3>
+      <ul className="plain">{led.map((d) => <OneDecided key={d.key} decision={d} />)}</ul>
+      <TakenOut gone={gone} />
+      {small.length > 0 && (
+        <Fold title={many(small.length, "small decision")} note="Of the agent">
+          <ul className="plain">{small.map((d) => <OneDecided key={d.key} decision={d} />)}</ul>
+        </Fold>
+      )}
+    </section>
+  );
+}
+
+/** What stands is what is saved. What is on its way says so, and what comes of it stands in the same place. */
+function OneDecided({ decision }: { decision: Decision }) {
+  const here = useHere();
+  const { project, plan, screen, now } = here;
+  const { looked, chosen, sends, fails, anew } = decisionsOf(here);
+  const [isAnew] = useState(() => anew(decision));
+  const [took, going, failed] = [chosen(decision), sends(decision), fails(decision)];
+  const not = (way: string) => `Not saved: ${way}`;
+  const goes = (way: string) => `On its way: ${way}`;
+  const isLooked = !!took || looked(decision) || screen.stage !== "with the owner";
+  const isSaved = !!took || now.screen.seen[decision.key]?.saw === screen.marks[`decisions/${decision.key}`];
+  const last = going.at(-1);
+  // Each way that they can take has its place, because it may be taken in another tab.
+  const others = decision.instead?.map((way) => way.says) ?? [];
+  const ways = others.length > 0 ? [decision.decided, ...others] : [];
+  return (
+    <li>
+      <a className="go" href={link(project, plan, "decide", decision.key)}>
+        <small dir="auto">{decision.about}</small>
+        <b><Swap all={[decision.decided, ...others]} is={took ?? decision.decided} /></b>
+        <span>
+          {decision.lasting && <span className="tag hot">Can’t be undone</span>}
+          {isAnew ? <span className="tag new">Written anew since you looked</span> : <NewsTag on={`decisions/${decision.key}`} />}
+          <Swap className="tag" all={isSaved ? [] : ["Not looked at"]} is={isLooked ? undefined : "Not looked at"} />
+          <Swap className="tag mine" all={ways.length > 0 ? ["Your way"] : []} is={took && "Your way"} />
+          <Swap className="tag hot" all={ways.flatMap((way) => [goes(way), not(way)])} is={last !== undefined ? goes(last) : failed !== undefined ? not(failed) : undefined} />
+        </span>
+      </a>
+    </li>
+  );
+}
+
+function TakenOut({ gone }: { gone: Gone[] }) {
+  return gone.map((one) => {
+    const on = "decision" in one ? `decisions/${one.decision}` : `contract/${one.line}`;
+    return <OneGone key={on} on={on} was={one.was} />;
+  });
+}
+function OneGone({ on, was }: { on: string; was: string }) {
+  const can = useCan();
+  return (
+    <div className="gone">
+      <p><span className="tag hot">Taken out</span> <s dir="auto">{was}</s></p>
+      <Talk on={on} />
+      {can && <Pen name={on} open="Say something" label="About what was taken out" send="Send it to the agent" args={(words) => ({ on, words })} />}
+    </div>
+  );
+}
+
+function Contract() {
+  const { screen } = useHere();
+  const { contract = [], things = [] } = planOf(screen);
+  const thing = (line: Line) => line.key.split("/")[0] ?? "";
+  const keys = [...new Set(contract.map(thing))];
+  const name = (key: string) => (key === "project" ? "The whole project" : (things.find((one) => one.key === key)?.name ?? key));
+  const others = things.filter((one) => !keys.includes(one.key));
+  const holds = Object.entries(screen.holds) as [string, Agreed][];
+  const gone = screen.gone.filter((one) => "line" in one);
+  if (contract.length + gone.length + things.length === 0) return null;
+  return (
+    <section>
+      <h3>How it will work</h3>
+      <p className="quiet">This is the contract, {many(contract.length, "line")}. The agent builds it, and at the end each line is tried.</p>
+      {keys.map((key) => (
+        <section key={key} className="thing">
+          <h4 dir="auto">{name(key)}</h4>
+          {things.filter((one) => one.key === key).map((one) => <OneThing key={one.key} thing={one} />)}
+          <ul className="plain">{contract.filter((line) => thing(line) === key).map((line) => <OneOfContract key={line.key} line={line} />)}</ul>
+        </section>
+      ))}
+      <TakenOut gone={gone} />
+      {others.length > 0 && (
+        <Fold title="What else it touches" note={many(others.length, "thing")}>
+          <ul className="plain">{others.map((one) => <li key={one.key}><b dir="auto">{one.name}</b><OneThing thing={one} /></li>)}</ul>
+        </Fold>
+      )}
+      {holds.length > 0 && (
+        <Fold title="What else holds here" note={`${many(holds.length, "line")} that stay as they are`}>
+          <ul className="plain">{holds.map(([key, one]) => <li key={key}><Text>{one.says}</Text></li>)}</ul>
+        </Fold>
+      )}
+    </section>
+  );
+}
+
+const STATES: Record<Thing["state"], string> = { there: "Stays as it is", changes: "Changes", new: "New here", goes: "Goes away" };
+
+/** What a thing is, what this plan does with it, and what it needs. */
+function OneThing({ thing }: { thing: Thing }) {
+  const { things = [] } = planOf(useHere().screen);
+  const uses = (thing.uses ?? []).map((key) => things.find((one) => one.key === key)?.name ?? key);
+  return (
+    <div className="is">
+      <span className={thing.state === "goes" ? "tag hot" : "tag"}>{STATES[thing.state] ?? thing.state}</span>
+      <span className="tag">{thing.label}</span>
+      <NewsTag on={`things/${thing.key}`} />
+      <Text className="quiet">{thing.about}</Text>
+      {uses.length > 0 && <p className="quiet text" dir="auto">Uses: {uses.join(", ")}</p>}
+      <Rest of={thing} but={["key", "name", "label", "about", "state", "uses"]} />
+      <Before on={`things/${thing.key}`} />
+    </div>
+  );
+}
+
+function OneOfContract({ line }: { line: Line }) {
+  const here = useHere();
+  const { screen, parts } = here;
+  const can = useCan();
+  const on = `contract/${line.key}`;
+  const news = useNews(on);
+  const step = planOf(screen).steps?.find((one) => one.key === line.step);
+  const today = screen.today[line.key];
+  const mine = screen.wrote[line.key]?.says === line.says;
+  const open = screen.lines.some((one) => one.on === on && !one.closed);
+  const [typed] = useDraft(`says ${on}`);
+  const [words] = useDraft(on);
+  const [isOpen] = useState(open || !!typed || !!words);
+  const { setting } = line;
+  const was = (news?.was as Line | undefined)?.says;
+  return (
+    <li id={on}>
+      <details className="line" open={isOpen}>
+        <summary>
+          <span dir="auto" className={line.ends ? "text ends" : "text"}>{line.says}</span>
+          <span>
+            {line.ends && <span className="tag hot">Holds no more</span>}
+            {mine && <span className="tag mine">Your words</span>}
+            <NewsTag on={on} />
+            {line.already && <span className="tag">So today</span>}
+            {today && today.says !== line.says && <span className="tag new">Changes</span>}
+          </span>
+          {setting && (
+            <span className="setting">
+              <code>{setting.name}</code> {setting.type}
+              {setting.secret ? ". A secret, never written here" : setting.default !== undefined && <>. At first <code>{setting.default}</code></>}
+            </span>
+          )}
+          {today && today.says !== line.says && <span className="quiet text" dir="auto">Today: {today.says}</span>}
+          {news && was !== undefined && was !== line.says && <span className="quiet text" dir="auto">Before: {was}</span>}
+        </summary>
+        <div>
+          {news && was === line.says && <Was news={news} />}
+          {line.check && (
+            <dl className="facts">
+              <div><dt>For example</dt><dd dir="auto" className="text">{line.check.does}</dd></div>
+              <div><dt>Then</dt><dd dir="auto" className="text">{line.check.gives}</dd></div>
+            </dl>
+          )}
+          {line.no_check && <Text className="quiet">{`It can’t be tried: ${line.no_check}`}</Text>}
+          {line.detail && <dl className="facts"><div><dt>What other code relies on</dt><dd dir="auto" className="text">{line.detail}</dd></div></dl>}
+          {line.check && <Rest of={line.check} but={["does", "gives"]} />}
+          {setting && <Rest of={setting} but={["name", "type", "default", "secret"]} />}
+          {line.step && <p className="quiet text" dir="auto">{line.already ? "The step that could break it" : "The step that does it"}: {step?.title ?? line.step}</p>}
+          <Rest of={line} but={["key", "says", "detail", "already", "ends", "step", "check", "no_check", "setting"]} />
+          <Talk on={on} />
+          {screen.stage === "approved" && can && <p className="quiet">Whatever you write here opens the plan again, and nobody builds until you approve once more.</p>}
+          {can && (
+            <div className="row">
+              {parts.rewrite && (
+                <Pen
+                  name={`says ${on}`}
+                  open="Write this line anew"
+                  label="How it should be"
+                  hint="Your sentence stands at once. The agent makes the rest fit it."
+                  first={line.says}
+                  send="This is how it should be"
+                  args={(says) => ({ on, says, saw: markOf(here, on) })}
+                />
+              )}
+              <Pen name={on} open="Say something" label="About this line" send="Send it to the agent" args={(words) => ({ on, words })} />
+            </div>
+          )}
+        </div>
+      </details>
+    </li>
+  );
+}
+
+function Setup() {
+  const { screen, parts, now } = useHere();
+  const can = useCan();
+  const say = useSay();
+  const { setup = [] } = planOf(screen);
+  if (setup.length === 0) return null;
+  return (
+    <section id="setup">
+      <h3>Only you can set this up</h3>
+      <p className="quiet">{parts.setup ? "Mark it when it is there. The building waits for it." : "The building doesn’t wait for it."}</p>
+      <ul className="plain">
+        {setup.map((one) => {
+          const on = `setup/${one.key}`;
+          const saw = screen.marks[on] ?? "";
+          const ready = now.screen.ready[one.key]?.saw === saw;
+          return (
+            <li key={one.key} id={on}>
+              <label className="need">
+                <input
+                  type="checkbox"
+                  checked={ready}
+                  disabled={!can || !now.parts.setup}
+                  onChange={() => say({ on, ready: !ready, saw })}
+                />
+                <span dir="auto" className="text">{one.what}</span>
+                <NewsTag on={on} />
+              </label>
+              {one.how && <Text className="quiet how">{one.how}</Text>}
+              <Rest of={one} but={["key", "what", "how"]} />
+              <Before on={on} />
+              <Talk on={on} />
+              {can && <Pen name={on} open="Say something" label="About this" send="Send it to the agent" args={(words) => ({ on, words })} />}
+            </li>
+          );
+        })}
+      </ul>
+    </section>
+  );
+}
+
+function Steps() {
+  const { screen, now } = useHere();
+  const { steps = [], build } = planOf(screen);
+  const can = useCan();
+  if (steps.length === 0 && !build) return null;
+  const building = screen.stage === "approved" || screen.stage === "done";
+  const state = (key: string) => now.screen.reports[`steps/${key}`];
+  const stands = (step: (typeof steps)[number]) => {
+    const now = state(step.key);
+    if (now === "accepted") return "Accepted";
+    if (now === "built") return "Built, and in review";
+    if (now === "stuck") return "Stuck";
+    return (step.depends_on ?? []).every((key) => state(key) === "accepted") ? "Next" : "Later";
+  };
+  const list = (
+    <ol className="steps">
+      {steps.map((step) => (
+        <li key={step.key}>
+          <details className="line">
+            <summary>
+              <span dir="auto" className="text">{step.title}</span>
+              <span>
+                {building && <span className={stands(step) === "Stuck" ? "tag hot" : "tag"}>{stands(step)}</span>}
+                <NewsTag on={`steps/${step.key}`} />
+              </span>
+            </summary>
+            <div>
+              {step.inside && <Text>{step.inside}</Text>}
+              {step.checks?.map((check, n) => (
+                <div key={n}>
+                  <Text>{`${check.does}: ${check.gives}`}</Text>
+                  <Rest of={check} but={["does", "gives"]} />
+                </div>
+              ))}
+              {step.depends_on && step.depends_on.length > 0 && (
+                <p className="quiet text" dir="auto">After: {step.depends_on.map((key) => steps.find((one) => one.key === key)?.title ?? key).join(", ")}</p>
+              )}
+              {step.files && step.files.length > 0 && <p className="quiet files">{step.files.join("\n")}</p>}
+              <Rest of={step} but={["key", "title", "depends_on", "files", "inside", "checks"]} />
+              <Before on={`steps/${step.key}`} />
+              <Talk on={`steps/${step.key}`} />
+              {can && <Pen name={`steps/${step.key}`} open="Say something" label="About this step" send="Send it to the agent" args={(words) => ({ on: `steps/${step.key}`, words })} />}
+            </div>
+          </details>
+        </li>
+      ))}
+    </ol>
+  );
+  if (building) {
+    return (
+      <section>
+        <h3>The building</h3>
+        <NewsTag on="build" />
+        <Text className="quiet">{build}</Text>
+        <Before on="build" />
+        {list}
+      </section>
+    );
+  }
+  return (
+    <Fold title="How it is built" note={many(steps.length, "step")}>
+      <NewsTag on="build" />
+      <Text>{build}</Text>
+      <Before on="build" />
+      {list}
+    </Fold>
+  );
+}
+
+function Drop() {
+  const { screen, can, now } = useHere();
+  const [sure, setSure] = useState(false);
+  const say = useSay();
+  if (!can.includes("approve") || screen.stage === "dropped") return null;
+  return (
+    <>
+      <Press className="link" aria-expanded={sure} isOff={sure} onClick={() => setSure(true)}>Drop this plan</Press>
+      {sure && (
+        <div className="talk">
+          <p>Dropping is for good. The plan stays to read, and nobody can go on with it.</p>
+          <div className="row">
+            <Press className="main" isOff={now.screen.stage === "dropped"} onClick={() => say("drop")}>Drop it for good</Press>
+          </div>
+        </div>
+      )}
+    </>
+  );
+}

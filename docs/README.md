@@ -1,6 +1,6 @@
 # How Blueprint is built
 
-**Where it stands:** an agent can write a plan through the CLI, send it and wait for the owner, and it stays in Dolt. The core also takes the answers of the owner and their approval, but the page has no place for them yet: it only says what is up. Nothing is reported on the build yet, and nothing is known about the project.
+**Where it stands:** an agent can write a plan through the CLI, send it and wait for the owner, and it stays in Dolt. On the page the owner goes through the decisions, answers, approves and stops. Nothing is reported on the build yet, and nothing is known about the project.
 
 | To know | Read |
 | --- | --- |
@@ -22,10 +22,10 @@ pnpm --filter page build
 cargo run -- up                         # stays until Ctrl-C
 ```
 
-The page opens in your browser, at http://127.0.0.1:4780. It says that the server, the store and the events are up, and that the page hears when something changed. In a second terminal, `cargo run -- health` says the first three.
+The page opens in your browser, at http://127.0.0.1:4780. It says what to run first, and at the bottom that the server, the store and the events are up, and that the page hears when something changed. In a second terminal, `cargo run -- health` says the first three.
 
 - **`blueprint`** is the same as `cargo run --`, once it is installed as below.
-- **Without Dolt** `blueprint up` doesn't start. Without NATS it does, and the page shows a change only after a reload.
+- **Without Dolt** `blueprint up` doesn't start. Without NATS it does, and the page looks for changes by itself once a minute.
 - **Use it in a project:** `blueprint add` in its folder, as below. A second folder of the same project, such as a git worktree, is another `[[project]]` with `name` and `folder` in the settings.
 - **What an agent types:** `blueprint --help`, and an example of each command in its own `--help`.
 - **The keys** of you, the page and the CLI are in `~/.blueprint/keys`, made at the first start. When yours is lost, `blueprint up --new-owner-key` makes a new one. After Dolt's data was deleted, run `blueprint add` in each project again.
@@ -67,5 +67,5 @@ Then, while `blueprint up` runs:
 
 ## Check it
 - **Before every push:** `scripts/check.sh`. The same runs on every pull request. It needs no Docker.
-- **The whole thing for real:** `scripts/up.sh`, with a browser. It has ports and data of its own, 4790 to 4793, so yours can stay up. Before the first time: `pnpm --filter page exec playwright install chromium`.
+- **The whole thing for real:** `scripts/up.sh`, with a browser. It has ports and data of its own, 4790 to 4795, so yours can stay up. Before the first time: `pnpm --filter page exec playwright install chromium`.
 - **Does an agent work by the guide?** `BLUEPRINT_HOME=<the folder of a second copy that is up> node scripts/eval.mjs <blueprint> feature 3 opus 5` gives a real Claude Code a wish in a small made-up project, three times, for at most 5 dollars each. It says what held how often, and keeps what each run did. It costs money, so only a person starts it. The cases are in [scripts/eval/cases.mjs](../scripts/eval/cases.mjs).

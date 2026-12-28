@@ -185,14 +185,24 @@ fn parse(path: &Path, text: &str) -> anyhow::Result<Config> {
     toml::from_str(text).map_err(|e| {
         let before = e.span().and_then(|at| text.get(..at.start));
         let line = before.map_or(1, |before| before.matches('\n').count() + 1);
-        // Some messages repeat the value, in quotes.
-        let says = match (e.message().find('"'), e.message().rfind('"')) {
-            (Some(from), Some(to)) => {
-                format!("{}…{}", &e.message()[..from], &e.message()[to + 1..])
-            }
-            _ => e.message().to_owned(),
+        // Some messages repeat what somebody typed, in quotes of either kind. What was expected is ours.
+        let (typed, ours) = match e.message().rfind(", expected") {
+            Some(at) => e.message().split_at(at),
+            None => (e.message(), ""),
         };
-        anyhow::anyhow!("{}, line {line}: {says}", path.display())
+        // A part is on or off, so a number or a name there is no secret, and it helps to see it.
+        let quotes: &[char] = if typed.starts_with("parts.") {
+            &['"']
+        } else {
+            &['"', '`']
+        };
+        let says = match (typed.find(quotes), typed.rfind(quotes)) {
+            (Some(from), Some(to)) if !typed.starts_with("missing field") => {
+                format!("{}…{}", &typed[..from], &typed[to + 1..])
+            }
+            _ => typed.to_owned(),
+        };
+        anyhow::anyhow!("{}, line {line}: {says}{ours}", path.display())
     })
 }
 

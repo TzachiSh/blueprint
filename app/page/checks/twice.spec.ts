@@ -1,0 +1,206 @@
+// Fast fingers: a press that comes right after another, and what is left of a press.
+import { expect, type Page } from "@playwright/test";
+import { test } from "./still.ts";
+import { type Agent, approve, card, next, plan, Trial } from "./trial.ts";
+
+const trial = new Trial();
+
+for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800 }, phone: { width: 390, height: 780 } })) {
+  test.describe(name, () => {
+    test.use({ viewport });
+    let agent: Agent;
+    test.beforeAll(async () => {
+      agent = await trial.project(`twice-${name}`);
+    });
+    test.beforeEach(({ page }) => trial.known(page));
+
+    test("a double press on Next, and on what leads to another screen, counts once", async ({ browser }) => {
+      test.setTimeout(240_000);
+      type How = (page: Page, x: number, y: number, nth: number, at: number) => Promise<void>;
+      const hows: Record<string, How> = {
+        // Playwright counts each click as a first one unless it is told.
+        click: async (page, x, y, clickCount) => {
+          await page.mouse.move(x, y);
+          await page.mouse.down({ clickCount });
+          await page.mouse.up({ clickCount });
+        },
+        // With the time of the finger, so that a slow computer doesn't make two single taps of it.
+        tap: async (page, x, y, _nth, at) => {
+          const browser = await page.context().newCDPSession(page);
+          await browser.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y }], timestamp: at });
+          await browser.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [], timestamp: at + 0.02 });
+        },
+        Enter: (page) => page.keyboard.press("Enter"),
+        Space: (page) => page.keyboard.press("Space"),
+        // A key that is held down: the first time, and then again and again.
+        held: async (page, _x, _y, nth) => {
+          for (let n = 0; n < (nth === 1 ? 1 : 20); n++) {
+            await page.keyboard.down("Enter");
+            await page.waitForTimeout(35);
+          }
+          if (nth === 2) await page.keyboard.up("Enter");
+        },
+      };
+      type State = { stage: string; seen: object; lines: object[] };
+      type Case = {
+        name: string;
+        at: string;
+        first?: (page: Page) => Promise<unknown>;
+        /** A link isn't pressed with Space. */
+        isLink?: true;
+        /** A second press that comes too late for a double one is one of its own here. */
+        isNext?: true;
+        after: (page: Page, got: State) => Promise<void>;
+      };
+      const seen = (got: State) => Object.keys(got.seen).sort();
+      const cases: Case[] = [
+        { name: "Next", at: "/decide/orders", isNext: true, after: async (page, got) => {
+          expect(seen(got)).toEqual(["orders"]);
+          await expect(card(page).getByRole("heading", { level: 2 })).toHaveText("Only an admin");
+        } },
+        { name: "Next", at: "/decide/who", first: async (page) => {
+          await next(page).click();
+          await expect(card(page).getByRole("heading", { level: 2 })).toHaveText("They stay, without the name");
+        }, after: async (page, got) => {
+          expect(seen(got)).toEqual(["orders", "who"]);
+          expect(got.stage).toBe("with the owner");
+          await expect(approve(page)).toBeEnabled();
+        } },
+        { name: "Send, and next", at: "/decide/orders", isNext: true, first: async (page) => {
+          await page.getByRole("button", { name: /None of these/ }).click();
+          await page.getByRole("textbox").fill("Ask me first");
+        }, after: async (_, got) => {
+          expect(got.lines).toHaveLength(1);
+          expect(seen(got)).toEqual(["orders"]);
+        } },
+        { name: "To the end", at: "/decide/orders", isLink: true, after: async (page, got) => {
+          expect([got.stage, seen(got)]).toEqual(["with the owner", []]);
+          await expect(approve(page)).toBeEnabled();
+        } },
+        { name: "Decisions", at: "/plan", isLink: true, after: async (page, got) => {
+          expect(seen(got)).toEqual([]);
+          await expect(card(page)).toBeVisible();
+        } },
+        { name: "Approve", at: "/plan", after: async (page) => {
+          await expect(page.getByText("You approved this")).toBeVisible({ timeout: 20_000 });
+        } },
+      ];
+      const context = await browser.newContext({ viewport, hasTouch: true });
+      const gaps = (how: string, isNext?: true) => (how === "Space" || how === "held" ? [150] : how === "Enter" || isNext ? [80, 150, 250] : [80, 250, 450, 700]);
+      const all = cases.flatMap((one, n) =>
+        Object.entries(hows)
+          .filter(([how]) => !one.isLink || how !== "Space")
+          .flatMap(([how, press]) => gaps(how, one.isNext).map((gap) => ({ ...one, n, how, press, gap }))),
+      );
+      const one = async ({ name, at, isLink, first, after, n, how, press, gap }: (typeof all)[number]) => {
+        const id = `twice-${n}-${how.toLowerCase()}-${gap}`;
+        const page = await context.newPage();
+        // The presses that the page keeps as not over yet. Those of an answer that got lost are among them.
+        const waits = () => page.evaluate((start) => Object.keys(localStorage).filter((one) => one.startsWith(start) && JSON.parse(localStorage.getItem(one)!).ended === undefined), `blueprint/said/${agent.project}/${id}/`);
+        await trial.known(page);
+        await page.goto(`${await agent.sends(id, plan())}${at}`);
+        await first?.(page);
+        const what = page.locator(".bar").getByRole(isLink ? "link" : "button", { name, exact: true });
+        // It is there, enabled, and moves no more: a letter in another font would push it away from under the press.
+        await page.evaluate(() => document.fonts.ready);
+        await what.click({ trial: true });
+        if (how !== "click" && how !== "tap") await what.focus();
+        const { x, y, width, height } = (await what.boundingBox())!;
+        const begun = Date.now() / 1000;
+        await press(page, x + width / 2, y + height / 2, 1, begun);
+        await page.waitForTimeout(gap);
+        await press(page, x + width / 2, y + height / 2, gap > 400 ? 1 : 2, begun + gap / 1000);
+        // Longer than the five seconds of an approval.
+        await page.waitForTimeout(6500);
+        // A slow Blueprint may still be saving the first press.
+        await expect.poll(waits, { message: `${name} ${id}`, timeout: 20_000 }).toEqual([]);
+        await test.step(`${name} ${id}`, async () => after(page, await agent.read(id)));
+        await page.close();
+      };
+      // A few at a time, so that a slow computer doesn't make the gaps longer.
+      const left = [...all];
+      await Promise.all(Array.from({ length: 12 }, async () => {
+        for (let next = left.shift(); next; next = left.shift()) await one(next);
+      }));
+      await context.close();
+    });
+
+    test("what was sent, answered or thrown away stays in its place until the owner goes on", async ({ page }) => {
+      const at = await agent.sends("stays", plan());
+      // Two lines of the agent wait for the owner, because it didn't do what they said.
+      for (const on of ["contract/delete-user/ask", "contract/delete-user/undo"]) {
+        await trial.ask("page", { do: "say", project: agent.project, plan: "stays", args: { on, words: "Otherwise" } });
+      }
+      const { rev, lines: said } = await agent.read("stays");
+      await agent.run({ do: "write", plan: "stays", args: { rev, set: { build: "Another way" } } });
+      await agent.run({ do: "send", plan: "stays", args: { rev: rev + 1, handled: said.map(({ n }: { n: number }) => ({ n, did: "not", how: "It can't be so" })) } });
+      await page.goto(`${at}/plan`);
+      const lines = page.locator("#waits .talk");
+      await lines.first().getByRole("button", { name: "All right" }).click();
+      await expect(lines.first().getByRole("button", { name: "All right" })).toHaveAttribute("aria-pressed", "true");
+      await lines.last().getByRole("button", { name: "Answer it" }).click();
+      await lines.last().getByRole("textbox").fill("Then leave it");
+      await lines.last().getByRole("button", { name: "Send it" }).click();
+      await expect(lines.last().getByRole("button", { name: "Send it" })).toHaveAttribute("aria-pressed", "true");
+      await expect(lines.last().getByRole("textbox")).toHaveValue("Then leave it");
+      expect((await agent.read("stays")).lines.filter((line: { by: string; closed: boolean }) => line.by === "agent" && !line.closed)).toEqual([]);
+
+      // A draft that they threw away can come back, and isn't there any more once they went on.
+      const line = page.locator('[id="contract/delete-user/ask"]');
+      const field = line.getByRole("textbox", { name: "About this line" });
+      await line.getByRole("button", { name: "Say something" }).click();
+      await field.fill("First");
+      const typed = () => page.evaluate((start) => Object.keys(localStorage).filter((one) => one.startsWith(start)).length, `blueprint/draft/${agent.project}/stays/`);
+      await line.getByRole("button", { name: "Throw it away" }).click();
+      expect(await typed()).toBe(0);
+      await line.getByRole("button", { name: "Put it back" }).click();
+      expect(await typed()).toBe(1);
+      await page.goto(`${at}/decide/orders`);
+      await expect(card(page)).toBeVisible();
+      await page.goto(`${at}/plan`);
+      await expect(field).toHaveValue("First");
+      await expect(page.locator("#waits")).toHaveCount(0);
+      await line.getByRole("button", { name: "Throw it away" }).click();
+      await page.reload();
+      await expect(line).toBeVisible();
+      await expect(field).toHaveCount(0);
+      // What they typed on a decision has no field here, and is listed.
+      await page.goto(`${at}/decide/orders`);
+      await page.getByRole("button", { name: /None of these/ }).click();
+      await page.getByRole("textbox").fill("On the decision");
+      await page.goto(`${at}/plan`);
+      await expect(page.locator(".unsent")).toHaveText(/On the decision/);
+    });
+
+    test("a choice stays, whenever Next is pressed after it, and the agent's own way takes it back", async ({ page }) => {
+      const at = await agent.sends("choice", plan());
+      const open = async () => (await agent.read("choice")).lines.filter((line: { closed: boolean }) => !line.closed).map((line: { words: string }) => line.words);
+      // The choice comes to Blueprint long after Next.
+      const chosen = Promise.withResolvers<void>();
+      await page.route("**/ask", async (route) => {
+        const ask = route.request().postDataJSON();
+        if (ask.do === "say" && ask.args.choose) await chosen.promise;
+        await route.continue();
+      });
+      await page.goto(`${at}/decide/orders`);
+      await page.getByRole("button", { name: /They are deleted too/ }).click();
+      await next(page).click();
+      await expect(card(page).getByRole("heading", { level: 2 })).toHaveText("Only an admin");
+      expect(await open()).toEqual([]);
+      chosen.resolve();
+      await expect.poll(open).toEqual(["They are deleted too"]);
+
+      // And the other way round: Next comes to Blueprint after the choice is saved, and leaves it.
+      await page.goBack();
+      const [own, other] = [/They stay, without the name/, /They are deleted too/].map((name) => page.getByRole("button", { name }));
+      await expect(other!).toHaveAttribute("aria-pressed", "true");
+      await next(page).click();
+      expect(await open()).toEqual(["They are deleted too"]);
+      await page.goto(`${at}/decide/orders`);
+      await expect(page.getByText("You take this one")).toBeVisible();
+      await own!.click();
+      await expect(own!).toHaveAttribute("aria-pressed", "true");
+      await expect.poll(open).toEqual([]);
+    });
+  });
+}
