@@ -349,7 +349,7 @@ def send(r,p,a,who):
         l["closed"]=True; l["did"],l["how"],l["handled_rev"]=h["did"],h["how"],r["rev"]
         if h["did"]=="not": line(r,"agent",l["on"],f"Not done, your line {l['n']}: {h['how']}",who,**({"rewritten":True} if "rewritten" in l else {}))
     if by: no("handled","not handled yet: "+", ".join(map(str,by)),"say how, for each")
-    for k,x in r["wrote"].items():          # not quietly: the owner takes it, or answers. Once for each other text
+    for k,x in sorted(r["wrote"].items()):          # not quietly: the owner takes it, or answers. Once for each other text
         if (z:=written_over(p,r,k)) and z!=x.get("told"): line(r,"agent","contract/"+k,f"You wrote \"{x['says']}\", and {z}",who,rewritten=True)
         x["told"]=z
         if not z and (find(pl,"contract",k) or {}).get("already"): no("contract/"+k,"the owner wrote it, so it isn't so `already`","without `already`")
@@ -520,6 +520,7 @@ class Sql:
 # The one way in: who asks, may they, is it well formed. Then load, hand to the feature, save, tell. Knows no rule of a plan.
 WHERE={*S["properties"],"ask","v","id","do","project","connection","args","rev","saw","on","choose","says","ready","stop","handled","step","tried","to","from","can","key"}
 KINDS=("plan","table","project")
+OUTSIDE={x["properties"]["do"]["const"]:set(x["properties"]) for x in json.load(open(os.path.dirname(os.path.abspath(__file__))+"/../asks.schema.json"))["$defs"].values() if "do" in x.get("properties",{})}      # what stands beside `args` in each ask
 def quiet(f):          # the bell and the trace never fail an ask
     def g(*a,**k):
         try: f(*a,**k)
@@ -545,6 +546,7 @@ class Core:
             fits(ask)
             if isinstance(ask,dict) and ask.get("v")!=VER: no("v",f"this is contract {VER}, and the ask says {str(ask.get('v'))[:20]}","the same version on both sides")
             for e in V(shape(["v","id","do"],v={"const":VER},id={**T,"maxLength":200},do={"enum":list(ASKS)},project={**T,"maxLength":100},plan=S["properties"]["id"],args={"type":"object"})).iter_errors(ask): no("/".join(map(str,e.path)) or "ask",e.message.replace(repr(e.instance),"this")[:120],"what this ask takes stands in the help of your tool")
+            if x:=set(ask)-OUTSIDE[ask["do"]]: no(sorted(x)[0],"this ask doesn't take it","leave it out")
             t=s.table()[1]; name=who_is(t,who["key"]); me=who.get("session",""); w=name+"/"+me
             a,do,pj,p=ask.get("args",{}),ask["do"],ask.get("project"),ask.get("plan"); capability,form,on,f=ASKS[do]; on=on.split(", "); s.trace(i,"in",who=w,do=do)
             if len(me)>200: no("connection","the name of the window is too long","200 characters")
