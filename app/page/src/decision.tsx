@@ -62,7 +62,7 @@ export function DecisionCard({ decision }: { decision: Decision }) {
     title.current?.focus({ preventScroll: true });
     scrollTo(0, 0);
   }, [decision.key]);
-  // The agent's own way may be open too: it wrote something for another one before they went back.
+  // The agent's own way may be open too: it or they wrote something before they went back from another one.
   const open = wayOn(here.now.screen, on);
   const contract = planOf(screen).contract ?? [];
   const settles = contract.filter((line) => decision.settles?.includes(line.key));

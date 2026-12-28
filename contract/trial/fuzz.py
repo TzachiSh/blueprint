@@ -8,7 +8,7 @@ O={"name":"page","can":{"p":["read","search","answer","approve"]}}; A={x:{"name"
 CANT=set()          # the asks that are left out, set by both.py. Nobody asks them
 def play(seed,turns=60,often=False):
     R=random.Random(seed); b=Core(Sql(tempfile.mkdtemp()+"/x.db")); i=[0]; log=[]; cnt={}
-    said={}; ways={}; saw={}; wrote={}; t_step={}; t_kept=[-1]; approved=[None]; was=[None]; since=[0]; said_at={}; clock=[0]; named=set(); own={}; there=[False]; came=set(); lines_of=[{}]; mk=[None]; ever=[False]; written={}          # did the agent write anything since they began to choose there
+    said={}; ways={}; saw={}; wrote={}; t_step={}; t_kept=[-1]; approved=[None]; was=[None]; since=[0]; said_at={}; clock=[0]; named=set(); own={}; there=[False]; came=set(); lines_of=[{}]; mk=[None]; ever=[False]; written={}          # did anybody write anything since they began to choose there
     def bad(w): raise AssertionError(f"seed {seed}: {w}\n"+"\n".join(map(str,log[-9:])))
     def raw(who,do,**a): i[0]+=1; return b.handle(who,{"v":VER,"id":str(i[0]),"do":do,"project":"p",**({"plan":"x"} if "plan" in OUTSIDE[do] else {}),"args":a})
     def go(who,do,must=False,**a):
@@ -34,7 +34,9 @@ def play(seed,turns=60,often=False):
             if any(h["n"] in ways and h["did"]=="done" and next((d["decided"] for d in now["plan"].get("decisions",[]) if "decisions/"+d["key"]==said[h["n"]][0]),None)!=said[h["n"]][1] for h in a["handled"]): bad("`done`, and `decided` isn't the way that the owner took")
             if any(h["n"] in ways and h["did"]=="done" and said[h["n"]][0][10:] in wrote and ways[h["n"]]==(p:=[x["says"] for x in now["plan"]["contract"] if x["key"]=="n/p1"]) and not any(("n/p1",x) in own for x in p) for h in a["handled"]): bad("the owner took another way, and the contract says the same")          # unless they wrote that line themselves: then the decision may be the change
         if do=="say" and "ready" in a: there[0]=a["ready"]
-        if do=="say" and "says" in a:          # their sentence stands at once, and takes the place of an earlier one that nobody handled
+        if do=="say" and "says" in a:
+            for k in written: written[k]=True
+            # their sentence stands at once, and takes the place of an earlier one that nobody handled
             for n in [n for n in own.values() if n in said and n not in named and said[n][0]==a["on"]]: said.pop(n)
             said[r["n"]]=(a["on"],a["says"]); said_at[r["n"]]=clock[0]; own[(a["on"][9:],a["says"])]=r["n"]
             if a["says"]!=next((x["says"] for x in now["plan"]["contract"] if x["key"]==a["on"][9:]),None): bad("the owner wrote a line, and it isn't there")

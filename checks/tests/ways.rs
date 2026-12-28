@@ -11,6 +11,11 @@ async fn the_last_choice_counts() {
 }
 
 #[tokio::test]
+async fn their_own_sentence() {
+    ways::their_own_sentence(|part| new(&format!("their_own-{part}"))).await;
+}
+
+#[tokio::test]
 async fn what_blueprint_doesnt_notice() {
     ways::what_blueprint_doesnt_notice(|part| new(&format!("doesnt_notice-{part}"))).await;
 }
@@ -35,10 +40,12 @@ async fn random_orders(agent: Agent) -> Seen {
         all.late += seen.late;
         all.approved += seen.approved;
         all.parted += seen.parted;
+        all.theirs += seen.theirs;
+        all.idle += seen.idle;
     }
     println!("{agent:?}: {all:?}");
     assert!(all.told > 0 && all.quiet > 0 && all.same > 0, "{all:?}");
-    assert!(all.approved > 0, "{all:?}");
+    assert!(all.approved > 0 && all.theirs > 0, "{all:?}");
     all
 }
 

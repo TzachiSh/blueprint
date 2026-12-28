@@ -66,6 +66,17 @@ impl Now {
         lines.find(|x| x["on"] == D && x["chosen"] == true && x["closed"] == false)
     }
 
+    /// Whether what the contract says is the owner's own sentence.
+    fn is_theirs(&self) -> bool {
+        self.see["wrote"]["new-one/p"]["says"] == self.contract
+    }
+
+    /// The number of the last line of the owner that has this.
+    fn last(&self, what: &str) -> Option<u64> {
+        let mut lines = self.lines().iter().rev();
+        lines.find(|x| x[what] == true && x["by"] == "owner")?["n"].as_u64()
+    }
+
     /// Whether the decision and the contract are for two ways.
     fn is_parted(&self) -> bool {
         way(&self.decided) != way(&self.contract)
@@ -111,14 +122,6 @@ impl<'a, H: Harness> Game<'a, H> {
         }
     }
 
-    /// The numbers of the open lines of one side.
-    async fn open(&self, by: &str) -> Vec<Value> {
-        let now = self.now().await;
-        let open = now.lines().iter();
-        let open = open.filter(|x| x["by"] == by && x["closed"] == false);
-        open.map(|x| x["n"].clone()).collect()
-    }
-
     /// As an older Blueprint left it: `done` was true with the decision still at `decides`, going back gave no line, and
     /// a choice had the `rev` of its press.
     async fn becomes_old(&mut self, decides: &str) {
@@ -140,19 +143,33 @@ impl<'a, H: Harness> Game<'a, H> {
     }
 
     async fn approve(&self) {
-        for n in self.open("agent").await {
-            self.plan().take(&n).await;
+        let now = self.now().await;
+        for line in now.lines() {
+            if line["by"] == "agent" && line["closed"] == false {
+                self.plan().take(&line["n"]).await;
+            }
         }
         self.plan().approve().await;
     }
 
+    /// Of the owner's own sentence it always says what is true.
     async fn handled(&self, did: &str) -> Value {
-        let how = |n: &Value| match did {
-            "not" => not(n, "-"),
-            _ => done(n, "-"),
+        let now = self.now().await;
+        let open = now.lines().iter();
+        let open = open.filter(|x| x["by"] == "owner" && x["closed"] == false);
+        let how = |x: &Value| {
+            let is_done = match x["rewritten"] == true {
+                true => x["words"] == now.contract,
+                false => did != "not",
+            };
+            if is_done {
+                done(&x["n"], "-")
+            } else {
+                not(&x["n"], "-")
+            }
         };
-        let all: Vec<Value> = self.open("owner").await.iter().map(how).collect();
-        json!({ "rev": self.now().await.see["rev"], "handled": all })
+        let all: Vec<Value> = open.map(how).collect();
+        json!({ "rev": now.see["rev"], "handled": all })
     }
 
     async fn sends(&self, did: &str) -> bool {
@@ -516,16 +533,39 @@ pub async fn the_last_choice_counts<H: Harness>(on: impl Fn(&str) -> H) {
             "press b; both b; send done; both a2; send; both a; send; approve; press a",
             None,
         ),
-        // Their sentence is a line of its own, and nothing that the agent wrote.
+        // They wrote the contract themselves before they went back. `their_own_sentence` has the other orders.
+        ("their-sentence", "press b; sentence for b; press a", Line),
         (
-            "sentence-meanwhile",
-            "press b; sentence for a, mine; press a",
-            None,
+            "their-sentence, the decision fitted to it",
+            "press b; sentence for b; press a; decision b; no-done",
+            Line,
         ),
         (
-            "sentence-meanwhile-writing",
+            "their-sentence for-its-own",
+            "press b; both b; send done; approve; press a; sentence for a; press b",
+            Line,
+        ),
+        (
+            "their-sentence, writing",
             "both a2; press b; sentence for a2, mine; press a2",
-            None,
+            Line,
+        ),
+        // They went back, and the contract is for it already: `done` is true with nothing changed.
+        (
+            "for-it-already",
+            "press b; contract b; contract a; press a; send done; approve",
+            Line,
+        ),
+        // It is as they want it, and the agent can't say `done`: no line changed since the press. It says `not`.
+        (
+            "in-parts, back",
+            "press b; decision b; press a; decision a; no-done; send not",
+            Line,
+        ),
+        (
+            "in-parts, around",
+            "press b; contract b; press c; press b; decision b; no-done; send not",
+            Line,
         ),
         (
             "sentence",
@@ -645,7 +685,7 @@ pub async fn the_last_choice_counts<H: Harness>(on: impl Fn(&str) -> H) {
             "both e:a; send; press b; press e:b; begins both b; press e:a; arrives-late",
             None,
         ),
-        // The version that going back makes is nothing that the agent wrote.
+        // Nobody wrote anything with the version that going back makes.
         (
             "two-decisions",
             "both e:a; send; press b; press e:b; press e:a; press a",
@@ -671,8 +711,54 @@ pub async fn the_last_choice_counts<H: Harness>(on: impl Fn(&str) -> H) {
     orders(on, &all).await;
 }
 
+/// The owner writes the line themselves, for each way: before they choose, in between and after it. On a plan that waits
+/// and on an approved one, and with a second decision on the same line. Whatever they wrote since they took another way,
+/// the agent hears that they went back.
+pub async fn their_own_sentence<H: Harness>(on: impl Fn(&str) -> H) {
+    for start in [
+        "",
+        "approve; ",
+        "shares a; send; ",
+        "shares a; send; approve; ",
+    ] {
+        let mut all = Vec::new();
+        for way in OFFERED {
+            let their = format!("sentence for {way}, mine");
+            let mut add = |name: &str, order: String, is| {
+                let name = format!("{name}-{way}-{}", start.len());
+                all.push((name, format!("{start}{order}"), is));
+            };
+            // Nothing was written since they took b.
+            add("before", format!("{their}; press b; press a"), Is::None);
+            add("between", format!("press b; {their}; press a"), Is::Line);
+            add(
+                "and-a-third",
+                format!("press b; {their}; press c; press a"),
+                Is::Line,
+            );
+            // The sentence is what they said last, and the agent has it.
+            add("after", format!("press b; press a; {their}"), Is::None);
+            add(
+                "on-what-is-written",
+                format!("press b; both b; send done; press a; {their}; press b"),
+                Is::Line,
+            );
+            if start.contains("shares") {
+                add(
+                    "two-decisions",
+                    format!("press b; press e:b; {their}; press a; press e:a"),
+                    Is::Line,
+                );
+            }
+        }
+        let all = all.iter().map(|(name, order, is)| (&**name, &**order, *is));
+        orders(&on, &all.collect::<Vec<_>>()).await;
+    }
+}
+
 /// Blueprint compares no texts to find out for which way they are. So it doesn't notice an agent that changes only the
-/// decision or only the contract while no choice is open, or that leaves them so with its own `not`. Left out on purpose.
+/// decision or only the contract while no choice is open, or that leaves them so with its own `not`. Nor a sentence that
+/// the owner wrote for another way while no choice was open. Left out on purpose.
 /// Nor does it know a `done` that isn't true. There the agent was told.
 pub async fn what_blueprint_doesnt_notice<H: Harness>(on: impl Fn(&str) -> H) {
     use Is::{Line, None};
@@ -729,6 +815,11 @@ pub async fn what_blueprint_doesnt_notice<H: Harness>(on: impl Fn(&str) -> H) {
             None,
         ),
         (
+            "their-sentence, nothing-open",
+            "sentence for b; press a; send done; approve",
+            None,
+        ),
+        (
             "17 a-false-done",
             "press b; decision a2; press a2; contract b; send done; approve",
             Line,
@@ -736,6 +827,11 @@ pub async fn what_blueprint_doesnt_notice<H: Harness>(on: impl Fn(&str) -> H) {
         (
             "41",
             "press b; begins both b; press c; arrives; decision c; send done; approve",
+            Line,
+        ),
+        (
+            "their-sentence, a-false-done",
+            "press b; sentence for b; press a; send done; approve",
             Line,
         ),
     ];
@@ -841,9 +937,15 @@ pub struct Seen {
     pub approved: u64,
     /// Approved with a contract for another way, and the agent had brought that about by itself, or been told.
     pub parted: u64,
+    /// Back with a line only because the owner wrote something themselves.
+    pub theirs: u64,
+    /// Back with a line, and the decision and the contract were for that way already.
+    pub idle: u64,
 }
 
-/// Random orders of an owner who changes their mind, and one of three agents. The check keeps for itself for which way the
+/// Random orders of an owner who changes their mind and writes the line of the contract themselves, for any way, and one of
+/// three agents. The careful one and the slow one go by what the owner said last, their choice or their sentence, and
+/// leave the sentence alone unless a later choice is for another way. The check keeps for itself for which way the
 /// agent wrote the decision and the contract, and what the agent heard.
 ///
 /// After each press: it did what the rule says, by what the check knows. At each approval: the contract is for the way in
@@ -853,8 +955,8 @@ pub async fn random_orders<H: Harness>(h: &H, seed: u64, agent: Agent) -> Seen {
     let game = Game::new(h).await;
     let mut log: Vec<String> = Vec::new();
     let mut seen = Seen::default();
-    // Whether the agent wrote anything since they began to choose there.
-    let mut wrote = false;
+    // Whether anybody wrote anything since they began to choose there, and whether the agent did.
+    let (mut wrote, mut agents) = (false, false);
     // Why the two are for two ways, where the rule lets that be.
     let mut excuse: Option<&str> = None;
     // The last choice. Nothing when the agent answered `not` to it, or wrote another way since: the owner sees that.
@@ -869,7 +971,9 @@ pub async fn random_orders<H: Harness>(h: &H, seed: u64, agent: Agent) -> Seen {
             format!("seed {seed}, {agent:?}: {what}\n{}", log.join("; "))
         };
         let new = format!("new{turn}");
-        match dice.below(10) {
+        let mut lines = now.lines().iter();
+        let is_asked = lines.any(|x| x["by"] == "owner" && x["closed"] == false);
+        match dice.below(11) {
             0..4 => {
                 // Going back once something was written is what the rule is about.
                 let of = match dice.below(4) {
@@ -903,11 +1007,15 @@ pub async fn random_orders<H: Harness>(h: &H, seed: u64, agent: Agent) -> Seen {
                     "{}",
                     wrong("the version", &log)
                 );
-                seen.told += u64::from(own && is == Is::Line);
+                if own && is == Is::Line {
+                    seen.told += 1;
+                    seen.theirs += u64::from(!agents);
+                    seen.idle += u64::from(!now.is_parted());
+                }
                 seen.quiet += u64::from(back);
                 seen.same += u64::from(is == Is::Same);
                 if open.is_none() || back {
-                    wrote = false;
+                    (wrote, agents) = (false, false);
                 }
                 if is == Is::Line {
                     then = (!own).then(|| now.contract.clone());
@@ -931,7 +1039,16 @@ pub async fn random_orders<H: Harness>(h: &H, seed: u64, agent: Agent) -> Seen {
                     Agent::Careless => dice.below(3),
                     _ => 2,
                 };
+                // What they said last is a sentence of theirs, so only the decision follows.
+                let is_last = open.is_none() || now.last("chosen") < now.last("rewritten");
+                let follows = agent != Agent::Careless && now.is_theirs() && is_last;
+                let theirs = open.as_deref().filter(|x| way(x) == way(&now.contract));
+                let theirs = theirs.unwrap_or(way(&now.contract));
+                if follows && now.decided == theirs {
+                    continue;
+                }
                 let set = match only {
+                    _ if follows => json!({ D: decision(theirs) }),
                     0 => json!({ D: decision(&of) }),
                     1 => json!({ P: text(&says) }),
                     _ => json!({ D: decision(&of), P: text(&says) }),
@@ -946,7 +1063,7 @@ pub async fn random_orders<H: Harness>(h: &H, seed: u64, agent: Agent) -> Seen {
                 }
                 log.push(format!("write {}", write["set"]));
                 game.plan().ok(AGENT, "write", write).await;
-                wrote = true;
+                (wrote, agents) = (true, true);
             }
             7 if late.is_some() => {
                 let (what, args) = late.take().unwrap();
@@ -955,8 +1072,16 @@ pub async fn random_orders<H: Harness>(h: &H, seed: u64, agent: Agent) -> Seen {
                 seen.late += u64::from(is_in);
                 seen.refused += u64::from(!is_in);
                 wrote |= is_in && what == "write";
+                agents |= is_in && what == "write";
             }
-            _ if now.see["stage"] == "writing" || open.is_some() => {
+            10 => {
+                let sentence = format!("for {}, mine {turn}", dice.one(&OFFERED));
+                log.push(format!("sentence {sentence}"));
+                game.plan().rewrite(&sentence).await;
+                wrote = true;
+                last = None;
+            }
+            _ if now.see["stage"] == "writing" || is_asked => {
                 let is_true = open
                     .as_ref()
                     .is_none_or(|open| *open == now.decided && way(open) == way(&now.contract));
@@ -1029,9 +1154,9 @@ pub async fn random_orders<H: Harness>(h: &H, seed: u64, agent: Agent) -> Seen {
                     "{}",
                     wrong("`done`, and `decided` isn't that way", &log)
                 );
-                assert_ne!(
-                    Some(&after.contract),
-                    then.as_ref(),
+                // Where their own sentence stands, the decision is what changed.
+                assert!(
+                    after.is_theirs() || Some(&after.contract) != then.as_ref(),
                     "{}",
                     wrong("`done`, and the contract says the same", &log)
                 );
@@ -1049,6 +1174,12 @@ pub async fn random_orders<H: Harness>(h: &H, seed: u64, agent: Agent) -> Seen {
             excuse = Some("with nothing open");
         }
         game.turns().await;
+    }
+    // Nobody is ever stuck: the agent can always say why not, and then the owner can approve.
+    if game.now().await.see["stage"] != "approved" {
+        let is_in = game.sends("not").await;
+        assert!(is_in, "seed {seed}, {agent:?}: stuck\n{}", log.join("; "));
+        game.approve().await;
     }
     seen
 }

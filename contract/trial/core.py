@@ -44,10 +44,6 @@ def view(r,around): return mark([r[k] for k in("rev","state","plan","lines")]+[g
 def unseen(r): return [d["key"] for d in r["plan"].get("decisions",[]) if r["seen"].get(d["key"],{}).get("saw")!=mark(d)]      # what the owner didn't look at, as it is now. It stops nothing
 def settled(r): return {x["key"]:mark([x.get(k) for k in("says","detail","setting")]+[bool(x.get("ends"))]) for x in r["plan"].get("contract",[])}      # what each line says, without its example and its step
 def open_choice(r,on=None): return [l for l in lines(r,"owner") if "lines" in l and on in(None,l["on"])]
-def owner_version(r):      # the `rev` of an open choice is the last version in which the agent wrote nothing since they began to choose there. So a version of the owner moves it along
-    for l in open_choice(r):
-        if l["rev"]==r["rev"]: l["rev"]+=1
-    r["rev"]+=1
 def lines(r,by): return [l for l in r["lines"] if l["by"]==by and not l["closed"]]
 def missing(pl):
     m=[f for f in S["x-to-send"] if not pl.get(f)]; ks=[x["key"] for x in pl.get("steps",[])]; ls=pl.get("contract",[]); ts=[x["key"] for x in pl.get("things",[])]
@@ -390,7 +386,7 @@ def say(r,p,a,who):
         if k in a and not PARTS[part]: no(k,"that is turned off here","words")
     if "saw" in a and on.startswith("decisions/"):          # they looked at it. It says nothing about what they chose there
         r["seen"][on[10:]]={"saw":a["saw"],"by":who["name"],"at":who["at"]}
-    if "choose" in a:          # the newest choice counts. The agent writes another way into the contract. For its own there is nothing to do, unless it wrote something for one that is still open
+    if "choose" in a:          # the newest choice counts. The agent writes another way into the contract. For its own there is nothing to do, unless somebody wrote something since they took one that is still open
         d=find(pl,"decisions",on[10:]); own=a["choose"]==d["decided"]
         if not own and a["choose"] not in [x["says"] for x in d.get("instead",[])]: no("choose","no such way there","`decided`, one of `instead`, or words")
         o=next(iter(open_choice(r,on)),None)
@@ -399,7 +395,10 @@ def say(r,p,a,who):
         if not own or o and o["rev"]!=r["rev"]:
             new["n"]=line(r,"owner",on,a["choose"],who,lines=settled(r),settles=d["settles"],was=d["decided"]); opens=True
             if o: r["lines"][-1]["rev"]=o["rev"]
-        elif o: owner_version(r)          # a `write` that was begun for the other way is refused
+        elif o:          # a `write` that was begun for the other way is refused. Nobody wrote anything with this version, so it doesn't count as that for the choices that are open elsewhere
+            for l in open_choice(r):
+                if l["rev"]==r["rev"]: l["rev"]+=1
+            r["rev"]+=1
     elif "words" in a:
         if its: its["closed"]=True
         new["n"]=line(r,"owner",on,a["words"],who); opens=True
@@ -408,7 +407,7 @@ def say(r,p,a,who):
         if a["says"]==x["says"]: no("says","it says that already","another sentence, or words")
         for l in r["lines"]:
             if l["on"]==on and not l["closed"] and "rewritten" in l: l["closed"]=True; l["did"]="taken back"
-        x["says"]=a["says"]; x.pop("already",None); x.pop("ends",None); owner_version(r)
+        x["says"]=a["says"]; x.pop("already",None); x.pop("ends",None); r["rev"]+=1
         r["wrote"][x["key"]]={"says":a["says"],"by":who["name"],"at":who["at"],"mark":mark(x)}
         new["n"]=line(r,"owner",on,a["says"],who,rewritten=True); new["rev"]=r["rev"]; opens=True
     elif "ready" in a:
