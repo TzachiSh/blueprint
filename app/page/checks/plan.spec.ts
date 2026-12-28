@@ -788,7 +788,7 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
       // The same words, only typed.
       await trial.ask("page", { do: "say", project: agent.project, plan: "way", args: { on: "decisions/orders", words: "They are deleted too" } });
       await page.goto(`${at}/plan`);
-      await expect(orders).toContainText("They stay, without the name");
+      await expect(orders).toContainText("They stay, without the name", { useInnerText: true });
       await expect(yours).toBeHidden();
       await page.goto(`${at}/decide/orders`);
       await expect(card(page).getByText("It stays as the agent decided.")).toBeVisible();
@@ -803,8 +803,9 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
       await expect(card(page).getByRole("status")).toContainText("You take “They are deleted too”.");
       await page.goto(`${at}/plan`);
       await expect(yours).toBeVisible();
-      await expect(orders).toContainText("They are deleted too");
-      await expect(orders).toContainText("Not looked at");
+      await expect(orders).toContainText("They are deleted too", { useInnerText: true });
+      // The agent still writes it, so nobody has to look at it yet.
+      await expect(orders).not.toContainText("Not looked at", { useInnerText: true });
 
       // Once the agent handled it, what it wrote stands.
       const { rev: last, lines } = await agent.read("way");
@@ -813,7 +814,7 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
       await agent.run({ do: "send", plan: "way", args: { rev: now, handled: lines.map(({ n }: { n: number }) => ({ n, did: "done", how: "They go too" })) } });
       await showSent(page);
       await expect(yours).toBeHidden();
-      await expect(orders).toContainText("They stay, without the name");
+      await expect(orders).toContainText("They stay, without the name", { useInnerText: true });
     });
 
     test("a step is next only when nothing keeps it from being built", async ({ page }) => {

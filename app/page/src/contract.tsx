@@ -4,6 +4,7 @@ import { useState } from "react";
 import { fields, headField, headOf, kindOf, type News } from "./compare.ts";
 import { type Decision, Fold, type Line, link, many, NewsTag, OneLine, Pen, planOf, Rest, Sends, Talk, Text, type Thing, useCan, useDraft, markOf, useHere, useNews, useSay, Swap, useTyped, Was } from "./here.tsx";
 import { decisionsOf } from "./decision.tsx";
+import { argsOf, wayOn } from "./said.ts";
 import { Press } from "./shell.tsx";
 
 export function Whole() {
@@ -156,32 +157,62 @@ function Decided() {
   );
 }
 
-/** What stands is what is saved. What is on its way says so, and what comes of it stands in the same place. */
+const NOT_LOOKED = "Not looked at";
+const ANEW = "Written anew since you looked";
+/** What the row says of a way that isn't on this screen, so that no room was kept for its name. The bar names a press. */
+const [TOOK, OTHERWISE] = ["You took another way", "It is otherwise now"];
+
+/**
+ * The text says which way stands, and the marks say whether they looked and what became of their last press. The room for
+ * all that may come is there from the start. So a way of this screen has its name, and any other one is told without it.
+ */
 function OneDecided({ decision }: { decision: Decision }) {
   const here = useHere();
-  const { project, plan, screen, now } = here;
-  const { looked, chosen, sends, fails, anew } = decisionsOf(here);
-  const [isAnew] = useState(() => anew(decision));
-  const [took, going, failed] = [chosen(decision), sends(decision), fails(decision)];
-  const not = (way: string) => `Not saved: ${way}`;
-  const goes = (way: string) => `On its way: ${way}`;
-  const isLooked = looked(decision) || screen.stage !== "with the owner";
-  const isSaved = now.screen.seen[decision.key]?.saw === screen.marks[`decisions/${decision.key}`];
-  const last = going.at(-1);
-  // Each way that they can take has its place, because it may be taken in another tab.
-  const others = decision.instead?.map((way) => way.says) ?? [];
-  const ways = others.length > 0 ? [decision.decided, ...others] : [];
+  const { project, plan, screen, now, said } = here;
+  const { key, decided } = decision;
+  const on = `decisions/${key}`;
+  const mark = screen.marks[on];
+  const [was, is] = [screen.seen[key], now.screen.seen[key]];
+  const pressed = said.filter((one) => argsOf(one).on === on);
+  // A look since then may have been at a newer text. Only when there was none it is certain that they didn't see this one.
+  const looks = was?.saw === mark || is?.at !== was?.at || pressed.some((one) => argsOf(one).saw === mark);
+  const [isLooked, setLooked] = useState(looks);
+  if (looks && !isLooked) setLooked(true);
+  const [isAnew] = useState(!!is && !isLooked);
+
+  const took = wayOn(now.screen, on);
+  const taken = wayOn(screen, on);
+  const ways = [...new Set([decided, ...(decision.instead ?? []).map((way) => way.says), ...(taken === undefined ? [] : [taken])])];
+  const hasOthers = ways.length > 1;
+  // What the agent does with its own way is told in the bar. A way of theirs that was open here, or came since, is told in the row.
+  const isTheirs = now.screen.lines.some((line) => line.on === on && line.chosen && !screen.lines.some(({ n, closed }) => n === line.n && closed));
+  const stands = isTheirs ? (took ?? planOf(now.screen).decisions?.find((one) => one.key === key)?.decided) : decided;
+  const text = stands !== undefined && ways.includes(stands) ? stands : took === undefined ? OTHERWISE : TOOK;
+
+  const last = pressed.findLast((one) => argsOf(one).choose !== undefined);
+  const named = hasOthers ? ways : [];
+  const tell = (what: string, way = "") => (named.includes(way) ? `${what}: ${way}` : what);
+  const press = last && tell(last.why ? "Not saved" : "On its way", argsOf(last).choose);
+  const presses = ["On its way", "Not saved"].flatMap((what) => [what, ...named.map((way) => tell(what, way))]);
+  const look = isLooked || screen.stage !== "with the owner" ? undefined : NOT_LOOKED;
   return (
     <li>
-      <a className="go" href={link(project, plan, "decide", decision.key)}>
+      <a className="go" href={link(project, plan, "decide", key)}>
         <small dir="auto">{decision.about}</small>
-        <b><Swap all={[decision.decided, ...others]} is={took ?? decision.decided} /></b>
+        <b><Swap all={[...ways, TOOK, OTHERWISE]} is={text} /></b>
         <span>
           {decision.lasting && <span className="tag hot">Can’t be undone</span>}
-          {isAnew ? <span className="tag new">Written anew since you looked</span> : <NewsTag on={`decisions/${decision.key}`} />}
-          <Swap className="tag" all={isSaved ? [] : ["Not looked at"]} is={isLooked ? undefined : "Not looked at"} />
-          <Swap className="tag mine" all={ways.length > 0 ? ["Your way"] : []} is={took && "Your way"} />
-          <Swap className="tag hot" all={ways.flatMap((way) => [goes(way), not(way)])} is={last !== undefined ? goes(last) : failed !== undefined ? not(failed) : undefined} />
+          {isAnew ? <Swap className="tag new" all={[]} is={isLooked ? undefined : ANEW} /> : <NewsTag on={on} />}
+          {hasOthers ? (
+            <>
+              <Swap className="tag" all={[]} is={look} />
+              <Swap className="tag mine" all={["Your way"]} is={took !== undefined && took !== decided && text === took ? "Your way" : undefined} />
+              <Swap className="tag hot" all={presses} is={press} />
+            </>
+          ) : (
+            // One short line for a decision that has no other way: its marks share one place, and a press goes first.
+            <Swap className={press ? "tag hot" : "tag"} all={[NOT_LOOKED, ...presses]} is={press ?? look} />
+          )}
         </span>
       </a>
     </li>
