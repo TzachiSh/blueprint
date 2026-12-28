@@ -95,15 +95,8 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
       const one = async ({ name, at, isLink, first, after, n, how, press, gap }: (typeof all)[number]) => {
         const id = `twice-${n}-${how.toLowerCase()}-${gap}`;
         const page = await context.newPage();
-        // The presses that have no answer yet. After a lost answer the page asks again with the same id.
-        const waits = new Set<string>();
-        page.on("request", (sent) => {
-          const ask = sent.url().endsWith("/ask") ? sent.postDataJSON() : undefined;
-          if (ask && !["read", "list", "todo"].includes(ask.do)) waits.add(ask.id);
-        });
-        page.on("response", (got) => {
-          if (got.url().endsWith("/ask")) waits.delete(got.request().postDataJSON().id);
-        });
+        // The presses that the page keeps as not over yet. Those of an answer that got lost are among them.
+        const waits = () => page.evaluate((start) => Object.keys(localStorage).filter((one) => one.startsWith(start) && JSON.parse(localStorage.getItem(one)!).ended === undefined), `blueprint/said/${agent.project}/${id}/`);
         await trial.known(page);
         await page.goto(`${await agent.sends(id, plan())}${at}`);
         await first?.(page);
@@ -120,7 +113,7 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
         // Longer than the five seconds of an approval.
         await page.waitForTimeout(6500);
         // A slow Blueprint may still be saving the first press.
-        await expect.poll(() => waits.size, { message: `${name} ${id}`, timeout: 20_000 }).toBe(0);
+        await expect.poll(waits, { message: `${name} ${id}`, timeout: 20_000 }).toEqual([]);
         await test.step(`${name} ${id}`, async () => after(page, await agent.read(id)));
         await page.close();
       };
