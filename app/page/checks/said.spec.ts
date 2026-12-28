@@ -393,6 +393,64 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
       expect(await lines("browsers")).toEqual(before);
     });
 
+    const ORDERS = "decisions/orders";
+    const MAIL = "setup/mail";
+    /** Something that the owner says in another browser. */
+    const says = async (id: string, on: string, args: object) =>
+      trial.ask("page", { do: "say", project: agent.project, plan: id, args: { on, ...args, saw: (await agent.read(id)).marks[on] } });
+    const approves = async (id: string) =>
+      trial.ask("page", { do: "approve", project: agent.project, plan: id, args: { saw: (await agent.read(id)).view } });
+    type State = { stage: string; ready: Record<string, unknown>; lines: { on: string; closed: boolean }[] };
+    const AGAIN: { name: string; at: string; before?: (id: string) => Promise<unknown>; press: (page: Page) => Promise<unknown>; between: (id: string) => Promise<unknown>; stands: (is: State) => boolean }[] = [
+      {
+        name: "Stop", at: "plan", before: approves, between: approves,
+        press: (page) => page.getByRole("button", { name: "Stop", exact: true }).click(),
+        stands: ({ stage }) => stage === "with the owner",
+      },
+      {
+        name: "the agent's own way", at: "decide/orders",
+        before: (id) => says(id, ORDERS, { choose: "They are deleted too" }), between: (id) => says(id, ORDERS, { choose: "They are deleted too" }),
+        press: (page) => page.getByRole("button", { name: "They stay, without the name" }).click(),
+        stands: ({ lines }) => !lines.some((line) => line.on === ORDERS && !line.closed),
+      },
+      {
+        name: "a mark on what is set up", at: "plan", between: (id) => says(id, MAIL, { ready: false }),
+        press: (page) => mail(page).click(),
+        stands: ({ ready }) => "mail" in ready,
+      },
+    ];
+    for (const [n, { name, at: screen, before, press, between, stands }] of AGAIN.entries()) {
+      test(`${name}, pressed again after another browser took it back, counts again`, async ({ page }) => {
+        const id = `again-${n}`;
+        const at = await agent.sends(id, plan());
+        await before?.(id);
+        await page.goto(`${at}/${screen}`);
+        await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+        const lets = await looksLater(page);
+        // It is saved, and its answer gets lost.
+        await page.route("**/ask", async (route) => {
+          if (route.request().postDataJSON().do !== "say") return route.fallback();
+          await route.fetch();
+          await route.abort();
+        });
+        await press(page);
+        const alert = page.getByRole("alert").filter({ hasText: "Not saved" });
+        await expect(alert).toBeVisible({ timeout: 15_000 });
+        expect(stands(await agent.read(id))).toBe(true);
+        await between(id);
+        expect(stands(await agent.read(id))).toBe(false);
+        const looked = page.waitForResponse((got) => got.url().endsWith("/ask") && got.request().postDataJSON().do === "read");
+        lets();
+        await looked;
+        await page.unrouteAll({ behavior: "wait" });
+        await expect(alert).toBeVisible();
+
+        await press(page);
+        await expect(alert).toHaveCount(0, { timeout: 15_000 });
+        await expect.poll(async () => stands(await agent.read(id)), { timeout: 5000 }).toBe(true);
+      });
+    }
+
     test("another open tab goes on when the one that sends closes", async ({ page, context }) => {
       const at = await agent.sends("line", plan());
       const other = await context.newPage();

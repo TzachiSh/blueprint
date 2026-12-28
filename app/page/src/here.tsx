@@ -107,8 +107,11 @@ export function useSay(): (args: SayArgs | "approve" | "drop", field?: string) =
       : { do: "say", project, plan, args };
     const on = typeof args === "object" ? args.on : "";
     const { decisions, setup } = planOf(screen);
-    const about = decisions?.find((one) => on === `decisions/${one.key}`)?.about ?? setup?.find((one) => on === `setup/${one.key}`)?.what;
-    say(at, ask, { rev: now.screen.rev, about, field });
+    const decision = decisions?.find((one) => on === `decisions/${one.key}`);
+    const about = decision?.about ?? setup?.find((one) => on === `setup/${one.key}`)?.what;
+    // The agent's own way takes back what they chose before, and is no line.
+    const makesLine = typeof args === "object" && ("words" in args || "says" in args || ("choose" in args && args.choose !== decision?.decided));
+    say(at, ask, makesLine, { rev: now.screen.rev, about, field });
   };
 }
 /** Whether something like this is on its way. */
