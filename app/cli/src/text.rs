@@ -69,7 +69,7 @@ impl Page {
 
 /// A plan can hold what moves the cursor or colours the terminal of whoever reads it.
 fn printable(line: &str) -> String {
-    // As JSON has it, so that what `write` takes stays that.
+    // As JSON has it, so that what `blueprint write` takes stays that.
     let one = |c: char| match c.is_control() && c != '\t' {
         true => format!("\\u{:04x}", u32::from(c)),
         false => c.to_string(),
@@ -87,7 +87,7 @@ fn keys(list: &Value) -> Option<String> {
         .map(|all| all.join(", "))
 }
 
-/// What a plan has at a place, as `write` names it. Of the plan as it is, or as it was approved.
+/// What a plan has at a place, by the name that `blueprint write` takes. Of the plan as it is, or as it was approved.
 fn at<'a>(plan: &'a Value, place: &str) -> Option<&'a Value> {
     let Some((field, key)) = place.split_once('/') else {
         return plan.get(place);
@@ -344,7 +344,8 @@ pub fn plan(screen: &Value) -> String {
     let changed = left.take("changed");
     if !is_empty(&changed) {
         let rev = &approved["rev"];
-        let since = format!("Not as approved in rev {rev}. There it was, as `write` takes it:");
+        let since =
+            format!("Not as approved in rev {rev}. There it was, as `blueprint write` takes it:");
         page.line(0, &since);
     }
     for place in changed.as_array().into_iter().flatten() {

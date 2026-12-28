@@ -90,7 +90,7 @@ const rules = [
   ["read", /^It is (.+), rev (\d+)\. Window (\S+) has it\.$/, ([, stage, rev, has], _, { S }) => S.stage === stage && S.rev === +rev && S.has === has],
   ["read", /^The owner stopped the build\.$/, (_, __, { S }) => S.stopped !== null],
   ["read", /^The owner dropped it, for good\.$/, (_, __, { S }) => S.dropped !== null],
-  ["read", /^Not as approved in rev (\d+)\. There it was, as `write` takes it:$/, ([, rev], _, { S }) => S.changed.length > 0 && S.approved.rev === +rev && ["changed", S]],
+  ["read", /^Not as approved in rev (\d+)\. There it was, as `blueprint write` takes it:$/, ([, rev], _, { S }) => S.changed.length > 0 && S.approved.rev === +rev && ["changed", S]],
   ["changed", /^- (.+?)(, not in the plan now)?: (.*)$/, ([, place, gone, was], S) => {
     const old = at(S.approved.plan, place);
     const isThen = was === "not in the plan then" ? old === undefined : same(asPrinted(JSON.parse(was)), old);

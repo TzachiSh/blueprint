@@ -168,26 +168,22 @@ async fn todo_in_text(
     project: &Value,
     mut answer: Value,
 ) -> anyhow::Result<String> {
-    let ask = |name: &str, plan: &Value| {
-        let mut ask = json!({ "do": name, "project": project });
-        if !plan.is_null() {
-            ask["plan"] = plan.clone();
-        }
-        client.ask(ask)
-    };
     loop {
         let mut asked = Vec::new();
         for one in answer["result"].as_array().into_iter().flatten() {
             if !is_elsewhere(one) {
-                asked.push(ask("read", &one["plan"]).await?);
+                let read = json!({ "do": "read", "project": project, "plan": one["plan"] });
+                asked.push(client.ask(read).await?);
             }
         }
         let mut stages = answer["stages"].as_object().into_iter().flatten();
         if stages.any(|(_, stage)| is_over(stage)) {
-            asked.push(ask("list", &Value::Null).await?);
+            let list = json!({ "do": "list", "project": project });
+            asked.push(client.ask(list).await?);
         }
         if !asked.is_empty() {
-            let again = ask("todo", &Value::Null).await?;
+            let again = json!({ "do": "todo", "project": project });
+            let again = client.ask(again).await?;
             let is_same = again["mark"] == answer["mark"];
             asked.push(again.clone());
             if let Some(no) = asked.iter().find(|one| one["ok"] != true) {
