@@ -28,6 +28,8 @@ impl Clock {
 /// Who presses or writes. Whatever they do in one ask, each thing gets a time of its own.
 pub struct By<'a> {
     pub name: &'a str,
+    /// The id of that ask.
+    pub ask: &'a str,
     pub clock: &'a Clock,
 }
 

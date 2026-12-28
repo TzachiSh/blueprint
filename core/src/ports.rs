@@ -2,7 +2,7 @@
 //! What a store has to pass is in docs/architecture.md, and checks/ tries it.
 
 use serde_json::Value;
-use std::future::Future;
+use std::{fmt, future::Future};
 
 /// Where a record stands. `kind` is `plan`, `project` or `access`.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -38,6 +38,17 @@ pub enum Refused {
     Busy(String),
     /// It broke, and may have been saved. The same id tells.
     Unknown(String),
+}
+
+/// For whoever runs Blueprint. An ask gets no more than that it is away.
+impl fmt::Display for Refused {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        match self {
+            Self::First => f.write_str("somebody saved at the same time"),
+            Self::Known(_) => f.write_str("it was done already"),
+            Self::Busy(says) | Self::Unknown(says) => f.write_str(says),
+        }
+    }
 }
 
 pub trait Store: Send + Sync + 'static {

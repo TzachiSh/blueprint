@@ -38,10 +38,23 @@ checks() {
 }
 docker compose up --detach --wait
 # What every store has to pass, on this Dolt, and nothing is lost when its container starts again.
-checks checks::dolt_passes checks::before_a_restart_of_dolt
+checks checks::dolt_passes checks::before_a_restart_of_dolt checks::each_save_is_one_commit checks::an_old_database_opens
 docker compose restart dolt
 docker compose up --detach --wait
 checks checks::after_a_restart_of_dolt
+# Dolt is killed in the middle of saving, many times. What was confirmed is there, and nothing is there by half.
+touch "$BLUEPRINT_HOME/confirmed"
+confirmed() { wc -l <"$BLUEPRINT_HOME/confirmed"; }
+for _ in $(seq 10); do
+  enough=$(($(confirmed) + 20 + RANDOM % 20))
+  checks checks::saves_until_dolt_is_gone &
+  saves=$!
+  while [ "$(confirmed)" -lt "$enough" ] && kill -0 "$saves" 2>/dev/null; do sleep 0.02; done
+  docker compose kill dolt
+  wait "$saves"
+  docker compose up --detach --wait
+  checks checks::every_save_is_whole
+done
 cargo build --quiet
 # Where cargo builds is a setting of whoever runs this.
 bin="$(cargo metadata --format-version 1 --no-deps | sed -n 's/.*"target_directory":"\([^"]*\)".*/\1/p')/debug/blueprint"

@@ -58,3 +58,8 @@ async fn asks_at_once() {
 async fn a_busy_store() {
     way_in::a_busy_store(&new("busy")).await;
 }
+
+#[tokio::test]
+async fn a_start_without_the_store() {
+    way_in::a_start_without_the_store(&new("a_start_without_the_store")).await;
+}

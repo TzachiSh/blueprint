@@ -1479,6 +1479,10 @@
     "words": {
      "type": "string"
     },
+    "id": {
+     "type": "string",
+     "description": "On a line of the owner: the ask that it came with. A line from before 28 December 2026 has none"
+    },
     "chosen": {
      "const": true,
      "description": "It is another way that the owner took"

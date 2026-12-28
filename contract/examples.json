@@ -312,7 +312,7 @@
  },
  {
   "who": "cli",
-  "what": "To the owner",
+  "what": "To the owner, with the `rev` that the last `write` gave",
   "ask": {
    "v": "0.9",
    "id": "r9",
@@ -852,7 +852,7 @@
    "project": "shop",
    "plan": "delete-user",
    "args": {
-    "saw": "2bdfb7c9e0"
+    "saw": "379e9a61c1"
    }
   },
   "answer": {
@@ -1002,7 +1002,7 @@
    "project": "shop",
    "plan": "delete-user",
    "args": {
-    "saw": "0aaf47141c"
+    "saw": "e2c1023a03"
    }
   },
   "answer": {
@@ -1639,7 +1639,7 @@
  },
  {
   "who": "page",
-  "what": "The feature is done, with one open bug",
+  "what": "The plans of the project: the feature is done, with one open bug",
   "ask": {
    "v": "0.9",
    "id": "r45",
