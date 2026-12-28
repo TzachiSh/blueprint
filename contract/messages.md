@@ -113,7 +113,7 @@ What the owner approves is the contract: how a feature will work, line by line. 
 | `seen`, `ready`, `wrote` | Which decisions the owner looked at, what they said is set up, and which lines of the contract they wrote themselves, each with who and when. `mark` in `wrote` is the mark of the line as their sentence left it. While `marks` has the same one, nobody changed the line since |
 | `not_looked_at`, `not_ready`, `next` | The decisions that the owner didn't look at as they are now. What only they can set up and the build waits for: nothing when that part is off. The steps that can be built now: none unless the plan is approved and everything is set up |
 | `stopped`, `dropped` | That they stopped the build, until the plan is approved or sent again, or dropped the plan, with who and when |
-| `gone` | What the agent took out since the last approval |
+| `gone` | What the agent took out since the last approval and isn't in the plan now, each once, with its newest text |
 | `today` | What each line of the plan says in the contract today, or nothing when it isn't there |
 | `holds` | What else is agreed on the things that this plan touches, and for the whole project |
 | `outdated` | Only when another plan changed the contract since: what |
