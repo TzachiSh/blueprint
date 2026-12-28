@@ -99,15 +99,17 @@ function Projects() {
   } else if (no) {
     says = <Problem title="This can’t be shown"><p>{no.says}.</p></Problem>;
   }
+  // A look that found the store away or busy comes back as both. It is asked again by itself, so it is no refusal.
+  const refusal = [list, each].find((one) => one.no && !one.away)?.no;
   const show = now && still.length > 0 && !same(still, now) ? () => setStill(now) : undefined;
   return (
     <>
       <Top path={[]} />
       <header className="head"><h1>Projects</h1></header>
       {says}
-      <Bar show={show} trouble={still.length > 0 && no ? told(no) : undefined}>
+      <Bar show={show} trouble={still.length > 0 && refusal ? told(refusal) : undefined}>
         {show ? <b>Something changed. What you see is from before.</b>
-          : still.length > 0 && no ? <b>What you see is from before.</b>
+          : still.length > 0 && refusal ? <b>What you see is from before.</b>
           : still.length > 0 && isAway && health !== "away" && <b>Blueprint doesn’t answer everything right now. What you see is from before.</b>}
         <State />
       </Bar>

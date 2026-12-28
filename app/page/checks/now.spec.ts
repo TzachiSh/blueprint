@@ -164,6 +164,34 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
       });
     }
 
+    test("a store that is away when a project was added is told as that, and not as a press", async ({ page }, { testId }) => {
+      const first = await trial.project(`now-store-${testId}`);
+      const second = await trial.project(`now-added-${testId}`);
+      await trial.known(page);
+      const seen = [first];
+      let isAway = false;
+      await only(page, seen);
+      await page.route("**/ask", async (route) => {
+        const { id, project } = route.request().postDataJSON();
+        if (!isAway || !project) return route.fallback();
+        await route.fulfill({ json: { id, ok: false, why: { field: "store", says: "it is away, or busy", instead: "ask again" } } });
+      });
+      await page.goto(`${trial.page}/#/`);
+      await expect(now(page).getByRole("heading")).toHaveText("Nothing waits for you");
+      isAway = true;
+      seen.push(second);
+      await second.sends("one", plan());
+      await expect(page.getByText("Blueprint doesn’t answer everything right now.")).toBeVisible({ timeout: 15_000 });
+      await expect(before(page)).toBeVisible();
+      await expect(page.locator(".bar")).not.toContainText("Press again");
+      await expect(page.locator(".bar")).not.toContainText("refused");
+      // It asks again by itself.
+      isAway = false;
+      await expect(show(page)).toBeVisible({ timeout: 15_000 });
+      await show(page).click();
+      await expect(now(page).getByRole("heading")).toHaveText("One plan waits for you");
+    });
+
     for (const [what, says] of Object.entries({ refused: "Blueprint doesn’t know this page any more.", lost: "Blueprint doesn’t answer everything right now." })) {
       test(`it is told as old when a later look is ${what}`, async ({ page }, { testId }) => {
         const agent = await trial.project(`now-old-${testId}`);
