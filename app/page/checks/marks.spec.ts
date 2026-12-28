@@ -2,7 +2,7 @@
 // newer plan. Each check asks for all that is visible in the row, so nothing beside it can say something else.
 import { expect, type Page } from "@playwright/test";
 import { test } from "./still.ts";
-import { type Agent, card, next, plan, showSent, Trial, whole } from "./trial.ts";
+import { type Agent, card, comesLate, next, plan, showSent, Trial, TURNS, whole } from "./trial.ts";
 
 const trial = new Trial();
 const [ABOUT, OWN, DATE, SIZE] = ["How the list is sorted", "By name", "By date", "By size"];
@@ -199,10 +199,15 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
       await keeps(page, OWN);
     });
 
-    test("a very long way has its room from the start", async ({ page }) => {
-      const at = await agent.sends("long", { ...plan(), ...decision(OWN, [LONG]) });
+    for (const sends of TURNS) test(`a very long way has its room from the start, when ${sends} sends`, async ({ page, context }) => {
+      const at = await agent.sends(`long-${TURNS.indexOf(sends)}`, { ...plan(), ...decision(OWN, [LONG]) });
+      if (sends === "the pressed tab") await comesLate(page);
       await opens(page, at);
       const other = await tab(page, at);
+      if (sends === "the other tab") {
+        await comesLate(other);
+        await other.reload();
+      }
       const height = async () => {
         // Nothing of the row stands outside of it, and nothing in it is cut off.
         expect(await row(page).evaluate((go) => {
@@ -216,7 +221,7 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
       };
       const first = await height();
       let answer = Promise.withResolvers<boolean>();
-      await other.route("**/ask", async (route) => {
+      await context.route("**/ask", async (route) => {
         const ask: Ask = route.request().postDataJSON();
         if (ask.do !== "say") return route.continue();
         if (await answer.promise) return route.continue();
