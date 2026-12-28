@@ -1,15 +1,19 @@
-"""Random asks, only through `handle`. The test keeps its own record of who said and saw what, and compares."""
+"""Random asks, only through `handle`. The test keeps its own record of who said and saw what, and compares.
+Each seed is two games: one as the work goes, and one where the owner often changes their mind and somebody asks what has to be refused."""
 import os,random,sys,tempfile,copy
 sys.path.insert(0,os.path.dirname(os.path.abspath(__file__)))
 from owner import Core,Sql,VER
+from core import OUTSIDE
 O={"name":"page","can":{"p":["read","search","answer","approve"]}}; A={x:{"name":"cli","can":{"p":["read","search","write"]},"session":x} for x in("w1","w2")}
-def play(seed,turns=60):
+CANT=set()          # the asks that are left out, set by both.py. Nobody asks them
+def play(seed,turns=60,often=False):
     R=random.Random(seed); b=Core(Sql(tempfile.mkdtemp()+"/x.db")); i=[0]; log=[]; cnt={}
     said={}; ways={}; saw={}; wrote={}; t_step={}; t_kept=[-1]; approved=[None]; was=[None]; since=[0]; said_at={}; clock=[0]; named=set(); own={}; there=[False]; came=set(); lines_of=[{}]; mk=[None]; ever=[False]
     def bad(w): raise AssertionError(f"seed {seed}: {w}\n"+"\n".join(map(str,log[-9:])))
-    def raw(who,do,**a): i[0]+=1; return b.handle(who,{"v":VER,"id":str(i[0]),"do":do,"project":"p","plan":"x","args":a})
+    def raw(who,do,**a): i[0]+=1; return b.handle(who,{"v":VER,"id":str(i[0]),"do":do,"project":"p",**({"plan":"x"} if "plan" in OUTSIDE[do] else {}),"args":a})
     def go(who,do,must=False,**a):
         nonlocal came
+        if do in CANT: return {"ok":False}
         before=raw(O,"read").get("result"); r=raw(who,do,**a); clock[0]+=1; log.append((who.get("session","owner"),do,a,r.get("why") or "ok"))
         if must and not r["ok"]: bad("todo told to do it, and it was refused")
         if not r["ok"]: return r
@@ -107,7 +111,7 @@ def play(seed,turns=60):
     shown=None
     go(A["w1"],"write",rev=0,set={"title":"t","about":"a","why":"w","today":"t","build":"b","steps/s1":step([]),"steps/s2":step(["s1"]),"contract/n/p1":line("p"),"contract/n/s1":line("s","s1"),"decisions/d1":dec(),"decisions/d2":dec(),"contract/n/m":line("m"),**({"setup/s":{"what":"w"}} if seed%2 else {}),"things/n":{"name":"n","label":"feature","about":"a","state":"new","uses":[]}})
     look=lambda who=O: raw(who,"read")["result"]; shown=look()
-    calm=R.random()<.5                                 # half of the games mostly follow todo, so that they reach the end
+    calm=R.random()<.5                                 # half of the games mostly follow todo, so that they reach the end.
     ready=lambda v,**m: go(O,"say",on="setup/s",ready=v,saw=shown["marks"].get("setup/s") or "old",**m)
     def did(x,sets={}):          # `done` only while the owner's sentence stands
         if not x.get("rewritten"): return "done"
@@ -116,9 +120,25 @@ def play(seed,turns=60):
     def how(x):
         d=did(x); return d if x.get("rewritten") or d=="not" or R.random()<.7 else "not"
     def choose(k,c,**m): return go(O,"say",on="decisions/"+k,**({"choose":c} if c else {"seen":True}),saw=shown["marks"].get("decisions/"+k) or "old",**m)
+    def refused(r):          # each of these has to be, whatever the plan says by now
+        me=A[r["has"]]; rev=r["rev"]; what=R.choice(["old","id","who","way","circle","part","secret"])
+        if what=="old": x=go(me,"write",rev=rev-1,set={"why":"old"})
+        elif what=="id":
+            if not go(O,"say",on="plan",words="once")["ok"]: return
+            ask={"v":VER,"id":"same%d"%i[0],"do":"take","project":"p","plan":"x","args":{}}
+            if not b.handle(me,ask)["ok"]: bad("whoever has it can't take it")
+            x=b.handle(me,{**ask,"do":"write","args":{"rev":rev,"set":{"why":"same id"}}})
+        elif what=="who": x=R.choice([lambda: go(O,"write",rev=rev,set={"why":"o"}),lambda: go(me,"approve",saw=r["view"]),lambda: go(me,"say",on="plan",words="a"),lambda: go(O,"take")])()
+        elif what=="way": x=go(O,"say",on="decisions/d2",choose="nobody wrote it",saw=r["marks"].get("decisions/d2") or "old")
+        elif what=="circle": x=go(me,"write",rev=rev,set={"steps/s1":step(["s2"])})
+        elif what=="part":
+            if not go(me,"write",rev=rev,remove=["why"])["ok"]: return
+            x=go(me,"send",rev=rev+1,handled=[]); go(me,"write",rev=rev+1,set={"why":"z"})
+        else: x=go(me,"write",rev=rev,set={"contract/n/m":{**line("m"),"setting":{"name":"api_key","type":"text","default":"x"}}})
+        if x["ok"]: bad("taken, and it had to be refused: "+what)
     for t in range(turns):
         if R.random()<.7: shown=look()
-        if R.random()<(.93 if calm else .6):
+        if R.random()<(.93 if calm else .35 if often else .6):
             if R.random()<.5:
                 fresh=R.random()<.8
                 if fresh: shown=look()
@@ -150,7 +170,7 @@ def play(seed,turns=60):
                 elif ch and "and look for what nobody agreed on" in ch: go(who,"report",must=True,rev=r["rev"],noticed=R.choice([{},{},{"n/more":{"says":"n","no_check":"-"}}]))
                 elif ch: go(who,"report",must=True,rev=r["rev"],tried={k:{"state":R.choice(["kept"]*5+["not"]),"text":"x"} for k in ch["have another agent try"]})
         else:
-            act=R.choice(["write","write","words","words","take","old","choose","drop","send","again","rewrite","rewrite","stop","unready"]); r=look(); who=A[R.choice(["w1","w2"])]
+            act=R.choice(["write","write","words","words","take","old","choose","drop","send","again","rewrite","rewrite","stop","unready"]+(["choose"]*12+["rewrite"]*4+["write"]*4+["refused"]*4+["any answer"]*5)*often); r=look(); who=A[R.choice(["w1","w2"])]
             if act=="write":
                 k,v=R.choice([("decisions/d1",dec()),("decisions/d1",None),("decisions/d2",dec()),("steps/s1",step([])),("contract/n/m",line(str(R.random()))),("contract/n/m",None),("why",str(R.random())),("why","z")]); go(who,"write",rev=r["rev"],**({"remove":[k]} if v is None else {"set":{k:v}}))
             elif act=="words": go(O,"say",must=r["stage"]!="dropped",on=R.choice(["plan","steps/s1","steps/gone","decisions/d2","contract/n/m"]),words="w%d"%t)
@@ -160,6 +180,8 @@ def play(seed,turns=60):
             elif act=="take": go(who,"take")
             elif act=="old": go(O,"approve",saw=shown["view"])
             elif act=="choose": choose(R.choice(["d1","d2"]),R.choice(["a","b","c",None]))
+            elif act=="refused": refused(r)
+            elif act=="any answer": go(A[r["has"]],"send",rev=r["rev"],handled=[{"n":l["n"],"did":"done" if R.random()<.8 else "not","how":"h"} for l in r["lines"] if l["by"]=="owner" and not l["closed"] and R.random()<.95])
             elif act=="send": go(who,"send",rev=r["rev"],handled=[])
             elif act=="again": go(A[r["has"]],"report",rev=r["rev"],step=R.choice(["s1","s2"]),state=R.choice(["built","accepted","back"]),text="again",**R.choice([{},{"cause":"c"}]))
             elif R.random()<.1: go(O,"drop")
@@ -167,5 +189,6 @@ def play(seed,turns=60):
 if __name__=="__main__":
     tot={}
     for s in range(int(sys.argv[1]),int(sys.argv[2])):
-        for k,v in play(s).items(): tot[k]=tot.get(k,0)+v
+        for often in(False,True):
+            for k,v in play(s,often=often).items(): tot[k]=tot.get(k,0)+v
     print("no rule broken:",tot)
