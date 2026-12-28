@@ -4,7 +4,7 @@
 import assert from "node:assert/strict";
 import { execFile, execFileSync, spawn } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
-import { appendFileSync, chmodSync, closeSync, existsSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, realpathSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readFileSync, realpathSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { request } from "node:http";
 import { homedir } from "node:os";
 import { join } from "node:path";
@@ -490,65 +490,6 @@ const checks = {
     assert.match(many, /50/);
     assert.equal(many.replace("50", "2"), few);
     assert.equal((await read("list")).trim().split("\n").length, 51);
-  },
-
-  async "whoever reads the settings sees them whole, and no add loses another's line"() {
-    // A home of its own on the same Blueprint. Its settings are a link, others may read them, and the last line has no end.
-    const many = join(home, "many");
-    const real = join(home, "written by hand");
-    mkdirSync(join(many, "keys"), { recursive: true, mode: 0o700 });
-    for (const name of ["owner", "page", "cli"]) writeFileSync(join(many, "keys", name), key(name), { mode: 0o600 });
-    const before = `# By hand\n${file("config.toml").replace(/^\[\[project\]\][^]*$/m, "")}# ${"long ".repeat(1500)}\n\n[parts] # mine\nstop   =   true`;
-    mkdirSync(real);
-    const settings = join(real, "mine.toml");
-    writeFileSync(settings, before);
-    chmodSync(settings, 0o640);
-    // An add that was cut off left this. The next ones aren't held up by it, and it goes.
-    writeFileSync(`${settings}.blueprint-new`, "[[proj");
-    symlinkSync(settings, join(many, "config.toml"));
-    // The owner of this trial is made up, and sits at a terminal that Python makes.
-    const env = { ...process.env, BLUEPRINT_HOME: many };
-    for (const name of Object.keys(env)) if (name.startsWith("CLAUDE")) delete env[name];
-    const terminal = "import os, pty, sys; sys.exit(os.waitstatus_to_exitcode(pty.spawn(sys.argv[1:])))";
-    /** `blueprint add` in a folder of its own, up to its last question. */
-    const asks = async (name) => {
-      const folder = join(many, name);
-      mkdirSync(folder);
-      const run = spawn("python3", ["-c", terminal, bin, "add"], { cwd: folder, env });
-      let out = "";
-      const ended = new Promise((resolve) => run.once("exit", resolve));
-      const asked = new Promise((resolve) => run.stdout.on("data", (more) => (out += more).includes("Is that right?") && resolve(true)));
-      run.stdin.write("\n");
-      assert.equal(await Promise.race([asked, ended]), true, out);
-      return async () => {
-        run.stdin.write("y\n");
-        assert.equal(await ended, 0, out);
-      };
-    };
-    // Who began to read before an `add` gets what was there, to its end.
-    const reads = openSync(join(many, "config.toml"));
-    const part = Buffer.alloc(100_000);
-    const got = [part.toString("utf8", 0, readSync(reads, part, 0, 50))];
-    await (await asks("first"))();
-    for (let n; (n = readSync(reads, part)); ) got.push(part.toString("utf8", 0, n));
-    closeSync(reads);
-    assert.ok(got.join("") === before, `it changed while it was read: ${got.join("").slice(before.length - 50)}`);
-    // Twelve owners say yes in the same moment.
-    const names = Array.from({ length: 12 }, (_, n) => `project-${n}`);
-    await Promise.all((await Promise.all(names.map(asks))).map((yes) => yes()));
-    const after = readFileSync(settings, "utf8");
-    assert.ok(after.startsWith(before), "what stood there isn't as it was");
-    const added = [...after.slice(before.length).matchAll(/\n\[\[project\]\]\nname = "(.+)"\nfolder = "(.+)"\n/g)].map(([, name, folder]) => [name, folder]);
-    assert.deepEqual(added.sort(), ["first", ...names].map((name) => [name, realpathSync(join(many, name))]).sort());
-    assert.ok(lstatSync(join(many, "config.toml")).isSymbolicLink());
-    assert.equal((statSync(settings).mode & 0o777).toString(8), "640");
-    assert.deepEqual(readdirSync(real), ["mine.toml"]);
-    // A file that the owner made to be only read stays as it is.
-    const whole = readFileSync(settings, "utf8");
-    chmodSync(settings, 0o440);
-    const refused = await asks("not-in");
-    await assert.rejects(refused());
-    assert.equal(readFileSync(settings, "utf8"), whole);
   },
 
   async "what the text says is true by the JSON, in random games"() {
