@@ -5,7 +5,7 @@ from owner import Core,Sql,VER
 O={"name":"page","can":{"p":["read","search","answer","approve"]}}; A={x:{"name":"cli","can":{"p":["read","search","write"]},"session":x} for x in("w1","w2")}
 def play(seed,turns=60):
     R=random.Random(seed); b=Core(Sql(tempfile.mkdtemp()+"/x.db")); i=[0]; log=[]; cnt={}
-    said={}; ways={}; saw={}; wrote={}; t_step={}; t_kept=[-1]; approved=[None]; was=[None]; since=[0]; said_at={}; clock=[0]; named=set(); own={}; there=[False]; came=set(); lines_of=[{}]; mk=[None]; ever=[False]
+    said={}; ways={}; saw={}; wrote={}; t_step={}; t_kept=[-1]; approved=[None]; was=[None]; since=[0]; said_at={}; clock=[0]; named=set(); own={}; last={}; there=[False]; came=set(); lines_of=[{}]; mk=[None]; ever=[False]
     def bad(w): raise AssertionError(f"seed {seed}: {w}\n"+"\n".join(map(str,log[-9:])))
     def raw(who,do,**a): i[0]+=1; return b.handle(who,{"v":VER,"id":str(i[0]),"do":do,"project":"p","plan":"x","args":a})
     def go(who,do,must=False,**a):
@@ -38,10 +38,16 @@ def play(seed,turns=60):
             saw[a["on"][10:]]=wrote[a["on"][10:]]      # what they looked at
         if do=="say" and "choose" in a:
             for n in [n for n,(on,w) in said.items() if on==a["on"] and n in ways]: said.pop(n)      # a new choice replaces the one before
-            if (a["choose"]==wrote[a["on"][10:]]["decided"])!=("n" not in r): bad("a line for the agent's own way, or none for another")
+            k=a["on"][10:]; way=a["choose"]; mine=way==wrote[k]["decided"]; p1=next(x["says"] for x in before["plan"]["contract"] if x["key"]=="n/p1"); x=last.get(k)      # the last choice there: its number, the way, and what stood there
+            prev=x and before["lines"][x["n"]-1]; still=x and mine and x["way"]==way and not prev["closed"]
+            wrote_for=bool(x) and not(prev.get("did")=="done" and x["way"]==way) and (x["begun"] or wrote[k]["decided"]!=x["was"] or ("n/p1",p1) not in own and p1!=x["p1"])
+            if ("n" in r)!=(not mine or still or wrote_for): bad("a line for the agent's own way, or none where the agent has something to do")
+            if still and r["n"]!=x["n"]: bad("a second line for the same choice")
+            if not still: last.pop(k,None)
+            if "n" in r and not still: last[k]={"n":r["n"],"way":way,"was":wrote[k]["decided"],"p1":p1,"begun":wrote_for}
             if "n" not in r and (len(now["lines"])!=len(before["lines"]) or now["stage"]!=before["stage"]): bad("the agent's own way gave it something to do")
         if do=="say" and "n" in r and ("words" in a or "choose" in a): said[r["n"]]=(a["on"],a.get("words") or a["choose"]); said_at[r["n"]]=clock[0]
-        if do=="say" and "choose" in a and "n" in r: ways[r["n"]]=[x["says"] for x in now["plan"]["contract"] if x["key"]=="n/p1"]
+        if do=="say" and "choose" in a and "n" in r and r["n"] not in ways: ways[r["n"]]=[x["says"] for x in now["plan"]["contract"] if x["key"]=="n/p1"]
         if do=="report":
             if before["stage"] not in("approved","done") or approved[0] is None: bad("built while it wasn't approved")
             if "step" in a:

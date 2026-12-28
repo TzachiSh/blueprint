@@ -6,6 +6,7 @@ use super::{
 };
 use crate::{No, clock::By, no};
 use blueprint_contract::asks::{SaidBy, SaidDid};
+use serde_json::Value;
 use std::collections::BTreeSet;
 
 /// What the agent did about a line.
@@ -58,7 +59,9 @@ impl Plan {
         {
             return no(
                 "handled",
-                format!("line {n}: the owner took another way, and {same} says the same as before"),
+                format!(
+                    "line {n}: the owner chose a way there, and {same} says the same as before"
+                ),
                 "write it for that, or say why not",
             );
         }
@@ -106,16 +109,8 @@ impl Plan {
     /// decision itself may change. Gives what says the same as before.
     fn says_the_same(&self, decision: &str, chose: &Chose) -> Option<String> {
         let decision = self.find("decisions", decision);
-        let mut lines: BTreeSet<String> = chose.settles.iter().cloned().collect();
-        lines.extend(decision.map(settles).unwrap_or_default());
-        let stands =
-            |line: &String| self.wrote.contains_key(line) && self.written_over(line).is_none();
-        let (owners, agents): (Vec<_>, Vec<_>) = lines.into_iter().partition(stands);
-        let changed = |line: &String| {
-            let now = self.find("contract", line).map(says);
-            now.as_ref() != chose.contract.get(line)
-        };
-        if agents.iter().any(changed) {
+        let (owners, agents) = self.settling(decision, chose);
+        if self.says_other(&agents, chose) {
             return None;
         }
         if owners.is_empty() {
@@ -124,6 +119,29 @@ impl Plan {
         let decided = decision.and_then(|x| x["decided"].as_str());
         let same = decided == Some(chose.was.as_str());
         same.then(|| "the decision".into())
+    }
+
+    /// Whether the agent wrote anything for that choice: the decision, or a line that settles it.
+    pub(super) fn wrote_for(&self, decision: &Value, chose: &Chose) -> bool {
+        let (_, agents) = self.settling(Some(decision), chose);
+        decision["decided"] != chose.was || self.says_other(&agents, chose)
+    }
+
+    /// The lines that settle a decision, now or when they chose: those where a sentence of the owner stands, and the others.
+    fn settling(&self, decision: Option<&Value>, chose: &Chose) -> (Vec<String>, Vec<String>) {
+        let mut lines: BTreeSet<String> = chose.settles.iter().cloned().collect();
+        lines.extend(decision.map(settles).unwrap_or_default());
+        let stands =
+            |line: &String| self.wrote.contains_key(line) && self.written_over(line).is_none();
+        lines.into_iter().partition(stands)
+    }
+
+    /// Whether one of these lines says something else than when they chose.
+    fn says_other(&self, lines: &[String], chose: &Chose) -> bool {
+        lines.iter().any(|line| {
+            let now = self.find("contract", line).map(says);
+            now.as_ref() != chose.contract.get(line)
+        })
     }
 
     /// What stands in place of the sentence that the owner wrote. Nothing when it still stands.
@@ -143,7 +161,7 @@ impl Plan {
         for line in all {
             let now = self.written_over(&line);
             let on = format!("contract/{line}");
-            let already = |x: &serde_json::Value| x["already"] == true;
+            let already = |x: &Value| x["already"] == true;
             if now.is_none() && self.find("contract", &line).is_some_and(already) {
                 let says = "the owner wrote it, so it isn't so `already`";
                 wrong.extend(no::<()>(&on, says, "without `already`").err());

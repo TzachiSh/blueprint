@@ -419,6 +419,85 @@ pub async fn the_agents_own_way<H: Harness>(on: impl Fn(&str) -> H) {
     assert_eq!(plan.todo(AGENT).await, Value::Null);
 }
 
+/// The agent began to write another way, and the owner goes back to the agent's own. Its decision says that one, and the
+/// contract doesn't: so it is a line, and nobody can approve before the contract says it again.
+pub async fn back_after_the_agent_wrote<H: Harness>(on: impl Fn(&str) -> H) {
+    for case in ["writing", "done", "approved", "not", "over a third way"] {
+        let plan = Plan::sent(&on(case)).await;
+        plan.write(json!({ D: decided("a", &["b", "c"]) })).await;
+        plan.send(&[]).await;
+        let n = plan.choose("b").await;
+        plan.write(json!({ P: line("for b", "s2") })).await;
+        match case {
+            "done" => drop(plan.send(&[done(&n, "-")]).await),
+            "approved" => {
+                plan.send(&[done(&n, "-")]).await;
+                plan.approve().await;
+            }
+            "not" => {
+                plan.send(&[not(&n, "only half of it")]).await;
+                let answer = plan.todo(OWNER).await[0]["line"].clone();
+                plan.take(&answer).await;
+            }
+            "over a third way" => drop(plan.choose("c").await),
+            _ => {}
+        }
+        let n = plan.choose("a").await;
+        assert!(n.is_u64(), "{case}: nobody tells the agent");
+        let chosen = json!({ "line": n, "on": D, "words": "a", "chosen": true });
+        assert_eq!(plan.todo(AGENT).await[0], chosen, "{case}");
+        assert_ne!(plan.see().await["stage"], "approved", "{case}");
+        plan.cant_approve().await;
+        // The same press again is the same line.
+        assert_eq!(plan.choose("a").await, n, "{case}");
+        plan.cant_send(&[], "not handled yet").await;
+        let done = [done(&n, "back")];
+        plan.cant_send(&done, "says the same as before").await;
+        plan.write(json!({ P: line("p", "s2") })).await;
+        plan.send(&done).await;
+        plan.approve().await;
+        // Now the contract says it, so there is nothing to do any more.
+        assert!(plan.choose("a").await.is_null(), "{case}");
+        assert_eq!(plan.see().await["stage"], "approved", "{case}");
+    }
+
+    // The agent has decided for their way, and the contract doesn't say it yet: the line for it stays open.
+    let plan = Plan::sent(&on("decided")).await;
+    let n = plan.choose("b").await;
+    plan.write(json!({ D: decided("b", &["a"]) })).await;
+    assert_eq!(plan.choose("b").await, n);
+    plan.cant_approve().await;
+    plan.cant_send(&[done(&n, "-")], "says the same as before")
+        .await;
+
+    // The agent wrote nothing for a choice there: it only said why not, or the sentence is the owner's own.
+    for case in ["refused", "their sentence"] {
+        let plan = Plan::sent(&on(case)).await;
+        let n = plan.choose("b").await;
+        match case {
+            "refused" => drop(plan.send(&[not(&n, "it can't be")]).await),
+            _ => drop(plan.rewrite("for b").await),
+        }
+        assert!(plan.choose("a").await.is_null(), "{case}");
+    }
+}
+
+/// A plan from before a choice kept whether the agent had begun: it opens, and going back is a line there too.
+pub async fn a_choice_from_before<H: Harness>(h: &H) {
+    let plan = Plan::sent(h).await;
+    plan.choose("b").await;
+    plan.write(json!({ P: line("for b", "s2") })).await;
+    let before = plan.see().await;
+    let old = behind(h, "plan", |record| {
+        let chose = record["lines"][0]["chose"].as_object_mut();
+        assert!(chose.unwrap().remove("begun").is_some());
+    });
+    let plan = plan.again(h, old).await;
+    assert_eq!(plan.see().await, before);
+    assert!(plan.choose("a").await.is_u64());
+    plan.cant_approve().await;
+}
+
 pub async fn old_screen_choice<H: Harness>(h: &H) {
     let plan = Plan::sent(h).await;
     let old = plan.mark(D).await;

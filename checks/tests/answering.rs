@@ -45,6 +45,19 @@ async fn the_agents_own_way() {
 }
 
 #[tokio::test]
+async fn back_after_the_agent_wrote() {
+    answering::back_after_the_agent_wrote(|part| {
+        new(&format!("back_after_the_agent_wrote-{part}"))
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn a_choice_from_before() {
+    answering::a_choice_from_before(&new("a_choice_from_before")).await;
+}
+
+#[tokio::test]
 async fn misclick() {
     answering::misclick(&new("misclick")).await;
 }

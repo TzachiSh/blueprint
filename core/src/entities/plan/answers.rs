@@ -27,7 +27,8 @@ impl Plan {
     }
 
     /// The newest choice counts. Another way than the agent decided is a line, and the agent writes it into the contract.
-    /// For the agent's own way there is nothing to do, so it only takes back what they chose before.
+    /// For the agent's own way there is nothing to do, so it only takes back what they chose before. It is a line too once
+    /// the agent wrote something for an earlier choice: then the contract may not say its own way any more.
     pub fn choose(&mut self, on: &str, way: &str, by: &By) -> Result<Option<u64>, No> {
         let decision = self.find("decisions", key(on)).cloned().unwrap_or_default();
         let own = decision["decided"] == way;
@@ -36,9 +37,23 @@ impl Plan {
             let instead = "`decided`, one of `instead`, or words";
             return no("choose", "no such way there", instead);
         }
+        let mut choices = self.lines.iter().rev().filter(|line| line.said.on == on);
+        let last = choices.find(|line| line.chose.is_some());
+        // The agent decided for their way meanwhile, and the line for it is still open.
+        if let Some(line) = last.filter(|line| own && !line.said.closed && line.said.words == way) {
+            return Ok(Some(line.said.n));
+        }
+        let begun = last.is_some_and(|line| match line.said.did {
+            Some(SaidDid::TakenBack) => false,
+            Some(SaidDid::Done) if line.said.words == way => false,
+            _ => line
+                .chose
+                .as_ref()
+                .is_some_and(|chose| chose.begun || self.wrote_for(&decision, chose)),
+        });
         let before = self.lines.iter_mut();
         take_back(before.filter(|line| line.said.on == on && line.chose.is_some()));
-        if own {
+        if own && !begun {
             return Ok(None);
         }
         let contract = self.entries("contract");
@@ -46,6 +61,7 @@ impl Plan {
             was: decision["decided"].as_str().unwrap_or_default().into(),
             settles: settles(&decision),
             contract: contract.map(|(key, x)| (key.into(), says(x))).collect(),
+            begun,
         };
         let line = self.line(SaidBy::Owner, on, way, by);
         line.chose = Some(chose);

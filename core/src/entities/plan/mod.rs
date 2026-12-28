@@ -63,7 +63,7 @@ pub struct Plan {
 #[serde(deny_unknown_fields)]
 struct Line {
     said: Said,
-    /// There when the owner took another way with it.
+    /// There when the owner chose a way with it.
     chose: Option<Chose>,
 }
 
@@ -73,7 +73,7 @@ impl Line {
     }
 }
 
-/// How it was when the owner took another way. By that Blueprint knows whether the agent wrote it.
+/// How it was when the owner chose a way that the agent has to write. By that Blueprint knows whether the agent wrote it.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Chose {
@@ -82,6 +82,9 @@ struct Chose {
     settles: Vec<String>,
     /// What each line of the contract said, as a mark.
     contract: BTreeMap<String, String>,
+    /// The agent had already written something for an earlier choice, so the contract may say another way than its decision.
+    #[serde(default)]
+    begun: bool,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]

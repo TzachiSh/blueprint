@@ -40,6 +40,9 @@ def one_press_approves_the_whole(): t=T().start(); t.approve(); assert t.see()["
 def another_way_and_back():
     t=T().start(); t.ok(A,"write",rev=1,set={"decisions/d":dec("a","b","c")}); t.ok(A,"send",rev=2); t.choose("b"); n=t.choose("c"); assert [x["line"] for x in t.what(A)]==[n]; t.seen(); assert [x["line"] for x in t.what(A)]==[n]; t.choose("a"); assert t.what(A)==[]; t.approve()      # the last choice counts, and the agent's own way is one too. Looking changes none
     t=T().start(); t.no(O,"say",on="decisions/d",choose="z",saw=t.see()["marks"]["decisions/d"]); n=t.choose(); t.ok(A,"send",rev=1,handled=[{"n":n,"did":"not","how":"it breaks the orders"}]); assert "Not done, your line 1" in t.what(O)[0]["words"]; t.cant()
+def back_after_the_agent_wrote():
+    t=T().start(); t.choose("b"); t.ok(A,"write",rev=1,set={P1:L("for b")}); n=t.choose("a"); assert t.what(A)[0]["line"]==n==t.choose("a"); t.cant(); assert "says the same as before" in t.no(A,"send",rev=2,handled=[{"n":n,"did":"done","how":"back"}])["says"]      # the contract says the other way, so the agent's own is a line too
+    t.ok(A,"write",rev=2,set={P1:L("p")}); t.ok(A,"send",rev=3,handled=[{"n":n,"did":"done","how":"back"}]); t.approve(); assert t.choose("a") is None and "build" in t.what(A)[0]
 def a_decision_written_anew_wasnt_looked_at():
     t=T().start(); t.seen(); assert t.what(O)==[{"approve":1,"handled":[]}]; t.ok(A,"write",rev=1,set={"decisions/d":dec("delete all")}); t.ok(A,"send",rev=2); assert t.what(O)[0]["not looked at"]==["d"]
     t.ok(A,"write",rev=2,remove=["decisions/d"]); assert t.see()["gone"]==[{"decision":"d","was":"delete all"}]
