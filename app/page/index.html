@@ -2,7 +2,17 @@
 <html lang="en">
   <head>
     <meta charset="utf-8" />
+    <!-- Before anything else is loaded: the code of `blueprint up` goes out of the address, and of the history of this tab. -->
+    <script>
+      (() => {
+        const code = /^#code=(\w+)$/.exec(location.hash);
+        if (!code) return;
+        history.replaceState(null, "", location.pathname);
+        window.enterWith = code[1];
+      })();
+    </script>
     <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light dark" />
     <title>Blueprint</title>
   </head>
   <body>
