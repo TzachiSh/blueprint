@@ -40,7 +40,7 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
       await line.getByRole("button", { name: "This is how it should be" }).click();
       for (const tab of [page, other]) {
         await expect(shows(tab)).toBeVisible({ timeout: 15_000 });
-        await expect(bar(tab).getByText("A line you wrote is saved. What you see is from before.")).toBeVisible();
+        await expect(bar(tab).getByText("The line you wrote is saved. What you see is from before.")).toBeVisible();
         await expect(newer(tab)).toHaveCount(0);
       }
       const { rev } = await agent.read("own");

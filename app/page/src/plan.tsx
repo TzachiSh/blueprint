@@ -187,7 +187,7 @@ function PlanBar({ open, children, ...others }: { open: string | undefined; chil
   const its = open && <b>{open}</b>;
   return (
     <Bar trouble={trouble} {...others} show={isOld || isBuilt(screen) !== isBuilt(now.screen) ? show : undefined}>
-      {isOld ? <>{its} <b>{changed.agent ? "There is a newer plan." : "A line you wrote is saved."} What you see is from before.</b></> : <>{children} {its}</>}
+      {isOld ? <>{its} <b>{changed.agent ? "There is a newer plan." : "The line you wrote is saved."} What you see is from before.</b></> : <>{children} {its}</>}
     </Bar>
   );
 }
