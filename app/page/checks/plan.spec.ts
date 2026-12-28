@@ -95,7 +95,7 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
       screen = await agent.read("story");
       expect(screen.stage).toBe("with the owner");
       await approve(page).click();
-      await expect(page.getByText("You approved this")).toBeVisible({ timeout: 15_000 });
+      await expect(page.getByText("You approved this")).toBeVisible({ timeout: 9000 });
       screen = await agent.read("story");
       expect(screen.stage).toBe("approved");
 
@@ -499,8 +499,8 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
       await approve(page).click();
       await page.waitForTimeout(1500);
       await approve(other).click();
-      await expect(page.getByText("You approved this")).toBeVisible({ timeout: 15_000 });
-      await expect(other.getByText("You approved this")).toBeVisible({ timeout: 15_000 });
+      await expect(page.getByText("You approved this")).toBeVisible({ timeout: 9000 });
+      await expect(other.getByText("You approved this")).toBeVisible({ timeout: 9000 });
       await page.waitForTimeout(5000);
       for (const tab of [page, other]) {
         await expect(tab.getByText("You approved this")).toBeVisible();
@@ -519,14 +519,14 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
         });
         await approve(page).click();
         if (arrives) await expect(page.getByText("You approved this")).toBeVisible({ timeout: 15_000 });
-        else await expect(page.getByRole("alert").filter({ hasText: "it isn’t approved" })).toBeVisible({ timeout: 15_000 });
+        else await expect(page.getByRole("alert").filter({ hasText: "it isn’t approved" })).toBeVisible({ timeout: 9000 });
         await expect(page.getByText(/isn’t approved|nothing is approved/)).toHaveCount(arrives ? 0 : 1);
         expect((await agent.read(id)).stage).toBe(arrives ? "approved" : "with the owner");
         await page.unrouteAll({ behavior: "wait" });
       }
       // Pressed again, it counts.
       await approve(page).click();
-      await expect(page.getByText("You approved this")).toBeVisible({ timeout: 15_000 });
+      await expect(page.getByText("You approved this")).toBeVisible({ timeout: 9000 });
     });
 
     test("the same press later counts, also when an answer got lost before", async ({ page }) => {
