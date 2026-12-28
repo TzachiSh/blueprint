@@ -69,7 +69,7 @@ def for_agent(r): return [{"line":l["n"],"on":l["on"],**({"about":r["lines"][int
 def changed(r):
     if not r["approved"]: return []
     o,q=flat(r["approved"]["plan"]),flat(r["plan"]); return sorted(k for k in {*o,*q} if o.get(k)!=q.get(k))
-def line(r,by,on,words,who,**k): r["lines"].append({"n":len(r["lines"])+1,"by":by,"name":who["name"],"at":who["at"],"on":on,"closed":False,"words":words,"rev":r["rev"],**k}); return len(r["lines"])
+def line(r,by,on,words,who,**k): r["lines"].append({"n":len(r["lines"])+1,"by":by,"name":who["name"],"at":who["at"],"on":on,"closed":False,"words":words,"rev":r["rev"],**({"id":who["id"]} if by=="owner" else {}),**k}); return len(r["lines"])
 def mine(r,who):
     if r["has"]!=who["session"]: no("plan","another window has it: "+r["has"],"take, if the user wants that, or another id for another plan")
 def living(r):
@@ -554,7 +554,7 @@ class Core:
                 return done(f(a,who))
             if not pj and do=="list": return done({"projects":lines_of(t,name)})
             if not pj and on[0].strip("!")!="table": no("project","which project","list, without a project")
-            can=may(t,name,pj,capability); can=[c for c in can if c in {x[0] for x in ASKS.values()}]; who={"name":name,"key":who["key"],"session":me,"can":can,"project":pj,"at":s.now()}
+            can=may(t,name,pj,capability); can=[c for c in can if c in {x[0] for x in ASKS.values()}]; who={"name":name,"key":who["key"],"session":me,"can":can,"project":pj,"at":s.now(),"id":ask["id"]}
             if (capability=="write" or "waits" in on and "write" in can) and not me: no("connection","no window name","name the window")
             for e in V(form).iter_errors(a): no("args/"+"/".join(map(str,e.path)),e.message.replace(repr(e.instance),"this")[:120],"what this ask takes stands in the help of your tool")
             if on[0] in("plan","plan!") and not p: no("plan","which plan","list")

@@ -152,3 +152,11 @@ async fn times_go_up_at_once() {
 async fn each_line_of_one_send_has_its_time() {
     answering::each_line_of_one_send_has_its_time(&new("each_line_of_one_send_has_its_time")).await;
 }
+
+#[tokio::test]
+async fn each_line_of_the_owner_has_the_id_of_its_ask() {
+    answering::each_line_of_the_owner_has_the_id_of_its_ask(&new(
+        "each_line_of_the_owner_has_the_id_of_its_ask",
+    ))
+    .await;
+}

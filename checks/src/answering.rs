@@ -1115,3 +1115,63 @@ pub async fn times_go_up_at_once<H: Harness>(h: &H) {
     assert_eq!(times.len(), 24);
     assert!(times.is_sorted_by(|a, b| a < b), "{times:?}");
 }
+
+/// The page keeps what the owner said until the plan has it, and knows it by this id.
+pub async fn each_line_of_the_owner_has_the_id_of_its_ask<H: Harness>(h: &H) {
+    let plan = Plan::sent(h).await;
+    let asks = [
+        (
+            "chosen",
+            json!({ "on": D, "choose": "b", "saw": plan.mark(D).await }),
+        ),
+        ("said", json!({ "on": P, "words": "how long?" })),
+        (
+            "written",
+            json!({ "on": P, "says": "Kept for ever", "saw": plan.mark(P).await }),
+        ),
+    ];
+    let asks = asks.map(|(id, args)| json!({ "v": VERSION, "id": id, "do": "say", "project": "p", "plan": "x", "args": args }));
+    let ids = |see: &Value| -> Vec<Value> {
+        let lines = see["lines"].as_array().unwrap().iter();
+        lines.map(|line| line["id"].clone()).collect()
+    };
+    let mut first = Vec::new();
+    for (i, ask) in asks.iter().enumerate() {
+        let answer = plan.world.core.ask(PAGE, "", ask.clone()).await;
+        assert_eq!(answer["n"], i + 1, "{answer}");
+        first.push(answer);
+    }
+    let before = plan.see().await;
+    assert_eq!(ids(&before), ["chosen", "said", "written"]);
+
+    // It is there after a restart, and the same ask gives no second line.
+    let plan = plan.again(h, async {}).await;
+    for (ask, first) in asks.iter().zip(&first) {
+        assert_eq!(plan.world.core.ask(PAGE, "", ask.clone()).await, *first);
+    }
+    assert_eq!(plan.see().await, before);
+
+    // A line of the agent came with no ask of the owner.
+    let handled = [
+        not(&json!(1), "it breaks the orders"),
+        done(&json!(2), "a year"),
+        done(&json!(3), "it fits"),
+    ];
+    plan.send(&handled).await;
+    let see = plan.see().await;
+    assert_eq!(see["lines"][3]["by"], "agent");
+    assert!(see["lines"][3].get("id").is_none(), "{see}");
+
+    // A line that was saved before there was an `id` is read as it is.
+    let old = behind(h, "plan", |record| {
+        let said = record["lines"][1]["said"].as_object_mut();
+        assert!(said.unwrap().remove("id").is_some());
+    });
+    let plan = plan.again(h, old).await;
+    let mut without = see;
+    without["lines"][1].as_object_mut().unwrap().remove("id");
+    let now = plan.see().await;
+    assert_eq!(now["lines"], without["lines"]);
+    plan.words(P, "after").await;
+    assert!(plan.see().await["lines"][4]["id"].is_string());
+}
