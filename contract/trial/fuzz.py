@@ -3,13 +3,15 @@ import os,random,sys,tempfile,copy
 sys.path.insert(0,os.path.dirname(os.path.abspath(__file__)))
 from owner import Core,Sql,VER
 O={"name":"page","can":{"p":["read","search","answer","approve"]}}; A={x:{"name":"cli","can":{"p":["read","search","write"]},"session":x} for x in("w1","w2")}
+CANT=set()          # the asks that the core can't do yet, set by both.py. Nobody asks them
 def play(seed,turns=60):
     R=random.Random(seed); b=Core(Sql(tempfile.mkdtemp()+"/x.db")); i=[0]; log=[]; cnt={}
     said={}; ways={}; saw={}; wrote={}; t_step={}; t_kept=[-1]; approved=[None]; was=[None]; since=[0]; said_at={}; clock=[0]; named=set(); own={}; there=[False]; came=set(); lines_of=[{}]; mk=[None]; ever=[False]
     def bad(w): raise AssertionError(f"seed {seed}: {w}\n"+"\n".join(map(str,log[-9:])))
-    def raw(who,do,**a): i[0]+=1; return b.handle(who,{"v":VER,"id":str(i[0]),"do":do,"project":"p","plan":"x","args":a})
+    def raw(who,do,**a): i[0]+=1; return b.handle(who,{"v":VER,"id":str(i[0]),"do":do,"project":"p",**({} if do in("todo","things") else {"plan":"x"}),"args":a})
     def go(who,do,must=False,**a):
         nonlocal came
+        if do in CANT: return {"ok":False}
         before=raw(O,"read").get("result"); r=raw(who,do,**a); clock[0]+=1; log.append((who.get("session","owner"),do,a,r.get("why") or "ok"))
         if must and not r["ok"]: bad("todo told to do it, and it was refused")
         if not r["ok"]: return r

@@ -14,7 +14,7 @@ FULL={"title":"t","about":"a","why":"w","today":"t","build":"b","things/new-one"
 def first(f): b=Core(Sql(f)); assert b.handle(A,{"v":VER,"id":"1","do":"write","project":"p","plan":"x","args":{"rev":0,"set":FULL}})["ok"]; return b
 class T:
     def __init__(s): s.f=tempfile.mkdtemp()+"/x.db"; s.b=Core(Sql(s.f)); s.i=0
-    def __call__(s,who,do,**a): s.i+=1; return s.b.handle(who,{"v":VER,"id":str(s.i),"do":do,"project":"p","plan":"x","args":a})
+    def __call__(s,who,do,**a): s.i+=1; return s.b.handle(who,{"v":VER,"id":str(s.i),"do":do,"project":"p",**({} if do in("list","todo","things","search") else {"plan":"x"}),"args":a})
     def ok(s,*a,**k): r=s(*a,**k); assert r["ok"],r; return r
     def no(s,*a,**k): r=s(*a,**k); assert not r["ok"],("should be refused",a,k); return r["why"]
     def see(s): return s.ok(O,"read")["result"]

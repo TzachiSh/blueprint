@@ -6,7 +6,7 @@ With Python and `jsonschema`:
 
 - `python3 story.py` runs the stories. They are the first list of what the real core has to pass.
 - `python3 fuzz.py 0 40` plays random games on one plan, and `python3 games.py 0 40` with three plans on one contract. They look that no rule breaks.
-- `python3 both.py 0 40 <command>` plays the same games on this core and on another one, and stops at the first answer that differs. It doesn't play everything, so the stories are needed too. The top of the file says what the command has to speak.
+- `python3 both.py 0 40 <command>` plays the same games on this core and on another one, and stops at the first answer that differs. It doesn't play everything, so the stories are needed too. The top of the file says what the command has to speak. For the real core it is `target/debug/examples/serve`, after `cargo build -p blueprint-checks --example serve`. What that one can't do yet isn't played, and it says so.
 - `python3 examples.py` writes `../examples.json` from a real run.
 
 **It goes when it isn't needed any more:** `checks/` tells all its stories, the random games are there in Rust, 1000 games of `both.py` gave the same answers, and `examples.json` comes from the real core.
