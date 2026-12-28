@@ -2,6 +2,11 @@
 //! In: an answer of the core. Out: lines. Only Blueprint's own begin at the edge, so no text of a plan looks like one.
 //! What isn't named here is shown under its own name at the end of its part. So a new field gets lost only when
 //! somebody takes it out here and says nothing of it.
+//!
+//! It concludes nothing. A sentence says what somebody did, with what they saw or wrote then, or it shows what is
+//! there. What is there comes from `at`, and never from what somebody did. That there is nothing is said only of what
+//! was looked at.
+//! Check: scripts/text.mjs has each sentence, and when it is true.
 
 use serde_json::{Map, Value, json};
 use std::collections::{BTreeMap, BTreeSet};
@@ -64,8 +69,9 @@ impl Page {
 
 /// A plan can hold what moves the cursor or colours the terminal of whoever reads it.
 fn printable(line: &str) -> String {
+    // As JSON has it, so that what `write` takes stays that.
     let one = |c: char| match c.is_control() && c != '\t' {
-        true => c.escape_default().to_string(),
+        true => format!("\\u{:04x}", u32::from(c)),
         false => c.to_string(),
     };
     line.chars().map(one).collect()
@@ -79,6 +85,17 @@ fn keys(list: &Value) -> Option<String> {
     words
         .filter(|all| !all.is_empty())
         .map(|all| all.join(", "))
+}
+
+/// What a plan has at a place, as `write` names it. Of the plan as it is, or as it was approved.
+fn at<'a>(plan: &'a Value, place: &str) -> Option<&'a Value> {
+    let Some((field, key)) = place.split_once('/') else {
+        return plan.get(place);
+    };
+    match &plan[field] {
+        Value::Array(all) => all.iter().find(|one| one["key"] == key),
+        other => other.get(key),
+    }
 }
 
 /// The fields of one thing. Each is taken out when it is said, and what is left is said by its name.
@@ -158,7 +175,8 @@ fn line(page: &mut Page, depth: usize, one: &Value, screen: &Value) {
     let mut one = Fields::of(one);
     let key = one.word("key");
     one.take("step");
-    page.line(depth, &format!("- {key}: {}", one.word("says")));
+    let says = one.word("says");
+    page.line(depth, &format!("- {key}: {says}"));
     let depth = depth + 1;
     page.named(depth, "Detail", one.text("detail"));
     let mut check = Fields::of(&one.take("check"));
@@ -184,9 +202,9 @@ fn line(page: &mut Page, depth: usize, one: &Value, screen: &Value) {
         page.line(depth, "This line ends: it holds no more");
     }
     page.any(depth, "Today", &screen["today"][&key]);
-    let wrote = &screen["wrote"][&key]["mark"];
-    if wrote.is_string() && *wrote == screen["marks"][format!("contract/{key}")] {
-        page.line(depth, "The owner wrote this sentence");
+    match screen["wrote"][&key]["says"].as_str() {
+        Some(wrote) if wrote == says => page.line(depth, "The owner wrote this sentence"),
+        wrote => page.named(depth, "The owner wrote here", wrote.map(Into::into)),
     }
     one.rest(page, depth);
 }
@@ -216,12 +234,14 @@ fn setup(page: &mut Page, one: &Value, screen: &Value) {
     let key = one.word("key");
     page.line(1, &format!("- {key}: {}", one.word("what")));
     page.named(2, "How", one.text("how"));
-    let not_ready = screen["not_ready"].as_array();
-    if not_ready.is_some_and(|all| all.iter().any(|x| *x == key.as_str())) {
-        page.line(2, "The owner didn't say yet that it is there");
-    } else if screen["ready"][&key].is_object() {
-        page.line(2, "The owner said that it is there");
-    }
+    let owner = match &screen["ready"][&key]["saw"] {
+        Value::Null => "The owner doesn't say yet that it is there",
+        saw if *saw == screen["marks"][format!("setup/{key}")] => "The owner said that it is there",
+        _ => {
+            "The owner said that it is there, and it was written anew since. It counts once they say it again"
+        }
+    };
+    page.line(2, owner);
     one.rest(page, 2);
 }
 
@@ -248,18 +268,19 @@ fn words(page: &mut Page, one: &Value) {
     let (n, by, on) = (one.take("n"), one.word("by"), one.word("on"));
     let how = match (one.is("chosen"), one.is("rewritten")) {
         (true, _) => ", another way",
-        (_, true) => ", their own sentence",
+        (_, true) if by == "owner" => ", their own sentence",
+        (_, true) => ", where the owner wrote a sentence",
         _ => "",
     };
     page.line(
         1,
         &format!("{n}. The {by} on {on}{how}: {}", one.word("words")),
     );
-    let did = one.text("did");
-    match (one.is("closed"), did) {
-        (true, Some(did)) => page.line(2, &format!("{did}: {}", one.word("how"))),
-        (true, None) => page.line(2, "closed"),
-        _ => page.line(2, "open"),
+    let state = if one.is("closed") { "closed" } else { "open" };
+    let did = one.text("did").unwrap_or(state.into());
+    match one.text("how") {
+        Some(how) => page.line(2, &format!("{did}: {how}")),
+        None => page.line(2, &did),
     }
     one.rest(page, 2);
 }
@@ -320,8 +341,24 @@ pub fn plan(screen: &Value) -> String {
         page.line(0, "The owner dropped it, for good.");
     }
     let approved = left.take("approved");
-    let since = format!("Not as approved in rev {}", approved["rev"]);
-    page.named(0, &since, left.list("changed"));
+    let changed = left.take("changed");
+    if !is_empty(&changed) {
+        let rev = &approved["rev"];
+        let since = format!("Not as approved in rev {rev}. There it was, as `write` takes it:");
+        page.line(0, &since);
+    }
+    for place in changed.as_array().into_iter().flatten() {
+        let place = place.as_str().unwrap_or_default();
+        let gone = match at(&screen["plan"], place) {
+            Some(_) => "",
+            None => ", not in the plan now",
+        };
+        let was = match at(&approved["plan"], place) {
+            Some(was) => was.to_string(),
+            None => "not in the plan then".into(),
+        };
+        page.line(1, &format!("- {place}{gone}: {was}"));
+    }
     for gone in left.take("gone").as_array().into_iter().flatten() {
         let mut gone = Fields::of(gone);
         let what = gone.text("line").or(gone.text("decision"));
@@ -397,6 +434,7 @@ pub fn plan(screen: &Value) -> String {
 
 fn is_empty(value: &Value) -> bool {
     match value {
+        Value::String(text) => text.is_empty(),
         Value::Array(all) => all.is_empty(),
         Value::Object(all) => all.is_empty(),
         other => other.is_null(),
@@ -420,7 +458,7 @@ pub fn list(answer: &Value) -> String {
         page.line(0, &format!("- {id} ({more}): {title}"));
         one.rest(&mut page, 2);
     }
-    if page.0.is_empty() {
+    if page.0.is_empty() && is_empty(&answer["unreadable"]) {
         page.line(0, "There is no plan yet.");
     }
     page.any(0, "These can't be read", &answer["unreadable"]);
@@ -448,26 +486,27 @@ pub fn other(answer: &Value) -> String {
 
 /// The place that somebody wrote on, as it is now.
 fn place(page: &mut Page, on: &str, screen: &Value) {
-    let (field, key) = on.split_once('/').unwrap_or((on, ""));
-    if field == "plan" {
+    if on == "plan" {
         return page.line(1, "It is on the whole plan. `blueprint read` gives that.");
     }
-    let whole = &screen["plan"][field];
-    if key.is_empty() && !is_empty(whole) {
-        return page.any(1, "It says now", whole);
+    let Some(one) = at(&screen["plan"], on) else {
+        return page.line(1, "That place isn't in the plan now.");
+    };
+    if is_empty(one) {
+        return page.line(1, "It is empty now.");
     }
-    let Some(one) = entries(screen, field).find(|one| one["key"] == key) else {
-        return page.line(1, "That place isn't in the plan any more.");
+    let Some((field, key)) = on.split_once('/') else {
+        return page.any(1, "It says now", one);
     };
     page.line(1, "It says now:");
     match field {
         "decisions" => {
             decision(page, one);
-            let settles = one["settles"].as_array().into_iter().flatten();
-            for key in settles {
-                let mut lines = entries(screen, "contract");
-                if let Some(one) = lines.find(|one| one["key"] == *key) {
-                    line(page, 2, one, screen);
+            for key in one["settles"].as_array().into_iter().flatten() {
+                let key = key.as_str().unwrap_or_default();
+                match at(&screen["plan"], &format!("contract/{key}")) {
+                    Some(one) => line(page, 2, one, screen),
+                    None => page.line(2, &format!("- {key}: that line isn't in the plan now")),
                 }
             }
         }
@@ -479,12 +518,22 @@ fn place(page: &mut Page, on: &str, screen: &Value) {
     }
 }
 
+/// The line that `on` names, when it was there before line `n`.
+fn answered<'a>(on: &str, n: &Value, screen: &'a Value) -> Option<&'a Value> {
+    let of: u64 = on.strip_prefix("line/")?.parse().ok()?;
+    let mut said = screen["lines"].as_array()?.iter();
+    said.find(|one| one["n"] == of && Some(of) < n.as_u64())
+}
+
 /// The open words of the owner, by their place.
 fn owners_words(page: &mut Page, id: &str, items: &[&Value], screen: &Value) {
     let mut places: Vec<(&str, Vec<&Value>)> = Vec::new();
     for &item in items {
-        let on = item["about"].as_str().or(item["on"].as_str());
-        let on = on.unwrap_or_default();
+        // An answer is about what the first of its lines is on.
+        let (mut on, mut n) = (item["on"].as_str().unwrap_or_default(), &item["line"]);
+        while let Some(line) = answered(on, n, screen) {
+            (on, n) = (line["on"].as_str().unwrap_or_default(), &line["n"]);
+        }
         match places.iter_mut().find(|(other, _)| *other == on) {
             Some((_, all)) => all.push(item),
             None => places.push((on, vec![item])),
@@ -497,20 +546,18 @@ fn owners_words(page: &mut Page, id: &str, items: &[&Value], screen: &Value) {
             let (n, words) = (item.take("line"), item.word("words"));
             let how = match (item.is("chosen"), item.is("rewritten")) {
                 (true, _) => ", they took another way",
-                (_, true) => ", they wrote this sentence into the contract, and it stands",
+                (_, true) => ", they wrote this sentence into the contract",
                 _ => "",
             };
             page.line(1, &format!("{n}{how}: {words}"));
             let on = item.word("on");
             item.take("about");
-            if let Some(yours) = on.strip_prefix("line/") {
-                let mut said = screen["lines"].as_array().into_iter().flatten();
-                let yours = said.find(|one| one["n"] == yours.parse().unwrap_or(0));
-                page.any(
-                    2,
-                    "That answers you",
-                    &yours.unwrap_or(&Value::Null)["words"],
-                );
+            if let Some(line) = answered(&on, &n, screen) {
+                let whose = match line["by"] == "agent" {
+                    true => "That answers you",
+                    false => "That is on their own words",
+                };
+                page.any(2, whose, &line["words"]);
             }
             item.rest(page, 2);
         }
@@ -579,11 +626,11 @@ fn build(page: &mut Page, item: &Value, screen: &Value) {
 }
 
 /// What `todo` gives, and for each plan that this window can go on with, what `read` gives of it. `over` are the plans
-/// that ended during a wait.
+/// of this window that are done or dropped. All of it is of one moment.
 pub fn todo(
     answer: &Value,
     screens: &BTreeMap<String, Value>,
-    over: &[String],
+    over: &[&str],
     work: bool,
 ) -> String {
     let mut page = Page::default();
@@ -633,8 +680,13 @@ pub fn todo(
     });
     let waits: Vec<&str> = waits.map(|(id, _)| id.as_str()).collect();
     let plans = std::mem::take(&mut page);
+    let unread = &answer["unreadable"];
     if !work {
-        page.line(0, "There is nothing for you to do now.");
+        let of = match is_empty(unread) {
+            true => "",
+            false => " in the plans that can be read",
+        };
+        page.line(0, &format!("There is nothing for you to do now{of}."));
     }
     if !waits.is_empty() {
         page.line(
@@ -650,12 +702,16 @@ pub fn todo(
             &format!("Other windows have {n} more plans. Leave them alone."),
         ),
     }
-    page.any(0, "These can't be read", &answer["unreadable"]);
-    if !work && (!waits.is_empty() || !screens.is_empty()) {
+    page.any(0, "These can't be read", unread);
+    // Words of the owner open a done plan again. Dropping is final.
+    let can_come = over.iter().any(|id| stage(id) != "dropped");
+    if !work && (!waits.is_empty() || !screens.is_empty() || can_come) {
         page.line(
             0,
             "To hear of them: `blueprint todo --wait 3600`, in the background. It needs no `mark`.",
         );
+    } else if !work && is_empty(unread) {
+        page.line(0, "You have no plan to wait for.");
     }
     match plans.0.is_empty() || page.0.is_empty() {
         true => plans.0 + &page.0,
