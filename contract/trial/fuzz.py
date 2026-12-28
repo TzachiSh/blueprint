@@ -8,7 +8,7 @@ O={"name":"page","can":{"p":["read","search","answer","approve"]}}; A={x:{"name"
 CANT=set()          # the asks that are left out, set by both.py. Nobody asks them
 def play(seed,turns=60,often=False):
     R=random.Random(seed); b=Core(Sql(tempfile.mkdtemp()+"/x.db")); i=[0]; log=[]; cnt={}
-    said={}; ways={}; saw={}; wrote={}; t_step={}; t_kept=[-1]; approved=[None]; was=[None]; since=[0]; said_at={}; clock=[0]; named=set(); own={}; there=[False]; came=set(); lines_of=[{}]; mk=[None]; ever=[False]
+    said={}; ways={}; saw={}; wrote={}; t_step={}; t_kept=[-1]; approved=[None]; was=[None]; since=[0]; said_at={}; clock=[0]; named=set(); own={}; there=[False]; came=set(); lines_of=[{}]; mk=[None]; ever=[False]; written={}          # did anybody write anything since they began to choose there
     def bad(w): raise AssertionError(f"seed {seed}: {w}\n"+"\n".join(map(str,log[-9:])))
     def raw(who,do,**a): i[0]+=1; return b.handle(who,{"v":VER,"id":str(i[0]),"do":do,"project":"p",**({"plan":"x"} if "plan" in OUTSIDE[do] else {}),"args":a})
     def go(who,do,must=False,**a):
@@ -24,15 +24,20 @@ def play(seed,turns=60,often=False):
         for k in a.get("remove",[]):
             if k.split("/")[0] in("decisions","contract") and len(now["gone"])!=len(before["gone"])+1: bad("taken out, and not shown")
         if do=="write":
+            for k in written: written[k]=True
             for k,v in a.get("set",{}).items():
                 if k.startswith("decisions/"): wrote[k[10:]]={**v,"key":k[10:]}
             for k in a.get("remove",[]):
                 if k.startswith("decisions/"): wrote.pop(k[10:],None)
         if do=="send":
+            if (now["rev"],r.get("rev"))!=((before["rev"]+1,)*2 if any(h["n"] in ways and h["did"]=="done" for h in a["handled"]) else (before["rev"],None)): bad("the version, after a `done` to a way or without one")
             named.update(h["n"] for h in a["handled"])
-            if any(h["n"] in ways and h["did"]=="done" and said[h["n"]][0][10:] in wrote and ways[h["n"]]==[x["says"] for x in now["plan"]["contract"] if x["key"]=="n/p1"] for h in a["handled"]): bad("the owner took another way, and the contract says the same")
+            if any(h["n"] in ways and h["did"]=="done" and next((d["decided"] for d in now["plan"].get("decisions",[]) if "decisions/"+d["key"]==said[h["n"]][0]),None)!=said[h["n"]][1] for h in a["handled"]): bad("`done`, and `decided` isn't the way that the owner took")
+            if any(h["n"] in ways and h["did"]=="done" and said[h["n"]][0][10:] in wrote and ways[h["n"]]==(p:=[x["says"] for x in now["plan"]["contract"] if x["key"]=="n/p1"]) and not any(("n/p1",x) in own for x in p) for h in a["handled"]): bad("the owner took another way, and the contract says the same")          # unless they wrote that line themselves: then the decision may be the change
         if do=="say" and "ready" in a: there[0]=a["ready"]
-        if do=="say" and "says" in a:          # their sentence stands at once, and takes the place of an earlier one that nobody handled
+        if do=="say" and "says" in a:
+            for k in written: written[k]=True
+            # their sentence stands at once, and takes the place of an earlier one that nobody handled
             for n in [n for n in own.values() if n in said and n not in named and said[n][0]==a["on"]]: said.pop(n)
             said[r["n"]]=(a["on"],a["says"]); said_at[r["n"]]=clock[0]; own[(a["on"][9:],a["says"])]=r["n"]
             if a["says"]!=next((x["says"] for x in now["plan"]["contract"] if x["key"]==a["on"][9:]),None): bad("the owner wrote a line, and it isn't there")
@@ -42,10 +47,16 @@ def play(seed,turns=60,often=False):
             saw[a["on"][10:]]=wrote[a["on"][10:]]      # what they looked at
         if do=="say" and "choose" in a:
             for n in [n for n,(on,w) in said.items() if on==a["on"] and n in ways]: said.pop(n)      # a new choice replaces the one before
-            if (a["choose"]==wrote[a["on"][10:]]["decided"])!=("n" not in r): bad("a line for the agent's own way, or none for another")
+            own_=a["choose"]==wrote[a["on"][10:]]["decided"]; o=next((l for l in before["lines"] if l["on"]==a["on"] and l.get("chosen") and not l["closed"]),None)
+            same=o is not None and o["words"]==a["choose"]; w_=o is not None and written.get(a["on"],False); told="n" in r
+            if told!=(same or not own_ or w_): bad("a line for the agent's own way with nothing written for another one, or none where one has to be")
+            if same and r["n"]!=o["n"]: bad("the way that is open already got another line")
+            if now["rev"]!=before["rev"]+(o is not None and not told): bad("the version")
+            if o is None or not told: written[a["on"]]=False
+            cnt["back, a line" if told else "back, none"]=cnt.get("back, a line" if told else "back, none",0)+(own_ and o is not None and not same)
             if "n" not in r and (len(now["lines"])!=len(before["lines"]) or now["stage"]!=before["stage"]): bad("the agent's own way gave it something to do")
         if do=="say" and "n" in r and ("words" in a or "choose" in a): said[r["n"]]=(a["on"],a.get("words") or a["choose"]); said_at[r["n"]]=clock[0]
-        if do=="say" and "choose" in a and "n" in r: ways[r["n"]]=[x["says"] for x in now["plan"]["contract"] if x["key"]=="n/p1"]
+        if do=="say" and "choose" in a and "n" in r and not same: ways[r["n"]]=[None] if own_ else [x["says"] for x in now["plan"]["contract"] if x["key"]=="n/p1"]
         if do=="report":
             if before["stage"] not in("approved","done") or approved[0] is None: bad("built while it wasn't approved")
             if "step" in a:
@@ -72,6 +83,7 @@ def play(seed,turns=60,often=False):
             for (k,t),n in list(own.items()):
                 if next((l["says"] for l in ap["contract"] if l["key"]==k),None)!=t:
                     is_=next((l["says"] for l in ap["contract"] if l["key"]==k),None)
+                    if not is_ and now["holds"].get(k,{}).get("says")==t: continue          # left out of the plan, and it holds as before
                     if not any(l["by"]=="agent" and l["on"]=="contract/"+k and l["n"]>n and (f"your line {n}:" in l["words"] or (f'"{is_}"' if is_ else "taken out") in l["words"]) for l in now["lines"]): bad("the agent changed the owner's sentence, and didn't say so")
             approved[0]=now["rev"]; t_kept[0]=-1; text={x["key"]:(x,[l for l in ap["contract"] if l["step"]==x["key"]]) for x in ap["steps"]}
             for k in list(t_step):

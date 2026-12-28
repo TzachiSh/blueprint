@@ -105,7 +105,7 @@ What comes after that is in the issues with the label `epic`. They have the labe
 
 ## Settled for the first version
 - **Who merges Blueprint's own changes:** the agent, only into `dev`, once the reviewer finds nothing to change.
-- **Who decides:** only the owner approves, on their own computer, without a login. The CLI has no command for it. There is no urgent way around an approval.
+- **Who decides:** only the owner approves, in a browser that they let in, without a login. The CLI has no command for it. There is no urgent way around an approval.
 - **Replacing a part:** every technology can be replaced. A second one is written when somebody needs it.
 - **The way to the core:** `POST /ask` on `127.0.0.1`, with the key as a bearer token and the window's name in `blueprint-window`.
 - **Other pages stay out:** every route, also `/health` and the files of the page, looks at `Host` and `Origin`, and no other page may show ours in a frame.

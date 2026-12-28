@@ -8,7 +8,7 @@ whatever else it refuses is a difference.
 That command gets a new folder for its store as the last argument. It writes {"owner": <the owner's key>} first, and then
 an answer for each line that it reads: {"key", "session", "ask"}. With no command, the trial plays against itself."""
 import json,os,subprocess,sys,tempfile
-import core,fuzz,games
+import core,fuzz,games,ways
 PLAY,LOG,COUNT=[],[],[0]          # the other core of this game, the last asks, and how many there were
 class Differs(Exception): pass
 class Other:
@@ -65,8 +65,8 @@ if __name__=="__main__":
     CMD=sys.argv[3:]; OUT=[]
     if CMD[:1]==["--without"]: OUT,CMD=CMD[1].split(","),CMD[2:]
     CMD=CMD or [sys.executable,os.path.abspath(__file__),"serve"]; core.Core.owner_key,core.Core.handle=owner_key,both
-    fuzz.CANT.update(without(OUT)); plays=[("fuzz",fuzz.play),("fuzz, often",lambda seed: fuzz.play(seed,often=True))]+[("games",games.game)]*(not fuzz.CANT&games.ASKS)
-    if OUT: print("left out:",", ".join(OUT)+("" if len(plays)>2 else ". So games.py isn't played"))
+    fuzz.CANT.update(without(OUT)); plays=[("fuzz",fuzz.play),("fuzz, often",lambda seed: fuzz.play(seed,often=True))]+[("games",games.game)]*(not fuzz.CANT&games.ASKS)+[("ways, order",ways.one)]+[(f"ways, {x}",lambda seed,x=x: ways.play(seed,x)) for x in ways.AGENTS]
+    if OUT: print("left out:",", ".join(OUT)+(". So games.py isn't played" if fuzz.CANT&games.ASKS else ""))
     for seed in range(int(sys.argv[1]),int(sys.argv[2])):
         for name,play in plays:
             LOG.clear()
