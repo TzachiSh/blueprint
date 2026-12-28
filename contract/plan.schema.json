@@ -35,7 +35,8 @@
    "description": "What it gives. Also what it needs from the owner, what they won't get, and why it was changed, when nothing else says so"
   },
   "why": {
-   "type": "string"
+   "type": "string",
+   "description": "What brought this up, in two sentences: who asked for it and when, or what was seen. The owner reads it first"
   },
   "today": {
    "type": "string",
@@ -62,21 +63,21 @@
      "about": {
       "type": "string",
       "pattern": "\\S",
-      "description": "What it is about, in a few words"
+      "description": "One question, about what somebody sees or gets and not about how it is built"
      },
      "decided": {
       "type": "string",
       "pattern": "\\S",
-      "description": "What the agent decided, as what happens to people"
+      "description": "What the agent decided. It answers `about` in the same words"
      },
      "why": {
       "type": "string",
       "pattern": "\\S",
-      "description": "Why, from the project, its rules or its contract. And what is bad about it"
+      "description": "The case of `today` with what was decided: what they get then, and what it costs. Also what wasn't checked, and with `lasting` what can't be undone"
      },
      "today": {
       "type": "string",
-      "description": "How it is now, when that isn't clear"
+      "description": "One real case: who does what, and what they get now"
      },
      "instead": {
       "type": "array",
@@ -95,7 +96,7 @@
         "means": {
          "type": "string",
          "pattern": "\\S",
-         "description": "What would be better and worse with it"
+         "description": "The case of `today` with this way, and what it costs"
         }
        },
        "additionalProperties": {}
