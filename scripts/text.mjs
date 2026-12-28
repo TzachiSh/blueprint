@@ -170,7 +170,7 @@ const rules = [
   ["todos", /^(?:Another window has|Other windows have) (\d+) more plans?\. Leave (?:it|them) alone\.$/, ([, n], _, all) => elsewhere(all) === +n],
   ["todos", /^These can't be read: (.*)$/, ([, ids], _, { todo }) => todo.unreadable.join(", ") === ids],
   ["todos", /^To hear of them: `blueprint todo --wait 3600`, in the background\. It needs no `mark`\.$/, (_, __, all) => living(all)],
-  ["todos", /^Your plans changed each time while this read them, so it can't say how they stand\. Ask `blueprint todo` again\.$/, (_, __, all) => all.isRestless],
+  ["todos", /^Something changed each time while this read, so it can't say how your plans stand\. Ask `blueprint todo` again\.$/, (_, __, all) => all.isRestless],
   ["todos", /^You have no plan to wait for\.$/, (_, __, all) => !living(all) && !all.todo.unreadable],
 ];
 
