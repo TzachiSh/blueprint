@@ -22,7 +22,7 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
     let turn = 0;
     const writes = async (id: string, did = "done") => {
       const { rev, stage, lines, plan: now } = await agent.read(id);
-      if (stage === "dropped") return;
+      if (stage === "dropped") return false;
       turn++;
       const asks = now.contract.find((one: { key: string }) => one.key === "delete-user/ask");
       const { key: _, ...ask } = asks;
@@ -30,6 +30,12 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
       await agent.run({ do: "write", plan: id, args: { rev, set } });
       const handled = lines.filter((line: { by: string; closed: boolean }) => line.by === "owner" && !line.closed);
       await agent.run({ do: "send", plan: id, args: { rev: rev + 1, handled: handled.map(({ n, on }: { n: number; on: string }) => ({ n, did: on.startsWith("decisions/") ? "not" : did, how: `It can't be so. ${MANY}` })) } });
+      return true;
+    };
+    /** The agent writes, and the page tells it before the owner goes on. */
+    const tells = async (page: Page, at: string, id: string) => {
+      if (!(await writes(id)) || !page.url().startsWith(at)) return;
+      await expect(page.getByRole("button", { name: "Show the new one" })).toBeVisible({ timeout: 20_000 });
     };
     /** A plan with something of each kind: lines of the agent, something taken out, and words that weren't sent. */
     const full = async (page: Page, id: string) => {
@@ -65,19 +71,26 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
       return screens;
     };
 
-    /** Presses each thing once. `between` runs after each tenth press. */
+    /** Presses each thing once. `between` runs after each tenth press, or after the next one when a yes still has its Undo: it may go out meanwhile. */
     const walk = async (page: Page, at: string, between: () => Promise<unknown>) => {
-      const asks = new Set<object>();
-      page.on("request", (one) => one.url().endsWith("/ask") && asks.add(one));
-      page.on("requestfinished", (one) => asks.delete(one));
-      page.on("requestfailed", (one) => asks.delete(one));
+      /** What the owner pressed and the page doesn't know the end of. It keeps that before the click is over. A yes has an Undo until its turn. */
+      const waits = () => page.evaluate((start) => {
+        const all = Object.keys(localStorage).filter((key) => key.startsWith(start)).map((key) => JSON.parse(localStorage.getItem(key) ?? "{}"));
+        const left = all.filter((one) => !one.why);
+        const hasUndo = left.some((one) => one.ask.do === "approve" && !one.isOut && one.turn > Date.now());
+        return { hasUndo, isGoing: left.length > (hasUndo ? 1 : 0) || !!document.querySelector(".asking") };
+      }, `blueprint/said/${at.split("#/")[1]}/`);
+      /** The page has drawn what is so now, and still.ts has looked at it. */
+      const draws = () => page.evaluate(() => new Promise((drawn) => requestAnimationFrame(() => requestAnimationFrame(drawn))));
+      // Looks don't count: they go on for as long as anybody saves something.
       const settles = async () => {
-        await page.waitForTimeout(120);
-        await expect.poll(() => asks.size, { timeout: 20_000 }).toBe(0);
-        await page.waitForTimeout(80);
+        await draws();
+        await expect.poll(async () => (await waits()).isGoing, { timeout: 20_000 }).toBe(false);
+        await draws();
       };
       const screens = await screensOf(page, at);
       const pressed: string[] = [];
+      let due = 10;
       // The whole plan is the last, because there it is dropped.
       for (const screen of screens.reverse()) {
         const here = `${at}/${screen}`;
@@ -106,7 +119,8 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
           await page.mouse.click(box.x + Math.min(box.width / 2, 60), box.y + box.height / 2);
           if (name.includes(" TEXTAREA ")) await page.keyboard.type("More");
           await settles();
-          if (pressed.length % 10 === 0) {
+          if (pressed.length >= due && !(await waits()).hasUndo) {
+            due += 10;
             await between();
             await settles();
           }
@@ -120,7 +134,7 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
     test("whatever the owner presses, and whatever the agent writes meanwhile", async ({ page }) => {
       test.setTimeout(400_000);
       const at = await full(page, "walk");
-      await walk(page, at, () => writes("walk"));
+      await walk(page, at, () => tells(page, at, "walk"));
     });
 
     test("while it is approved, and is built", async ({ page }) => {
@@ -129,7 +143,7 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
       await page.goto(`${at}/plan`);
       await approve(page).click();
       // The yes goes out while they go on pressing.
-      await walk(page, at, () => writes("built"));
+      await walk(page, at, () => tells(page, at, "built"));
     });
 
     test("while Blueprint refuses, loses answers, and goes away and comes back", async ({ page }) => {
