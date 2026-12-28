@@ -716,6 +716,21 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
         expect((await agent.read("out-changed")).stage).toBe("with the owner");
       });
 
+      test("is over when they approved anew in another browser since", async ({ page, context }) => {
+        const at = await agent.sends("out-anew", plan());
+        await isSlow(page);
+        await says(page, at);
+        await page.close();
+        await trial.ask("page", { do: "approve", project: agent.project, plan: "out-anew", args: { saw: (await agent.read("out-anew")).view } });
+        const { rev, approved } = await agent.read("out-anew");
+        const back = await opens(await context.newPage(), at);
+        await expect.poll(() => isKept(back, "out-anew"), { timeout: 15_000 }).toEqual([]);
+        await expect(back.getByText("You approved this")).toBeVisible();
+        await expect(back.getByRole("alert")).toHaveCount(0);
+        await expect(arrives(back)).rejects.toThrow('"saw"');
+        expect(await agent.read("out-anew")).toMatchObject({ rev, approved: { at: approved.at }, stage: "approved" });
+      });
+
       test("doesn't approve again what they stopped since", async ({ page, context }) => {
         const at = await agent.sends("out-stopped", plan());
         await isSlow(page);
@@ -727,7 +742,7 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
         await arrives(back);
         await trial.ask("page", { do: "say", project: agent.project, plan: "out-stopped", args: { on: "plan", stop: true } });
         await opens(back, at);
-        await expect.poll(() => back.evaluate(() => Object.keys(localStorage).filter((one) => one.includes("/said/") && one.includes("/out-stopped/"))), { timeout: 15_000 }).toEqual([]);
+        await expect.poll(() => isKept(back, "out-stopped"), { timeout: 15_000 }).toEqual([]);
         await expect(back.getByRole("alert")).toHaveCount(0);
         expect((await agent.read("out-stopped")).stage).toBe("with the owner");
       });
@@ -786,7 +801,7 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
         await page.goto(`${at}/plan`);
         await expect(page.getByText("Your way", { exact: true }).filter({ visible: true })).toHaveCount(1, { timeout: 15_000 });
         await expect(page.getByText("Not on a Friday").filter({ visible: true })).toHaveCount(1);
-        expect(await lines("browser")).toEqual(["They are deleted too", "Not on a Friday"]);
+        await expect.poll(() => lines("browser"), { timeout: 15_000 }).toEqual(["They are deleted too", "Not on a Friday"]);
         // Pressed again, the yes counts, and nothing is left to tell.
         await page.goto(`${yes}/plan`);
         await approve(page).click();
