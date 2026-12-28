@@ -1,14 +1,14 @@
 // What the owner sees. It speaks only through the sdk.
 // In: answers. Out: asks. What it shows is in docs/spec.md, "The page".
 // Check: app/page/checks/plan.spec.ts
-import type { Asked, ListGives, ProjectsGives, Stage, TodoGives } from "blueprint-sdk";
+import type { Asked, Item, ListGives, ProjectsGives, Stage, TodoGives } from "blueprint-sdk";
 import { useEffect, useState } from "react";
 import { isOut, useBlueprint, useLook } from "./blueprint.ts";
 import { same } from "./compare.ts";
-import { link } from "./here.tsx";
+import { link, many, told } from "./here.tsx";
 import { PlanPage } from "./plan.tsx";
 import { resume } from "./said.ts";
-import { Bar, NotIn, Problem, State, Top, Waiting } from "./shell.tsx";
+import { Bar, NotIn, Press, Problem, State, Top, Waiting } from "./shell.tsx";
 
 /** The address: #/<project>/<plan>, and what of it. */
 function useAddress(): string[] {
@@ -51,11 +51,32 @@ export function Page() {
   return <Projects />;
 }
 
+type Waits = { says: string; why: string; words?: string; more?: string; does: string; to: string[]; turn: number };
+/** What a plan waits for, when that is the owner. What holds up an agent has the first turn. `why` says only what `todo` tells. */
+function waitsFor(what: Item[]): Waits | undefined {
+  const words = what.flatMap((one) => ("line" in one ? [one.words] : []));
+  const missing = what.flatMap((one) => ("set up" in one ? one["set up"] : []));
+  const sent = what.find((one) => "approve" in one);
+  if (words[0] !== undefined) {
+    return { says: "Waits for your answer", why: "The agent says:", words: words[0], ...(words.length > 1 && { more: `And ${many(words.length - 1, "more thing")}.` }), does: "Answer the agent", to: ["plan"], turn: 0 };
+  }
+  if (missing.length > 0) {
+    return { says: "Waits for your setup", why: `You approved it. The building waits for ${many(missing.length, "thing")} that only you can set up.`, does: "Set it up", to: ["plan", "setup"], turn: 1 };
+  }
+  if (sent) {
+    return { says: "Waits for your yes", why: `${sent.handled.length > 0 ? "The agent worked on what you said. " : ""}Nobody builds it before your yes.`, does: "Go through it", to: [], turn: 2 };
+  }
+  return what.length > 0 ? { says: "Waits for you", why: "The plan says what for.", does: "Open it", to: ["plan"], turn: 3 } : undefined;
+}
+
 /** What stands there of one project. Those that wait for the owner come first. */
 function drawn(name: string, list: ListGives, todo: TodoGives) {
-  const yours = new Set(todo.result.filter((one) => one.what.length > 0).map((one) => one.plan));
-  const plans = list.result.map(({ plan, title, stage }) => ({ plan, title: title ?? plan, stage, isYours: yours.has(plan) }));
-  return { name, plans: plans.sort((a, b) => Number(b.isYours) - Number(a.isYours)), unreadable: list.unreadable ?? [] };
+  const waits = new Map(todo.result.map((one) => [one.plan, waitsFor(one.what)]));
+  const plans = list.result.map(({ plan, title, stage }) => ({ plan, title: title ?? plan, stage, waits: waits.get(plan) }));
+  const unreadable = list.unreadable ?? [];
+  // Whoever may not approve isn't told what waits for a yes, and nobody knows what a plan waits for that can't be read.
+  const isAll = list.can.includes("answer") && list.can.includes("approve") && unreadable.length === 0;
+  return { name, plans: plans.sort((a, b) => Number(!!b.waits) - Number(!!a.waits)), unreadable, isAll };
 }
 type Drawn = ReturnType<typeof drawn>;
 
@@ -69,20 +90,27 @@ function Projects() {
   const [still, setStill] = useState<Drawn[]>([]);
   if (still.length === 0 && now && now.length > 0) setStill(now);
   const no = list.no ?? each.no;
-  let says = <Waiting away={list.away || each.away || health === "away"} />;
+  const isAway = list.away || each.away;
+  let says = <Waiting away={isAway || health === "away"} />;
   if (still.length > 0) {
-    says = <main>{still.map((one) => <OneProject key={one.name} project={one} />)}</main>;
+    says = <main><Now projects={still} />{still.map((one) => <OneProject key={one.name} project={one} />)}</main>;
   } else if (isOut(entered, no) || now) {
     says = <NotIn />;
   } else if (no) {
     says = <Problem title="This can’t be shown"><p>{no.says}.</p></Problem>;
   }
+  const show = now && still.length > 0 && !same(still, now) ? () => setStill(now) : undefined;
   return (
     <>
       <Top path={[]} />
       <header className="head"><h1>Projects</h1></header>
       {says}
-      <Bar show={now && still.length > 0 && !same(still, now) ? () => setStill(now) : undefined}><State /></Bar>
+      <Bar show={show} trouble={still.length > 0 && no ? told(no) : undefined}>
+        {show ? <b>Something changed. What you see is from before.</b>
+          : still.length > 0 && no ? <b>What you see is from before.</b>
+          : still.length > 0 && isAway && health !== "away" && <b>Blueprint doesn’t answer everything right now. What you see is from before.</b>}
+        <State />
+      </Bar>
     </>
   );
 }
@@ -95,17 +123,47 @@ const STAGES: Record<Stage, string> = {
   dropped: "Dropped",
 };
 
+/** What the owner does next, over all projects: the first plan that waits, why, and one press that goes there. */
+function Now({ projects }: { projects: Drawn[] }) {
+  const plans = projects.flatMap(({ name, plans }) => plans.map((one) => ({ ...one, project: name })));
+  const waiting = plans.flatMap(({ waits, ...one }) => (waits ? [{ ...one, ...waits }] : [])).sort((a, b) => a.turn - b.turn);
+  const [first] = waiting;
+  const isAll = projects.every((one) => one.isAll);
+  if (!first) {
+    const open = plans.filter(({ stage }) => stage !== "done" && stage !== "dropped").length;
+    return (
+      <section className="card start" id="now">
+        <h2>{isAll ? "Nothing waits for you" : "This page can’t tell whether something waits for you"}</h2>
+        {isAll && open > 0 && <p className="quiet">It is the agent’s turn on {many(open, "plan")}.</p>}
+      </section>
+    );
+  }
+  return (
+    <section className="card start" id="now">
+      <h2>{waiting.length === 1 ? "One plan waits" : `${waiting.length} plans wait`} for you</h2>
+      <p className="text"><b dir="auto">{first.title}</b> <small dir="auto">{first.project}</small></p>
+      <p className="why">{first.why}</p>
+      {first.words && <p dir="auto" className="text words">{first.words}</p>}
+      {first.more && <p>{first.more}</p>}
+      <div className="row">
+        <Press className="main" onClick={() => void (location.hash = link(first.project, first.plan, ...first.to))}>{first.does}</Press>
+      </div>
+      {!isAll && <p className="quiet">More may wait that this page can’t tell.</p>}
+    </section>
+  );
+}
+
 function OneProject({ project: { name, plans, unreadable } }: { project: Drawn }) {
   return (
     <section className="card project">
       <h2 dir="auto">{name}</h2>
       {plans.length === 0 && <p className="quiet">No plan yet. Ask your agent for something, and its plan stands here.</p>}
       <ul className="plain">
-        {plans.map(({ plan, title, stage, isYours }) => (
+        {plans.map(({ plan, title, stage, waits }) => (
           <li key={plan}>
             <a className="go" href={link(name, plan)}>
               <b dir="auto">{title}</b>
-              <span className={isYours ? "tag hot" : "tag"}>{isYours ? "Waits for you" : STAGES[stage]}</span>
+              <span className={waits ? "tag hot" : "tag"}>{waits?.says ?? STAGES[stage]}</span>
             </a>
           </li>
         ))}

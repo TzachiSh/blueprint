@@ -96,6 +96,14 @@ function Inside({ view, turn }: { view: string[]; turn: number }) {
   useEffect(() => {
     if (alone) location.replace(to);
   }, [alone, to]);
+  // An address may name a part of the whole plan, such as plan/setup. It leads there once, and then it is the address of the
+  // whole plan: a reload and Back don't move the owner again.
+  const part = view[0] === "plan" ? view[1] : undefined;
+  useEffect(() => {
+    if (!part) return;
+    document.getElementById(part)?.scrollIntoView();
+    history.replaceState(null, "", whole);
+  }, [part, whole]);
   const deciding = view[0] === "decide";
   const decision = deciding ? planOf(screen).decisions?.find((d) => d.key === view[1]) : undefined;
   const key = decision?.key;
