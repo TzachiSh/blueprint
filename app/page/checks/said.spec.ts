@@ -739,6 +739,45 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
       await expect(approve(page)).toBeEnabled();
     });
 
+    for (const [lost, saved] of [["choose", "words"], ["words", "choose"]] as const) {
+      test(`${lost === "choose" ? "a choice isn't told as saved because the same words are there" : "words aren't told as saved because the same way was taken"}`, async ({ page }) => {
+        const way = "They are deleted too";
+        const id = `not-${lost}`;
+        const at = await agent.sends(id, plan());
+        await page.route("**/ask", async (route) => {
+          const ask: Ask = route.request().postDataJSON();
+          if (!(lost in (ask.args ?? {}))) return route.continue();
+          await route.fulfill({ json: { id: ask.id, ok: false, why: { field: "store", says: "it is away", instead: "again" } } });
+        });
+        const says = {
+          choose: () => page.getByRole("button", { name: way }).click(),
+          words: async () => {
+            await page.getByRole("button", { name: /None of these/ }).click();
+            await page.getByRole("textbox").fill(way);
+            await page.getByRole("button", { name: "Send it to the agent" }).click();
+          },
+        };
+        await page.goto(`${at}/decide/orders`);
+        await says[lost]();
+        const alert = page.getByRole("alert").filter({ hasText: `Not saved: “${way}”` });
+        await expect(alert).toBeVisible({ timeout: 15_000 });
+        await says[saved]();
+        await expect.poll(() => lines(id)).toEqual([way]);
+        const isTold = async () => {
+          await page.reload();
+          await expect(card(page)).toBeVisible();
+          await expect(alert).toBeVisible();
+          if (lost === "words") await expect(page.getByRole("textbox")).toHaveValue(way);
+        };
+        await isTold();
+        // Nor when the agent handled the other one.
+        const { rev } = await agent.read(id);
+        await agent.run({ do: "write", plan: id, args: { rev, set: { build: "Another way" } } });
+        await agent.run({ do: "send", plan: id, args: { rev: rev + 1, handled: [{ n: 1, did: "not", how: "It can't be so" }] } });
+        await isTold();
+      });
+    }
+
     test("going back to the agent's own way counts when only its answer got lost", async ({ page }) => {
       const at = await agent.sends("own", plan());
       const [own, other] = ["They stay, without the name", "They are deleted too"].map((name) => page.getByRole("button", { name }));

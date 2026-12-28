@@ -68,3 +68,4 @@ Then, while `blueprint up` runs:
 ## Check it
 - **Before every push:** `scripts/check.sh`. The same runs on every pull request. It needs no Docker.
 - **The whole thing for real:** `scripts/up.sh`, with a browser. It has ports and data of its own, 4790 to 4795, so yours can stay up. Before the first time: `pnpm --filter page exec playwright install chromium`.
+- **Does an agent work by the guide?** `BLUEPRINT_HOME=<the folder of a second copy that is up> node scripts/eval.mjs <blueprint> feature 3 opus 5` gives a real Claude Code a wish in a small made-up project, three times, for at most 5 dollars each. It says what held how often, and keeps what each run did. It costs money, so only a person starts it. The cases are in [scripts/eval/cases.mjs](../scripts/eval/cases.mjs).

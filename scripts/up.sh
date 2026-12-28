@@ -21,11 +21,19 @@ bell = "ws://page:local@127.0.0.1:${ports}3"
 page = "$PWD/app/page/dist"
 TOML
 up=
+passed=
+# What a run leaves that failed or was stopped: which asks came when, and what the browser did in each check that failed.
+# The next run on these ports throws it away.
+left="$PWD/target/up-$ports"
+rm -rf "$left"
 stop() {
   trap "" INT TERM # a second Ctrl-C doesn't leave Dolt and NATS behind
   [ -z "$up" ] || kill "$up" 2>/dev/null || true
   wait
   docker compose down --volumes >/dev/null 2>&1
+  if [ -z "$passed" ] && [ -f "$BLUEPRINT_HOME/telemetry.jsonl" ]; then
+    mkdir -p "$left" && cp "$BLUEPRINT_HOME/telemetry.jsonl" "$left/" && echo "See $left" >&2
+  fi
   rm -r "$BLUEPRINT_HOME"
 }
 trap stop EXIT
@@ -75,5 +83,12 @@ docker compose up --detach --wait
 node scripts/outside.mjs "$bin" after
 # In a browser. One of the checks starts another Blueprint and stops it, with a database of its own and port ${ports}5.
 docker compose exec -T dolt sh -c "DOLT_CLI_PASSWORD=\$DOLT_ROOT_PASSWORD dolt --host 127.0.0.1 --port 3306 --user root --no-tls sql -q 'create database another'"
-BLUEPRINT_BIN="$bin" pnpm --fail-if-no-match --filter page exec playwright test
+# The browser doesn't notice the containers that others start and stop on this computer meanwhile.
+alone=(node scripts/alone.mjs "$BLUEPRINT_HOME" "${ports}0,${ports}1,${ports}2,${ports}3")
+if ! unshare --net --map-root-user ip link set lo up 2>/dev/null; then
+  echo "No network of its own for the browser here. A container that starts or stops now can fail a check." >&2
+  alone=()
+fi
+BLUEPRINT_BIN="$bin" "${alone[@]}" pnpm --fail-if-no-match --filter page exec playwright test --trace retain-on-failure --output "$left"
 node scripts/outside.mjs "$bin" stop "$up"
+passed=yes
