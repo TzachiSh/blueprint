@@ -491,6 +491,73 @@ const checks = {
     assert.equal((await read("list")).trim().split("\n").length, 51);
   },
 
+  async "what the text says of how a plan stands is so"() {
+    const { read, writes, owner, seen } = await texts("stands", "w1");
+    const set = whole().ask.args.set;
+    const line = "contract/delete-user/admin";
+    const wrote = (at, value) => read("write", "user", JSON.stringify({ rev: at, set: value }));
+    const rev = async () => (await seen("user")).rev;
+    assert.equal((await writes("user", set, "w1")).ok, true);
+    await read("send", "user", "--rev", "1");
+    const ready = async () => owner("say", "user", { on: "setup/mail", ready: true, saw: (await seen("user")).marks["setup/mail"] });
+    await ready();
+    assert.match(await read("read", "user"), /The owner said that it is there/);
+    await owner("approve", "user", { saw: (await seen("user")).view });
+
+    // What was approved stands beside what isn't so any more, and only that.
+    await wrote(await rev(), { [line]: { ...set[line], says: "Everybody sees Delete" }, "setup/mail": { ...set["setup/mail"], how: "Ask Maya" } });
+    await read("write", "user", JSON.stringify({ rev: await rev(), remove: ["decisions/ask"] }));
+    const changed = await read("read", "user");
+    const times = (text) => changed.split(text).length - 1;
+    for (const one of [set[line].says, "Everybody sees Delete", set["decisions/ask"].why, set["setup/mail"].how, "Ask Maya", set[line].check.gives + "\n"]) assert.equal(times(one), 1, `${one}: ${changed}`);
+    // They said it of the old text.
+    assert.doesNotMatch(changed, /The owner said that it is there|didn't say yet/);
+
+    // A sentence of the owner stands until the agent writes over it.
+    await owner("say", "user", { on: line, says: "Only Avi sees Delete", saw: (await seen("user")).marks[line] });
+    assert.match(await read("todo"), /and it stands: Only Avi sees Delete/);
+    await wrote(await rev(), { [line]: { ...set[line], says: "Nobody sees Delete" } });
+    const over = await read("todo");
+    assert.match(over, /Only Avi sees Delete/);
+    assert.doesNotMatch(over, /and it stands/);
+
+    await owner("say", "user", { on: "extensions/claude-plugin", words: "Why this?" });
+    const extension = await read("todo");
+    assert.match(extension, /when_offline: continue/);
+    assert.doesNotMatch(extension, /isn't in the plan/);
+
+    // Dropped while nobody waited. The agent hears it, and doesn't wait for a plan that is over.
+    await owner("drop", "user");
+    assert.match(await read("todo"), /user is dropped/);
+    const began = Date.now();
+    assert.match(await read("todo", "--wait", "20"), /user is dropped/);
+    assert.ok(Date.now() - began < 3000, "it waited for nothing");
+    // To another window it is no news.
+    const other = await texts("stands", "w2");
+    assert.doesNotMatch(await other.read("todo"), /user/);
+    // While another plan of the window waits for the owner, it is waited for.
+    assert.equal((await writes("second", set, "w1")).ok, true);
+    await read("send", "second", "--rev", "1");
+    const second = Date.now();
+    assert.match(await read("todo", "--wait", "2"), /user is dropped[^]*owner's turn on: second/);
+    assert.ok(Date.now() - second >= 1900, "it didn't wait");
+
+    // A plan that can't be read is one that is there. No ask makes one, so a server of this check says it.
+    const server = createServer((from, to) => from.resume().on("end", () => to.end(JSON.stringify({ id: "x", ok: true, result: [], can: [], parts: {}, unreadable: ["odd"] }))));
+    await new Promise((done) => server.listen(0, "127.0.0.1", done));
+    try {
+      const at = join(home, "unreadable");
+      mkdirSync(join(at, "keys"), { recursive: true, mode: 0o700 });
+      writeFileSync(join(at, "config.toml"), file("config.toml").replace(address, `127.0.0.1:${server.address().port}`));
+      writeFileSync(join(at, "keys/cli"), "made-up", { mode: 0o600 });
+      const { out } = await cli(["list"], "", { BLUEPRINT_HOME: at });
+      assert.match(out, /can't be read: odd/);
+      assert.doesNotMatch(out, /no plan/);
+    } finally {
+      server.close(), server.closeAllConnections();
+    }
+  },
+
   async "each command has an example in its help"() {
     const all = (await cli(["--help"])).out;
     const names = ["guide", "list", "read", "todo", "things", "search", "write", "send", "take", "report"];

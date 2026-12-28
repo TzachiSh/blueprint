@@ -158,7 +158,9 @@ fn line(page: &mut Page, depth: usize, one: &Value, screen: &Value) {
     let mut one = Fields::of(one);
     let key = one.word("key");
     one.take("step");
-    page.line(depth, &format!("- {key}: {}", one.word("says")));
+    let says = one.text("says");
+    let shown = says.as_deref().unwrap_or_default();
+    page.line(depth, &format!("- {key}: {shown}"));
     let depth = depth + 1;
     page.named(depth, "Detail", one.text("detail"));
     let mut check = Fields::of(&one.take("check"));
@@ -184,8 +186,7 @@ fn line(page: &mut Page, depth: usize, one: &Value, screen: &Value) {
         page.line(depth, "This line ends: it holds no more");
     }
     page.any(depth, "Today", &screen["today"][&key]);
-    let wrote = &screen["wrote"][&key]["mark"];
-    if wrote.is_string() && *wrote == screen["marks"][format!("contract/{key}")] {
+    if says.is_some() && says.as_deref() == screen["wrote"][&key]["says"].as_str() {
         page.line(depth, "The owner wrote this sentence");
     }
     one.rest(page, depth);
@@ -216,11 +217,20 @@ fn setup(page: &mut Page, one: &Value, screen: &Value) {
     let key = one.word("key");
     page.line(1, &format!("- {key}: {}", one.word("what")));
     page.named(2, "How", one.text("how"));
+    let said = &screen["ready"][&key]["saw"];
     let not_ready = screen["not_ready"].as_array();
-    if not_ready.is_some_and(|all| all.iter().any(|x| *x == key.as_str())) {
+    if said.is_string() {
+        // It counts for the text that they saw.
+        let same = *said == screen["marks"][format!("setup/{key}")];
+        page.line(
+            2,
+            match same {
+                true => "The owner said that it is there",
+                false => "The owner didn't say it of this text, only of an older one",
+            },
+        );
+    } else if not_ready.is_some_and(|all| all.iter().any(|x| *x == key.as_str())) {
         page.line(2, "The owner didn't say yet that it is there");
-    } else if screen["ready"][&key].is_object() {
-        page.line(2, "The owner said that it is there");
     }
     one.rest(page, 2);
 }
@@ -320,16 +330,35 @@ pub fn plan(screen: &Value) -> String {
         page.line(0, "The owner dropped it, for good.");
     }
     let approved = left.take("approved");
-    let since = format!("Not as approved in rev {}", approved["rev"]);
-    page.named(0, &since, left.list("changed"));
+    let changed = left.take("changed");
+    let title = format!(
+        "Not as approved in rev {}. This is how it was",
+        approved["rev"]
+    );
+    listed(&mut page, &title, &changed, |page, place| {
+        let place = place.as_str().unwrap_or_default();
+        let (old, now) = (at(&approved["plan"], place), at(&screen["plan"], place));
+        as_approved(page, place, old, now);
+    });
+    let said: BTreeSet<&str> = changed
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .collect();
     for gone in left.take("gone").as_array().into_iter().flatten() {
         let mut gone = Fields::of(gone);
-        let what = gone.text("line").or(gone.text("decision"));
+        let (line, decision) = (gone.text("line"), gone.text("decision"));
+        let place = match (&line, &decision) {
+            (Some(key), _) => format!("contract/{key}"),
+            (_, Some(key)) => format!("decisions/{key}"),
+            _ => String::new(),
+        };
+        if said.contains(place.as_str()) {
+            continue;
+        }
         let was = gone.word("was");
-        page.line(
-            0,
-            &format!("Taken out, {}: {was}", what.unwrap_or_default()),
-        );
+        page.line(0, &format!("Taken out, {place}: {was}"));
         gone.rest(&mut page, 1);
     }
     page.named(0, "To build now", left.list("next"));
@@ -420,10 +449,10 @@ pub fn list(answer: &Value) -> String {
         page.line(0, &format!("- {id} ({more}): {title}"));
         one.rest(&mut page, 2);
     }
+    page.any(0, "These can't be read", &answer["unreadable"]);
     if page.0.is_empty() {
         page.line(0, "There is no plan yet.");
     }
-    page.any(0, "These can't be read", &answer["unreadable"]);
     page.0
 }
 
@@ -446,19 +475,58 @@ pub fn other(answer: &Value) -> String {
     page.0
 }
 
+/// A place in a plan, as `write` names it.
+fn at<'a>(plan: &'a Value, place: &str) -> Option<&'a Value> {
+    let (field, key) = place.split_once('/').unwrap_or((place, ""));
+    let whole = plan.get(field)?;
+    match whole {
+        _ if key.is_empty() => Some(whole),
+        Value::Array(all) => all.iter().find(|one| one["key"] == key),
+        _ => whole.get(key),
+    }
+}
+
+/// What was approved in a place that isn't so any more: only what differs, by the names that `write` takes.
+fn as_approved(page: &mut Page, place: &str, old: Option<&Value>, now: Option<&Value>) {
+    let Some(old) = old else {
+        return page.line(1, &format!("- {place}: it wasn't there"));
+    };
+    let (Some(was), Some(is)) = (old.as_object(), now.and_then(Value::as_object)) else {
+        let gone = if now.is_none() {
+            ", which is taken out"
+        } else {
+            ""
+        };
+        let mut old = old.clone();
+        // It is in the name of the place.
+        old.as_object_mut().and_then(|old| old.remove("key"));
+        return page.any(1, &format!("- {place}{gone}"), &old);
+    };
+    page.line(1, &format!("- {place}:"));
+    let changed = was.iter().filter(|(name, x)| is.get(*name) != Some(*x));
+    changed.for_each(|(name, x)| page.any(2, name, x));
+    let new: Vec<&str> = is
+        .keys()
+        .filter(|x| !was.contains_key(*x))
+        .map(String::as_str)
+        .collect();
+    if !new.is_empty() {
+        page.line(2, &format!("without: {}", new.join(", ")));
+    }
+}
+
 /// The place that somebody wrote on, as it is now.
 fn place(page: &mut Page, on: &str, screen: &Value) {
     let (field, key) = on.split_once('/').unwrap_or((on, ""));
     if field == "plan" {
         return page.line(1, "It is on the whole plan. `blueprint read` gives that.");
     }
-    let whole = &screen["plan"][field];
-    if key.is_empty() && !is_empty(whole) {
-        return page.any(1, "It says now", whole);
-    }
-    let Some(one) = entries(screen, field).find(|one| one["key"] == key) else {
-        return page.line(1, "That place isn't in the plan any more.");
+    let Some(one) = at(&screen["plan"], on) else {
+        return page.line(1, "That place isn't in the plan now.");
     };
+    if key.is_empty() {
+        return page.any(1, "It says now", one);
+    }
     page.line(1, "It says now:");
     match field {
         "decisions" => {
@@ -495,9 +563,13 @@ fn owners_words(page: &mut Page, id: &str, items: &[&Value], screen: &Value) {
         for item in all {
             let mut item = Fields::of(item);
             let (n, words) = (item.take("line"), item.word("words"));
+            let stands = at(&screen["plan"], on).is_some_and(|one| one["says"] == words.as_str());
             let how = match (item.is("chosen"), item.is("rewritten")) {
                 (true, _) => ", they took another way",
-                (_, true) => ", they wrote this sentence into the contract, and it stands",
+                (_, true) if stands => {
+                    ", they wrote this sentence into the contract, and it stands"
+                }
+                (_, true) => ", they wrote this sentence into the contract, and it isn't there now",
                 _ => "",
             };
             page.line(1, &format!("{n}{how}: {words}"));
@@ -579,17 +651,17 @@ fn build(page: &mut Page, item: &Value, screen: &Value) {
 }
 
 /// What `todo` gives, and for each plan that this window can go on with, what `read` gives of it. `over` are the plans
-/// that ended during a wait.
+/// that ended: those of this window, and what ended during a wait.
 pub fn todo(
     answer: &Value,
     screens: &BTreeMap<String, Value>,
-    over: &[String],
+    over: &BTreeSet<String>,
     work: bool,
 ) -> String {
     let mut page = Page::default();
     let stage = |id: &str| answer["stages"][id].as_str().unwrap_or_default();
     for id in over {
-        page.line(0, &format!("{id} is {} now.", stage(id)));
+        page.line(0, &format!("{id} is {}.", stage(id)));
     }
     let mut elsewhere = 0;
     let mut seen = BTreeSet::new();
@@ -635,6 +707,9 @@ pub fn todo(
     let plans = std::mem::take(&mut page);
     if !work {
         page.line(0, "There is nothing for you to do now.");
+    }
+    if !work && !over.is_empty() && waits.is_empty() && screens.is_empty() {
+        page.line(0, "And nothing is left to wait for.");
     }
     if !waits.is_empty() {
         page.line(
