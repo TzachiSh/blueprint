@@ -27,7 +27,7 @@ The page opens in your browser, at http://127.0.0.1:4780. It says what to run fi
 - **`blueprint`** is the same as `cargo run --`, once it is installed as below.
 - **Without Dolt** `blueprint up` doesn't start. Without NATS it does, and the page looks for changes by itself once a minute.
 - **Use it in a project:** `blueprint add` in its folder, as below. A second folder of the same project, such as a git worktree, is another `[[project]]` with `name` and `folder` in the settings.
-- **What an agent types:** `blueprint --help`, and an example of each command in its own `--help`.
+- **What an agent types:** `blueprint --help`, and an example of each command in its own `--help`. The answer is text for the agent, and with `--json` it is the one in contract/messages.md, for a program.
 - **The keys** of you, the page and the CLI are in `~/.blueprint/keys`, made at the first start. When yours is lost, `blueprint up --new-owner-key` makes a new one. After Dolt's data was deleted, run `blueprint add` in each project again.
 - **Work on the page:** `pnpm --filter page dev`, at http://127.0.0.1:4784, beside `cargo run -- up`.
 - **Change a setting:** in `~/.blueprint/config.toml`. [The code](../app/src/config/mod.rs) lists them all.

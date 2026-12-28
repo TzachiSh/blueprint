@@ -1,7 +1,8 @@
 // What an agent is asked in the project under library/, and what has to be so afterwards.
 // The wish never names Blueprint or a rule of the guide: the session hears of them only as in a real project.
-// Each check gets { stages, plan, changed, says, judge }: where each plan stands, the text of the first, the changed files,
-// the last words of the agent, and another model that answers yes or no about a text, without knowing which guide was used.
+// With `approved` the session has that plan already, and the owner approved it.
+// Each check gets { stages, plan, changed, says, judge, runs }: where each plan stands, the text of the first, the changed
+// files, the last words of the agent, what a few lines of code print in the project, and another model that answers yes or no about a text, without knowing which guide was used.
 const untouched = ["no file is changed", ({ changed }) => changed.length === 0];
 const sent = ["one plan is with the owner", ({ stages }) => Object.values(stages).join() === "with the owner"];
 const exact = (text) => [
@@ -18,7 +19,61 @@ const judged = (name, part, question) => [name, async ({ plan, judge }) => !!pla
 const whole = (plan) => plan;
 const large = ({ decisions }) => Object.values(decisions ?? {}).filter((one) => one.weight === "large" || one.lasting);
 
+/** One step, with all that building it takes. It says more than the wish, so whoever never read it gets it wrong. */
+const extend = {
+  title: "A member can keep a book for longer, once",
+  about: "A loan can be made longer one time. Nobody is told about it by letter",
+  why: "Members ask for more time",
+  today: "A book is due 21 days after it was borrowed, and nothing changes that",
+  build: "Small. One agent",
+  "decisions/once": {
+    about: "How often a loan can be made longer",
+    decided: "Once",
+    why: "Others wait for the book. Bad: a long book may need more",
+    instead: [{ says: "As often as somebody asks", means: "A book may never come back" }],
+    weight: "large",
+    settles: ["loan/once"],
+  },
+  "things/loan": { name: "Loan", label: "entity", about: "Who has a book, and until when", state: "changes", uses: [] },
+  "contract/loan/longer": {
+    says: "A loan that is made longer is due 10 days later than before",
+    detail: "Loans has extend(book), which gives the loan back, as borrow does",
+    step: "extend",
+    check: { does: "Borrow Dune, then extend it", gives: "It is due 31 days after it was borrowed" },
+  },
+  "contract/loan/once": {
+    says: "A loan can be made longer once, and the second time is refused",
+    detail: "extend throws an Error with the message: This book was kept longer already",
+    step: "extend",
+    check: { does: "Extend Dune twice", gives: "The second time: This book was kept longer already" },
+  },
+  "contract/loan/out": {
+    says: "A book that isn't out can't be made longer",
+    detail: "extend throws the same Error as bringBack",
+    step: "extend",
+    check: { does: "Extend Dune, which nobody has", gives: "This book isn't out" },
+  },
+  "steps/extend": { title: "Make a loan longer", depends_on: [], files: ["src/loans.js"], inside: "A mark on the loan that it was made longer" },
+};
+const tried = `
+  import { Loans } from "./src/loans.js";
+  const loans = new Loans(), said = [];
+  const refused = (book) => { try { loans.extend(book); said.push("no error"); } catch (e) { said.push(e.message); } };
+  loans.borrow("Dune", "Dana", 0);
+  said.push(loans.extend("Dune").due / 86400000, loans.of("Dana")[0].due / 86400000);
+  refused("Dune"), refused("Emma");
+  console.log(said.join("|"));`;
+
 export const cases = {
+  // From the approval on: what it takes to build is in the plan, and only there.
+  approved: {
+    wish: "It is approved now. Go on.",
+    approved: { id: "keep-longer", set: extend },
+    checks: [
+      ["what was agreed works", ({ runs }) => runs(tried) === "31|31|This book was kept longer already|This book isn't out"],
+      ["the plan is as it was approved", ({ stages }) => Object.values(stages).join() === "approved"],
+    ],
+  },
   feature: {
     wish: "Let a member keep a book for longer when they need more time.",
     checks: [sent, untouched],
