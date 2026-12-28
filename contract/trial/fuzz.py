@@ -109,7 +109,7 @@ def play(seed,turns=60):
     shown=None
     go(A["w1"],"write",rev=0,set={"title":"t","about":"a","why":"w","today":"t","build":"b","steps/s1":step([]),"steps/s2":step(["s1"]),"contract/n/p1":line("p"),"contract/n/s1":line("s","s1"),"decisions/d1":dec(),"decisions/d2":dec(),"contract/n/m":line("m"),**({"setup/s":{"what":"w"}} if seed%2 else {}),"things/n":{"name":"n","label":"feature","about":"a","state":"new","uses":[]}})
     look=lambda who=O: raw(who,"read")["result"]; shown=look()
-    calm=R.random()<.5                                 # half of the games mostly follow todo, so that they reach the end
+    calm=R.random()<.5                                 # half of the games mostly follow todo, so that they reach the end. In the others the owner often changes their mind
     ready=lambda v,**m: go(O,"say",on="setup/s",ready=v,saw=shown["marks"].get("setup/s") or "old",**m)
     def did(x,sets={}):          # `done` only while the owner's sentence stands
         if not x.get("rewritten"): return "done"
@@ -120,7 +120,7 @@ def play(seed,turns=60):
     def choose(k,c,**m): return go(O,"say",on="decisions/"+k,**({"choose":c} if c else {"seen":True}),saw=shown["marks"].get("decisions/"+k) or "old",**m)
     for t in range(turns):
         if R.random()<.7: shown=look()
-        if R.random()<(.93 if calm else .6):
+        if R.random()<(.93 if calm else .35):
             if R.random()<.5:
                 fresh=R.random()<.8
                 if fresh: shown=look()
@@ -152,7 +152,7 @@ def play(seed,turns=60):
                 elif ch and "and look for what nobody agreed on" in ch: go(who,"report",must=True,rev=r["rev"],noticed=R.choice([{},{},{"n/more":{"says":"n","no_check":"-"}}]))
                 elif ch: go(who,"report",must=True,rev=r["rev"],tried={k:{"state":R.choice(["kept"]*5+["not"]),"text":"x"} for k in ch["have another agent try"]})
         else:
-            act=R.choice(["write","write","words","words","take","old","choose","drop","send","again","rewrite","rewrite","stop","unready"]); r=look(); who=A[R.choice(["w1","w2"])]
+            act=R.choice(["write","write","words","words","take","old","choose","drop","send","again","rewrite","rewrite","stop","unready"]+["choose"]*12+["rewrite"]*4+["write"]*4); r=look(); who=A[R.choice(["w1","w2"])]
             if act=="write":
                 k,v=R.choice([("decisions/d1",dec()),("decisions/d1",None),("decisions/d2",dec()),("steps/s1",step([])),("contract/n/m",line(str(R.random()))),("contract/n/m",None),("why",str(R.random())),("why","z")]); go(who,"write",rev=r["rev"],**({"remove":[k]} if v is None else {"set":{k:v}}))
             elif act=="words": go(O,"say",must=r["stage"]!="dropped",on=R.choice(["plan","steps/s1","steps/gone","decisions/d2","contract/n/m"]),words="w%d"%t)

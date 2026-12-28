@@ -349,7 +349,7 @@ def send(r,p,a,who):
         l["closed"]=True; l["did"],l["how"],l["handled_rev"]=h["did"],h["how"],r["rev"]
         if h["did"]=="not": line(r,"agent",l["on"],f"Not done, your line {l['n']}: {h['how']}",who,**({"rewritten":True} if "rewritten" in l else {}))
     if by: no("handled","not handled yet: "+", ".join(map(str,by)),"say how, for each")
-    for k,x in r["wrote"].items():          # not quietly: the owner takes it, or answers. Once for each other text
+    for k,x in sorted(r["wrote"].items()):          # not quietly: the owner takes it, or answers. Once for each other text
         if (z:=written_over(p,r,k)) and z!=x.get("told"): line(r,"agent","contract/"+k,f"You wrote \"{x['says']}\", and {z}",who,rewritten=True)
         x["told"]=z
         if not z and (find(pl,"contract",k) or {}).get("already"): no("contract/"+k,"the owner wrote it, so it isn't so `already`","without `already`")
