@@ -123,6 +123,23 @@ const checks = {
     }
   },
 
+  async "the browser keeps what has its hash in the name, and asks for the rest anew"() {
+    const index = await http("GET", "/");
+    const assets = index.text.match(/\/assets\/[^"]+/g);
+    assert.ok(assets?.length > 0, index.text);
+    for (const path of assets) {
+      const got = await http("GET", path);
+      const since = { "if-modified-since": got.headers["last-modified"] };
+      for (const [one, status] of [[got, 200], [await http("GET", path, since), 304]]) {
+        assert.equal(one.status, status, path);
+        assert.equal(one.headers["cache-control"], "max-age=31536000, immutable", path);
+      }
+    }
+    for (const path of ["/", "/index.html", "/health", "/assets/nothing-here.js"]) {
+      assert.equal((await http("GET", path)).headers["cache-control"], "no-cache", path);
+    }
+  },
+
   async "a wrong key is refused"() {
     for (const wrong of ["", "wrong", key("page").slice(1), `${key("cli")}0`]) {
       const answer = await ask(wrong, { do: "list" });
