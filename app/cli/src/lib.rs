@@ -95,7 +95,13 @@ pub fn client(address: &str, key: &str, window: &str) -> anyhow::Result<Client> 
 }
 
 /// `project` is the one of the folder that somebody stands in. `true` when it went well.
-pub async fn run(command: Command, client: &Client, project: Option<&str>) -> anyhow::Result<bool> {
+/// `window` is the one that `client` names.
+pub async fn run(
+    command: Command,
+    client: &Client,
+    window: &str,
+    project: Option<&str>,
+) -> anyhow::Result<bool> {
     let answer = match command {
         Command::Fixed(Fixed::Health) => client.health().await?,
         Command::Fixed(Fixed::Ask { json }) => {
@@ -107,15 +113,18 @@ pub async fn run(command: Command, client: &Client, project: Option<&str>) -> an
         Command::One(one) => {
             let (name, json) = (one.name.clone(), one.json);
             let (ask, longest) = one.ask(project)?;
-            let (mut answer, over) = match longest {
+            let mut answer = match longest {
                 Some(longest) => wait(client, &ask, longest).await?,
-                None => (client.ask(ask.clone()).await?, Vec::new()),
+                None => client.ask(ask.clone()).await?,
             };
             if answer["ok"] == true && name == "send" {
                 answer["page"] = json!(plan_on_the_page(client, &ask));
             }
             if !json {
-                print!("{}", in_text(client, &name, &ask, &answer, &over).await?);
+                print!(
+                    "{}",
+                    in_text(client, window, &name, &ask, answer.clone()).await?
+                );
                 hint(&answer);
                 return Ok(answer["ok"] == true);
             }
@@ -127,16 +136,16 @@ pub async fn run(command: Command, client: &Client, project: Option<&str>) -> an
     Ok(answer["ok"] == true)
 }
 
-/// What the answer says to an agent. `todo` says it with what that takes, which `read` has.
+/// What the answer says to an agent.
 async fn in_text(
     client: &Client,
+    window: &str,
     name: &str,
     ask: &Value,
-    answer: &Value,
-    over: &[String],
+    answer: Value,
 ) -> anyhow::Result<String> {
     if answer["ok"] != true {
-        return Ok(text::other(answer));
+        return Ok(text::other(&answer));
     }
     Ok(match name {
         "guide" => {
@@ -145,26 +154,74 @@ async fn in_text(
         }
         // Only a whole plan comes like this.
         _ if answer["result"]["plan"].is_object() => text::plan(&answer["result"]),
-        "list" if answer["result"].is_array() => text::list(answer),
-        "todo" => {
-            let mut screens = BTreeMap::new();
-            for one in answer["result"].as_array().into_iter().flatten() {
-                let mut items = one["what"].as_array().into_iter().flatten();
-                if items.any(|item| !item["with another window"].is_null()) {
-                    continue;
-                }
-                let read = json!({ "do": "read", "project": ask["project"], "plan": one["plan"] });
-                let read = client.ask(read).await?;
-                if read["ok"] != true {
-                    return Ok(text::other(&read));
-                }
-                let id = one["plan"].as_str().unwrap_or_default();
-                screens.insert(id.to_owned(), read["result"].clone());
-            }
-            text::todo(answer, &screens, over, is_work(answer))
-        }
-        _ => text::other(answer),
+        "list" if answer["result"].is_array() => text::list(&answer),
+        "todo" => todo_in_text(client, window, &ask["project"], answer).await?,
+        _ => text::other(&answer),
     })
+}
+
+/// `todo` with what its work takes, which `read` has, and with the plans of this window that are over, which `list`
+/// has. When a plan of this window changed while it asked for them, it begins again: what it says is of one moment. What
+/// other windows do meanwhile doesn't matter to it.
+async fn todo_in_text(
+    client: &Client,
+    window: &str,
+    project: &Value,
+    mut answer: Value,
+) -> anyhow::Result<String> {
+    for _ in 0..ROUNDS {
+        let mut asked = Vec::new();
+        for one in answer["result"].as_array().into_iter().flatten() {
+            if !is_elsewhere(one) {
+                let read = json!({ "do": "read", "project": project, "plan": one["plan"] });
+                asked.push(client.ask(read).await?);
+            }
+        }
+        let mut stages = answer["stages"].as_object().into_iter().flatten();
+        if stages.any(|(_, stage)| is_over(stage)) {
+            let list = json!({ "do": "list", "project": project });
+            asked.push(client.ask(list).await?);
+        }
+        if !asked.is_empty() {
+            let again = json!({ "do": "todo", "project": project });
+            let again = client.ask(again).await?;
+            let is_same = what_it_needs(&again) == what_it_needs(&answer);
+            asked.push(again.clone());
+            if let Some(no) = asked.iter().find(|one| one["ok"] != true) {
+                return Ok(text::other(no));
+            }
+            answer = again;
+            if !is_same {
+                continue;
+            }
+        }
+        let mut screens = BTreeMap::new();
+        let mut over = Vec::new();
+        for one in &asked {
+            if let Some(id) = one["result"]["plan"]["id"].as_str() {
+                screens.insert(id.to_owned(), one["result"].clone());
+            }
+            let listed = one["result"].as_array().into_iter().flatten();
+            let ended = listed.filter(|one| one["has"] == window && is_over(&one["stage"]));
+            over.extend(ended.filter_map(|one| one["plan"].as_str()));
+        }
+        return Ok(text::todo(&answer, &screens, &over, is_work(&answer)));
+    }
+    Ok(text::restless())
+}
+
+/// How often the text of `todo` begins again. Somebody who writes without a pause doesn't hold it for longer.
+const ROUNDS: usize = 10;
+
+/// What this window can do, and which plans are over. By that `todo_in_text` knows what to read.
+fn what_it_needs(answer: &Value) -> (Vec<&Value>, Vec<&String>) {
+    let plans = answer["result"].as_array().into_iter().flatten();
+    let stages = answer["stages"].as_object().into_iter().flatten();
+    let over = stages.filter(|(_, stage)| is_over(stage));
+    (
+        plans.filter(|one| !is_elsewhere(one)).collect(),
+        over.map(|(plan, _)| plan).collect(),
+    )
 }
 
 /// How to get what a refusal says is missing.
@@ -208,25 +265,38 @@ fn is_work(answer: &Value) -> bool {
     names.any(|name| !NO_WORK.contains(&name.as_str()))
 }
 
-/// The plans that are over and weren't: nobody waits for the owner there any more.
-fn over(answer: &Value, first: &Value) -> Vec<String> {
-    let stages = answer["stages"].as_object().into_iter().flatten();
-    let over = stages.filter(|(plan, stage)| {
-        text::is_done(stage.as_str().unwrap_or_default()) && first["stages"][plan] != **stage
-    });
-    over.map(|(plan, _)| plan.clone()).collect()
+/// Whether another window has this plan of `todo`.
+fn is_elsewhere(plan: &Value) -> bool {
+    let mut items = plan["what"].as_array().into_iter().flatten();
+    items.any(|item| !item["with another window"].is_null())
+}
+
+fn is_over(stage: &Value) -> bool {
+    text::is_done(stage.as_str().unwrap_or_default())
+}
+
+/// Whether a plan of this window is over that wasn't in the answer before: nobody waits for the owner there any more.
+fn has_ended(answer: &Value, before: &Value) -> bool {
+    let others = before["result"].as_array().into_iter().flatten();
+    let others: Vec<&Value> = others.filter(|one| is_elsewhere(one)).collect();
+    let mut stages = before["stages"].as_object().into_iter().flatten();
+    stages.any(|(plan, stage)| {
+        !is_over(stage)
+            && is_over(&answer["stages"][plan])
+            && !others.iter().any(|one| one["plan"] == plan.as_str())
+    })
 }
 
 /// How often it looks whether Blueprint is there again.
 const LOOK: Duration = Duration::from_secs(1);
 
-/// Comes back as soon as there is work, also at once, when a plan is done or dropped, or when the time is over. With it
-/// come the plans that are over since.
-async fn wait(client: &Client, ask: &Value, longest: u64) -> anyhow::Result<(Value, Vec<String>)> {
+/// Comes back as soon as there is work, also at once, when a plan of this window ends, or when the time is over. One
+/// that ended before is no reason: whoever just asks again would ask in a circle.
+async fn wait(client: &Client, ask: &Value, longest: u64) -> anyhow::Result<Value> {
     let until = Instant::now() + Duration::from_secs(longest);
     let mut ask = ask.clone();
     ask["args"] = json!({});
-    let mut first = None;
+    let mut before = None;
     loop {
         let answer = client.ask(ask.clone()).await;
         // Rounded up, so that it doesn't end before its time.
@@ -235,7 +305,7 @@ async fn wait(client: &Client, ask: &Value, longest: u64) -> anyhow::Result<(Val
         let answer = match answer {
             // Asking again hides no fault here: it is the wait itself. `todo` saves nothing, and what it waits for can
             // come only once Blueprint is there again. When it isn't by the end of the time, that is what is said.
-            Err(Failed::Away(_) | Failed::Lost(_)) if first.is_some() && seconds > 0 => {
+            Err(Failed::Away(_) | Failed::Lost(_)) if before.is_some() && seconds > 0 => {
                 sleep(LOOK.min(left)).await;
                 ask["args"] = match ask["args"]["mark"].clone() {
                     Value::Null => json!({}),
@@ -245,12 +315,12 @@ async fn wait(client: &Client, ask: &Value, longest: u64) -> anyhow::Result<(Val
             }
             answer => answer?,
         };
-        let first = first.get_or_insert_with(|| answer.clone());
-        let over = over(&answer, first);
-        if answer["ok"] != true || is_work(&answer) || !over.is_empty() || seconds == 0 {
-            return Ok((answer, over));
+        let ended = before.is_some_and(|before| has_ended(&answer, &before));
+        if answer["ok"] != true || is_work(&answer) || ended || seconds == 0 {
+            return Ok(answer);
         }
         ask["args"] = json!({ "wait": seconds, "mark": answer["mark"] });
+        before = Some(answer);
     }
 }
 
