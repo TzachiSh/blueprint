@@ -10,7 +10,8 @@ use axum::{
     http::{
         HeaderMap, HeaderName, HeaderValue, StatusCode,
         header::{
-            AUTHORIZATION, CONTENT_LENGTH, CONTENT_SECURITY_POLICY, HOST, ORIGIN, X_FRAME_OPTIONS,
+            AUTHORIZATION, CACHE_CONTROL, CONTENT_LENGTH, CONTENT_SECURITY_POLICY, HOST, ORIGIN,
+            X_FRAME_OPTIONS,
         },
     },
     middleware::{self, Next},
@@ -132,6 +133,7 @@ async fn ours(State(address): State<Arc<str>>, request: Request, next: Next) -> 
     let page = format!("http://{address}");
     let host = request.headers().contains_key(HOST) && only(request.headers(), &HOST, &address);
     let origin = only(request.headers(), &ORIGIN, &page);
+    let is_asset = request.uri().path().starts_with("/assets/");
     let long = request.headers().get(CONTENT_LENGTH);
     let long = long.and_then(|long| long.to_str().ok()?.parse::<usize>().ok());
     let mut response = if host && origin && long.is_none_or(|long| long <= MOST) {
@@ -150,8 +152,17 @@ async fn ours(State(address): State<Arc<str>>, request: Request, next: Next) -> 
             &instead,
         )
     };
-    // No other page shows this one in a frame, to have somebody press Approve without knowing.
+    // Vite puts the hash of a file into its name there, so what a name stands for never changes. Everything else is asked
+    // for anew, also a file that isn't there.
+    let is_there = response.status().is_success() || response.status() == StatusCode::NOT_MODIFIED;
+    let kept = if is_asset && is_there {
+        "max-age=31536000, immutable"
+    } else {
+        "no-cache"
+    };
     let headers = response.headers_mut();
+    headers.insert(CACHE_CONTROL, HeaderValue::from_static(kept));
+    // No other page shows this one in a frame, to have somebody press Approve without knowing.
     let none = HeaderValue::from_static("frame-ancestors 'none'");
     headers.insert(CONTENT_SECURITY_POLICY, none);
     headers.insert(X_FRAME_OPTIONS, HeaderValue::from_static("DENY"));
