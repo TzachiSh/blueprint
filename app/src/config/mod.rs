@@ -13,8 +13,9 @@ use serde_json::json;
 use std::{
     env, fmt,
     fs::{self, File},
-    io::Write,
+    io::{ErrorKind, Write},
     net::SocketAddr,
+    os::unix::fs::{MetadataExt, OpenOptionsExt, fchown},
     path::{Path, PathBuf},
 };
 
@@ -169,14 +170,51 @@ impl Config {
         let [name, folder] = [name, folder].map(|text| toml::Value::String(text.into()));
         let block = format!("\n[[project]]\nname = {name}\nfolder = {folder}\n");
         let path = self.path();
-        let text = fs::read_to_string(&path)?;
-        // At the end of the file this is right whatever stands above it. So look before writing.
-        parse(&path, &format!("{text}{block}")).context("the settings would be wrong with it")?;
-        let mut file = File::options().append(true).open(&path)?;
-        file.write_all(block.as_bytes())?;
-        file.sync_all()?;
-        Ok(())
+        change(&path, |text| {
+            // At the end of the file this is right whatever stands above it. So look before writing.
+            let text = format!("{text}{block}");
+            parse(&path, &text).context("the settings would be wrong with it")?;
+            Ok(text)
+        })
     }
+}
+
+/// Puts another text in the place of the settings. Whoever reads them gets the old one or the new one, whole: it is
+/// written beside them and takes their name. One at a time, so that nobody writes over what another just put in.
+fn change(path: &Path, new: impl FnOnce(&str) -> anyhow::Result<String>) -> anyhow::Result<()> {
+    // The file may be a link to where the owner keeps it, and stays one.
+    let path = fs::canonicalize(path)?;
+    let folder = path.parent().context("the settings are in no folder")?;
+    let folder = File::open(folder)?;
+    // It ends with this program, however that ends, and leaves no file behind.
+    folder.lock()?;
+    // Opened to write, though nothing is written here: what the owner closed to that isn't changed.
+    let old = File::options().read(true).write(true).open(&path)?;
+    let text = new(&std::io::read_to_string(&old)?)?;
+    let mut beside = path.clone().into_os_string();
+    beside.push(".blueprint-new");
+    let written = || -> std::io::Result<()> {
+        // One that is there is from an add that was cut off.
+        match fs::remove_file(&beside) {
+            Err(e) if e.kind() != ErrorKind::NotFound => return Err(e),
+            _ => {}
+        }
+        let mut file = File::options()
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(&beside)?;
+        file.write_all(text.as_bytes())?;
+        let (was, is) = (old.metadata()?, file.metadata()?);
+        if (was.uid(), was.gid()) != (is.uid(), is.gid()) {
+            fchown(&file, Some(was.uid()), Some(was.gid()))?;
+        }
+        file.set_permissions(was.permissions())?;
+        file.sync_all()?;
+        fs::rename(&beside, &path)?;
+        folder.sync_all()
+    };
+    written().with_context(|| path.display().to_string())
 }
 
 /// What is wrong, and on which line.
