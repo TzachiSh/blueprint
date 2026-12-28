@@ -122,7 +122,7 @@ const [NAMES, TAIL] = ["(“.+?”(?: for “.+?”)?(?:, “.+?”(?: for “.+
 /** Every sentence of the bar, and when it is so. */
 const SAYS: [string, (is: Is, names: string) => boolean][] = [
   ["There is a newer plan\\.", ({ agents }) => agents],
-  ["The line you wrote is saved\\.", ({ owners }) => owners],
+  ["A line you wrote is saved\\.", ({ owners }) => owners],
   ["Blueprint is away\\. What you see is from before, and what you type stays here\\.", ({ health }) => health === "away"],
   ["The store is away, so nothing can be saved right now\\. What you type stays here\\.", ({ health }) => health.store === false],
   ["What you see is from before\\.", ({ agents, owners }) => agents || owners],
@@ -195,7 +195,7 @@ function wrongIn(frame: Frame, agentWrote: number[], core: Got): string[] {
   }
   const needs = (so: boolean, says: RegExp) => so && !says.test(text) && wrong.push(`it doesn't say ${says}`);
   needs(is.agents, /There is a newer plan/);
-  needs(is.owners, /There is a newer plan|The line you wrote is saved\. What you see is from before/);
+  needs(is.owners, /There is a newer plan|A line you wrote is saved\. What you see is from before/);
   for (const one of is.not) needs(true, new RegExp(`(Not saved|Maybe this isn’t sent): .*${textOf(one) ?? ""}`));
   if (where === "plan") {
     needs(is.typed.length > 0, /didn’t send/);
@@ -266,10 +266,10 @@ test("a line that is saved says nothing of what isn't", async ({ page, context }
   await expect(bar(page)).toContainText("You wrote something and didn’t send it.");
   await expect(bar(other)).toContainText("Next sends what you wrote to the agent.");
   await other.getByRole("button", { name: "Throw it away" }).click();
-  for (const tab of [page, other]) await expect(bar(tab)).toContainText("The line you wrote is saved. What you see is from before.");
+  for (const tab of [page, other]) await expect(bar(tab)).toContainText("A line you wrote is saved. What you see is from before.");
 
   await types(page, "Keep them for a year");
-  await expect(bar(page)).toHaveText("You wrote something and didn’t send it. The line you wrote is saved. What you see is from before.");
+  await expect(bar(page)).toHaveText("You wrote something and didn’t send it. A line you wrote is saved. What you see is from before.");
   const lost = Promise.withResolvers<void>();
   // Whichever tab sends it.
   await context.route("**/ask", async (route) => {
@@ -278,7 +278,7 @@ test("a line that is saved says nothing of what isn't", async ({ page, context }
     await route.abort();
   });
   await sends(page);
-  await expect(bar(page)).toHaveText("What you said is on its way. The line you wrote is saved. What you see is from before.");
+  await expect(bar(page)).toHaveText("What you said is on its way. A line you wrote is saved. What you see is from before.");
   lost.resolve();
   await expect(bar(page)).toContainText("Not saved: “Keep them for a year”. It didn’t arrive.", { timeout: 15_000 });
 });
@@ -324,7 +324,7 @@ test("nothing that the owner presses makes a newer plan", async ({ page }) => {
   };
   for (const args of await presses("presses", "Not on a Friday")) await saves(args);
   await expect(bar(page)).not.toContainText("from before");
-  for (const on of [ON, SO, ENDS]) await saves({ on, saw: (await agent.read("presses")).marks[on], says: "As they want it" }, "The line you wrote is saved.");
+  for (const on of [ON, SO, ENDS]) await saves({ on, saw: (await agent.read("presses")).marks[on], says: "As they want it" }, "A line you wrote is saved.");
 });
 
 test("what the agent changed is told, also on a line that the owner wrote anew after it", async ({ page }) => {
