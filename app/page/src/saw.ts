@@ -90,8 +90,8 @@ export function see(at: string, screen: Screen, only?: string[]): void {
 }
 
 /**
- * The plan on the screen with what the owner did to it since. That is what the core did: their sentence went into its line, and
- * their yes ended what was told as taken out. Whatever they can change later in a plan has its place here.
+ * The plan on the screen with what the owner did to it since, as the core tells it: their sentence stands in its line, and their
+ * yes ended what was told as taken out. It decides nothing. When the core does more than that with a press, bar.spec.ts fails.
  */
 function withOwner(old: Screen, now: Screen): Screen {
   const contract = (old.plan as Partial<Plan>).contract?.map((line) => {

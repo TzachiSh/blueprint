@@ -92,7 +92,6 @@ export function openOf(at: string, said: Said[], began: number): Open {
     typed,
   };
 }
-export const isAllIn = ({ going, maybe, lost, typed }: Open) => going.length + maybe.length + lost.length + typed.length === 0;
 
 const isSaid = (x: unknown): x is Said =>
   isObject(x) && isText(x.id) && isText(x.by) && typeof x.turn === "number" && typeof x.rev === "number" && isObject(x.ask) &&

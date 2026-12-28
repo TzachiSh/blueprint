@@ -8,7 +8,7 @@ import { DecisionCard, decisionsOf } from "./decision.tsx";
 import { type Decision, type Here, link, many, mayAnswer, planOf, refused, Stays, type Still, unsaved, useDraft, useHere, useOut, useSay, Where } from "./here.tsx";
 import { isText, kept as keptAt, names } from "./kept.ts";
 import { arrive, changes, look, newsOf, see } from "./saw.ts";
-import { argsOf, hurry, isAllIn, isInDoubt, isLost, isYes, leave, openOf, type Said, textOf, undo, useSaid } from "./said.ts";
+import { argsOf, hurry, isInDoubt, isLost, isYes, leave, openOf, type Said, textOf, undo, useSaid } from "./said.ts";
 import { Bar, NotIn, Press, Problem, Top, Waiting } from "./shell.tsx";
 
 /** A plan that is built is shown with where its steps stand. */
@@ -182,12 +182,12 @@ function Way({ decision }: { decision: Decision }) {
  * owner said or wrote and the plan doesn't have. It always stands there, and nothing takes its place.
  */
 function PlanBar({ open, children, ...others }: { open: string | undefined; children: ReactNode; jump?: (() => void) | undefined; undo?: (() => void) | undefined; stop?: (() => void) | undefined; does?: ReactNode }) {
-  const { screen, now, open: all, changed, trouble, show } = useHere();
+  const { screen, now, changed, trouble, show } = useHere();
   const isOld = changed.owner || changed.agent;
-  const old = changed.agent ? "There is a newer plan. " : isAllIn(all) ? "What you wrote is saved. " : "";
+  const its = open && <b>{open}</b>;
   return (
     <Bar trouble={trouble} {...others} show={isOld || isBuilt(screen) !== isBuilt(now.screen) ? show : undefined}>
-      {isOld ? <b>{old}What you see is from before.</b> : children} {open && <b>{open}</b>}
+      {isOld ? <>{its} <b>{changed.agent ? "There is a newer plan." : "A line you wrote is saved."} What you see is from before.</b></> : <>{children} {its}</>}
     </Bar>
   );
 }

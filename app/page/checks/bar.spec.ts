@@ -122,7 +122,7 @@ const [NAMES, TAIL] = ["(“.+?”(?: for “.+?”)?(?:, “.+?”(?: for “.+
 /** Every sentence of the bar, and when it is so. */
 const SAYS: [string, (is: Is, names: string) => boolean][] = [
   ["There is a newer plan\\.", ({ agents }) => agents],
-  ["What you wrote is saved\\.", (is) => is.owners && !isOpen(is)],
+  ["A line you wrote is saved\\.", ({ owners }) => owners],
   ["Blueprint is away\\. What you see is from before, and what you type stays here\\.", ({ health }) => health === "away"],
   ["The store is away, so nothing can be saved right now\\. What you type stays here\\.", ({ health }) => health.store === false],
   ["What you see is from before\\.", ({ agents, owners }) => agents || owners],
@@ -195,7 +195,7 @@ function wrongIn(frame: Frame, agentWrote: number[], core: Got): string[] {
   }
   const needs = (so: boolean, says: RegExp) => so && !says.test(text) && wrong.push(`it doesn't say ${says}`);
   needs(is.agents, /There is a newer plan/);
-  needs(is.owners, /There is a newer plan|What you see is from before\.( |$)/);
+  needs(is.owners, /There is a newer plan|A line you wrote is saved\. What you see is from before/);
   for (const one of is.not) needs(true, new RegExp(`(Not saved|Maybe this isn’t sent): .*${textOf(one) ?? ""}`));
   if (where === "plan") {
     needs(is.typed.length > 0, /didn’t send/);
@@ -215,13 +215,27 @@ test.beforeAll(async () => {
 });
 
 test.beforeEach(({ page }) => trial.known(page));
-/** A plan without a thing to set up, and with one line more. */
+/** With one line more, one that is so today, and one that ends: what the owner writes there isn't `already`, and doesn't end. */
+const [SO, ENDS] = ["contract/delete-user/admin", "contract/delete-user/orders"];
 async function begins(id: string): Promise<string> {
-  const { "setup/mail": _, ...all } = plan() as Record<string, object>;
-  return agent.sends(id, { ...all, [MORE]: { says: "One more", step: "list", no_check: "Only a trial" } });
+  const all = plan() as Record<string, object>;
+  const more = { says: "One more", step: "list", no_check: "Only a trial" };
+  return agent.sends(id, { ...all, [SO]: { ...all[SO], already: true }, [ENDS]: { ...all[ENDS], ends: true }, [MORE]: more });
 }
 const own = (id: string, args: object) => trial.ask("page", { do: "say", project: "bar", plan: id, args });
 const yes = async (id: string) => trial.ask("page", { do: "approve", project: "bar", plan: id, args: { saw: (await agent.read(id)).view } });
+/** Whatever they can press beside a line of their own, a yes and a Stop. None of it makes a newer plan. */
+async function presses(id: string, words: string, isBack = false): Promise<object[]> {
+  const { marks, ready, plan: is } = await agent.read(id);
+  const [who, orders, setup] = ["decisions/who", "decisions/orders", "setup/mail"];
+  const { decided, instead } = is.decisions.find(({ key }: Got) => key === "orders");
+  return [
+    { on: who, seen: true, saw: marks[who] },
+    { on: orders, saw: marks[orders], choose: isBack ? decided : instead[0].says },
+    { on: setup, saw: marks[setup], ready: !ready.mail },
+    { on: ON, words },
+  ];
+}
 async function types(page: Page, words: string): Promise<void> {
   const opens = page.getByRole("button", { name: "Write to the agent about the whole plan" });
   if ((await opens.getAttribute("aria-disabled")) !== "true") await opens.click();
@@ -247,15 +261,15 @@ test("a line that is saved says nothing of what isn't", async ({ page, context }
   await other.getByRole("button", { name: /None of these/ }).click();
   await other.getByRole("article").getByRole("textbox").fill("Ask me first");
   await rewrites(page, "It asks twice before it deletes");
-  // Something is typed in the other tab. That one says it, and neither says that all is saved.
+  // Something is typed in the other tab. Both say it.
   for (const tab of [page, other]) await expect(bar(tab)).toContainText("What you see is from before.", { timeout: 15_000 });
   await expect(bar(page)).toContainText("You wrote something and didn’t send it.");
   await expect(bar(other)).toContainText("Next sends what you wrote to the agent.");
   await other.getByRole("button", { name: "Throw it away" }).click();
-  for (const tab of [page, other]) await expect(bar(tab)).toHaveText(/^What you wrote is saved\. What you see is from before\./);
+  for (const tab of [page, other]) await expect(bar(tab)).toContainText("A line you wrote is saved. What you see is from before.");
 
   await types(page, "Keep them for a year");
-  await expect(bar(page)).toHaveText("What you see is from before. You wrote something and didn’t send it.");
+  await expect(bar(page)).toHaveText("You wrote something and didn’t send it. A line you wrote is saved. What you see is from before.");
   const lost = Promise.withResolvers<void>();
   // Whichever tab sends it.
   await context.route("**/ask", async (route) => {
@@ -264,10 +278,9 @@ test("a line that is saved says nothing of what isn't", async ({ page, context }
     await route.abort();
   });
   await sends(page);
-  await expect(bar(page)).toHaveText("What you see is from before. What you said is on its way.");
+  await expect(bar(page)).toHaveText("What you said is on its way. A line you wrote is saved. What you see is from before.");
   lost.resolve();
   await expect(bar(page)).toContainText("Not saved: “Keep them for a year”. It didn’t arrive.", { timeout: 15_000 });
-  await expect(bar(page)).not.toContainText("is saved.");
 });
 
 for (const then of ["stop", "write"]) {
@@ -293,6 +306,26 @@ for (const then of ["stop", "write"]) {
     expect(lines.length).toBe(then === "stop" ? 0 : 1);
   });
 }
+
+test("nothing that the owner presses makes a newer plan", async ({ page }) => {
+  const at = await begins("presses");
+  await agent.run({ do: "write", plan: "presses", args: { rev: 1, set: {}, remove: [MORE] } });
+  await agent.run({ do: "send", plan: "presses", args: { rev: 2 } });
+  await page.goto(`${at}/plan`);
+  await expect(page.locator(".gone")).toHaveCount(1);
+  const saves = async (args: object, says = "") => {
+    // The page heard of it when it looked once more.
+    const looks = page.waitForResponse(async (got) => got.request().postData()?.includes('"do":"read"') === true && (await got.json()).result?.view === (await agent.read("presses")).view);
+    await own("presses", args);
+    await looks;
+    await nap(300);
+    await expect(bar(page), JSON.stringify(args)).toContainText(says);
+    await expect(bar(page), JSON.stringify(args)).not.toContainText("newer plan");
+  };
+  for (const args of await presses("presses", "Not on a Friday")) await saves(args);
+  await expect(bar(page)).not.toContainText("from before");
+  for (const on of [ON, SO, ENDS]) await saves({ on, saw: (await agent.read("presses")).marks[on], says: "As they want it" }, "A line you wrote is saved.");
+});
 
 test("what the agent changed is told, also on a line that the owner wrote anew after it", async ({ page }) => {
   const at = await begins("both");
@@ -408,7 +441,17 @@ for (let seed = FROM; seed < FROM + Number(process.env.GAMES ?? 4); seed++) {
         const open = lines.filter((line: Got) => line.by === "owner" && !line.closed);
         await agent.run({ do: "send", plan: id, args: { rev, handled: open.map(({ n, chosen }: Got) => ({ n, did: chosen ? "not" : "done", how: `So it is ${n}` })) } });
       },
-      "elsewhere they write a line": () => own(id, { on: ON, says: `It asks ${++turn} times before it deletes` }).catch(async () => own(id, { on: ON, saw: (await agent.read(id)).marks[ON], says: `It asks ${turn} times before it deletes` })),
+      "elsewhere they write a line": async () => {
+        const on = [ON, SO, ENDS][random(3)]!;
+        await own(id, { on, saw: (await agent.read(id)).marks[on], says: `It asks ${++turn} times before it deletes` });
+      },
+      "elsewhere they press all there is": async () => {
+        for (const args of await presses(id, `Words ${++turn}`, random(2) === 0)) await own(id, args);
+      },
+      "elsewhere they answer the agent": async () => {
+        const { lines } = await agent.read(id);
+        for (const { n, by, closed } of lines) if (by === "agent" && !closed) await own(id, { on: `line/${n}`, ...(random(2) ? { taken: true } : { words: `Words ${++turn}` }) });
+      },
       "elsewhere they approve": async () => {
         for (const { n, by, closed } of (await agent.read(id)).lines) if (by === "agent" && !closed) await own(id, { on: `line/${n}`, taken: true });
         await yes(id);
