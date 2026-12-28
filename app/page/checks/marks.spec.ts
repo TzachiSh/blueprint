@@ -93,7 +93,7 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
         expect((await row(page).boundingBox())!.height).toBe(height);
         // The agent wrote their way into the plan. Its old one doesn't come back.
         await writes(id, decision(DATE, [SIZE], { weight }), true);
-        await keeps(page, "It is otherwise now", "Not saved");
+        await keeps(page, "The agent changed this", "Not saved");
         await showSent(page);
         await unfolds(page);
         await expect(row(page)).toContainText(DATE, { useInnerText: true });
@@ -136,7 +136,7 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
       await names(page, SIZE);
       // They go back to the agent's new way. That isn't the one that stands here.
       await takes(other, "By the day");
-      await keeps(page, "It is otherwise now");
+      await keeps(page, "The agent changed this");
     });
 
     test("a press on a way that the agent took out is told, and isn't called newer", async ({ page }) => {
@@ -271,7 +271,7 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
     });
 
     test("the agent writes their way into the plan while they look at it", async ({ page }) => {
-      for (const [id, writesIt, shows] of [["same", DATE, DATE], ["other", "By the day", "It is otherwise now"], ["not", OWN, OWN]] as const) {
+      for (const [id, writesIt, shows] of [["same", DATE, DATE], ["other", "By the day", "The agent changed this"], ["not", OWN, OWN]] as const) {
         const at = await agent.sends(`in-${id}`, { ...plan(), ...decision(OWN, [DATE]) });
         await page.goto(`${at}/decide/sort`);
         await takes(page, DATE);

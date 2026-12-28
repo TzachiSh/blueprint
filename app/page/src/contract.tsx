@@ -159,8 +159,9 @@ function Decided() {
 
 const NOT_LOOKED = "Not looked at";
 const ANEW = "Written anew since you looked";
-/** What the row says of a way that isn't on this screen, so that no room was kept for its name. The bar names a press. */
-const [TOOK, OTHERWISE] = ["You took another way", "It is otherwise now"];
+/** What the row says of a way that isn't on this screen, so that no room was kept for its name. The bar names a press.
+ * Only the agent writes what was decided, so a text that this screen doesn't have, without an open choice of theirs, is its change. */
+const [TOOK, CHANGED] = ["You took another way", "The agent changed this"];
 
 /**
  * The text says which way stands, and the marks say whether they looked and what became of their last press. The room for
@@ -187,7 +188,7 @@ function OneDecided({ decision }: { decision: Decision }) {
   // What the agent does with its own way is told in the bar. A way of theirs that was open here, or came since, is told in the row.
   const isTheirs = now.screen.lines.some((line) => line.on === on && line.chosen && !screen.lines.some(({ n, closed }) => n === line.n && closed));
   const stands = isTheirs ? (took ?? planOf(now.screen).decisions?.find((one) => one.key === key)?.decided) : decided;
-  const text = stands !== undefined && ways.includes(stands) ? stands : took === undefined ? OTHERWISE : TOOK;
+  const text = stands !== undefined && ways.includes(stands) ? stands : took === undefined ? CHANGED : TOOK;
 
   const last = pressed.findLast((one) => argsOf(one).choose !== undefined);
   const named = hasOthers ? ways : [];
@@ -199,7 +200,7 @@ function OneDecided({ decision }: { decision: Decision }) {
     <li>
       <a className="go" href={link(project, plan, "decide", key)}>
         <small dir="auto">{decision.about}</small>
-        <b><Swap all={[...ways, TOOK, OTHERWISE]} is={text} /></b>
+        <b><Swap all={[...ways, TOOK, CHANGED]} is={text} /></b>
         <span>
           {decision.lasting && <span className="tag hot">Can’t be undone</span>}
           {isAnew ? <Swap className="tag new" all={[]} is={isLooked ? undefined : ANEW} /> : <NewsTag on={on} />}
