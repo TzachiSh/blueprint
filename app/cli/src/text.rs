@@ -433,7 +433,7 @@ pub fn plan(screen: &Value) -> String {
     page.0
 }
 
-/// What `todo` says when the plans of this window changed each time while it read them.
+/// What `todo` says when something changed each time while it read the plans of this window.
 pub fn restless() -> String {
     "Something changed each time while this read, so it can't say how your plans stand. Ask `blueprint todo` again.\n"
         .into()

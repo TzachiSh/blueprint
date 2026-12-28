@@ -561,6 +561,27 @@ pub async fn the_last_choice_counts<H: Harness>(on: impl Fn(&str) -> H) {
             "press c; sentence for c, mine; decision b; no-done; decision c; send done",
             Line,
         ),
+        // The agent's `send` overtakes a `write` that it began before: that one is for a way that they left.
+        (
+            "late-after-done, theirs",
+            "press b; sentence for a, mine; begins contract b; press a; send done; arrives-late; approve",
+            Line,
+        ),
+        (
+            "late-after-done, written",
+            "press b; both b; press a; begins both a; press b; send done; arrives-late; approve",
+            Line,
+        ),
+        (
+            "late-after-done, another-way",
+            "press b; both b; begins both a; send done; arrives-late; approve",
+            Line,
+        ),
+        (
+            "late-after-done, for-another",
+            "both e:a; send; press e:b; both e:b; press b; sentence for a, mine; begins contract b; press a; send done; arrives-late; approve",
+            Line,
+        ),
         // They went back, and the contract is for it already: `done` is true with nothing changed.
         (
             "for-it-already",
@@ -831,6 +852,22 @@ pub async fn what_blueprint_doesnt_notice<H: Harness>(on: impl Fn(&str) -> H) {
             None,
         ),
         (
+            "their-sentence, nothing-open, and a third",
+            "sentence for b; press c; press a; send done; approve",
+            None,
+        ),
+        // The agent began it by itself, and no `done` came after it. The two are for one way, and not for theirs.
+        (
+            "late, nothing-open",
+            "begins both b; press a; arrives; send; approve",
+            None,
+        ),
+        (
+            "late-after-not",
+            "press b; sentence for a, mine; begins contract b; press a; send not; arrives; send; approve",
+            Line,
+        ),
+        (
             "17 a-false-done",
             "press b; decision a2; press a2; contract b; send done; approve",
             Line,
@@ -855,7 +892,7 @@ pub async fn what_blueprint_doesnt_notice<H: Harness>(on: impl Fn(&str) -> H) {
         }
         assert_eq!(last, Some(is), "{name}: {order}");
         assert!(
-            game.now().await.is_parted() || name == "34",
+            game.now().await.is_parted() || ["34", "late, nothing-open"].contains(&name),
             "{name}: {order}"
         );
     }
@@ -973,6 +1010,8 @@ pub async fn random_orders<H: Harness>(h: &H, seed: u64, agent: Agent) -> Seen {
     // The last choice. Nothing when the agent answered `not` to it, or wrote another way since: the owner sees that.
     let mut last: Option<String> = None;
     let mut late: Option<(&str, Value)> = None;
+    // Whether the agent said `done` to a way since it began what is late.
+    let mut is_stale = false;
     // What the contract said as they took another way.
     let mut then: Option<String> = None;
     for turn in 0..40 {
@@ -1069,6 +1108,7 @@ pub async fn random_orders<H: Harness>(h: &H, seed: u64, agent: Agent) -> Seen {
                     if late.is_none() {
                         log.push(format!("begins {of}"));
                         late = Some(("write", write));
+                        is_stale = false;
                     }
                     continue;
                 }
@@ -1080,6 +1120,11 @@ pub async fn random_orders<H: Harness>(h: &H, seed: u64, agent: Agent) -> Seen {
                 let (what, args) = late.take().unwrap();
                 let is_in = game.plan().ask(AGENT, what, args.clone()).await["ok"] == true;
                 log.push(format!("{what} arrives, {is_in}: {args}"));
+                assert!(
+                    !(is_in && is_stale && what == "write"),
+                    "{}",
+                    wrong("begun before a `done` to a way, and it is taken", &log)
+                );
                 seen.late += u64::from(is_in);
                 seen.refused += u64::from(!is_in);
                 wrote |= is_in && what == "write";
@@ -1171,6 +1216,7 @@ pub async fn random_orders<H: Harness>(h: &H, seed: u64, agent: Agent) -> Seen {
                     "{}",
                     wrong("`done`, and the contract says the same", &log)
                 );
+                is_stale = true;
             }
         }
         if !is_open && open.is_none() && after.decided != now.decided {

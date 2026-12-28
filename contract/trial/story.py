@@ -34,8 +34,8 @@ def story():
     t=T().start(); assert t.what(O)==[{"approve":1,"handled":[],"not looked at":["d"]}] and t.what(A)==[]      # whole from the start. What wasn't looked at stops nothing, and is told
     n=t.choose("b"); m=t.ok(O,"say",on="steps/s1",words="smaller")["n"]; assert t.what(A)==[{"line":n,"on":"decisions/d","words":"b","chosen":True},{"line":m,"on":"steps/s1","words":"smaller"}] and t.what(O)==[]; t.cant(); h=lambda: [{"n":n,"did":"done","how":"for b"},{"n":m,"did":"done","how":"cut"}]
     t.no(A,"send",rev=1,handled=h()[1:]); t.ok(A,"write",rev=1,set={"steps/s1":step(t="small"),"decisions/d":dec("b","a")}); assert "says the same as before" in t.no(A,"send",rev=2,handled=h())["says"]; t.ok(A,"write",rev=2,set={P1:L("for b")})
-    t.ok(A,"send",rev=3,handled=h()); assert t.what(O)==[{"approve":3,"handled":[n,m],"not looked at":["d"]}] and t.see()["lines"][1]["how"]=="cut"; t.seen(); t.approve(); assert t.see()["approved"]["not_looked_at"]==[]
-    assert t.what(A)==[{"rev":4,"build":["s1"]}]; t.built(); assert "have another agent try" in t.what(A)[0]; t.kept(); assert t.see()["stage"]=="done" and t.what(A)==t.what(O)==[]
+    t.ok(A,"send",rev=3,handled=h()); assert t.what(O)==[{"approve":4,"handled":[n,m],"not looked at":["d"]}] and t.see()["lines"][1]["how"]=="cut"; t.seen(); t.approve(); assert t.see()["approved"]["not_looked_at"]==[]
+    assert t.what(A)==[{"rev":5,"build":["s1"]}]; t.built(); assert "have another agent try" in t.what(A)[0]; t.kept(); assert t.see()["stage"]=="done" and t.what(A)==t.what(O)==[]
 def one_press_approves_the_whole(): t=T().start(); t.approve(); assert t.see()["approved"]["not_looked_at"]==["d"] and "build" in t.what(A)[0]
 def another_way_and_back():
     t=T().start(); t.ok(A,"write",rev=1,set={"decisions/d":dec("a","b","c")}); t.ok(A,"send",rev=2); t.choose("b"); n=t.choose("c"); assert [x["line"] for x in t.what(A)]==[n]; t.seen(); assert [x["line"] for x in t.what(A)]==[n]; t.choose("a"); assert t.what(A)==[]; t.approve()      # the last choice counts, and the agent's own way is one too. Looking changes none

@@ -339,6 +339,7 @@ def send(r,p,a,who):
     if m:=missing(pl): no("plan","missing: "+", ".join(m),"the form in `guide`")
     if m:=outdated(p,{**r,"state":"with the owner","stopped":None}): no("plan","; ".join(m),"things")
     by={l["n"]:l for l in lines(r,"owner")}
+    if any(h["did"]=="done" and "lines" in by.get(h["n"],{}) for h in a.get("handled",[])): r["rev"]+=1; new["rev"]=r["rev"]          # a `write` that was begun before a `done` to a way is refused
     for h in a.get("handled",[]):
         if h["n"] not in by: no("handled",f"line {h['n']} isn't open","todo")
         l=by.pop(h["n"])

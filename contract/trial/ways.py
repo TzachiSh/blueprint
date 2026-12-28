@@ -40,6 +40,10 @@ COUNTS={ "line":{
   "their-sentence, writing":"both a2; press b; sentence for a2, mine; press a2",
   "their-sentence stands, the-agent-decides-another":"sentence for a, mine; send done; press c; decision b; no-done; decision c; send done",
   "their-sentence for-it, the-agent-decides-another":"press c; sentence for c, mine; decision b; no-done; decision c; send done",
+  "late-after-done, theirs":"press b; sentence for a, mine; begins contract b; press a; send done; arrives-late; approve",
+  "late-after-done, written":"press b; both b; press a; begins both a; press b; send done; arrives-late; approve",
+  "late-after-done, another-way":"press b; both b; begins both a; send done; arrives-late; approve",
+  "late-after-done, for-another":"both e:a; send; press e:b; both e:b; press b; sentence for a, mine; begins contract b; press a; send done; arrives-late; approve",
   "for-it-already":"press b; contract b; contract a; press a; send done; approve",
   "in-parts, back":"press b; decision b; press a; decision a; no-done; send not",
   "in-parts, around":"press b; contract b; press c; press b; decision b; no-done; send not"},
@@ -92,10 +96,13 @@ UNSEEN={ "none":{
   "39":"press b; contract b; press a; send not; press a",
   "R3":"press b; both b; send done; press a; send not; approve; both c; decision a; send; press a",
   "34":"press b; both b; send done; takes-out; shares a; send; press e:a",
-  "their-sentence, nothing-open":"sentence for b; press a; send done; approve"},
+  "their-sentence, nothing-open":"sentence for b; press a; send done; approve",
+  "their-sentence, nothing-open, and a third":"sentence for b; press c; press a; send done; approve",
+  "late, nothing-open":"begins both b; press a; arrives; send; approve"},
  "line":{
   "17 a-false-done":"press b; decision a2; press a2; contract b; send done; approve",
   "41":"press b; begins both b; press c; arrives; decision c; send done; approve",
+  "late-after-not":"press b; sentence for a, mine; begins contract b; press a; send not; arrives; send; approve",
   "their-sentence, a-false-done":"press b; sentence for b; press a; send done; approve"}}
 OLDER={ "none":{
   "open":"press b; contract b; press c; older; press a",
@@ -187,7 +194,7 @@ def order(name,steps,want):
     if want=="none" and steps.split("; ")[-1].startswith("press") and "e:" not in steps: assert v["rev"]==before[0]["rev"]+any(l.get("chosen") and not l["closed"] for l in before[0]["lines"]),name
     return of(d)!=of(p)          # the decision and the contract are for two ways
 ALL=[(n,o,w,h is UNSEEN) for h in(COUNTS,UNSEEN) for w,t in h.items() for n,o in t.items()]+list(theirs())
-def one(i): n,o,w,parted=ALL[i%len(ALL)]; is_=order(n,o,w); assert is_ or not parted or n=="34",n          # for both.py, which can't make an older plan there
+def one(i): n,o,w,parted=ALL[i%len(ALL)]; is_=order(n,o,w); assert is_ or not parted or n in("34","late, nothing-open"),n          # for both.py, which can't make an older plan there
 def orders():
     for i in range(len(ALL)): one(i)
     for w,t in OLDER.items():
@@ -197,7 +204,7 @@ def play(seed,agent,turns=40):
     """The careful agent writes the decision and the contract for one way and says what is true. The careless one leaves one of them behind, and says `done` whenever Blueprint takes it. What the slow one writes and sends arrives late.
     The owner also writes the line themselves, for any way. The careful one and the slow one go by what the owner said last, their choice or their sentence, and leave the sentence alone unless a later choice is for another way.
     The game keeps for itself for which way each was written and what the agent heard. A press does what the rule says. At an approval the contract is for the way in the decision, or the agent parted the two while nothing was open, or as it answered."""
-    R=random.Random(f"{seed}{agent}"); g=G(); log=[]; cnt=dict.fromkeys(("back, a line","back, none","same","late","refused","approved","parted","a line only for their sentence","a line with nothing to do","both"),0); wrote=agents=False; excuse=last=late=then=None; careless=agent=="careless"
+    R=random.Random(f"{seed}{agent}"); g=G(); log=[]; cnt=dict.fromkeys(("back, a line","back, none","same","late","refused","approved","parted","a line only for their sentence","a line with nothing to do","both"),0); wrote=agents=False; excuse=last=late=then=None; stale=False; careless=agent=="careless"
     def bad(w): raise AssertionError(f"seed {seed}, {agent}: {w}: "+"; ".join(log))
     opened=lambda v: next((l["words"] for l in v["lines"] if l["on"]==D and l.get("chosen") and not l["closed"]),None)
     for i in range(turns):
@@ -219,11 +226,13 @@ def play(seed,agent,turns=40):
             a={"rev":v["rev"],"set":{**({D:ways(w)} if only!=1 else {}),**({P1:L("for "+s)} if only else {})}}
             if follows: w=op if op and of(op)==of(p) else of(p); only=0; a["set"]={D:ways(w)}
             if agent=="slow":
-                if not late: late=("write",a); log.append("begins "+w)
+                if not late: late=("write",a); stale=False; log.append("begins "+w)
                 continue
             log.append(f"write {only} {w} {s}"); g.ok(A,"write",**a); wrote=agents=True
         elif x==7 and late:
-            (do,a),late=late,None; r=g(A,do,**a)["ok"]; log.append(f"{do} arrives {r}"); cnt["late" if r else "refused"]+=1; wrote|=r and do=="write"; agents|=r and do=="write"
+            (do,a),late=late,None; r=g(A,do,**a)["ok"]; log.append(f"{do} arrives {r}"); cnt["late" if r else "refused"]+=1
+            if r and do=="write" and stale: bad("begun before a `done` to a way, and it is taken")
+            wrote|=r and do=="write"; agents|=r and do=="write"
         elif x==10: w=f"for {R.choice('abc')}, mine {i}"; log.append("sentence "+w); g.step("sentence "+w); wrote=True; last=None
         elif v["stage"]=="writing" or any(l["by"]=="owner" and not l["closed"] for l in v["lines"]):
             if not careless and of(d)!=of(p): continue
@@ -240,6 +249,7 @@ def play(seed,agent,turns=40):
             if next(l for l in reversed(w_["lines"]) if l["on"]==D and l.get("chosen"))["did"]=="not": last=None
             elif d_!=op: bad("`done`, and `decided` isn't that way")
             elif p_==then and w_["wrote"].get(P1[9:],{}).get("says")!=p_: bad("`done` to another way, and the contract says the same")
+            else: stale=True          # what was begun before this never gets into the plan
         if not op and not op_ and d_!=d: last=None          # by itself. The owner sees it
         if of(d_)==of(p_): excuse=None
         elif handled or not op and of(d)==of(p): excuse=True

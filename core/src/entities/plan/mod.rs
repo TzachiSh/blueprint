@@ -188,7 +188,8 @@ impl Plan {
         self.has = window.into();
     }
 
-    /// To the owner. Gives the lines that are new in the contract: all of them, until #11 knows what is in it.
+    /// To the owner. A `done` to a way that they took makes a new version, so that a `write` begun before it is refused:
+    /// it is for how the plan was meant before. Gives the lines that are new in the contract: all of them, until #11 knows what is in it.
     pub fn send(&mut self, handled: &[Handled], form: &Form, by: &By) -> Result<Vec<String>, No> {
         let unfit = |says| No {
             field: "plan".into(),
@@ -196,6 +197,14 @@ impl Plan {
             instead: "the form in `guide`".into(),
         };
         let mut wrong: Vec<No> = self.unfit(form)?.into_iter().map(unfit).collect();
+        let is_way = |n| {
+            self.lines
+                .iter()
+                .any(|x| x.said.n == n && x.chose.is_some())
+        };
+        if handled.iter().any(|one| one.done && is_way(one.n)) {
+            self.rev += 1;
+        }
         wrong.extend(self.handle(handled, by));
         if self.state == Stage::Approved {
             wrong.extend(no::<()>("plan", "it is approved", "build, or write a change").err());
