@@ -33,7 +33,7 @@ end() {
   local works="" passed="" said
   read -r works && read -r passed
   if [ -n "$works" ]; then
-    kill -- "-$works" 2>/dev/null
+    kill -KILL -- "-$works" 2>/dev/null # all of it is thrown away, and a browser ends when who started it is gone
     while kill -0 -- "-$works" 2>/dev/null; do sleep 0.1; done
   fi
   said=$(docker compose down --volumes 2>&1) || echo "$said" >&2
