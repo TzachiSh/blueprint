@@ -121,6 +121,45 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
         await route.abort();
       });
 
+    test("an ask that is never answered ends like one whose answer got lost, and holds up nothing after it", async ({ page }) => {
+      const at = await agent.sends("silent", plan());
+      // The half minute of the page is three seconds here.
+      await page.addInitScript(() => {
+        const real = AbortSignal.timeout.bind(AbortSignal);
+        AbortSignal.timeout = (ms) => real(ms === 30_000 ? 3000 : ms);
+      });
+      let saves = true;
+      const came: string[] = [];
+      await page.route("**/ask", async (route) => {
+        const ask: Ask = route.request().postDataJSON();
+        if (ask.do !== "say" || !("words" in ask.args)) return route.continue();
+        came.push(ask.id);
+        // Nobody ever answers it, whether it is saved or not.
+        if (saves) await route.fetch();
+      });
+      await page.goto(`${at}/plan`);
+      await page.getByRole("button", { name: "Write to the agent about the whole plan" }).click();
+      await page.getByRole("textbox").fill("Not on a Friday");
+      const send = page.getByRole("button", { name: "Send it to the agent" }).last();
+      await send.click();
+      await mail(page).click();
+      // The box waits behind the words, and arrives. The words are in the plan, so nothing is told.
+      await expect.poll(async () => Object.keys((await agent.read("silent")).ready), { timeout: 15_000 }).toEqual(["mail"]);
+      await expect(send).toHaveAttribute("aria-pressed", "true", { timeout: 15_000 });
+      await expect(page.getByRole("alert")).toHaveCount(0);
+      expect(await lines("silent")).toEqual(["Not on a Friday"]);
+
+      // These aren't in the plan, and the owner sees that.
+      saves = false;
+      await page.getByRole("textbox").fill("Nor on a Monday");
+      await send.click();
+      await expect(page.getByRole("alert")).toContainText("Nor on a Monday", { timeout: 15_000 });
+      expect(await lines("silent")).toEqual(["Not on a Friday"]);
+      // Each went out once.
+      expect(came.length).toBe(2);
+      expect(new Set(came).size).toBe(2);
+    });
+
     test("words whose answer got lost leave their field, and count once", async ({ page }) => {
       const at = await agent.sends("words", plan());
       await loses(page);
