@@ -247,7 +247,7 @@ fn words(page: &mut Page, one: &Value) {
     }
     let (n, by, on) = (one.take("n"), one.word("by"), one.word("on"));
     let how = match (one.is("chosen"), one.is("rewritten")) {
-        (true, _) => ", another way",
+        (true, _) => ", a way that they took",
         (_, true) => ", their own sentence",
         _ => "",
     };
@@ -496,7 +496,7 @@ fn owners_words(page: &mut Page, id: &str, items: &[&Value], screen: &Value) {
             let mut item = Fields::of(item);
             let (n, words) = (item.take("line"), item.word("words"));
             let how = match (item.is("chosen"), item.is("rewritten")) {
-                (true, _) => ", they took another way",
+                (true, _) => ", they took this way",
                 (_, true) => ", they wrote this sentence into the contract, and it stands",
                 _ => "",
             };
