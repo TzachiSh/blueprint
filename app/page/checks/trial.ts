@@ -115,7 +115,7 @@ export class Agent {
   #cli(words: string[], args?: object): Promise<Got> {
     const env = { ...process.env, BLUEPRINT_HOME: this.#trial.home, CLAUDE_CODE_SESSION_ID: "w1" };
     return new Promise((resolve, reject) => {
-      const run = execFile(bin, words, { cwd: this.#folder, env }, (e, out, err) =>
+      const run = execFile(bin, [...words, "--json"], { cwd: this.#folder, env }, (e, out, err) =>
         e ? reject(new Error(`blueprint ${words[0]}: ${out}${err}`)) : resolve(JSON.parse(out)),
       );
       run.stdin?.end(args && JSON.stringify(args));
