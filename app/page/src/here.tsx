@@ -108,7 +108,7 @@ export function useSay(): (args: SayArgs | "approve" | "drop", field?: string) =
     const on = typeof args === "object" ? args.on : "";
     const { decisions, setup } = planOf(screen);
     const about = decisions?.find((one) => on === `decisions/${one.key}`)?.about ?? setup?.find((one) => on === `setup/${one.key}`)?.what;
-    say(at, ask, { rev: now.screen.rev, after: now.screen.lines.at(-1)?.n ?? 0, about, field });
+    say(at, ask, { rev: now.screen.rev, about, field });
   };
 }
 /** Whether something like this is on its way. */

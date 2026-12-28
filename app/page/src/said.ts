@@ -10,13 +10,11 @@ import { wrote } from "./saw.ts";
 
 export type Press = Extract<Asked, { do: "say" | "approve" | "drop" }>;
 export type Said = {
-  /** It goes out with this one every time, so Blueprint counts it once. */
+  /** It goes out with this one every time, so Blueprint counts it once. The line that comes of it has it too. */
   id: string;
   ask: Press;
   /** The version of the plan that they pressed on. */
   rev: number;
-  /** The last line of the plan at the first press with this id. Whatever came of it has a higher number. */
-  after: number;
   /** When its turn is. That of a yes comes five seconds after the press. */
   turn: number;
   /** The page where they pressed. */
@@ -42,16 +40,17 @@ export const isInDoubt = (one: Said, began: number) => !!one.why && one.why !== 
 /** The way that the owner took on a decision and the agent didn't write yet. */
 export const wayOn = ({ lines }: Screen, on: string) => lines.findLast((line) => line.on === on && line.chosen && !line.closed)?.words;
 
-/** These words came to the plan since the press, also when the agent handled them already. */
-const isLine = ({ lines }: Screen, on: string, words: string | undefined, after: number) =>
-  lines.some((line) => line.by === "owner" && line.on === on && line.words === words && line.n > after);
+/** It came to the plan, also when the agent handled it already or changed that place since. */
+const isLine = ({ lines }: Screen, { id }: Said) => lines.some((line) => line.id === id);
+/** What a look from after the end shows without a line of its own: the plan is as they wanted it. */
 const KINDS = {
-  choose: ({ on = "", saw, choose }: Args, screen: Screen, key: string, after: number) => {
+  choose: ({ on = "", saw, choose }: Args, screen: Screen, key: string) => {
     const all = screen.plan.decisions as { key: string; decided: string }[] | undefined;
     const stands = wayOn(screen, on) ?? all?.find((one) => one.key === key)?.decided;
-    return isLine(screen, on, choose, after) || (screen.seen[key]?.saw === saw && stands === choose);
+    return screen.seen[key]?.saw === saw && stands === choose;
   },
-  words: ({ on = "", words }: Args, screen: Screen, _: string, after: number) => isLine(screen, on, words, after),
+  /** The same words may stand there from before. */
+  words: () => false,
   says: ({ on, says }: Args, { wrote, marks }: Screen, key: string) => wrote[key]?.says === says && wrote[key]?.mark === marks[on ?? ""],
   ready: ({ saw, ready }: Args, screen: Screen, key: string) => (screen.ready[key]?.saw === saw) === ready,
   taken: (_: Args, { lines }: Screen, key: string) => lines.some((line) => `${line.n}` === key && line.closed),
@@ -60,10 +59,9 @@ const KINDS = {
 };
 type Kind = keyof typeof KINDS;
 const kindOf = (one: Said) => (Object.keys(KINDS) as Kind[]).find((kind) => kind in argsOf(one));
-/** Whether the plan has it, whatever became of the answer. */
-function has(screen: Screen, one: Said): boolean {
+function stands(screen: Screen, one: Said): boolean {
   const kind = kindOf(one);
-  if (kind) return KINDS[kind](argsOf(one), screen, argsOf(one).on?.replace(/^[^/]*\//, "") ?? "", one.after);
+  if (kind) return KINDS[kind](argsOf(one), screen, argsOf(one).on?.replace(/^[^/]*\//, "") ?? "");
   return isYes(one) && (screen.stage === "approved" || screen.stage === "done" || (screen.approved?.rev ?? 0) > one.rev);
 }
 const isSame = (a: Said, b: Said) => a.ask.do === b.ask.do && kindOf(a) === kindOf(b) && argsOf(a).on === argsOf(b).on;
@@ -71,7 +69,7 @@ const isSame = (a: Said, b: Said) => a.ask.do === b.ask.do && kindOf(a) === kind
 export const isLost = (one: Said) => !!one.why && !isYes(one) && one.ask.do !== "drop" && !["seen", "stop"].includes(kindOf(one) ?? "");
 
 const isSaid = (x: unknown): x is Said =>
-  isObject(x) && isText(x.id) && isText(x.by) && typeof x.turn === "number" && typeof x.rev === "number" && typeof x.after === "number" && isObject(x.ask) &&
+  isObject(x) && isText(x.id) && isText(x.by) && typeof x.turn === "number" && typeof x.rev === "number" && isObject(x.ask) &&
   isText(x.ask.project) && isText(x.ask.plan) &&
   (x.ask.do === "drop" || (isObject(x.ask.args) && ((x.ask.do === "say" && isText(x.ask.args.on)) || (x.ask.do === "approve" && isText(x.ask.args.saw)))));
 const draftOf = (at: string, { field }: Said) => `draft/${at}/${field}`;
@@ -91,12 +89,12 @@ const isWaiting = (one: Said) => isYes(one) && one.by === ME && !one.isOut && on
 /** What is so now, from a look that began then. */
 type Now = { screen: Screen; began: number };
 /**
- * The plan has it. That is the one end of whatever is saved, also when its answer is late or got lost. Words show that by
- * themselves, so no look has them both in the plan and in their field. A press may only repeat what stood there before it.
+ * The plan has it. That is the one end of whatever is saved, also when its answer is late or got lost. Its line shows that in
+ * any look, so none has words both in the plan and in their field. The rest may be from before the press, or from somebody
+ * else, so it counts only in a look that began after the end.
  */
 const isThere = (one: Said, now: Now) =>
-  (!!one.isOut && textOf(one) !== undefined && has(now.screen, one)) ||
-  (one.ended !== undefined && now.began >= one.ended && (!one.why || has(now.screen, one)));
+  isLine(now.screen, one) || (one.ended !== undefined && now.began >= one.ended && (!one.why || stands(now.screen, one)));
 /** Nobody has to be told of it any more. Whoever empties the field throws the words away. */
 const isOver = (at: string, one: Said, now: Now) =>
   isThere(one, now) || (!!one.why && (now.screen.stage === "dropped" || (one.field !== undefined && !kept(draftOf(at, one), isText))));
@@ -135,13 +133,13 @@ let last = 0;
 /** No two presses of a page have the same. */
 const tick = () => (last = Math.max(Date.now(), last + 1));
 
-export function say(at: string, ask: Press, more: Pick<Said, "rev" | "after" | "about" | "field">): void {
+export function say(at: string, ask: Press, more: Pick<Said, "rev" | "about" | "field">): void {
   const one: Said = { id: crypto.randomUUID(), ask, by: ME, turn: tick(), ...more };
   if (isYes(one)) one.turn += UNDO;
   for (const old of saidOn(at)) {
     if (!old.why || (isLost(old) && !isSame(old, one))) continue;
     // Its answer may only have got lost. With the same id it counts once. After an approval it is another press.
-    if (old.why !== "old" && same(old.ask, ask)) [one.id, one.after] = [old.id, old.after];
+    if (old.why !== "old" && same(old.ask, ask)) one.id = old.id;
     forget(at, old);
   }
   put(at, one);

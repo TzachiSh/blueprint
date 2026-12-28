@@ -1,7 +1,7 @@
 // Whatever the owner said arrives, or they see that it didn't: when the tab closes, when Blueprint is slow, and when an answer gets lost.
 import { chromium, expect, type Page } from "@playwright/test";
 import { test } from "./still.ts";
-import { type Agent, approve, card, next, plan, showSent, Trial, whole } from "./trial.ts";
+import { type Agent, approve, card, example, next, plan, showSent, Trial, whole } from "./trial.ts";
 
 const trial = new Trial();
 type Ask = { id: string; do: string; args: Record<string, unknown> };
@@ -254,6 +254,144 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
         expect(await lines(id)).toEqual(["It asks twice"]);
       });
     }
+
+    const ASK = "contract/delete-user/ask";
+    const TWICE = "It asks twice";
+    /** The owner writes that line anew, on the plan that is on the screen. */
+    const rewrites = async (page: Page, says: string) => {
+      const line = page.locator(`[id="${ASK}"]`);
+      const pen = line.getByRole("button", { name: "Write this line anew" });
+      await expect(line).toBeVisible();
+      if (!(await pen.isVisible())) await line.locator("summary").first().click();
+      if (await pen.isEnabled()) await pen.click();
+      const field = line.getByRole("textbox", { name: "How it should be" });
+      // What was sent may still stand there, and only typing makes it new.
+      await field.fill(`${says}, again`);
+      await field.fill(says);
+      await line.getByRole("button", { name: "This is how it should be" }).click();
+    };
+    /** The same sentence, from another browser. */
+    const elsewhere = async (id: string, says: string) =>
+      trial.ask("page", { do: "say", project: agent.project, plan: id, args: { on: ASK, says, saw: (await agent.read(id)).marks[ASK] } });
+    /** The agent writes something else there, and says why. */
+    const changes = async (id: string) => {
+      const { rev, lines } = await agent.read(id);
+      const open = lines.filter((line: { by: string; closed: boolean }) => line.by === "owner" && !line.closed);
+      await agent.run({ do: "write", plan: id, args: { rev, set: { [ASK]: { ...example()[ASK], says: "It asks by mail" } } } });
+      await agent.run({ do: "send", plan: id, args: { rev: rev + 1, handled: open.map(({ n }: { n: number }) => ({ n, did: "not", how: "Once by mail is enough" })) } });
+    };
+    /** From now on this page sees nothing new, until the check lets it look. */
+    const looksLater = async (page: Page) => {
+      const { promise, resolve } = Promise.withResolvers<void>();
+      await page.route("**/ask", async (route) => {
+        if (["read", "list"].includes(route.request().postDataJSON().do)) await promise;
+        await route.fallback();
+      });
+      return resolve;
+    };
+    /** Either tab may take the turn to send for both. This one leaves it to the other. */
+    const neverSends = (page: Page) =>
+      page.addInitScript(() => {
+        const real = navigator.locks.request.bind(navigator.locks) as (...all: unknown[]) => Promise<unknown>;
+        navigator.locks.request = ((name: string, ...more: unknown[]) => (name.startsWith("said/") ? new Promise(() => {}) : real(name, ...more))) as typeof navigator.locks.request;
+      });
+    /** What the browser still keeps of this plan: typed, or said and not in the plan yet. */
+    const isKept = (page: Page, id: string) =>
+      page.evaluate((id) => Object.keys(localStorage).filter((one) => /^blueprint\/(said|draft)\//.test(one) && one.includes(`/${id}/`)), id);
+    const notSaved = (page: Page) => page.getByRole("alert").filter({ hasText: `Not saved: “${TWICE}”` });
+
+    test("a sentence that didn't arrive is told, also when another tab still shows the same one from before", async ({ page, context }) => {
+      const at = await agent.sends("old-look", plan());
+      await elsewhere("old-look", TWICE);
+      const other = await context.newPage();
+      await trial.known(other);
+      await neverSends(other);
+      await other.goto(`${at}/plan`);
+      await expect(other.locator(`[id="${ASK}"] summary > .text`).first()).toHaveText(TWICE);
+      const lets = await looksLater(other);
+      await changes("old-look");
+      const before = await lines("old-look");
+
+      await page.route("**/ask", (route) => (route.request().postDataJSON().do === "say" ? route.abort() : route.continue()));
+      await page.goto(`${at}/plan`);
+      await rewrites(page, TWICE);
+      await expect(notSaved(page)).toBeVisible({ timeout: 15_000 });
+      await expect(page.locator(`[id="${ASK}"]`).getByRole("textbox", { name: "How it should be" })).toHaveValue(TWICE);
+      expect(await lines("old-look")).toEqual(before);
+      lets();
+      await page.reload();
+      await expect(notSaved(page)).toBeVisible({ timeout: 15_000 });
+      await page.unrouteAll({ behavior: "wait" });
+      await page.locator(`[id="${ASK}"]`).getByRole("button", { name: "This is how it should be" }).click();
+      await expect.poll(() => lines("old-look")).toEqual([...before, TWICE]);
+      await expect(notSaved(page)).toHaveCount(0);
+    });
+
+    for (const where of ["on the same screen", "from a tab with the old text"]) {
+      test(`the same sentence sent twice, ${where}, is told as saved`, async ({ page, context }) => {
+        const id = where === "on the same screen" ? "again" : "again-tab";
+        const at = await agent.sends(id, plan());
+        const other = id === "again" ? page : await context.newPage();
+        if (other !== page) {
+          await trial.known(other);
+          await neverSends(other);
+        }
+        await other.goto(`${at}/plan`);
+        await expect(whole(other)).toBeVisible();
+        if (other !== page) await page.goto(`${at}/plan`);
+        await rewrites(page, TWICE);
+        await expect.poll(() => isKept(page, id), { timeout: 15_000 }).toEqual([]);
+        expect(await lines(id)).toEqual([TWICE]);
+
+        // It looked since, and shows the old text until the owner asks for the new one.
+        if (other !== page) await expect(other.getByRole("button", { name: "Show the new one" })).toBeVisible({ timeout: 15_000 });
+        const refused = context.waitForEvent("response", (got) => got.url().endsWith("/ask") && got.request().postDataJSON().do === "say");
+        await rewrites(other, TWICE);
+        expect((await (await refused).json()).ok).toBe(false);
+        await expect.poll(() => isKept(other, id), { timeout: 15_000 }).toEqual([]);
+        await expect(other.getByRole("alert")).toHaveCount(0);
+        expect(await lines(id)).toEqual([TWICE]);
+      });
+    }
+
+    test("a sentence whose answer got lost is told as saved, also when the agent changed the line meanwhile", async ({ page }) => {
+      const at = await agent.sends("changed", plan());
+      await page.goto(`${at}/plan`);
+      await expect(whole(page)).toBeVisible();
+      const lets = await looksLater(page);
+      await page.route("**/ask", async (route) => {
+        if (route.request().postDataJSON().do !== "say") return route.fallback();
+        await route.fetch();
+        await changes("changed");
+        await route.abort();
+        lets();
+      });
+      await rewrites(page, TWICE);
+      await expect.poll(() => isKept(page, "changed"), { timeout: 15_000 }).toEqual([]);
+      await expect(notSaved(page)).toHaveCount(0);
+      expect((await lines("changed"))[0]).toBe(TWICE);
+      expect((await agent.read("changed")).lines.filter((line: { by: string }) => line.by === "owner")).toHaveLength(1);
+    });
+
+    test("a refused sentence isn't told as saved because another browser wrote the same and the agent changed it", async ({ page }) => {
+      const at = await agent.sends("browsers", plan());
+      await page.goto(`${at}/plan`);
+      await expect(whole(page)).toBeVisible();
+      const lets = await looksLater(page);
+      await elsewhere("browsers", TWICE);
+      await changes("browsers");
+      const before = await lines("browsers");
+      await rewrites(page, TWICE);
+      await expect(notSaved(page)).toBeVisible({ timeout: 15_000 });
+      lets();
+      await expect(page.getByRole("button", { name: "Show the new one" })).toBeVisible({ timeout: 15_000 });
+      await expect(notSaved(page)).toBeVisible();
+      await page.reload();
+      await expect(whole(page)).toBeVisible();
+      await expect(notSaved(page)).toBeVisible();
+      await expect(page.locator(`[id="${ASK}"]`).getByRole("textbox", { name: "How it should be" })).toHaveValue(TWICE);
+      expect(await lines("browsers")).toEqual(before);
+    });
 
     test("another open tab goes on when the one that sends closes", async ({ page, context }) => {
       const at = await agent.sends("line", plan());
