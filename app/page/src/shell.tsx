@@ -27,27 +27,25 @@ export function Press({ isOff, isAway, onClick, ...others }: ComponentProps<"but
 type Does = (() => void) | undefined;
 /**
  * What is so now, and what the owner does. Only here something appears by itself, because the bar has one size, and
- * each of its buttons a place of its own.
+ * each of its buttons a place of its own. The words take what is free in their line, and no button moves for them.
  */
 export function Bar(props: { trouble?: string | undefined; show?: Does; jump?: Does; undo?: Does; stop?: Does; children: ReactNode; does?: ReactNode }) {
   const { health } = useBlueprint();
   const { trouble, show, jump, undo, stop } = props;
-  const more = Object.entries({ "Show the new one": show, "Show it": jump, Undo: undo, Stop: stop });
   return (
     <footer className="bar">
       <div>
-        <div className="now">
-          <div className="says" role="status" tabIndex={0}>
-            {trouble && <p role="alert" className="trouble">{trouble}</p>}
-            {health === "away" && <p className="trouble">Blueprint is away. What you see is from before, and what you type stays here.</p>}
-            {health !== undefined && health !== "away" && !health.store && <p className="trouble">The store is away, so nothing can be saved right now. What you type stays here.</p>}
-            {props.children}
-          </div>
-          <div className="more" hidden={more.every(([, does]) => !does)}>
-            {more.map(([name, does]) => <Press key={name} isAway={!does} onClick={does}>{name}</Press>)}
-          </div>
+        <div className="says" role="status" tabIndex={0}>
+          {trouble && <p role="alert" className="trouble">{trouble}</p>}
+          {health === "away" && <p className="trouble">Blueprint is away. What you see is from before, and what you type stays here.</p>}
+          {health !== undefined && health !== "away" && !health.store && <p className="trouble">The store is away, so nothing can be saved right now. What you type stays here.</p>}
+          {props.children}
         </div>
-        {props.does && <div className="do">{props.does}</div>}
+        <Press className="more show" hidden={!show} onClick={show}>Show the new one</Press>
+        <Press className="more to-it" hidden={!jump} onClick={jump}>Show it</Press>
+        <Press className="more undo" hidden={!undo} onClick={undo}>Undo</Press>
+        <Press className="more stop" hidden={!stop} onClick={stop}>Stop</Press>
+        {props.does}
       </div>
     </footer>
   );

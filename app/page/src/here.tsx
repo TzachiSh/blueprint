@@ -223,7 +223,8 @@ export function Sends({ name, send, args }: { name: string; send: string; args: 
     setDraft("");
   };
   return (
-    <div className="row">
+    // The field lets go only after the press, so that the bar doesn't come back under the finger before it counts.
+    <div className="row" onMouseDown={(e) => e.preventDefault()} onClick={() => document.activeElement instanceof HTMLTextAreaElement && document.activeElement.blur()}>
       <Press className="main" aria-pressed={!busy && !!left?.isSent} isOff={busy || !draft} onClick={() => say(args(draft.trim()), name)}>{send}</Press>
       <Press className="ghost" aria-pressed={left ? !left.isSent : false} isOff={busy || !draft} onClick={throwAway}>Throw it away</Press>
       <Press className="link" isAway={!left || left.isSent} onClick={() => left && setDraft(left.text)}>Put it back</Press>
