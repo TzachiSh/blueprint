@@ -450,7 +450,7 @@ pub fn other(answer: &Value) -> String {
 fn place(page: &mut Page, on: &str, screen: &Value) {
     let (field, key) = on.split_once('/').unwrap_or((on, ""));
     if field == "plan" {
-        return page.line(1, "It is on the whole plan, which `read` gives.");
+        return page.line(1, "It is on the whole plan. `blueprint read` gives that.");
     }
     let whole = &screen["plan"][field];
     if key.is_empty() && !is_empty(whole) {
@@ -528,7 +528,7 @@ fn owners_words(page: &mut Page, id: &str, items: &[&Value], screen: &Value) {
     page.part("Then");
     page.line(
         1,
-        "`write` what this changes. After it, or when nothing changes, `send` it to the owner:",
+        "Write what this changes, with `blueprint write`. After it, or when nothing changes:",
     );
     page.line(
         1,
@@ -620,7 +620,10 @@ pub fn todo(
                 build(&mut page, item, screen);
                 continue;
             }
-            page.line(0, "It is yours to `write` and `send`.");
+            page.line(
+                0,
+                "It is yours: `blueprint write`, and when it is whole, `blueprint send`.",
+            );
             page.any(0, "Because another plan changed", &item["because"]);
         }
     }

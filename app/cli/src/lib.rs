@@ -143,7 +143,8 @@ async fn in_text(
             let guide = answer["text"].as_str().unwrap_or_default();
             format!("{}\n\n{}", guide.trim_end(), asks::all_forms())
         }
-        "read" => text::plan(&answer["result"]),
+        // Only a whole plan comes like this.
+        _ if answer["result"]["plan"].is_object() => text::plan(&answer["result"]),
         "list" if answer["result"].is_array() => text::list(answer),
         "todo" => {
             let mut screens = BTreeMap::new();
