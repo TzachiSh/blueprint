@@ -4,7 +4,7 @@ use super::{Form, Plan};
 use crate::{No, fault::together, no};
 use blueprint_contract::asks::{Gone, GoneDecision, GoneLine, Stage};
 use serde_json::{Value, json};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 /// So much a client may keep for itself in one plan.
 const LONGEST_EXTENSION: usize = 4000;
@@ -85,6 +85,22 @@ impl Plan {
             _ => {}
         }
         Ok(())
+    }
+
+    /// What was taken out and isn't in the plan now. What was taken out more than once is there once, as it was last.
+    pub(super) fn taken_out(&self) -> Vec<Gone> {
+        let at = |gone: &Gone| match gone {
+            Gone::Decision(one) => ("decisions", one.decision.clone()),
+            Gone::Line(one) => ("contract", one.line.clone()),
+        };
+        let mut seen = HashSet::new();
+        let newest = self.gone.iter().rev().filter(|one| {
+            let (field, key) = at(one);
+            self.find(field, &key).is_none() && seen.insert((field, key))
+        });
+        let mut out: Vec<Gone> = newest.cloned().collect();
+        out.reverse();
+        out
     }
 
     /// After all places: the whole has to fit, and then it is a new version. Gives how long the plan is, in words.
