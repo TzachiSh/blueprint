@@ -655,6 +655,32 @@ pub async fn what_was_taken_out_shows_until_the_approval<H: Harness>(h: &H) {
     assert_eq!(plan.see().await["gone"], json!([]));
 }
 
+/// It is in the plan, so nobody took it out. When it is taken out once more, it stands there once, with its newest text.
+pub async fn what_was_put_back_isnt_taken_out<H: Harness>(h: &H) {
+    let plan = Plan::sent(h).await;
+    let write = async |rev: u64, args: Value| {
+        let mut args = args;
+        args["rev"] = json!(rev);
+        plan.ok(AGENT, "write", args).await;
+    };
+    // Never approved, and with words of the owner on it.
+    plan.words(M, "keep that").await;
+    write(1, json!({ "remove": [D, M] })).await;
+    let gone = json!([{ "decision": "d", "was": "a" }, { "line": "new-one/m", "was": "m" }]);
+    assert_eq!(plan.see().await["gone"], gone);
+    write(2, json!({ "set": { M: line("m again", "s1") } })).await;
+    let see = plan.see().await;
+    assert_eq!(see["gone"], json!([{ "decision": "d", "was": "a" }]));
+    assert_eq!(see["lines"][0]["words"], "keep that");
+    write(3, json!({ "remove": [M] })).await;
+    let gone = json!([{ "decision": "d", "was": "a" }, { "line": "new-one/m", "was": "m again" }]);
+    assert_eq!(plan.see().await["gone"], gone);
+    // All is back, as it was.
+    let back = json!({ D: settling(decided("a", &["b"]), &["new-one/p"]), M: line("m", "s1") });
+    write(4, json!({ "set": back })).await;
+    assert_eq!(plan.see().await["gone"], json!([]));
+}
+
 pub async fn words_on_what_was_taken_out<H: Harness>(h: &H) {
     let plan = Plan::sent(h).await;
     let write = json!({ "rev": 1, "remove": ["steps/s2"], "set": { P: line("p", "s1") } });

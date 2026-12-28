@@ -231,6 +231,9 @@ def taken_out_line_shows():
     t=T().approved(); t.ok(A,"write",rev=2,set={C+"q":L("easy",step="s2"),"steps/s2":step(t="delete all"),"decisions/d":{**dec(),"settles":["new-one/q"]}},remove=[P1]); t.ok(A,"send",rev=3); r=t.see(); assert r["gone"]==[{"line":"new-one/p","was":"p"}] and r["changed"]==["contract/new-one/p","contract/new-one/q","decisions/d","steps/s2"]; t.approve(); assert t.see()["gone"]==[]
 def what_was_taken_out_shows_until_the_approval():
     t=T().start(); t.ok(A,"write",rev=1,remove=["decisions/d",M1],set={"steps/s1":{**step(),"checks":[{"does":"d","gives":"g"}]}}); t.ok(A,"send",rev=2); assert t.see()["gone"]==[{"decision":"d","was":"a"},{"line":"new-one/m","was":"m"}]; t.approve(); assert t.see()["gone"]==[]
+def what_was_put_back_isnt_taken_out():
+    t=T().start(); w=lambda v,**a: t.ok(A,"write",rev=v,**a); d={"decision":"d","was":"a"}; m=lambda x: {"line":"new-one/m","was":x}; t.ok(O,"say",on=M1,words="keep that"); w(1,remove=["decisions/d",M1]); assert t.see()["gone"]==[d,m("m")]
+    w(2,set={M1:L("m again",step="s1")}); assert t.see()["gone"]==[d] and t.see()["lines"][0]["words"]=="keep that"; w(3,remove=[M1]); assert t.see()["gone"]==[d,m("m again")]; w(4,set={"decisions/d":dec(),M1:L("m",step="s1")}); assert t.see()["gone"]==[]      # it is in the plan, so nobody took it out. Taken out once more, it stands there once
 def answer_of_the_agent_is_announced():
     t=T().start(); t.seen(); t.ok(O,"say",on="plan",words="does it delete files?"); t.ok(A,"send",rev=1,handled=[{"n":1,"did":"done","how":"yes, all"}]); assert t.what(O)==[{"approve":1,"handled":[1]}]; t.approve(); t.ok(O,"say",on="plan",words="ok"); t.ok(A,"send",rev=2,handled=[{"n":2,"did":"done","how":"-"}]); assert t.what(O)==[{"approve":2,"handled":[2]}]
 def answer_that_came_after_the_screen():

@@ -37,7 +37,7 @@ pub struct Plan {
     state: Stage,
     /// The window that has it.
     has: String,
-    /// What the agent took out since the last approval.
+    /// Each time that the agent took something out since the last approval. What is out now, `taken_out` says.
     gone: Vec<Gone>,
     /// The words of both sides, by their number.
     #[serde(default)]
@@ -425,7 +425,8 @@ impl Plan {
     /// The mark of the whole screen. With #11 also of what is agreed already.
     fn view(&self) -> String {
         let lines: Vec<&Said> = self.lines.iter().map(|line| &line.said).collect();
-        mark(&json!([self.rev, self.state, self.plan, lines, self.gone]))
+        let gone = self.taken_out();
+        mark(&json!([self.rev, self.state, self.plan, lines, gone]))
     }
 
     /// The places that aren't as in the last approved one.
@@ -468,7 +469,7 @@ impl Plan {
             stage: self.stage(),
             view: self.view(),
             marks: self.marks(),
-            gone: self.gone.clone(),
+            gone: self.taken_out(),
             today: lines.map(|(key, _)| (key.to_string(), None)).collect(),
             holds: Default::default(),
             lines: self.lines.iter().map(said).collect(),
