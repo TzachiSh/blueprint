@@ -131,6 +131,17 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
       await expect(approve(page)).toBeEnabled();
     });
 
+    test("what a yes does is told in a sentence that stands alone", async ({ page }) => {
+      const { "setup/mail": _, ...all } = plan() as Record<string, object>;
+      const at = await agent.sends("alone", all);
+      const { marks, plan: is } = await agent.read("alone");
+      for (const { key } of is.decisions) {
+        await trial.ask("page", { do: "say", project: agent.project, plan: "alone", args: { on: `decisions/${key}`, seen: true, saw: marks[`decisions/${key}`] } });
+      }
+      await page.goto(`${at}/plan`);
+      await expect(bar(page).locator("small")).toHaveText("After your yes the agent builds it, without asking again.");
+    });
+
     test("a Stop that didn't arrive says that the agent may go on", async ({ page }) => {
       const at = `${await agent.sends("stop", plan())}/plan`;
       await page.goto(at);

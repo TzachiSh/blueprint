@@ -288,7 +288,7 @@ function ApproveBar() {
         <b>Your yes covers all of it: {many(planOf(screen).contract?.length ?? 0, "line")} of the contract.</b>
         <small>
           {not > 0 && `You didn’t look at ${many(not, "decision")}. `}
-          {now.screen.stopped ? "The agent goes on where it was." : missing ? "It is built as soon as you have set up what only you can." : "The agent builds it then, without asking again."}
+          {now.screen.stopped ? "The agent goes on where it was." : missing ? "It is built as soon as you have set up what only you can." : "After your yes the agent builds it, without asking again."}
         </small>
       </>
     );
