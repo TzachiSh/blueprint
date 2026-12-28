@@ -5,7 +5,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 ports="${BLUEPRINT_PORTS:-479}"
-for port in 0 1 2 3; do
+for port in 0 1 2 3 5; do
   if (exec 3<>"/dev/tcp/127.0.0.1/$ports$port") 2>/dev/null; then
     echo "Something listens on $ports$port. Another check may be running: say other ports, such as BLUEPRINT_PORTS=480. After a check that was cut off: docker compose -p blueprint-checks-$ports down --volumes" >&2
     exit 1
@@ -81,12 +81,14 @@ node scripts/outside.mjs "$bin" before
 docker compose restart dolt
 docker compose up --detach --wait
 node scripts/outside.mjs "$bin" after
+# In a browser. One of the checks starts another Blueprint and stops it, with a database of its own and port ${ports}5.
+docker compose exec -T dolt sh -c "DOLT_CLI_PASSWORD=\$DOLT_ROOT_PASSWORD dolt --host 127.0.0.1 --port 3306 --user root --no-tls sql -q 'create database another'"
 # The browser doesn't notice the containers that others start and stop on this computer meanwhile.
 alone=(node scripts/alone.mjs "$BLUEPRINT_HOME" "${ports}0,${ports}1,${ports}2,${ports}3")
 if ! unshare --net --map-root-user ip link set lo up 2>/dev/null; then
   echo "No network of its own for the browser here. A container that starts or stops now can fail a check." >&2
   alone=()
 fi
-"${alone[@]}" pnpm --fail-if-no-match --filter page exec playwright test --trace retain-on-failure --output "$left"
+BLUEPRINT_BIN="$bin" "${alone[@]}" pnpm --fail-if-no-match --filter page exec playwright test --trace retain-on-failure --output "$left"
 node scripts/outside.mjs "$bin" stop "$up"
 passed=yes

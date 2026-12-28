@@ -1,0 +1,670 @@
+/* The look of docs/ui/index.html, in light and dark. Written for one thumb first, and wider from 820px on. */
+:root {
+  color-scheme: light dark;
+  --ink: light-dark(#0e1b26, #eef4f8);
+  --sub: light-dark(#4a5b68, #a9bac8);
+  --card: light-dark(#ffffff, #15243a);
+  --soft: light-dark(#edf3f6, #20334d);
+  --line: light-dark(#dce6eb, #2b405c);
+  --edge: light-dark(#6d8290, #7d93ab);
+  --sea: light-dark(#14405b, #07121f);
+  --hot: light-dark(#a92c0b, #ff9470);
+  --ok: light-dark(#0f6846, #6fd3a6);
+  --mine: light-dark(#53389e, #cdbeff);
+  --new: light-dark(#14507a, #9ccbef);
+  --mono: "IBM Plex Mono", Menlo, Consolas, monospace;
+}
+* {
+  box-sizing: border-box;
+  min-width: 0;
+  margin: 0;
+}
+html {
+  scroll-padding: 16px 0 210px;
+}
+body {
+  color: var(--ink);
+  overflow-wrap: anywhere;
+  font: 400 16px/1.5 "Rubik Variable", "Segoe UI", Arial, sans-serif;
+  background: linear-gradient(light-dark(#8cc6ef, #0a1729), light-dark(#cbe5f3, #24344f) 420px, light-dark(#fbe3d3, #3a3446) 900px)
+    no-repeat light-dark(#fbe3d3, #3a3446);
+}
+#page {
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+}
+#page > :not(.bar) {
+  width: min(980px, 100% - 28px);
+  margin-inline: auto;
+}
+h1,
+h2,
+h3,
+h4 {
+  font-weight: 500;
+  line-height: 1.3;
+  text-wrap: balance;
+}
+h1 {
+  font-size: 26px;
+}
+h3 {
+  font-size: 17px;
+}
+h4 {
+  font-size: 14px;
+  color: var(--sub);
+}
+b {
+  font-weight: 500;
+}
+small,
+.quiet {
+  font-size: 14px;
+  color: var(--sub);
+}
+.text {
+  overflow-wrap: anywhere;
+  white-space: pre-line;
+}
+.hot {
+  color: var(--hot);
+}
+.ok {
+  color: var(--ok);
+}
+code,
+pre {
+  font: 400 14px/1.5 var(--mono);
+  overflow-wrap: anywhere;
+}
+pre {
+  background: var(--soft);
+  border-radius: 12px;
+  padding: 12px 16px;
+  margin: 12px 0;
+}
+a {
+  color: inherit;
+  text-underline-offset: 4px;
+}
+ul,
+ol {
+  padding: 0;
+}
+.plain,
+.state ul,
+.way-bar ol {
+  list-style: none;
+}
+.plain > li + li {
+  border-top: 1px solid var(--line);
+}
+.plain > li {
+  padding: 8px 0;
+}
+:focus-visible {
+  outline: 3px solid var(--ink);
+  outline-offset: 2px;
+}
+h2:focus {
+  outline: none;
+}
+
+/* Whatever can be pressed is as high as a thumb needs. */
+button,
+.alt,
+summary,
+.go {
+  font: inherit;
+  color: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+button {
+  border: 0;
+  background: none;
+  min-height: 44px;
+}
+button:is(:disabled, [aria-disabled]) {
+  cursor: default;
+}
+.link {
+  text-decoration: underline;
+  text-underline-offset: 4px;
+  padding: 0;
+}
+.main,
+.ghost {
+  border-radius: 14px;
+  padding: 8px 18px;
+  font-weight: 500;
+  text-align: center;
+}
+.main {
+  background: var(--ink);
+  color: var(--card);
+}
+.main:is(:disabled, [aria-disabled]) {
+  background: var(--line);
+  color: var(--sub);
+}
+.ghost {
+  border: 1.5px solid var(--edge);
+}
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  align-items: center;
+  min-height: 44px;
+  margin-top: 8px;
+}
+/* What opens stands below the buttons, and none of them goes to another line. */
+.row > .pen {
+  flex-basis: 100%;
+  order: 1;
+}
+/* It was pressed, and stays there. */
+.row > [aria-pressed="true"]::before {
+  content: "✓" / "";
+  position: absolute;
+  translate: -15px;
+}
+
+.top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 8px;
+  padding-top: 6px;
+  font-size: 14px;
+}
+.top > * {
+  max-width: 100%;
+  padding: 11px 0;
+  overflow-wrap: anywhere;
+}
+.top > * + *::before {
+  content: "›";
+  display: inline-block;
+  padding-inline-end: 8px;
+}
+.head {
+  padding: 4px 2px 12px;
+}
+.head h1 {
+  overflow-wrap: anywhere;
+}
+/* On a phone the longest of these sentences needs two lines. */
+.head p {
+  min-height: 2lh;
+}
+
+.card {
+  background: var(--card);
+  border: 1px solid light-dark(#0000, #2b405c);
+  border-radius: 20px;
+  box-shadow: 0 24px 60px -18px #06203566, 0 2px 6px #0620351a;
+  padding: 16px;
+  margin-bottom: 16px;
+}
+.start h1,
+.start h2,
+.project h2 {
+  font-size: 20px;
+  margin-bottom: 8px;
+}
+.go {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 2px 14px;
+  min-height: 44px;
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+.go:hover b {
+  text-decoration: underline;
+}
+.go > small {
+  flex-basis: 100%;
+}
+.swap {
+  display: inline-grid;
+  vertical-align: top;
+}
+.swap > * {
+  grid-area: 1 / 1;
+  justify-self: start;
+}
+.tag {
+  display: inline-block;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--sub);
+  border: 1px solid var(--edge);
+  border-radius: 7px;
+  padding: 0 7px;
+  margin-inline-end: 6px;
+}
+.tag.hot {
+  color: var(--hot);
+  border-color: var(--hot);
+}
+.tag.new {
+  color: var(--new);
+  border-color: var(--new);
+}
+.tag.mine {
+  color: var(--mine);
+  border-color: var(--mine);
+}
+
+/* With the margins of what stands in it, so that its height is all of it. */
+.stays {
+  display: flow-root;
+}
+
+/* One decision */
+.way-bar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.way-bar ol {
+  display: flex;
+  flex: 1;
+  gap: 4px;
+}
+.way-bar li {
+  flex: 1;
+  max-width: 90px;
+}
+.way-bar a {
+  display: block;
+  padding: 19px 0;
+}
+.way-bar i {
+  display: block;
+  height: 6px;
+  border-radius: 3px;
+  background: light-dark(#0e1b2640, #ffffff48);
+}
+.way-bar .seen i {
+  background: light-dark(#0e1b2699, #ffffffa0);
+}
+.way-bar [aria-current] i {
+  background: var(--ink);
+  height: 8px;
+  margin-block: -1px;
+}
+.count {
+  font-size: 14px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+.about {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 8px;
+  font-weight: 500;
+}
+.about .tag {
+  margin: 0;
+}
+.two {
+  display: grid;
+  gap: 14px;
+}
+.decided {
+  background: var(--soft);
+  border-radius: 16px;
+  padding: 12px 14px 14px;
+  margin-top: 12px;
+}
+.decided h2 {
+  font-size: 20px;
+  margin: 2px 0 8px;
+  overflow-wrap: anywhere;
+}
+.ways h3 {
+  font-size: 14px;
+  font-weight: 400;
+  color: var(--sub);
+}
+.way {
+  display: block;
+  width: 100%;
+  border: 1.5px solid var(--edge);
+  border-radius: 16px;
+  padding: 10px 14px 12px;
+  margin-top: 8px;
+}
+.way > * {
+  display: block;
+  overflow-wrap: anywhere;
+}
+.way span {
+  color: var(--sub);
+  font-size: 15px;
+}
+.way[aria-pressed="true"] {
+  border-color: var(--mine);
+  box-shadow: 0 0 0 2px var(--mine);
+}
+.way[data-going] {
+  border-style: dashed;
+}
+.way:hover:not(:disabled, [aria-disabled]) {
+  border-color: var(--ink);
+}
+
+.pen {
+  border: 2px solid var(--ink);
+  border-radius: 16px;
+  padding: 12px 14px;
+  margin: 10px 0;
+}
+.pen label {
+  font-weight: 500;
+}
+.pen textarea {
+  display: block;
+  width: 100%;
+  min-height: 84px;
+  max-height: 46svh;
+  field-sizing: content;
+  resize: vertical;
+  font: inherit;
+  color: var(--ink);
+  background: var(--soft);
+  border: 1px solid var(--edge);
+  border-radius: 10px;
+  padding: 8px 10px;
+  margin: 8px 0;
+}
+.took {
+  margin-top: 8px;
+  min-height: 2lh;
+}
+.talk,
+.changes {
+  background: var(--soft);
+  border-radius: 16px;
+  border: 2px solid #0000;
+  padding: 10px 14px;
+  margin: 10px 0;
+}
+.talk.hot {
+  color: inherit;
+  border-color: var(--hot);
+}
+
+/* The whole plan */
+.whole > h2 {
+  font-size: 22px;
+}
+.whole > section {
+  margin-top: 22px;
+}
+.thing {
+  margin-top: 14px;
+}
+summary {
+  list-style: none;
+  min-height: 44px;
+  position: relative;
+  padding: 10px 26px 10px 0;
+}
+summary::-webkit-details-marker {
+  display: none;
+}
+summary::after {
+  content: "";
+  position: absolute;
+  right: 4px;
+  top: 17px;
+  width: 8px;
+  height: 8px;
+  border: solid var(--sub);
+  border-width: 0 2px 2px 0;
+  rotate: 45deg;
+}
+[open] > summary::after {
+  rotate: -135deg;
+  top: 21px;
+}
+.fold {
+  border-top: 1px solid var(--line);
+  margin-top: 12px;
+}
+.fold > div {
+  padding-bottom: 10px;
+}
+.fold > div > .text + .text {
+  margin-top: 8px;
+}
+.plain > li:has(> .line),
+.steps > li {
+  padding: 0;
+}
+.line > summary > span {
+  display: block;
+}
+.line > div {
+  background: var(--soft);
+  border-radius: 14px;
+  padding: 10px 14px;
+  margin-bottom: 10px;
+}
+.line .quiet.text,
+.setting {
+  font-size: 14px;
+}
+.ends,
+.gone s {
+  color: var(--sub);
+  text-decoration: line-through;
+}
+.gone {
+  border-top: 1px solid var(--line);
+  padding: 10px 0;
+}
+.facts > div {
+  margin-bottom: 6px;
+}
+.facts dt {
+  font-size: 14px;
+  color: var(--sub);
+}
+.facts dd {
+  margin: 0;
+}
+.steps {
+  padding-inline-start: 22px;
+}
+.steps > li + li {
+  border-top: 1px solid var(--line);
+}
+.files {
+  font-family: var(--mono);
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+.need {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  min-height: 44px;
+  cursor: pointer;
+}
+.need input {
+  width: 24px;
+  height: 24px;
+  flex: none;
+  accent-color: var(--ok);
+}
+.need .text {
+  flex: 1;
+}
+.how {
+  padding-inline-start: 36px;
+}
+
+.state ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 18px;
+}
+.state .ok {
+  color: inherit;
+}
+.state .ok::before {
+  content: "✓ ";
+}
+.state .hot {
+  color: #ffc2ae;
+  font-weight: 500;
+}
+.state .hot::before {
+  content: "✗ ";
+}
+
+/* What is so now, and what the owner does, always under the thumb. It has one size, whatever it says. */
+.bar {
+  position: sticky;
+  bottom: 0;
+  margin-top: auto;
+  background: var(--sea);
+  color: #ffffff;
+  z-index: 3;
+}
+.bar > div {
+  width: min(980px, 100% - 28px);
+  margin-inline: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-block: 10px calc(10px + env(safe-area-inset-bottom, 0px));
+}
+.now {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  height: 112px;
+}
+.says {
+  flex: 1;
+  overflow: auto;
+  font-size: 15px;
+}
+.more {
+  display: flex;
+  gap: 6px;
+}
+.more[hidden] {
+  display: none;
+}
+.more button {
+  flex: none;
+  color: #0e1b26;
+  background: #ffffff;
+  border-radius: 14px;
+  padding: 8px 10px;
+  font-size: 15px;
+  font-weight: 500;
+}
+.bar small {
+  display: block;
+  color: #d3e2ec;
+}
+.trouble {
+  color: #ffc2ae;
+  font-weight: 500;
+}
+/* Each has a place of its own, also on another screen. So a late second press meets nothing. */
+.do {
+  display: grid;
+  grid-template-areas: "decide end next yes";
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-rows: 54px;
+  gap: 6px;
+}
+.to-decide {
+  grid-area: decide;
+}
+.to-end {
+  grid-area: end;
+}
+.to-next {
+  grid-area: next;
+}
+.yes {
+  grid-area: yes;
+}
+.do > * {
+  border-radius: 16px;
+  padding: 0 4px;
+  font-size: 16px;
+  line-height: 1.25;
+  font-weight: 500;
+  display: grid;
+  place-items: center;
+  text-align: center;
+}
+.do .alt {
+  background: #ffffff26;
+  color: #ffffff;
+  text-decoration: none;
+}
+.do .main {
+  background: #ffffff;
+  color: #0e1b26;
+}
+.do .main:is(:disabled, [aria-disabled]) {
+  background: #ffffff40;
+  color: #ffffff;
+}
+.bar :focus-visible {
+  outline-color: #ff9470;
+}
+@media (min-width: 820px) {
+  h1 {
+    font-size: 30px;
+  }
+  .head p {
+    min-height: 1lh;
+  }
+  .card {
+    padding: 24px 28px;
+    border-radius: 24px;
+  }
+  .two {
+    grid-template-columns: 1.15fr 1fr;
+    gap: 26px;
+    align-items: start;
+  }
+  .ways {
+    margin-top: 12px;
+  }
+  .decided h2 {
+    font-size: 22px;
+  }
+  .bar > div {
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+  }
+  .now {
+    flex: 1;
+    height: 112px;
+  }
+  .do {
+    flex: 0 0 440px;
+  }
+}

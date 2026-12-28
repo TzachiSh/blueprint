@@ -3,6 +3,7 @@ import os,random,sys,tempfile
 sys.path.insert(0,os.path.dirname(os.path.abspath(__file__)))
 from owner import Core,Sql,VER
 from story import World,O,A,L,thing
+ASKS={"report","things"}          # without one of these it can't be played
 def game(seed,turns=40):
     R=random.Random(seed); w=World(); log=[]; real={"m":None,"s":None}; counted={}; st={}; mine={}; saw={}; dirty={}      # what is in the project. What of each plan's thing counted. Its stage. What it says. What the owner saw when they approved
     def bad(*x): raise AssertionError(f"seed {seed}: {x}\n"+"\n".join(map(str,log[-9:])))
