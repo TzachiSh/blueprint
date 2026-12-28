@@ -7,7 +7,7 @@ cd "$(dirname "$0")/.."
 ports="${BLUEPRINT_PORTS:-479}"
 for port in 0 1 2 3 5; do
   if (exec 3<>"/dev/tcp/127.0.0.1/$ports$port") 2>/dev/null; then
-    echo "Something listens on $ports$port. Another check may be running: say other ports, such as BLUEPRINT_PORTS=480. After a check that was cut off: docker compose -p blueprint-checks-$ports down --volumes" >&2
+    echo "Something listens on $ports$port. Another check may be running: say other ports, such as BLUEPRINT_PORTS=480. After a check that was killed: end what still runs of it, and then STORE_PASSWORD=- EVENTS_PASSWORD=- docker compose -p blueprint-checks-$ports down --volumes" >&2
     exit 1
   fi
 done
@@ -20,23 +20,26 @@ events = "nats://blueprint:checks@127.0.0.1:${ports}2"
 bell = "ws://page:local@127.0.0.1:${ports}3"
 page = "$PWD/app/page/dist"
 TOML
-up=
-passed=
 # What a run leaves that failed or was stopped: which asks came when, and what the browser did in each check that failed.
 # The next run on these ports throws it away.
 left="$PWD/target/up-$ports"
 rm -rf "$left"
-stop() {
-  trap "" INT TERM # a second Ctrl-C doesn't leave Dolt and NATS behind
-  [ -z "$up" ] || kill "$up" 2>/dev/null || true
-  wait
-  docker compose down --volumes >/dev/null 2>&1
+# Whatever a run starts ends with it, however it ends: this one outlives the script, and hears by the pipe that it is gone.
+# First all that works, so that nothing uses Dolt or starts it again, and then Dolt and NATS with their data and network.
+end() {
+  set +e # also when there is no terminal any more to write to
+  local works="" passed="" said
+  read -r works && read -r passed
+  if [ -n "$works" ]; then
+    kill -- "-$works" 2>/dev/null
+    while kill -0 -- "-$works" 2>/dev/null; do sleep 0.1; done
+  fi
+  said=$(docker compose down --volumes 2>&1) || echo "$said" >&2
   if [ -z "$passed" ] && [ -f "$BLUEPRINT_HOME/telemetry.jsonl" ]; then
     mkdir -p "$left" && cp "$BLUEPRINT_HOME/telemetry.jsonl" "$left/" && echo "See $left" >&2
   fi
   rm -r "$BLUEPRINT_HOME"
 }
-trap stop EXIT
 # Runs these checks of the app. A name that no check has is an error: cargo alone would run nothing and be content.
 checks() {
   local said
@@ -44,51 +47,70 @@ checks() {
   echo "$said"
   grep -q "^test result: ok\. $# passed" <<<"$said" || { echo "Not all of these $# checks ran: $*" >&2; return 1; }
 }
-docker compose up --detach --wait
-# What every store has to pass, on this Dolt, and nothing is lost when its container starts again.
-checks checks::dolt_passes checks::before_a_restart_of_dolt checks::each_save_is_one_commit checks::an_old_database_opens
-docker compose restart dolt
-docker compose up --detach --wait
-checks checks::after_a_restart_of_dolt
-# Dolt is killed in the middle of saving, many times. What was confirmed is there, and nothing is there by half.
-touch "$BLUEPRINT_HOME/confirmed"
-confirmed() { wc -l <"$BLUEPRINT_HOME/confirmed"; }
-for _ in $(seq 10); do
-  enough=$(($(confirmed) + 20 + RANDOM % 20))
-  checks checks::saves_until_dolt_is_gone &
-  saves=$!
-  while [ "$(confirmed)" -lt "$enough" ] && kill -0 "$saves" 2>/dev/null; do sleep 0.02; done
-  docker compose kill dolt
-  wait "$saves"
+work() {
   docker compose up --detach --wait
-  checks checks::every_save_is_whole
-done
-cargo build --quiet
-# Where cargo builds is a setting of whoever runs this.
-bin="$(cargo metadata --format-version 1 --no-deps | sed -n 's/.*"target_directory":"\([^"]*\)".*/\1/p')/debug/blueprint"
-pnpm --fail-if-no-match --filter blueprint-sdk types >/dev/null
-pnpm --fail-if-no-match --filter page build >/dev/null
-"$bin" up --no-open >"$BLUEPRINT_HOME/up.log" 2>&1 &
-up=$!
-for _ in $(seq 40); do
-  kill -0 "$up" 2>/dev/null || { cat "$BLUEPRINT_HOME/up.log" >&2; echo "Blueprint didn't stay up" >&2; exit 1; }
-  "$bin" health >/dev/null 2>&1 && break
-  sleep 0.25
-done
-"$bin" health
-# Through the CLI and over HTTP. What it wrote is still there after another restart of Dolt.
-node scripts/outside.mjs "$bin" before
-docker compose restart dolt
-docker compose up --detach --wait
-node scripts/outside.mjs "$bin" after
-# In a browser. One of the checks starts another Blueprint and stops it, with a database of its own and port ${ports}5.
-docker compose exec -T dolt sh -c "DOLT_CLI_PASSWORD=\$DOLT_ROOT_PASSWORD dolt --host 127.0.0.1 --port 3306 --user root --no-tls sql -q 'create database another'"
-# The browser doesn't notice the containers that others start and stop on this computer meanwhile.
-alone=(node scripts/alone.mjs "$BLUEPRINT_HOME" "${ports}0,${ports}1,${ports}2,${ports}3")
-if ! unshare --net --map-root-user ip link set lo up 2>/dev/null; then
-  echo "No network of its own for the browser here. A container that starts or stops now can fail a check." >&2
-  alone=()
-fi
-BLUEPRINT_BIN="$bin" "${alone[@]}" pnpm --fail-if-no-match --filter page exec playwright test --trace retain-on-failure --output "$left"
-node scripts/outside.mjs "$bin" stop "$up"
-passed=yes
+  # What every store has to pass, on this Dolt, and nothing is lost when its container starts again.
+  checks checks::dolt_passes checks::before_a_restart_of_dolt checks::each_save_is_one_commit checks::an_old_database_opens
+  docker compose restart dolt
+  docker compose up --detach --wait
+  checks checks::after_a_restart_of_dolt
+  # Dolt is killed in the middle of saving, many times. What was confirmed is there, and nothing is there by half.
+  touch "$BLUEPRINT_HOME/confirmed"
+  confirmed() { wc -l <"$BLUEPRINT_HOME/confirmed"; }
+  for _ in $(seq 10); do
+    enough=$(($(confirmed) + 20 + RANDOM % 20))
+    checks checks::saves_until_dolt_is_gone &
+    saves=$!
+    while [ "$(confirmed)" -lt "$enough" ] && kill -0 "$saves" 2>/dev/null; do sleep 0.02; done
+    docker compose kill dolt
+    wait "$saves"
+    docker compose up --detach --wait
+    checks checks::every_save_is_whole
+  done
+  cargo build --quiet
+  # Where cargo builds is a setting of whoever runs this.
+  bin="$(cargo metadata --format-version 1 --no-deps | sed -n 's/.*"target_directory":"\([^"]*\)".*/\1/p')/debug/blueprint"
+  pnpm --fail-if-no-match --filter blueprint-sdk types >/dev/null
+  pnpm --fail-if-no-match --filter page build >/dev/null
+  "$bin" up --no-open >"$BLUEPRINT_HOME/up.log" 2>&1 &
+  up=$!
+  for _ in $(seq 40); do
+    kill -0 "$up" 2>/dev/null || { cat "$BLUEPRINT_HOME/up.log" >&2; echo "Blueprint didn't stay up" >&2; exit 1; }
+    "$bin" health >/dev/null 2>&1 && break
+    sleep 0.25
+  done
+  "$bin" health
+  # Through the CLI and over HTTP. What it wrote is still there after another restart of Dolt.
+  node scripts/outside.mjs "$bin" before
+  docker compose restart dolt
+  docker compose up --detach --wait
+  node scripts/outside.mjs "$bin" after
+  # In a browser. One of the checks starts another Blueprint and stops it, with a database of its own and port ${ports}5.
+  docker compose exec -T dolt sh -c "DOLT_CLI_PASSWORD=\$DOLT_ROOT_PASSWORD dolt --host 127.0.0.1 --port 3306 --user root --no-tls sql -q 'create database another'"
+  # The browser doesn't notice the containers that others start and stop on this computer meanwhile.
+  alone=(node scripts/alone.mjs "$BLUEPRINT_HOME" "${ports}0,${ports}1,${ports}2,${ports}3")
+  if ! unshare --net --map-root-user ip link set lo up 2>/dev/null; then
+    echo "No network of its own for the browser here. A container that starts or stops now can fail a check." >&2
+    alone=()
+  fi
+  BLUEPRINT_BIN="$bin" "${alone[@]}" pnpm --fail-if-no-match --filter page exec playwright test --trace retain-on-failure --output "$left"
+  node scripts/outside.mjs "$bin" stop "$up"
+}
+
+# Each of the two is a process group of its own, so Ctrl-C and a closed terminal reach only this script.
+mkfifo "$BLUEPRINT_HOME/ends"
+exec 3<>"$BLUEPRINT_HOME/ends"
+set -m
+end <"$BLUEPRINT_HOME/ends" 3>&- &
+ends=$!
+works=
+trap 'trap "" INT TERM HUP; exec 3>&-; wait "$ends" || end <<<"$works"' EXIT # itself, when that one was killed
+trap 'exit 130' INT
+trap 'exit 143' TERM
+trap 'exit 129' HUP
+# It says who it is before it starts anything.
+{ echo "$BASHPID" >&3; exec 3>&-; work; } </dev/null &
+works=$!
+set +m
+wait "$works"
+echo passed >&3
