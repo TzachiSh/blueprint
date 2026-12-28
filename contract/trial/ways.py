@@ -38,6 +38,8 @@ COUNTS={ "line":{
   "their-sentence for-its-own":"press b; both b; send done; approve; press a; sentence for a; press b",
   "their-sentence for-the-agents":"press b; sentence for a, mine; press a",
   "their-sentence, writing":"both a2; press b; sentence for a2, mine; press a2",
+  "their-sentence stands, the-agent-decides-another":"sentence for a, mine; send done; press c; decision b; no-done; decision c; send done",
+  "their-sentence for-it, the-agent-decides-another":"press c; sentence for c, mine; decision b; no-done; decision c; send done",
   "for-it-already":"press b; contract b; contract a; press a; send done; approve",
   "in-parts, back":"press b; decision b; press a; decision a; no-done; send not",
   "in-parts, around":"press b; contract b; press c; press b; decision b; no-done; send not"},

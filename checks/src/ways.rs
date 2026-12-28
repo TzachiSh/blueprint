@@ -550,6 +550,17 @@ pub async fn the_last_choice_counts<H: Harness>(on: impl Fn(&str) -> H) {
             "both a2; press b; sentence for a2, mine; press a2",
             Line,
         ),
+        // Their sentence stands on the line, and the agent decides a third way: that is no `done` either.
+        (
+            "their-sentence stands, the-agent-decides-another",
+            "sentence for a, mine; send done; press c; decision b; no-done; decision c; send done",
+            Line,
+        ),
+        (
+            "their-sentence for-it, the-agent-decides-another",
+            "press c; sentence for c, mine; decision b; no-done; decision c; send done",
+            Line,
+        ),
         // They went back, and the contract is for it already: `done` is true with nothing changed.
         (
             "for-it-already",
