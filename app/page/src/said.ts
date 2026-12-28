@@ -138,8 +138,9 @@ export function say(at: string, ask: Press, more: Pick<Said, "rev" | "about" | "
   if (isYes(one)) one.turn += UNDO;
   for (const old of saidOn(at)) {
     if (!old.why || (isLost(old) && !isSame(old, one))) continue;
-    // Its answer may only have got lost. With the same id it counts once. After an approval it is another press.
-    if (old.why !== "old" && same(old.ask, ask)) one.id = old.id;
+    // Words add something. When only the answer got lost, they go out as the same press and count once, unless an approval came
+    // after them. Every other press sets how something stands now, whatever came in between, so it is a press of its own.
+    if (argsOf(one).words !== undefined && old.why !== "old" && same(old.ask, ask)) one.id = old.id;
     forget(at, old);
   }
   put(at, one);

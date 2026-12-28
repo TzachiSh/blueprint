@@ -432,6 +432,157 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
       expect(await lines("browsers")).toEqual(before);
     });
 
+    const ORDERS = "decisions/orders";
+    const MAIL = "setup/mail";
+    /** Something that the owner says in another browser. */
+    const says = async (id: string, on: string, args: object) =>
+      trial.ask("page", { do: "say", project: agent.project, plan: id, args: { on, ...args, saw: (await agent.read(id)).marks[on] } });
+    const approves = async (id: string) =>
+      trial.ask("page", { do: "approve", project: agent.project, plan: id, args: { saw: (await agent.read(id)).view } });
+    type State = { stage: string; ready: Record<string, unknown>; lines: { on: string; closed: boolean }[] };
+    const AGAIN: { name: string; at: string; before?: (id: string) => Promise<unknown>; press: (page: Page) => Promise<unknown>; between: (id: string) => Promise<unknown>; stands: (is: State) => boolean }[] = [
+      {
+        name: "Stop", at: "plan", before: approves, between: approves,
+        press: (page) => page.getByRole("button", { name: "Stop", exact: true }).click(),
+        stands: ({ stage }) => stage === "with the owner",
+      },
+      {
+        name: "the agent's own way", at: "decide/orders",
+        before: (id) => says(id, ORDERS, { choose: "They are deleted too" }), between: (id) => says(id, ORDERS, { choose: "They are deleted too" }),
+        press: (page) => page.getByRole("button", { name: "They stay, without the name" }).click(),
+        stands: ({ lines }) => !lines.some((line) => line.on === ORDERS && !line.closed),
+      },
+      {
+        name: "a mark on what is set up", at: "plan", between: (id) => says(id, MAIL, { ready: false }),
+        press: (page) => mail(page).click(),
+        stands: ({ ready }) => "mail" in ready,
+      },
+    ];
+    for (const [n, { name, at: screen, before, press, between, stands }] of AGAIN.entries()) {
+      test(`${name}, pressed again after another browser took it back, counts again`, async ({ page }) => {
+        const id = `again-${n}`;
+        const at = await agent.sends(id, plan());
+        await before?.(id);
+        await page.goto(`${at}/${screen}`);
+        await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+        const lets = await looksLater(page);
+        // It is saved, and its answer gets lost.
+        await page.route("**/ask", async (route) => {
+          if (route.request().postDataJSON().do !== "say") return route.fallback();
+          await route.fetch();
+          await route.abort();
+        });
+        await press(page);
+        const alert = page.getByRole("alert").filter({ hasText: "Not saved" });
+        await expect(alert).toBeVisible({ timeout: 15_000 });
+        expect(stands(await agent.read(id))).toBe(true);
+        await between(id);
+        expect(stands(await agent.read(id))).toBe(false);
+        const looked = page.waitForResponse((got) => got.url().endsWith("/ask") && got.request().postDataJSON().do === "read");
+        lets();
+        await looked;
+        await page.unrouteAll({ behavior: "wait" });
+        await expect(alert).toBeVisible();
+
+        await press(page);
+        await expect(alert).toHaveCount(0, { timeout: 15_000 });
+        await expect.poll(async () => stands(await agent.read(id)), { timeout: 5000 }).toBe(true);
+      });
+    }
+
+    /** What they press is saved and only its answer gets lost. From before the press the page sees nothing new, until `lets`. */
+    const losesAnswer = async (page: Page, press: () => Promise<unknown>) => {
+      const lets = await looksLater(page);
+      let isAway = true;
+      await page.route("**/ask", async (route) => {
+        if (route.request().postDataJSON().do !== "say" || !isAway) return route.fallback();
+        await route.fetch();
+        await route.abort();
+      });
+      await press();
+      await expect(page.getByRole("alert").filter({ hasText: "Not saved" })).toBeVisible({ timeout: 15_000 });
+      isAway = false;
+      return lets;
+    };
+    /** The answer to what they press now. */
+    const answered = async (page: Page, press: () => Promise<unknown>) => {
+      const answer = page.waitForResponse((got) => got.url().endsWith("/ask") && got.request().postDataJSON().do === "say");
+      await press();
+      return (await answer).json();
+    };
+    const OWN = "They stay, without the name";
+    const OTHER = "They are deleted too";
+    type Way = { on: string; words: string; closed: boolean; did?: string };
+    /** The ways that they took, and what the agent is told to do with them. */
+    const waysOf = async (id: string) => {
+      const { lines } = await agent.read(id);
+      const todo = await agent.todo(id);
+      return {
+        lines: lines.filter((line: Way) => line.on === ORDERS).map((line: Way) => [line.words, line.closed ? line.did : "open"]),
+        todo: todo.filter((one) => one.on === ORDERS).map((one) => one.words),
+      };
+    };
+    for (const [name, between, lines, todo] of [
+      ["nothing came in between", undefined, [[OTHER, "taken back"], [OTHER, "open"]], [OTHER]],
+      ["another browser took it back", (id: string) => says(id, ORDERS, { choose: OWN }), [[OTHER, "taken back"], [OTHER, "open"]], [OTHER]],
+      ["the agent wrote it", async (id: string) => {
+        const { rev, lines } = await agent.read(id);
+        const { instead: _, ...orders } = example()[ORDERS];
+        const line = "contract/delete-user/orders";
+        const set = {
+          [ORDERS]: { ...orders, decided: OTHER, instead: [{ says: OWN, means: "Nothing gets lost" }] },
+          [line]: { ...example()[line], says: "The orders of a deleted user are deleted too" },
+        };
+        await agent.run({ do: "write", plan: id, args: { rev, set } });
+        await agent.run({ do: "send", plan: id, args: { rev: rev + 1, handled: lines.map(({ n }: { n: number }) => ({ n, did: "done", how: "They go too" })) } });
+      }, [[OTHER, "done"]], []],
+    ] as const) {
+      test(`another way, pressed again before the page looked, stands when ${name}`, async ({ page }) => {
+        const id = `way-${name.replaceAll(" ", "-")}`;
+        await page.goto(`${await agent.sends(id, plan())}/decide/orders`);
+        const way = page.getByRole("button", { name: OTHER });
+        await expect(way).toBeVisible();
+        const lets = await losesAnswer(page, () => way.click());
+        expect(await waysOf(id)).toEqual({ lines: [[OTHER, "open"]], todo: [OTHER] });
+        await between?.(id);
+
+        await answered(page, () => way.click());
+        expect(await waysOf(id)).toEqual({ lines, todo });
+        lets();
+        await expect.poll(() => isKept(page, id), { timeout: 15_000 }).toEqual([]);
+        await expect(page.getByRole("alert")).toHaveCount(0);
+        expect(await waysOf(id)).toEqual({ lines, todo });
+      });
+    }
+
+    for (const isChanged of [false, true]) {
+      test(`a sentence, pressed again before the page looked, is told as ${isChanged ? "not saved when another browser wrote another one" : "saved when it still stands"}`, async ({ page }) => {
+        const id = `sentence-${isChanged ? "changed" : "stands"}`;
+        await page.goto(`${await agent.sends(id, plan())}/plan`);
+        await expect(whole(page)).toBeVisible();
+        const lets = await losesAnswer(page, () => rewrites(page, TWICE));
+        expect(await lines(id)).toEqual([TWICE]);
+        if (isChanged) await elsewhere(id, "It asks three times");
+        const before = await lines(id);
+
+        const again = page.locator(`[id="${ASK}"]`).getByRole("button", { name: "This is how it should be" });
+        expect(await answered(page, () => again.click())).toMatchObject({ ok: false, why: { field: "saw" } });
+        const looked = page.waitForResponse((got) => got.url().endsWith("/ask") && got.request().postDataJSON().do === "read");
+        lets();
+        await looked;
+        if (isChanged) {
+          await expect(page.getByRole("button", { name: "Show the new one" })).toBeVisible({ timeout: 15_000 });
+          await page.reload();
+          await expect(notSaved(page)).toBeVisible({ timeout: 15_000 });
+          await expect(page.locator(`[id="${ASK}"]`).getByRole("textbox", { name: "How it should be" })).toHaveValue(TWICE);
+        } else {
+          await expect.poll(() => isKept(page, id), { timeout: 15_000 }).toEqual([]);
+          await expect(page.getByRole("alert")).toHaveCount(0);
+        }
+        expect(await lines(id)).toEqual(before);
+      });
+    }
+
     test("another open tab goes on when the one that sends closes", async ({ page, context }) => {
       const at = await agent.sends("line", plan());
       const other = await context.newPage();
