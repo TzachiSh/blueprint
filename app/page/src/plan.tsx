@@ -205,7 +205,7 @@ function NextBar({ on, decision }: { on: string; decision: Decision | undefined 
   const isNew = may && !!words && !out;
   const open =
     isNew ? "Next sends what you wrote to the agent."
-    : out?.state.is === "going" || (decision && sends(decision).length > 0) ? "What you said is on its way."
+    : out?.is === "going" || (decision && sends(decision).length > 0) ? "What you said is on its way."
     : out ? "What you said is saved."
     : words ? "What you wrote here isn’t sent."
     : undefined;
@@ -294,7 +294,7 @@ function ApproveBar() {
   /** What they said or wrote and the plan doesn't have, but for what isn't saved: the bar names that. */
   const isntIn = [
     mayUndo ? (isGoing ? "Your yes goes out when what you said is saved, and not before five seconds." : isUnknown ? "Your yes waits until that is saved." : "Your yes goes out in five seconds.")
-    : yes && { going: "Your yes is on its way.", saved: "Your yes is saved.", unknown: "Blueprint didn’t say yes or no. The page looks whether it is approved.", not: "" }[yes.state.is],
+    : yes && { going: "Your yes is on its way.", saved: "Your yes is saved.", unknown: "Blueprint didn’t say yes or no. The page looks whether it is approved.", not: "" }[yes.is],
     isGoing && !mayUndo && "What you said is on its way.",
     isSaved && !isGoing && "What you said is saved.",
     isTyped && (mayAnswer(now) ? "You wrote something and didn’t send it." : "What you wrote and didn’t send stays here."),

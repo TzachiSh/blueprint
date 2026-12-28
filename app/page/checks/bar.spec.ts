@@ -95,13 +95,13 @@ function watch() {
 const ON = "contract/delete-user/ask";
 const MORE = "contract/delete-user/more";
 const isYes = (one: Got) => one.ask.do === "approve";
-const isIn = (is: string) => (one: Got) => one.state.is === is;
+const isIn = (is: string) => (one: Got) => one.is === is;
 /** Why it isn't saved, by its field when Blueprint said it. */
-const whyOf = ({ state }: Got) => state.why?.field ?? state.why;
+const whyOf = ({ why }: Got) => why?.field ?? why;
 /** What was refused, or never came. `whys`: for one of these. */
 const isNot = (all: Got[], ...whys: string[]) => all.some((one) => isIn("not")(one) && (whys.length === 0 || whys.includes(whyOf(one))));
 /** A yes in a tab with its Undo. */
-const isWaiting = (one: Got) => isIn("going")(one) && !one.state.isOut;
+const isWaiting = (one: Got) => isIn("going")(one) && !one.isOut;
 const isStop = (one: Got) => !!one.ask.args?.stop;
 /** What may have opened an approved plan again. */
 const opens = (one: Got) => isStop(one) || !!textOf(one) || (!!one.ask.args?.choose && !one.isOwn);
@@ -142,10 +142,10 @@ const SAYS: [string, (is: Is, names: string) => boolean][] = [
   ["The store is away, so nothing can be saved right now\\. What you type stays here\\.", ({ health }) => health.store === false],
   ["What you see is from before\\.", ({ agents, owners }) => agents || owners],
   [`Not saved: ${NAMES}\\.`, ({ not }, names) => not.some((one) => !textOf(one) || names.includes(textOf(one)))],
-  ["Maybe this isn’t sent: your Stop\\. Until it arrives, the agent may go on building\\.", ({ maybe }) => maybe.some((one) => isStop(one) && !one.state.no)],
-  ["Maybe this isn’t saved: your Stop\\. Until it is, the agent may go on building\\.", ({ maybe }) => maybe.some((one) => isStop(one) && one.state.no)],
-  [`Maybe this isn’t sent: ${NAMES}\\. Blueprint didn’t answer\\. The page looks again\\.`, ({ maybe }, names) => maybe.some((one) => !one.state.no && (!textOf(one) || names.includes(textOf(one))))],
-  [`Maybe this isn’t saved: ${NAMES}\\. Blueprint couldn’t tell\\. The page looks again\\.`, ({ maybe }, names) => maybe.some((one) => one.state.no && (!textOf(one) || names.includes(textOf(one))))],
+  ["Maybe this isn’t sent: your Stop\\. Until it arrives, the agent may go on building\\.", ({ maybe }) => maybe.some((one) => isStop(one) && one.why === "away")],
+  ["Maybe this isn’t saved: your Stop\\. Until it is, the agent may go on building\\.", ({ maybe }) => maybe.some((one) => isStop(one) && one.why !== "away")],
+  [`Maybe this isn’t sent: ${NAMES}\\. Blueprint didn’t answer\\. The page looks again\\.`, ({ maybe }, names) => maybe.some((one) => one.why === "away" && (!textOf(one) || names.includes(textOf(one))))],
+  [`Maybe this isn’t saved: ${NAMES}\\. Blueprint couldn’t tell\\. The page looks again\\.`, ({ maybe }, names) => maybe.some((one) => one.why !== "away" && (!textOf(one) || names.includes(textOf(one))))],
   ["It didn’t arrive\\. Press again\\.", ({ not }) => isNot(not, "away")],
   ["It isn’t (?:there|so) now\\. Press again\\.", ({ not }) => isNot(not, "gone")],
   ["It broke in Blueprint\\. Press again\\.", ({ not, yes }) => isNot([...not, ...yes], "blueprint")],
@@ -153,7 +153,7 @@ const SAYS: [string, (is: Is, names: string) => boolean][] = [
   ["This was written anew before your press came\\.", ({ not }) => isNot(not, "saw")],
   ["So this didn’t count\\.", ({ not }) => isNot(not, "saw")],
   ["You approved the plan after that, so it doesn’t count\\. Press again if you want it\\.", ({ not }) => isNot(not, "old")],
-  ["This was refused: .+?\\.", ({ not, yes }) => [...not, ...yes].some(({ state }) => state.why?.says)],
+  ["This was refused: .+?\\.", ({ not, yes }) => [...not, ...yes].some(({ why }) => why?.says)],
   ["Until it arrives, the agent may go on building\\.", ({ not, now }) => isNot(not.filter(isStop), "away", "store", "connection", "blueprint") && now.stage === "approved"],
   ["What you typed is still here\\.", ({ drafts }) => Object.keys(drafts).length > 0],
   ["Your yes didn’t go out: something that you said wasn’t saved\\.", ({ yes }) => isNot(yes, "held")],
@@ -168,7 +168,7 @@ const SAYS: [string, (is: Is, names: string) => boolean][] = [
   ["Your yes goes out in five seconds\\.", ({ yes, going, maybe }) => yes.some(isWaiting) && going.length === 0 && !maybe.some(isNeeded)],
   ["Your yes goes out when what you said is saved, and not before five seconds\\.", ({ yes, going }) => yes.some(isWaiting) && going.length > 0],
   ["Your yes waits until that is saved\\.", ({ yes, going, maybe }) => yes.some(isWaiting) && going.length === 0 && maybe.some(isNeeded)],
-  ["Your yes is on its way\\.", ({ yes }) => yes.some((one) => isIn("going")(one) && one.state.isOut)],
+  ["Your yes is on its way\\.", ({ yes }) => yes.some((one) => isIn("going")(one) && one.isOut)],
   ["Your yes is saved\\.", ({ yes }) => yes.some(isIn("saved"))],
   ["Blueprint didn’t say yes or no\\. The page looks whether it is approved\\.", ({ yes }) => yes.some(isIn("unknown"))],
   ["What you said is on its way\\.", ({ going }) => going.length > 0],
@@ -227,7 +227,7 @@ function wrongIn(frame: Frame, agentWrote: number[], core: Got): string[] {
   needs(is.agents, /There is a newer plan/);
   needs(is.owners, /There is a newer plan|A line you wrote is saved\. What you see is from before/);
   for (const one of is.not) needs(true, new RegExp(`Not saved: .*${textOf(one) ?? ""}`));
-  for (const one of is.maybe) needs(true, new RegExp(`Maybe this isn’t ${one.state.no ? "saved" : "sent"}: .*${textOf(one) ?? ""}`));
+  for (const one of is.maybe) needs(true, new RegExp(`Maybe this isn’t ${one.why !== "away" ? "saved" : "sent"}: .*${textOf(one) ?? ""}`));
   for (const one of is.yes) if (isNot([one])) needs(true, /Your yes didn’t|othing is approved/);
   if (where === "plan") {
     needs(is.typed.length > 0, /didn’t send/);

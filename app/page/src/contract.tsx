@@ -188,7 +188,7 @@ function OneDecided({ decision }: { decision: Decision }) {
   const named = hasOthers ? known : [];
   const tell = (what: string, way = "") => (named.includes(way) ? `${what}: ${way}` : what);
   // One that is saved is their way already.
-  const press = last && last.state.is !== "saved" ? tell(PRESSES[last.state.is], argsOf(last).choose) : undefined;
+  const press = last && last.is !== "saved" ? tell(PRESSES[last.is], argsOf(last).choose) : undefined;
   const presses = Object.values(PRESSES).flatMap((what) => [what, ...named.map((way) => tell(what, way))]);
   const look = isLooked || screen.stage !== "with the owner" ? undefined : NOT_LOOKED;
   return (

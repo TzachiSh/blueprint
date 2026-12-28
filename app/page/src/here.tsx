@@ -107,7 +107,7 @@ export function unsaved(at: string, said: Said[], { maybe, lost }: Open, began: 
   if (lost.some((one) => isStop(one) && isComing(one))) says.push("Until it arrives, the agent may go on building.");
   // An answer that got lost looks the same as an ask that never arrived. The next look tells.
   for (const isAnswered of [false, true]) {
-    const those = maybe.filter(({ state }) => state.is === "unknown" && !!state.no === isAnswered);
+    const those = maybe.filter((one) => one.is === "unknown" && (one.why !== "away") === isAnswered);
     const maybeNot = `Maybe this isn’t ${isAnswered ? "saved" : "sent"}: `;
     const others = those.filter((one) => !isStop(one));
     if (others.length > 0) says.push(`${maybeNot}${namesOf(others)}. ${isAnswered ? "Blueprint couldn’t tell" : "Blueprint didn’t answer"}. The page looks again.`);

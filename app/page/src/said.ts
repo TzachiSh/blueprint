@@ -17,11 +17,11 @@ export type Why = Refusal | "away" | "gone" | "old" | "held" | "unsent";
 export type State =
   /** `isOut`: it went out. `mayBe`: it did before, and nobody heard whether it was saved then. */
   | { is: "going"; isOut?: boolean; mayBe?: boolean }
-  /** `no`: what Blueprint said. That doesn't tell whether it is saved. Without it there was no answer. */
-  | { is: "unknown"; since: number; no?: Refusal | undefined }
+  /** `why`: no answer came, or what Blueprint said doesn't tell whether it is saved. */
+  | { is: "unknown"; since: number; why: Refusal | "away" }
   | { is: "not"; since: number; why: Why }
   | { is: "saved"; since: number };
-export type Said = {
+type Pressed = {
   /** It goes out with this one every time, so Blueprint counts it once. The line that comes of it has it too. */
   id: string;
   ask: Press;
@@ -41,18 +41,17 @@ export type Said = {
   isLast?: boolean | undefined;
   /** They threw the words away while nobody knew whether they are saved. */
   isThrown?: boolean | undefined;
-  state: State;
 };
+export type Said = Pressed & State;
 type Args = { on?: string; seen?: true; saw?: string; choose?: string; words?: string; says?: string; ready?: boolean; taken?: true; stop?: true };
 export const argsOf = ({ ask }: Said): Args => (ask.do === "say" ? ask.args : {});
 export const textOf = (one: Said) => argsOf(one).words ?? argsOf(one).says;
 export const isYes = ({ ask }: Said) => ask.do === "approve";
 /** Nothing went wrong with it so far. */
-export const isGood = ({ state }: Said) => state.is === "going" || state.is === "saved";
-const sinceOf = ({ state }: Said) => (state.is === "going" ? undefined : state.since);
+export const isGood = ({ is }: Said) => is === "going" || is === "saved";
 /** Whether a look that began then tells more of it. */
-export const isBefore = (one: Said, began: number) => began < (sinceOf(one) ?? 0);
-export const whyNot = ({ state }: Said) => (state.is === "not" ? state.why : undefined);
+export const isBefore = (one: Said, began: number) => one.is !== "going" && began < one.since;
+export const whyNot = (one: Said) => (one.is === "not" ? one.why : undefined);
 
 /** The way that the owner took on a decision and the agent didn't write yet. */
 export const wayOn = ({ lines }: Screen, on: string) => lines.findLast((line) => line.on === on && line.chosen && !line.closed)?.words;
@@ -93,7 +92,7 @@ export const isOpening = (one: Said) => ["words", "says", "stop"].includes(kindO
  */
 function isLeft(old: Said, by?: Said): boolean {
   if (isGood(old)) return false;
-  const isKnown = old.state.is === "not";
+  const isKnown = old.is === "not";
   if (!by) return isKnown;
   // Words add something, so others take their place only when they are known to be nowhere.
   if (isSame(old, by)) return isKnown || kindOf(old) !== "words";
@@ -114,7 +113,7 @@ export type Open = {
 /** Whoever says something about all that the owner said has it from here: nothing else knows all of it. */
 export function openOf(at: string, said: Said[]): Open {
   const all = said.filter((one) => !isYes(one));
-  const are = (is: State["is"]) => all.filter(({ state }) => state.is === is);
+  const are = (is: State["is"]) => all.filter((one) => one.is === is);
   const typed = names(`draft/${at}/`).filter((name) => {
     const text = kept(`draft/${at}/${name}`, isText)?.trim();
     return !!text && !all.some((one) => one.field === name && textOf(one) === text);
@@ -122,22 +121,21 @@ export function openOf(at: string, said: Said[]): Open {
   return { going: are("going"), saved: are("saved"), maybe: are("unknown"), lost: are("not"), typed };
 }
 
-const isPress = (x: unknown): x is Omit<Said, "state"> & Before =>
+const isPress = (x: unknown): x is Pressed & Before =>
   isObject(x) && isText(x.id) && isText(x.by) && typeof x.turn === "number" && typeof x.rev === "number" && isObject(x.ask) &&
   isText(x.ask.project) && isText(x.ask.plan) &&
   (x.ask.do === "drop" || (isObject(x.ask.args) && ((x.ask.do === "say" && isText(x.ask.args.on)) || (x.ask.do === "approve" && isText(x.ask.args.saw)))));
-const isSaid = (x: unknown): x is (Omit<Said, "state"> & Before) | Said =>
-  isPress(x) && (!("state" in x) || (isObject(x.state) && isText(x.state.is) && (x.state.is === "going" || typeof x.state.since === "number")));
+const isSaid = (x: unknown): x is (Pressed & Before) | Said =>
+  isPress(x) && (!("is" in x) || x.is === "going" || (typeof x.is === "string" && "since" in x && typeof x.since === "number"));
 /** How the page kept it before each press had its state. It can go once no browser has one of these. */
 type Before = { isOut?: boolean; ended?: number; why?: Refusal | "away" | "past" | "old" };
-function withState(one: (Omit<Said, "state"> & Before) | Said): Said {
-  if ("state" in one) return one;
+function withState(one: (Pressed & Before) | Said): Said {
+  if ("is" in one) return one;
   const { isOut, ended: since, why, ...rest } = one;
-  if (since === undefined) return { ...rest, state: { is: "going", ...(isOut && { isOut }) } };
-  if (!why) return { ...rest, state: { is: "saved", since } };
-  if (why === "away") return { ...rest, state: { is: "unknown", since } };
-  if (isUnclear(why)) return { ...rest, state: { is: "unknown", since, no: why } };
-  return { ...rest, state: { is: "not", since, why: why === "past" ? "held" : why } };
+  if (since === undefined) return { ...rest, is: "going", ...(isOut && { isOut }) };
+  if (!why) return { ...rest, is: "saved", since };
+  if (why === "away" || isUnclear(why)) return { ...rest, is: "unknown", since, why };
+  return { ...rest, is: "not", since, why: why === "past" ? "held" : why };
 }
 /** Blueprint says that it broke, and may have saved it. */
 const isUnclear = (why: Refusal | string): why is Refusal => typeof why === "object" && why.field === "blueprint";
@@ -156,8 +154,10 @@ const saidOn = (at: string): Said[] =>
 const ME = crypto.randomUUID();
 void navigator.locks.request(ME, () => new Promise(() => {}));
 
+type Going = Extract<Said, { is: "going" }>;
+const isGoing = (one: Said): one is Going => one.is === "going";
 /** A yes with its Undo. */
-export const isWaiting = (one: Said) => isYes(one) && one.by === ME && one.state.is === "going" && !one.state.isOut;
+export const isWaiting = (one: Said): one is Going => isYes(one) && one.by === ME && one.is === "going" && !one.isOut;
 
 /** What is so now, from a look that began then. */
 type Now = { screen: Screen; began: number };
@@ -168,29 +168,28 @@ type Over = "saved" | "left";
  * field. The rest may be from before the press, or from somebody else, so it counts only in a look that began after the end.
  */
 function after(at: string, one: Said, now: Now): Said | Over {
-  const { state } = one;
   if (isLine(now.screen, one)) return "saved";
-  if (state.is === "going") return one;
-  if (!isBefore(one, now.began) && (state.is === "saved" || stands(now.screen, one))) return "saved";
+  if (one.is === "going") return one;
+  if (!isBefore(one, now.began) && (one.is === "saved" || stands(now.screen, one))) return "saved";
   if (now.screen.stage === "dropped") return "left";
-  if (state.is === "saved" || (state.is === "unknown" && isBefore(one, now.began))) return one;
-  const why = state.is === "not" ? state.why : reason(one, state.no, now.screen);
+  if (one.is === "saved" || (one.is === "unknown" && isBefore(one, now.began))) return one;
+  const why = one.is === "not" ? one.why : reason(one, one.why, now.screen);
   // Whoever empties the field throws the words away.
   if (one.isThrown || (one.field !== undefined && !kept(draftOf(at, one), isText))) return "left";
   // That they looked at something before they approved is nothing to tell.
   if (why === "old" && kindOf(one) === "seen") return "left";
-  return state.is === "not" ? one : { ...one, state: { is: "not", since: state.since, why } };
+  return one.is === "not" ? one : { ...one, is: "not", why };
 }
 /** Why the plan doesn't have it, now that a look showed that. */
-function reason(one: Said, no: Refusal | undefined, { approved }: Screen): Why {
+function reason(one: Said, why: Refusal | "away", { approved }: Screen): Why {
   if (!isYes(one) && (approved?.rev ?? 0) > one.rev) return "old";
   // These leave no line, and somebody may have pressed otherwise since.
   const isGone = ["seen", "ready"].includes(kindOf(one) ?? "") || one.isOwn;
-  return isGone && no?.field !== "saw" ? "gone" : (no ?? "away");
+  return isGone && (why === "away" || why.field !== "saw") ? "gone" : why;
 }
 function settle(at: string, one: Said, to: Said | Over): void {
   // Another tab may have settled it, or the owner pressed once more.
-  if (!saidOn(at).some(({ id, state }) => id === one.id && same(state, one.state))) return;
+  if (!saidOn(at).some((other) => same(other, one))) return;
   if (typeof to === "object") return put(at, to);
   forget(at, one);
   if (to !== "saved") return;
@@ -212,7 +211,7 @@ export function useSaid(at: string, now: Now | undefined): [Said[], boolean] {
     for (const { one, to } of each) if (to !== one) settle(at, one, to);
   });
   // A yes also waits for what nobody knows.
-  const waits = now && all.filter(({ state }) => ["going", "unknown"].includes(state.is)).map(({ id, state }) => id + state.is).join();
+  const waits = now && all.filter(({ is }) => ["going", "unknown"].includes(is)).map(({ id, is }) => id + is).join();
   useEffect(() => {
     if (waits) void run(at);
   }, [at, waits]);
@@ -227,13 +226,13 @@ let last = 0;
 const tick = () => (last = Math.max(Date.now(), last + 1));
 
 export function say(at: string, ask: Press, more: Pick<Said, "rev" | "about" | "field" | "isOwn">): void {
-  const one: Said = { id: crypto.randomUUID(), ask, by: ME, turn: tick(), ...more, state: { is: "going" } };
+  const one: Said = { id: crypto.randomUUID(), ask, by: ME, turn: tick(), ...more, is: "going" };
   if (isYes(one)) one.turn += UNDO;
   const old = saidOn(at).filter((old) => !isGood(old));
   // Words add something. The same ones go out as the same press and count once, unless an approval came after them. Every
   // other press sets how something stands now, whatever came in between, so it is a press of its own.
   const again = argsOf(one).words === undefined ? undefined : old.findLast((old) => whyNot(old) !== "old" && same(old.ask, ask));
-  if (again) Object.assign(one, { id: again.id, state: { is: "going", mayBe: again.state.is === "unknown" } });
+  if (again) Object.assign(one, { id: again.id, mayBe: again.is === "unknown" });
   // Of several words at one place the field had the last ones, so only those were written over.
   const last = old.findLast((old) => isSame(old, one));
   const stays = (old: Said) => argsOf(one).words !== undefined && isSame(old, one) && (!!again || old !== last);
@@ -244,7 +243,7 @@ export function say(at: string, ask: Press, more: Pick<Said, "rev" | "about" | "
 export function leave(at: string, fits: (one: Said) => boolean): void {
   for (const one of saidOn(at).filter(fits)) {
     if (isLeft(one)) forget(at, one);
-    else if (one.state.is === "unknown" && one.field !== undefined) put(at, { ...one, isThrown: true });
+    else if (one.is === "unknown" && one.field !== undefined) put(at, { ...one, isThrown: true });
   }
 }
 export const undo = (at: string) => saidOn(at).filter(isWaiting).forEach((one) => forget(at, one));
@@ -255,14 +254,14 @@ export function hurry(at: string): void {
 }
 
 /** What keeps a yes back: something that isn't saved ends it, and it waits for what nobody knows. */
-const holds = (all: Said[], is: "not" | "unknown") => all.some((one) => isNeeded(one) && one.state.is === is);
+const holds = (all: Said[], is: "not" | "unknown") => all.some((one) => isNeeded(one) && one.is === is);
 
 /** Sends all of a plan, one after the other. One tab at a time does that for all of them. */
 const run = (at: string): Promise<void> =>
   navigator.locks.request(`said/${at}`, async () => {
     for (;;) {
       const all = saidOn(at);
-      const going = all.filter(({ state }) => state.is === "going");
+      const going = all.filter(isGoing);
       const yes = going.find(isWaiting);
       if (yes && holds(all, "not")) {
         end(at, yes, { is: "not", why: "held" });
@@ -286,8 +285,7 @@ const run = (at: string): Promise<void> =>
       }
       const wait = one.turn - Date.now();
       if (one === yes && wait > 0) return void setTimeout(run, wait, at);
-      const was = one.state as Extract<State, { is: "going" }>;
-      let mayBe = !!was.mayBe || !!was.isOut;
+      let mayBe = !!one.mayBe || !!one.isOut;
       if (one.by !== ME && !isYes(one)) {
         // Of a page that may be long gone. What they approved since counts, and not what they pressed before it.
         const { project, plan } = one.ask;
@@ -296,16 +294,16 @@ const run = (at: string): Promise<void> =>
         const why = got ? (refusal(got) ?? (isOld ? "old" : undefined)) : "away";
         if (why) {
           // Whether it was saved when it went out, a look tells.
-          end(at, one, mayBe ? { is: "unknown", no: refusal(got) } : { is: "not", why });
+          end(at, one, mayBe ? { is: "unknown", why: refusal(got) ?? "away" } : { is: "not", why });
           continue;
         }
       }
-      const out: Said = { ...one, state: { is: "going", isOut: true, mayBe } };
+      const out = { ...one, isOut: true, mayBe };
       put(at, out);
       const got = await send({ ...one.ask, id: one.id }, false, () => void (mayBe = true)).catch(() => undefined);
       const no = refusal(got);
       // A refusal of something that went out before may be from before Blueprint looked whether it knows it.
-      end(at, out, !got || (no && (mayBe || isUnclear(no))) ? { is: "unknown", no } : no ? { is: "not", why: no } : { is: "saved" });
+      end(at, out, !got || (no && (mayBe || isUnclear(no))) ? { is: "unknown", why: no ?? "away" } : no ? { is: "not", why: no } : { is: "saved" });
     }
   });
 
@@ -314,23 +312,24 @@ const run = (at: string): Promise<void> =>
  * it once, and only for the text that they saw. Otherwise its Undo was still there, and it never goes out.
  */
 function inherit(at: string, { id, by }: Said): void {
-  const left = saidOn(at).find((one) => one.id === id && one.by === by && one.state.is === "going");
-  if (left?.state.is !== "going") return;
-  if (left.state.isOut) put(at, { ...left, by: ME });
+  const left = saidOn(at).find((one) => one.id === id && one.by === by);
+  if (left?.is !== "going") return;
+  if (left.isOut) put(at, { ...left, by: ME });
   else end(at, left, { is: "not", why: "unsent" });
 }
 
-type End = { is: "saved" } | { is: "unknown"; no: Refusal | undefined } | { is: "not"; why: Why };
-function end(at: string, one: Said, to: End): void {
+type End = { is: "saved" } | { is: "unknown"; why: Refusal | "away" } | { is: "not"; why: Why };
+function end(at: string, going: Going, to: End): void {
+  const { isOut: _isOut, mayBe: _mayBe, ...one } = going;
   // A look may have ended it before its answer came.
-  if (!saidOn(at).some(({ id, state }) => id === one.id && state.is === "going")) return;
+  if (!saidOn(at).some(({ id, is }) => id === one.id && is === "going")) return;
   if (to.is !== "saved") {
     // What isn't saved stands in its field.
     if (one.field !== undefined && !kept(draftOf(at, one), isText)) keep(draftOf(at, one), textOf(one));
     // Of the presses on one place only the last counts. Each of their words does.
-    if (textOf(one) === undefined && saidOn(at).some((later) => later.turn > one.turn && isSame(later, one))) return forget(at, one);
+    if (textOf(one) === undefined && saidOn(at).some((later) => later.turn > one.turn && isSame(later, going))) return forget(at, one);
   }
-  put(at, { ...one, state: { ...to, since: Date.now() } });
+  put(at, { ...one, ...to, since: Date.now() });
 }
 
 const plans = () => new Set(names("said/").map((name) => name.slice(0, name.lastIndexOf("/"))));
@@ -340,9 +339,9 @@ export const resume = () => plans().forEach((at) => void run(at));
 addEventListener("pagehide", () => {
   for (const at of plans()) {
     const all = saidOn(at);
-    const one = all.find(({ state }) => state.is === "going");
+    const one = all.find(isGoing);
     if (!one || !isWaiting(one) || holds(all, "not") || holds(all, "unknown")) continue;
-    put(at, { ...one, turn: tick(), state: { is: "going", isOut: true } });
+    put(at, { ...one, turn: tick(), isOut: true });
     void send({ ...one.ask, id: one.id }, true).catch(() => {});
   }
 });

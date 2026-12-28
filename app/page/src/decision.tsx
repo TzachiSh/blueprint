@@ -27,7 +27,7 @@ export function decisionsOf({ screen, parts, now, said }: Known) {
     const taken = wayOn(screen, on);
     const known = [...new Set([d.decided, ...(d.instead ?? []).map((way) => way.says), ...(taken === undefined ? [] : [taken])])];
     // Its answer came, and no look shows it yet. It was given on this text.
-    const saved = ways(goes(d).filter(({ state }) => state.is === "saved")).at(-1);
+    const saved = ways(goes(d).filter((one) => one.is === "saved")).at(-1);
     const agents = saved === undefined ? planOf(now.screen).decisions?.find((one) => one.key === d.key)?.decided : d.decided;
     const is = saved ?? wayOn(now.screen, on) ?? agents;
     const isTheirs = saved !== undefined || now.screen.lines.some((line) => line.on === on && line.chosen && !screen.lines.some(({ n, closed }) => n === line.n && closed));
@@ -36,9 +36,9 @@ export function decisionsOf({ screen, parts, now, said }: Known) {
   /** The way that they took, that is saved, and that the agent didn't write yet. */
   const chosen = (d: Decision) => standing(d).took;
   /** The ways that they pressed and that aren't saved yet, the last one last. */
-  const sends = (d: Decision) => ways(goes(d).filter(({ state }) => state.is === "going"));
+  const sends = (d: Decision) => ways(goes(d).filter((one) => one.is === "going"));
   /** The way that isn't saved, or that nobody knows of. */
-  const last = (d: Decision, is: State["is"]) => ways(pressed(d).filter(({ state }) => state.is === is)).at(-1);
+  const last = (d: Decision, is: State["is"]) => ways(pressed(d).filter((one) => one.is === is)).at(-1);
   const fails = (d: Decision) => last(d, "not");
   const doubts = (d: Decision) => last(d, "unknown");
   const led = all.filter((d) => d.weight === "large" || d.lasting || parts.small_decisions);
