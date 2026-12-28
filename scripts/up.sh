@@ -21,11 +21,18 @@ bell = "ws://page:local@127.0.0.1:${ports}3"
 page = "$PWD/app/page/dist"
 TOML
 up=
+# What a failed run leaves: which asks came when, and what the browser did in each check that failed. The next run throws it away.
+left=app/page/test-results
+rm -rf "$left"
 stop() {
+  local failed=$?
   trap "" INT TERM # a second Ctrl-C doesn't leave Dolt and NATS behind
   [ -z "$up" ] || kill "$up" 2>/dev/null || true
   wait
   docker compose down --volumes >/dev/null 2>&1
+  if [ "$failed" != 0 ] && [ -f "$BLUEPRINT_HOME/telemetry.jsonl" ]; then
+    mkdir -p "$left" && cp "$BLUEPRINT_HOME/telemetry.jsonl" "$left/" && echo "See $left" >&2
+  fi
   rm -r "$BLUEPRINT_HOME"
 }
 trap stop EXIT
@@ -73,5 +80,5 @@ node scripts/outside.mjs "$bin" before
 docker compose restart dolt
 docker compose up --detach --wait
 node scripts/outside.mjs "$bin" after
-pnpm --fail-if-no-match --filter page exec playwright test
+pnpm --fail-if-no-match --filter page exec playwright test --trace retain-on-failure
 node scripts/outside.mjs "$bin" stop "$up"
