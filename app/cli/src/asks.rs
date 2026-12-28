@@ -4,7 +4,7 @@
 use crate::{CLI_MAY, object};
 use anyhow::Context;
 use blueprint_sdk::contract::{ASKS, CLI, EXAMPLES, asks::Capability};
-use clap::{Arg, ArgMatches, value_parser};
+use clap::{Arg, ArgAction, ArgMatches, value_parser};
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
 use std::{collections::BTreeSet, sync::LazyLock};
@@ -16,6 +16,7 @@ const NOT_YET: &[&str] = &["report", "things"];
 struct Shape {
     name: String,
     about: String,
+    not_yet: bool,
     /// Its part of the schema.
     schema: Value,
 }
@@ -40,17 +41,16 @@ static ALL: LazyLock<Vec<Shape>> = LazyLock::new(|| {
         None => true,
     });
     let shape = |ask: &Value| {
+        let about = ask["description"].as_str().unwrap_or_default();
+        let name = ask["properties"]["do"]["const"].as_str()?;
+        let not_yet = ask["x-needs"] == json!(Capability::Search) || NOT_YET.contains(&name);
         Some(Shape {
-            name: ask["properties"]["do"]["const"].as_str()?.into(),
-            about: {
-                let about = ask["description"].as_str().unwrap_or_default();
-                let name = ask["properties"]["do"]["const"].as_str()?;
-                let search = ask["x-needs"] == json!(Capability::Search);
-                match search || NOT_YET.contains(&name) {
-                    true => format!("Not yet, this Blueprint can't do it: {about}"),
-                    false => about.into(),
-                }
+            name: name.into(),
+            about: match not_yet {
+                true => format!("Not yet, this Blueprint can't do it: {about}"),
+                false => about.into(),
             },
+            not_yet,
             schema: ask.clone(),
         })
     };
@@ -133,6 +133,13 @@ impl Shape {
             let help = "When the answer got lost: the id that the ask had. It is done once";
             command = command.arg(Arg::new("id").long("id").value_name("ID").help(help));
         }
+        let help = "The answer as it is, for a program";
+        command = command.arg(
+            Arg::new("json")
+                .long("json")
+                .action(ArgAction::SetTrue)
+                .help(help),
+        );
         for (name, of) in self.flags() {
             let arg = Arg::new(format!("--{name}")).long(name.clone());
             let help = "The same as in ARGS";
@@ -274,6 +281,33 @@ pub fn commands() -> impl Iterator<Item = clap::Command> {
     ALL.iter().map(Shape::command)
 }
 
+/// What stands under the guide: how each command is typed.
+pub fn all_forms() -> String {
+    let mut all = String::from("## The commands\n");
+    let (later, now): (Vec<_>, Vec<_>) = ALL.iter().partition(|shape| shape.not_yet);
+    for shape in now.into_iter().filter(|shape| shape.name != "guide") {
+        let plan = if shape.has("plan") { " <plan>" } else { "" };
+        let command = format!("blueprint {}{plan}", shape.name);
+        let typed: Vec<String> = match shape.forms()[..] {
+            [] => vec![format!("`{command}`")],
+            ref forms => forms
+                .iter()
+                .map(|form| format!("`{command} '{}'`", show(form)))
+                .collect(),
+        };
+        all += &format!("- {}. {}\n", typed.join(" or "), shape.about);
+    }
+    let later: Vec<String> = later.iter().map(|x| format!("`{}`", x.name)).collect();
+    if !later.is_empty() {
+        let later = later.join(", ");
+        all += &format!("- This Blueprint can't do these yet: {later}\n");
+    }
+    all +=
+        "\nWhat has `?` can be left out. What is a number or a text also goes as `--wait 3600`. ";
+    all += "`blueprint --help` has them too, each with an example in its own.\n";
+    all
+}
+
 /// What somebody typed for one ask.
 pub struct OneAsk {
     pub name: String,
@@ -283,6 +317,8 @@ pub struct OneAsk {
     /// JSON, or `-`.
     args: Option<String>,
     flags: Map<String, Value>,
+    /// The answer as it is.
+    pub json: bool,
 }
 
 impl OneAsk {
@@ -307,6 +343,7 @@ impl OneAsk {
             plan: text(shape.has("plan"), "plan"),
             args: text(!shape.forms().is_empty(), "args"),
             flags,
+            json: said.get_flag("json"),
         })
     }
 

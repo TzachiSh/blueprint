@@ -1,22 +1,27 @@
 //! What the agent and the owner type. It speaks only through the sdk.
-//! In: words in a terminal. Out: JSON on standard output, and an exit code that isn't 0 for a refusal.
+//! In: words in a terminal. Out: text for an agent, or with `--json` the answer as it is, on standard output, and an
+//! exit code that isn't 0 for a refusal.
 //! Check: scripts/up.sh
 
 mod add;
 mod asks;
+mod text;
 
 pub use add::{Folder, add, at_a_terminal};
 
 use anyhow::Context;
 use asks::OneAsk;
 use blueprint_sdk::{
-    Client,
+    Client, Failed,
     contract::{HELLO, asks::Capability},
 };
 use clap::{ArgMatches, FromArgMatches, Subcommand};
 use serde_json::{Map, Value, json};
-use std::io::{Read, Write};
-use tokio::time::{Duration, Instant};
+use std::{
+    collections::BTreeMap,
+    io::{Read, Write},
+};
+use tokio::time::{Duration, Instant, sleep};
 
 /// What the page and the CLI may do. Whoever writes doesn't decide.
 const PAGE_MAY: &[Capability] = &[
@@ -100,28 +105,70 @@ pub async fn run(command: Command, client: &Client, project: Option<&str>) -> an
             answer.map_err(|failed| anyhow::Error::msg(failed.says(in_json)))?
         }
         Command::One(one) => {
-            let name = one.name.clone();
+            let (name, json) = (one.name.clone(), one.json);
             let (ask, longest) = one.ask(project)?;
-            let mut answer = match longest {
+            let (mut answer, over) = match longest {
                 Some(longest) => wait(client, &ask, longest).await?,
-                None => client.ask(ask.clone()).await?,
+                None => (client.ask(ask.clone()).await?, Vec::new()),
             };
-            if let (true, "guide", Some(text)) =
-                (answer["ok"] == true, name.as_str(), answer["text"].as_str())
-            {
-                println!("{}\n", text.trim_end());
-                println!(
-                    "The commands are in `blueprint --help`, each with an example in its own."
-                );
-                return Ok(true);
-            }
             if answer["ok"] == true && name == "send" {
                 answer["page"] = json!(plan_on_the_page(client, &ask));
+            }
+            if !json {
+                print!("{}", in_text(client, &name, &ask, &answer, &over).await?);
+                hint(&answer);
+                return Ok(answer["ok"] == true);
             }
             answer
         }
     };
     println!("{}", serde_json::to_string_pretty(&answer)?);
+    hint(&answer);
+    Ok(answer["ok"] == true)
+}
+
+/// What the answer says to an agent. `todo` says it with what that takes, which `read` has.
+async fn in_text(
+    client: &Client,
+    name: &str,
+    ask: &Value,
+    answer: &Value,
+    over: &[String],
+) -> anyhow::Result<String> {
+    if answer["ok"] != true {
+        return Ok(text::other(answer));
+    }
+    Ok(match name {
+        "guide" => {
+            let guide = answer["text"].as_str().unwrap_or_default();
+            format!("{}\n\n{}", guide.trim_end(), asks::all_forms())
+        }
+        // Only a whole plan comes like this.
+        _ if answer["result"]["plan"].is_object() => text::plan(&answer["result"]),
+        "list" if answer["result"].is_array() => text::list(answer),
+        "todo" => {
+            let mut screens = BTreeMap::new();
+            for one in answer["result"].as_array().into_iter().flatten() {
+                let mut items = one["what"].as_array().into_iter().flatten();
+                if items.any(|item| !item["with another window"].is_null()) {
+                    continue;
+                }
+                let read = json!({ "do": "read", "project": ask["project"], "plan": one["plan"] });
+                let read = client.ask(read).await?;
+                if read["ok"] != true {
+                    return Ok(text::other(&read));
+                }
+                let id = one["plan"].as_str().unwrap_or_default();
+                screens.insert(id.to_owned(), read["result"].clone());
+            }
+            text::todo(answer, &screens, over, is_work(answer))
+        }
+        _ => text::other(answer),
+    })
+}
+
+/// How to get what a refusal says is missing.
+fn hint(answer: &Value) {
     if answer["why"]["instead"] == "the owner grants" {
         eprintln!("The owner lets the CLI in: `blueprint add`, in the folder of the project.");
     } else if answer["why"]["instead"] == "name the window" {
@@ -129,7 +176,6 @@ pub async fn run(command: Command, client: &Client, project: Option<&str>) -> an
             "Only the window of an agent does this. Claude Code gives its name, as CLAUDE_CODE_SESSION_ID."
         );
     }
-    Ok(answer["ok"] == true)
 }
 
 /// What somebody typed, or with `-` what comes on standard input.
@@ -162,29 +208,49 @@ fn is_work(answer: &Value) -> bool {
     names.any(|name| !NO_WORK.contains(&name.as_str()))
 }
 
-/// A plan is over that wasn't: nobody waits for the owner there any more.
-fn is_over(answer: &Value, first: &Value) -> bool {
+/// The plans that are over and weren't: nobody waits for the owner there any more.
+fn over(answer: &Value, first: &Value) -> Vec<String> {
     let stages = answer["stages"].as_object().into_iter().flatten();
-    let mut over = stages.filter(|(_, stage)| *stage == "done" || *stage == "dropped");
-    over.any(|(plan, stage)| first["stages"][plan] != *stage)
+    let over = stages.filter(|(plan, stage)| {
+        text::is_done(stage.as_str().unwrap_or_default()) && first["stages"][plan] != **stage
+    });
+    over.map(|(plan, _)| plan.clone()).collect()
 }
 
-/// Comes back as soon as there is work, also at once, when a plan is done or dropped, or when the time is over.
-async fn wait(client: &Client, ask: &Value, longest: u64) -> anyhow::Result<Value> {
+/// How often it looks whether Blueprint is there again.
+const LOOK: Duration = Duration::from_secs(1);
+
+/// Comes back as soon as there is work, also at once, when a plan is done or dropped, or when the time is over. With it
+/// come the plans that are over since.
+async fn wait(client: &Client, ask: &Value, longest: u64) -> anyhow::Result<(Value, Vec<String>)> {
     let until = Instant::now() + Duration::from_secs(longest);
     let mut ask = ask.clone();
     ask["args"] = json!({});
     let mut first = None;
     loop {
-        let answer = client.ask(ask.clone()).await?;
+        let answer = client.ask(ask.clone()).await;
         // Rounded up, so that it doesn't end before its time.
         let left = until.saturating_duration_since(Instant::now());
-        let left = left.as_millis().div_ceil(1000) as u64;
+        let seconds = left.as_millis().div_ceil(1000) as u64;
+        let answer = match answer {
+            // Asking again hides no fault here: it is the wait itself. `todo` saves nothing, and what it waits for can
+            // come only once Blueprint is there again. When it isn't by the end of the time, that is what is said.
+            Err(Failed::Away(_) | Failed::Lost(_)) if first.is_some() && seconds > 0 => {
+                sleep(LOOK.min(left)).await;
+                ask["args"] = match ask["args"]["mark"].clone() {
+                    Value::Null => json!({}),
+                    mark => json!({ "wait": seconds, "mark": mark }),
+                };
+                continue;
+            }
+            answer => answer?,
+        };
         let first = first.get_or_insert_with(|| answer.clone());
-        if answer["ok"] != true || is_work(&answer) || is_over(&answer, first) || left == 0 {
-            return Ok(answer);
+        let over = over(&answer, first);
+        if answer["ok"] != true || is_work(&answer) || !over.is_empty() || seconds == 0 {
+            return Ok((answer, over));
         }
-        ask["args"] = json!({ "wait": left, "mark": answer["mark"] });
+        ask["args"] = json!({ "wait": seconds, "mark": answer["mark"] });
     }
 }
 

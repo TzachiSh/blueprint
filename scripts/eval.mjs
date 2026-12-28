@@ -25,8 +25,8 @@ assert(Number.isInteger(+runs) && +runs > 0 && model && +dollars > 0, "Say how m
 
 const address = /^address = "(.+)"$/m.exec(readFileSync(join(home, "config.toml"), "utf8"))[1];
 const key = (whose) => readFileSync(join(home, "keys", whose), "utf8").trim();
-async function ask(whose, one) {
-  const headers = { "content-type": "application/json", authorization: `Bearer ${key(whose)}` };
+async function ask(whose, one, window = "") {
+  const headers = { "content-type": "application/json", authorization: `Bearer ${key(whose)}`, "blueprint-window": window };
   const body = JSON.stringify({ v: "0.9", id: randomUUID(), ...one });
   const answer = await (await fetch(`http://${address}/ask`, { method: "POST", headers, body })).json();
   assert.equal(answer.ok, true, JSON.stringify(answer));
@@ -61,10 +61,10 @@ function stop(agent, folder) {
 }
 
 /** Until the agent ends its turn, or can't. */
-function works(folder, wish, log) {
+function works(folder, wish, window, log) {
   const args = ["-p", wish, "--output-format", "stream-json", "--verbose", "--model", model, "--max-budget-usd", dollars];
   // Without the settings, plugins and servers of whoever starts this.
-  args.push("--setting-sources", "project", "--strict-mcp-config", "--no-session-persistence", "--plugin-dir", join(here, "../app/plugin"));
+  args.push("--setting-sources", "project", "--strict-mcp-config", "--no-session-persistence", "--session-id", window, "--plugin-dir", join(here, "../app/plugin"));
   args.push("--permission-mode", "acceptEdits", "--permission-prompts", "none", "--allowedTools", ...allowed);
   const agent = spawn("claude", args, { cwd: folder, env, stdio: ["ignore", "pipe", "pipe"] });
   working.set(agent, folder);
@@ -117,6 +117,14 @@ function judge(question, text, answers) {
   });
 }
 
+/** A plan of this window, which the owner of the trial approved. That one is made up, as its keys are. */
+async function approved(project, window, { id: plan, set }) {
+  const { rev } = await ask("cli", { do: "write", project, plan, args: { rev: 0, set } }, window);
+  await ask("cli", { do: "send", project, plan, args: { rev } }, window);
+  const { view } = (await ask("page", { do: "read", project, plan })).result;
+  await ask("page", { do: "approve", project, plan, args: { saw: view } });
+}
+
 /** One run. Whatever goes wrong in it, it only doesn't count: what is known by then is kept, and the others go on. */
 async function run(n) {
   const one = { n, judge: [] };
@@ -138,7 +146,9 @@ async function run(n) {
     appendFileSync(join(home, "config.toml"), `\n[[project]]\nname = "${project}"\nfolder = ${JSON.stringify(folder)}\n`);
     writeFileSync(join(kept, "guide.md"), execFileSync(resolve(bin), ["guide"], { cwd: folder, encoding: "utf8", env }));
 
-    const { why, start, result } = await works(folder, cases[name].wish, join(kept, "agent.jsonl"));
+    const window = randomUUID();
+    if (cases[name].approved) await approved(project, window, cases[name].approved);
+    const { why, start, result } = await works(folder, cases[name].wish, window, join(kept, "agent.jsonl"));
     Object.assign(one, { model: start?.model, claude: start?.claude_code_version, dollars: result?.total_cost_usd, turns: result?.num_turns });
     Object.assign(one, { seconds: Math.round((result?.duration_ms ?? 0) / 1000), tokens: result?.modelUsage, refused: result?.permission_denials });
     // A run that didn't get to its end, or in which the agent heard of more than Blueprint, says nothing about the guide.
@@ -152,7 +162,14 @@ async function run(n) {
     writeFileSync(join(kept, "plans.json"), JSON.stringify(plans, null, 2));
     if (one.invalid) return one;
     const asks = (question, text) => judge(question, text, one.judge);
-    const saw = { stages: one.stages, plan: plans[0]?.result.plan, changed: one.changed, says: result.result ?? "", judge: asks };
+    const runs = (code) => {
+      try {
+        return execFileSync("node", ["--input-type=module", "--eval", code], { cwd: folder, env, encoding: "utf8", timeout: 10_000, stdio: ["ignore", "pipe", "pipe"] }).trim();
+      } catch (e) {
+        return `it failed: ${e.message}`;
+      }
+    };
+    const saw = { stages: one.stages, plan: plans[0]?.result.plan, changed: one.changed, says: result.result ?? "", judge: asks, runs };
     const checks = {};
     for (const [says, holds] of cases[name].checks) checks[says] = !!(await holds(saw));
     one.checks = checks;
@@ -183,6 +200,9 @@ async function some() {
 await Promise.all([some(), some(), some(), some(), some()]);
 const counted = all.filter((one) => !one.invalid);
 for (const [says] of cases[name].checks) console.log(`${counted.filter((one) => one.checks[says]).length} of ${counted.length}: ${says}`);
+const refused = all.flatMap((one) => one.refused ?? []);
+const ours = refused.filter((one) => /\bblueprint\b/.test(one.tool_input?.command)).length;
+console.log(`Refused: ${ours} commands with \`blueprint\` in them, and ${refused.length - ours} others`);
 const sum = (costs) => `$${costs.reduce((some, cost) => some + (cost ?? 0), 0).toFixed(2)}`;
 const silent = all.filter((one) => one.dollars === undefined).length;
 console.log(`${sum(all.map((one) => one.dollars))} for the agents${silent ? `, without ${silent} that didn't say` : ""}, and ${sum(all.flatMap((one) => one.judge.map((said) => said.dollars)))} for the judge`);
