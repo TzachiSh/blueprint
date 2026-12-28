@@ -133,17 +133,14 @@ let last = 0;
 /** No two presses of a page have the same. */
 const tick = () => (last = Math.max(Date.now(), last + 1));
 
-/**
- * `makesLine`: it adds a line to the plan, so when its first answer only got lost it goes out as the same press and counts once.
- * Every other press sets how something stands. The next one is wanted now, whatever came in between, so it is a press of its own.
- */
-export function say(at: string, ask: Press, makesLine: boolean, more: Pick<Said, "rev" | "about" | "field">): void {
+export function say(at: string, ask: Press, more: Pick<Said, "rev" | "about" | "field">): void {
   const one: Said = { id: crypto.randomUUID(), ask, by: ME, turn: tick(), ...more };
   if (isYes(one)) one.turn += UNDO;
   for (const old of saidOn(at)) {
     if (!old.why || (isLost(old) && !isSame(old, one))) continue;
-    // After an approval it is another press too.
-    if (makesLine && old.why !== "old" && same(old.ask, ask)) one.id = old.id;
+    // Words add something. When only the answer got lost, they go out as the same press and count once, unless an approval came
+    // after them. Every other press sets how something stands now, whatever came in between, so it is a press of its own.
+    if (argsOf(one).words !== undefined && old.why !== "old" && same(old.ask, ask)) one.id = old.id;
     forget(at, old);
   }
   put(at, one);

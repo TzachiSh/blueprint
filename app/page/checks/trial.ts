@@ -105,12 +105,20 @@ export class Agent {
   }
 
   run({ do: command, plan, args }: { do: string; plan: string; args: object }): Promise<Got> {
+    return this.#cli([command, plan, "-"], args);
+  }
+  /** What there is to do for the agent on this plan. */
+  async todo(plan: string): Promise<Got[]> {
+    const { result } = await this.#cli(["todo"]);
+    return result.find((one: Got) => one.plan === plan)?.what ?? [];
+  }
+  #cli(words: string[], args?: object): Promise<Got> {
     const env = { ...process.env, BLUEPRINT_HOME: this.#trial.home, CLAUDE_CODE_SESSION_ID: "w1" };
     return new Promise((resolve, reject) => {
-      const run = execFile(bin, [command, plan, "-"], { cwd: this.#folder, env }, (e, out, err) =>
-        e ? reject(new Error(`blueprint ${command}: ${out}${err}`)) : resolve(JSON.parse(out)),
+      const run = execFile(bin, words, { cwd: this.#folder, env }, (e, out, err) =>
+        e ? reject(new Error(`blueprint ${words[0]}: ${out}${err}`)) : resolve(JSON.parse(out)),
       );
-      run.stdin?.end(JSON.stringify(args));
+      run.stdin?.end(args && JSON.stringify(args));
     });
   }
   /** Writes a plan and sends it to the owner. Gives the address that the terminal shows. */
