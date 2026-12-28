@@ -53,7 +53,7 @@ for (const [name, viewport] of Object.entries(sizes)) {
         };
         await page.goto(`${at}/decide/orders`);
         await fits("Next leaves it like this.", "Next");
-        if (font === 100) expect(height).toBeLessThanOrEqual(name === "sideways" ? 64 : 111);
+        if (font === 100) expect(height).toBeLessThanOrEqual(name === "sideways" ? 61 : 111);
         await wants(page);
         await field(page).fill("Ask me first");
         await field(page).blur();

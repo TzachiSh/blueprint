@@ -694,7 +694,7 @@ summary::after {
   .bar > div {
     grid-template-areas: "it says stop show decide other next yes";
     grid-template-columns: minmax(0, 6em) minmax(30%, 1fr) repeat(6, minmax(0, 6em));
-    grid-template-rows: 4.1em;
+    grid-template-rows: 3.7em;
   }
   .bar :is(button, a) {
     font-size: min(15px, 1.8vw);
