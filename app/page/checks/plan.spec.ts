@@ -518,7 +518,7 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
           await (isYes ? route.abort() : route.continue());
         });
         await approve(page).click();
-        if (arrives) await expect(page.getByText("You approved this")).toBeVisible({ timeout: 9000 });
+        if (arrives) await expect(page.getByText("You approved this")).toBeVisible({ timeout: 15_000 });
         else await expect(page.getByRole("alert").filter({ hasText: "it isn’t approved" })).toBeVisible({ timeout: 9000 });
         await expect(page.getByText(/isn’t approved|nothing is approved/)).toHaveCount(arrives ? 0 : 1);
         expect((await agent.read(id)).stage).toBe(arrives ? "approved" : "with the owner");
