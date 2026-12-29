@@ -11,12 +11,34 @@
         window.enterWith = code[1];
       })();
     </script>
+    <!-- When the script of the page doesn't come, nothing else can say so. The code goes along: it wasn't used yet. -->
+    <script>
+      addEventListener(
+        "error",
+        ({ target }) => {
+          if (target instanceof HTMLScriptElement) addEventListener("load", () => (document.getElementById("failed").hidden = false));
+        },
+        true,
+      );
+      const loadAgain = () => {
+        if (window.enterWith) history.replaceState(null, "", `#code=${window.enterWith}`);
+        location.reload();
+      };
+    </script>
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="color-scheme" content="light dark" />
     <title>Blueprint</title>
   </head>
   <body>
-    <div id="page"></div>
+    <div id="page">
+      <main id="failed" hidden>
+        <div class="card start">
+          <h1>This page didn’t load</h1>
+          <p>Its script didn’t come. Nothing that you did is lost.</p>
+          <div class="row"><button type="button" class="main" onclick="loadAgain()">Load it again</button></div>
+        </div>
+      </main>
+    </div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

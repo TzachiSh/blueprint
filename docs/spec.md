@@ -89,7 +89,7 @@ A small, clear fix needs no plan. [The guide](../contract/guide.md) says when th
 **Where the design and [the messages](../contract/messages.md) differ, the messages are right:**
 - **Words on a plan that is done** open it again, also when they change nothing. The design leaves it done until something changes.
 - **While something isn't set up,** only the building waits. A step that is built still gets its review.
-- **Five seconds to undo an approval** are the page's own: it sends `approve` after them.
+- **Five seconds to undo an approval** are the page's own: it sends `approve` after them, or as soon as its page closes.
 - **"Being built"** isn't known. The page knows what is next, built, accepted, back or stuck. In the same way it knows which lines were kept, and not which one is tried now.
 - **Two decisions that don't fit together** are for the agent to see. Blueprint doesn't look for them.
 - **A decision has** `decided`, `why` and `instead` with `means`. The design splits these into a name, what speaks for it and against it, and an example.

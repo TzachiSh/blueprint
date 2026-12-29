@@ -5,8 +5,8 @@ import { flushSync } from "react-dom";
 import type { Refusal } from "./blueprint.ts";
 import { fields, type News } from "./compare.ts";
 import { isText, keep, kept, names, version, watch } from "./kept.ts";
-import { argsOf, isInDoubt, isYes, leave as leaveUnsaved, type Press as Pressed, type Said, say, textOf } from "./said.ts";
-import { isTheirs } from "./saw.ts";
+import { argsOf, isBefore, isGood, isYes, leave as leaveUnsaved, type Open, type Press as Pressed, type Said, say, textOf, whyNot } from "./said.ts";
+import { type Changes, isTheirs } from "./saw.ts";
 import { Press } from "./shell.tsx";
 
 /** What is on the screen. It stays as it is until the owner goes on, so nothing in it moves by itself. */
@@ -32,6 +32,10 @@ export type Here = Still & {
   now: Pick<Still, "screen" | "parts" | "can"> & { began: number };
   /** What they said and the plan doesn't have yet. */
   said: Said[];
+  /** The same without their yes, and with what they typed and didn't send. */
+  open: Open;
+  /** How the plan isn't any more what stands on the screen. */
+  changed: Changes;
   /** What went wrong. It stands in the bar, on whichever screen they are by then. */
   trouble: string | undefined;
   show: () => void;
@@ -52,18 +56,27 @@ export const planOf = (screen: Screen) => screen.plan as unknown as Partial<Plan
 export const link = (...parts: string[]) => `#/${parts.map(encodeURIComponent).join("/")}`;
 export const many = (n: number, one: string, more = `${one}s`) => `${n} ${n === 1 ? one : more}`;
 
-// An answer that got lost looks the same as an ask that never arrived.
-export const AWAY = "Blueprint is away. If this isn’t sent yet, nothing is lost: press again when it is back, and it counts once.";
-export function told(no: Refusal | "away" | "old"): string {
-  if (no === "away") return AWAY;
-  if (no === "old") return "You approved the plan after that, so it doesn’t count any more. Press again if you still want it.";
-  if (no.field === "saw") return "The agent wrote this anew since you looked.";
-  if (no.field === "store") return "Blueprint can’t save right now. Press again in a moment.";
+/** What the last look was refused with. It is so now. */
+export function refused(no: Refusal): string {
   if (no.field === "connection") return "Blueprint doesn’t know this page any more. Start it again: blueprint up.";
   return `This was refused: ${no.says}.`;
 }
+/** Why a press isn't saved. That is over, so nothing in it is about now: the bar has that from the last look, and from the parts. */
+function because(one: Said): string {
+  const why = whyNot(one);
+  if (!why || why === "held" || why === "unsent") return "";
+  if (why === "away") return "It didn’t arrive. Press again.";
+  if (why === "gone") return `It isn’t ${argsOf(one).ready ? "there" : "so"} now. Press again.`;
+  if (why === "old") return "You approved the plan after that, so it doesn’t count. Press again if you want it.";
+  if (why.field === "saw") return `This was written anew before your press came.${argsOf(one).choose ? "" : " So this didn’t count."}`;
+  if (why.field === "store") return "Blueprint couldn’t save it. Press again.";
+  if (why.field === "connection") return "Blueprint didn’t know this page.";
+  if (why.field === "blueprint") return "It broke in Blueprint. Press again.";
+  return `This was refused: ${why.says}.`;
+}
 function named(one: Said): string | undefined {
-  const { choose, ready, taken, stop } = argsOf(one);
+  const { choose, ready, taken, stop, seen } = argsOf(one);
+  if (seen) return `that you looked at “${one.about}”`;
   if (stop) return "your Stop";
   if (taken) return "your “All right”";
   if (one.ask.do === "drop") return "that you drop the plan";
@@ -71,23 +84,44 @@ function named(one: Said): string | undefined {
   if (ready !== undefined) return `${ready ? "your mark" : "that you took your mark away"} on “${one.about}”`;
   return textOf(one) && `“${textOf(one)}”`;
 }
-/** What isn't saved, in one text. All of it is named, because it may be on another screen by then. */
-export function unsaved(at: string, said: Said[], began: number): string | undefined {
+/** The one of their yes. That nothing is approved is said only after a look that shows it: another tab may have approved. */
+function notApproved(yes: Said, began: number): string {
+  const why = whyNot(yes);
+  const isNow = isBefore(yes, began);
+  if (why === "held") return isNow ? "Your yes didn’t go out: something that you said wasn’t saved." : "Something that you said wasn’t saved, so nothing is approved.";
+  if (why === "unsent" && isNow) return "Your yes didn’t go out. Press again.";
+  if (why === "unsent" || why === "away") return "Your yes didn’t arrive: it isn’t approved. Press again.";
+  if (typeof why === "object" && why.field === "saw") return isNow ? "Your yes didn’t count: the plan changed before it came." : "The plan changed before your yes came, so nothing is approved.";
+  if (typeof why === "object" && why.field === "store" && isNow) return "Your yes didn’t count: Blueprint couldn’t save it. Press again.";
+  return `${isNow ? "Your yes didn’t count" : "Nothing is approved"}. ${because(yes)}`;
+}
+/** What isn't saved, or may not be, in one text. All of it is named, because it may be on another screen by then. */
+export function unsaved(at: string, said: Said[], { maybe, lost }: Open, began: number): string | undefined {
   const says: string[] = [];
-  const all = said.filter((one) => one.why && !isYes(one));
-  const last = all.findLast((one) => argsOf(one).choose) ?? all.at(-1);
-  if (last?.why && last.why !== "past") {
-    const known = all.flatMap((one) => named(one) ?? []);
-    if (known.length > 0) says.push(`Not saved: ${known.join(", ")}.`);
-    says.push(told(last.why));
-    if (typeof last.why === "object" && last.why.field === "saw" && !argsOf(last).choose) says.push("So this didn’t count.");
-    if (names(`draft/${at}/`).some((name) => name.replace(/^says /, "") === argsOf(last).on)) says.push("What you typed is still here.");
+  const all = [...lost, ...maybe];
+  const namesOf = (some: Said[]) => some.flatMap((one) => named(one) ?? []).join(", ");
+  const isStop = (one: Said) => !!argsOf(one).stop;
+  // Each with its own reason.
+  for (const why of new Set(lost.map(because))) says.push(`Not saved: ${namesOf(lost.filter((one) => because(one) === why))}.`, why);
+  // When Blueprint says that nobody builds, nobody goes on.
+  if (lost.some((one) => isStop(one) && isComing(one))) says.push("Until it arrives, the agent may go on building.");
+  // An answer that got lost looks the same as an ask that never arrived. The next look tells.
+  for (const isAnswered of [false, true]) {
+    const those = maybe.filter((one) => one.is === "unknown" && (one.why !== "away") === isAnswered);
+    const maybeNot = `Maybe this isn’t ${isAnswered ? "saved" : "sent"}: `;
+    const others = those.filter((one) => !isStop(one));
+    if (others.length > 0) says.push(`${maybeNot}${namesOf(others)}. ${isAnswered ? "Blueprint couldn’t tell" : "Blueprint didn’t answer"}. The page looks again.`);
+    if (those.some(isStop)) says.push(`${maybeNot}your Stop. Until it ${isAnswered ? "is" : "arrives"}, the agent may go on building.`);
   }
-  const no = said.findLast((one) => isYes(one) && !isInDoubt(one, began))?.why;
-  if (no === "past") says.push("Something that you said isn’t saved, so nothing is approved.");
-  else if (no === "away") says.push("Your yes didn’t arrive: it isn’t approved. Press again.");
-  else if (typeof no === "object") says.push(no.field === "saw" ? "The plan changed since you looked, so nothing is approved. Look at the new one." : told(no));
+  if (names(`draft/${at}/`).some((name) => all.some((one) => name.replace(/^says /, "") === argsOf(one).on))) says.push("What you typed is still here.");
+  const yes = said.findLast((one) => isYes(one) && whyNot(one));
+  if (yes) says.push(notApproved(yes, began));
   return says.length > 0 ? says.join(" ") : undefined;
+}
+/** Pressed again, it would still stop something. */
+function isComing(one: Said): boolean {
+  const why = whyNot(one);
+  return why === "away" || (typeof why === "object" && ["store", "connection", "blueprint"].includes(why.field));
 }
 
 /** The mark of a line as the owner knows it: as it is on the screen, or as their own sentence left it since. */
@@ -106,18 +140,18 @@ export function useSay(): (args: SayArgs | "approve" | "drop", field?: string) =
       : { do: "say", project, plan, args };
     const on = typeof args === "object" ? args.on : "";
     const { decisions, setup } = planOf(screen);
-    const about = decisions?.find((one) => on === `decisions/${one.key}`)?.about ?? setup?.find((one) => on === `setup/${one.key}`)?.what;
-    say(at, ask, { rev: now.screen.rev, about, field });
+    const decision = decisions?.find((one) => on === `decisions/${one.key}`);
+    const isOwn = (typeof args === "object" && "choose" in args && args.choose === decision?.decided) || undefined;
+    const about = decision?.about ?? setup?.find((one) => on === `setup/${one.key}`)?.what;
+    say(at, ask, { rev: now.screen.rev, about, field, isOwn });
   };
 }
-/** Whether something like this is on its way. */
-export const useOut = (fits: (one: Said) => boolean): boolean => useHere().said.some((one) => !one.why && fits(one));
+/** Whether something like this is on its way, or saved and in no look yet. */
+export const useOut = (fits: (one: Said) => boolean): boolean => useHere().said.some((one) => isGood(one) && fits(one));
 
-/** Whether the owner can say something here. */
-export function useCan(): boolean {
-  const { can, screen } = useHere();
-  return can.includes("answer") && screen.stage !== "dropped";
-}
+/** Whether the owner can say something on this plan. */
+export const mayAnswer = ({ can, screen }: Pick<Still, "can" | "screen">): boolean => can.includes("answer") && screen.stage !== "dropped";
+export const useCan = (): boolean => mayAnswer(useHere());
 
 /** A text of the plan: as text, in the direction of its own language. */
 export function Text({ children, className }: { children: unknown; className?: string }) {
@@ -191,7 +225,7 @@ export function Stays({ children }: { children: ReactNode }) {
   };
   const [all, setAll] = useState<Record<string, Left>>({});
   // Whatever is on its way, also from another screen or tab, stays in its field once it is saved.
-  const goes = useHere().said.filter((one) => one.field !== undefined && !one.why);
+  const goes = useHere().said.filter((one) => one.field !== undefined && isGood(one));
   const ids = goes.map(({ id }) => id).join();
   useLayoutEffect(() => {
     if (ids) setAll((all) => ({ ...all, ...Object.fromEntries(goes.map((one) => [one.field, { text: textOf(one) ?? "", isSent: true }])) }));

@@ -120,7 +120,7 @@ export type Look = {
   got?: Answer[];
   no?: Refusal;
   away: boolean;
-  /** When this look began. */
+  /** When the look that gave `got` began. One that was refused shows nothing of what is so since. */
   began: number;
   again: () => void;
   /** Nobody knows whether `got` is still so: what was found out last was no good answer. */
@@ -188,8 +188,9 @@ export function useLook(asks: Asked[], more?: (got: Answer[]) => Asked[]): Look 
         if (now.current !== me) return;
         const no = e instanceof Refused ? e.no : undefined;
         const busy = no?.field === "store";
-        setLook((old) => (!no ? { ...old, no, away: true } : busy && old.got ? { ...old, away: true } : { ...old, no, away: busy, began }));
-        end(!no || busy);
+        setLook((old) => (!no ? { ...old, no, away: true } : busy && old.got ? { ...old, away: true } : { ...old, no, away: busy }));
+        // What broke may be whole the next time.
+        end(!no || busy || no.field === "blueprint");
       },
     );
   }, [what, news, mine, entered, again]);
@@ -198,4 +199,4 @@ export function useLook(asks: Asked[], more?: (got: Answer[]) => Asked[]): Look 
 }
 
 /** Something that the owner says. It throws when Blueprint is away. */
-export const ask = (ask: Asked, last?: boolean): Promise<Answer> => client.ask(ask, last);
+export const ask = (ask: Asked, last?: boolean, lost?: () => void): Promise<Answer> => client.ask(ask, last, lost);

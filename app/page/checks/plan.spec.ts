@@ -543,7 +543,7 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
         await (isLost ? route.abort() : route.continue());
       });
       await mail.click();
-      await expect(page.getByRole("alert").filter({ hasText: "away" })).toBeVisible();
+      await expect(page.getByRole("alert").filter({ hasText: "Maybe this isn’t sent: your mark" })).toBeVisible();
       told.resolve();
       await page.unrouteAll({ behavior: "wait" });
       await expect(mail).toBeChecked({ timeout: 15_000 });
@@ -574,7 +574,7 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
       // A press with the old text is refused, and says so. The new one comes when they ask for it, and the words are still there.
       await page.getByRole("button", { name: /They are deleted too/ }).click();
       const bar = page.locator(".bar");
-      await expect(bar.getByRole("alert").filter({ hasText: "wrote this anew" })).toBeInViewport({ ratio: 1 });
+      await expect(bar.getByRole("alert").filter({ hasText: "written anew before your press came" })).toBeInViewport({ ratio: 1 });
       await bar.getByRole("button", { name: "Show the new one" }).click();
       await expect(card(page).getByText("The tax office")).toBeVisible();
       await expect(field).toHaveValue("Keep them for a year");
@@ -587,7 +587,7 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
     test("what they said counts as saved only when it is, and no yes goes past it", async ({ page }) => {
       const way = "They are deleted too";
       const [yes, going, not] = ["Your way", `On its way: ${way}`, `Not saved: ${way}`].map((text) => page.locator(".go", { hasText: "The orders of a deleted user" }).getByText(text, { exact: true }));
-      for (const [ends, says] of [["saved", ""], ["arrived", ""], ["store", "can’t save right now"], ["lost", "Blueprint is away"]] as const) {
+      for (const [ends, says] of [["saved", ""], ["arrived", ""], ["store", "couldn’t save it"], ["lost", "It didn’t arrive"]] as const) {
         const id = `said-${ends}`;
         const at = await agent.sends(id, plan());
         const open = async () => (await agent.read(id)).lines.map((line: { words: string }) => line.words);

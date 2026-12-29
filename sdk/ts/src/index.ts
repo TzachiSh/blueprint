@@ -60,8 +60,9 @@ export class Client {
    * goes again. When no answer comes in time, it ends. In the end it throws: the ask may have been saved, and the
    * same one with that `id` tells.
    * `last`: the window closes, so it goes out once and nobody waits for it.
+   * `lost`: one try got no answer, and the ask goes again. When a later one is refused, the first may be saved all the same.
    */
-  async ask(ask: Asked, last = false): Promise<Answer> {
+  async ask(ask: Asked, last = false, lost?: () => void): Promise<Answer> {
     const headers = { "content-type": "application/json", authorization: `Bearer ${this.#key}` };
     const body = JSON.stringify({ ...ask, id: ask.id ?? crypto.randomUUID(), v: VERSION });
     const wait = (ask.do === "todo" && ask.args?.wait) || 0;
@@ -75,6 +76,7 @@ export class Client {
         return (await got.json()) as Answer;
       } catch (e) {
         if (last || again === 2 || signal.aborted) throw e;
+        lost?.();
         await pause(500);
       }
     }

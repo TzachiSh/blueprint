@@ -5,7 +5,7 @@ import type { Answer, Asked, Item, ListGives, ProjectsGives, Stage, TodoGives } 
 import { useEffect, useState } from "react";
 import { isOut, useBlueprint, useLook } from "./blueprint.ts";
 import { same } from "./compare.ts";
-import { link, many, told } from "./here.tsx";
+import { link, many, refused } from "./here.tsx";
 import { PlanPage } from "./plan.tsx";
 import { resume } from "./said.ts";
 import { Bar, NotIn, Press, Problem, State, Top, Waiting } from "./shell.tsx";
@@ -100,7 +100,7 @@ function Projects() {
   }
   // While Blueprint is away the bar says it by itself.
   const isTold = isOld && health !== "away";
-  const trouble = isOld && no && !away ? told(no) : isTold ? "Blueprint doesn’t answer everything right now." : undefined;
+  const trouble = isOld && no && !away ? refused(no) : isTold ? "Blueprint doesn’t answer everything right now." : undefined;
   const show = now && still.length > 0 && !same(still, now) ? () => setStill(now) : undefined;
   return (
     <>

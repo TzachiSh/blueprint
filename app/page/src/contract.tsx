@@ -160,6 +160,7 @@ function Decided() {
 
 const NOT_LOOKED = "Not looked at";
 const ANEW = "Written anew since you looked";
+const PRESSES = { going: "On its way", unknown: "Maybe not saved", not: "Not saved" };
 
 /**
  * The text says which way stands, and the marks say whether they looked and what became of their last press. The room for
@@ -186,8 +187,9 @@ function OneDecided({ decision }: { decision: Decision }) {
   const last = pressed.findLast((one) => argsOf(one).choose !== undefined);
   const named = hasOthers ? known : [];
   const tell = (what: string, way = "") => (named.includes(way) ? `${what}: ${way}` : what);
-  const press = last && tell(last.why ? "Not saved" : "On its way", argsOf(last).choose);
-  const presses = ["On its way", "Not saved"].flatMap((what) => [what, ...named.map((way) => tell(what, way))]);
+  // One that is saved is their way already.
+  const press = last && last.is !== "saved" ? tell(PRESSES[last.is], argsOf(last).choose) : undefined;
+  const presses = Object.values(PRESSES).flatMap((what) => [what, ...named.map((way) => tell(what, way))]);
   const look = isLooked || screen.stage !== "with the owner" ? undefined : NOT_LOOKED;
   return (
     <li>

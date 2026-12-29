@@ -564,10 +564,17 @@ summary::after {
   flex-direction: column;
   height: 112px;
 }
+/* Where more follows, that end is lit: a phone shows no scrollbar. The first two move with the text, and cover the light at its ends. */
 .says {
   flex: 1;
   overflow: auto;
   font-size: 15px;
+  background:
+    linear-gradient(var(--sea), var(--sea)) top / 100% 18px local,
+    linear-gradient(var(--sea), var(--sea)) bottom / 100% 18px local,
+    linear-gradient(#ffffffa0, #ffffff00) left top 1px / 100% 16px scroll,
+    linear-gradient(#ffffff00, #ffffffa0) left bottom 1px / 100% 16px scroll;
+  background-repeat: no-repeat;
 }
 .more {
   display: flex;
