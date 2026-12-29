@@ -10,7 +10,19 @@ use sqlx::{
     mysql::{MySqlArguments, MySqlDatabaseError, MySqlPoolOptions},
     query::QueryAs,
 };
-use std::time::Duration;
+use std::{future::Future, time::Duration};
+use tokio::time::timeout;
+
+/// So long a statement may take once it has its connection. The longest took half a second, with 200 large plans, a backup
+/// and a slow Dolt. Only an old version takes longer, the more was saved since: 3.4 s after 7700 saves, and nobody asks for it yet.
+const ANSWER: Duration = Duration::from_secs(5);
+
+/// So long a connection may take to show that it works, before it is lent and when it comes back.
+const ALIVE: Duration = Duration::from_secs(1);
+
+/// So long an ask waits for a connection: longer than the other two together, so it gets one after statements that hang.
+/// Whoever asks while Dolt is away hears it after this time.
+const FREE: Duration = Duration::from_secs(7);
 
 /// A statement in a file of its own under sql/. It says there what it is for.
 macro_rules! sql {
@@ -28,17 +40,39 @@ impl Dolt {
     pub async fn open(address: &str) -> anyhow::Result<Self> {
         let pool = MySqlPoolOptions::new()
             .max_connections(5)
-            .acquire_timeout(Duration::from_secs(5));
+            .acquire_timeout(FREE)
+            // Its own test has no time limit. One that was given up in the middle of an answer would wait there for
+            // the rest of it, and never be free again.
+            .test_before_acquire(false)
+            .before_acquire(|one, _| Box::pin(alive(one)))
+            .after_release(|one, _| Box::pin(alive(one)));
         let pool = pool.connect(address).await;
         let pool = pool.map_err(|e| anyhow::anyhow!("Dolt: {e}. {}", hint(&e)))?;
         tables(&pool).await?;
         Ok(Self { pool })
     }
 
+    /// In all it takes less than the page waits for it (`quick` in app/page/src/blueprint.ts).
     pub async fn up(&self) -> bool {
         let version = sqlx::query_scalar::<_, String>(sql!("queries/version"));
-        version.fetch_one(&self.pool).await.is_ok()
+        within(FREE + ALIVE, version.fetch_one(&self.pool))
+            .await
+            .is_ok()
     }
+}
+
+/// Every statement of an ask goes through here, so that none keeps its connection for ever.
+async fn within<T>(
+    limit: Duration,
+    answer: impl Future<Output = Result<T, sqlx::Error>>,
+) -> Result<T, sqlx::Error> {
+    let late = |_| std::io::Error::new(std::io::ErrorKind::TimedOut, "Dolt gave no answer");
+    timeout(limit, answer).await.map_err(late)?
+}
+
+/// Whether this connection can be used. After an error the pool closes it and opens another one.
+async fn alive(one: &mut MySqlConnection) -> Result<bool, sqlx::Error> {
+    within(ALIVE, one.ping()).await.map(|()| true)
 }
 
 /// All that has to be there before the first save. Each file is sent alone: Dolt ends the transaction at a `create`.
@@ -140,14 +174,10 @@ fn version(n: u64, text: &str) -> Version {
     }
 }
 
-async fn known<'e>(
-    on: impl sqlx::Executor<'e, Database = MySql>,
-    who: &str,
-    id: &str,
-) -> Result<Option<Done>, Refused> {
+async fn known(on: &mut MySqlConnection, who: &str, id: &str) -> Result<Option<Done>, Refused> {
     let row = sqlx::query_as::<_, (String, String)>(sql!("queries/known"));
     let row = row.bind(who.as_bytes()).bind(id.as_bytes());
-    let Some((mark, answer)) = row.fetch_optional(on).await.map_err(busy)? else {
+    let Some((mark, answer)) = within(ANSWER, row.fetch_optional(on)).await.map_err(busy)? else {
         return Ok(None);
     };
     let unreadable = |e| Refused::Busy(format!("the answer of this id can't be read: {e}"));
@@ -174,11 +204,8 @@ fn placed<'q>(file: &'static str, place: &'q Place) -> Row<'q> {
         .bind(place.key.as_bytes())
 }
 
-async fn one<'e>(
-    row: Row<'_>,
-    on: impl sqlx::Executor<'e, Database = MySql>,
-) -> Result<Option<Version>, sqlx::Error> {
-    let row = row.fetch_optional(on).await?;
+async fn one(row: Row<'_>, on: &mut MySqlConnection) -> Result<Option<Version>, sqlx::Error> {
+    let row = within(ANSWER, row.fetch_optional(on)).await?;
     Ok(row.map(|(n, text)| version(n, &text)))
 }
 
@@ -211,7 +238,9 @@ async fn write(
         .bind(place.project.as_bytes())
         .bind(place.key.as_bytes())
         .bind(on);
-    let row = row.execute(&mut *all).await.map_err(before)?;
+    let row = within(ANSWER, row.execute(&mut *all))
+        .await
+        .map_err(before)?;
     match row.rows_affected() {
         1 => Ok(()),
         _ => Err(Refused::First),
@@ -237,8 +266,9 @@ fn message(done: &Done, records: &[(Place, u64, Value)]) -> String {
 impl Store for Dolt {
     async fn add(&self, done: Done, records: Vec<(Place, u64, Value)>) -> Result<(), Refused> {
         // When this returns before the commit, the transaction is dropped, and that rolls it back.
-        let mut all = self.pool.begin().await.map_err(busy)?;
-        if let Some(first) = known(&mut *all, &done.who, &done.id).await? {
+        let mut on = self.pool.acquire().await.map_err(busy)?;
+        let mut all = within(ANSWER, on.begin()).await.map_err(busy)?;
+        if let Some(first) = known(&mut all, &done.who, &done.id).await? {
             return Err(Refused::Known(Box::new(first)));
         }
         for (place, on, value) in &records {
@@ -249,28 +279,33 @@ impl Store for Dolt {
             .bind(done.id.as_bytes())
             .bind(&done.mark)
             .bind(done.answer.to_string());
-        ask.execute(&mut *all).await.map_err(before)?;
+        within(ANSWER, ask.execute(&mut *all))
+            .await
+            .map_err(before)?;
         let connection = done.who.split('/').next().unwrap_or_default();
         let commit = sqlx::query(sql!("queries/commit"))
             .bind(message(&done, &records))
             .bind(format!("{connection} <{connection}@blueprint>"));
         // It ends the transaction, so nothing is left to roll back after it.
-        commit.execute(&mut *all).await.map_err(|e| {
-            if first(&e) {
-                Refused::First
-            } else {
-                Refused::Unknown(e.to_string())
-            }
-        })?;
+        within(ANSWER, commit.execute(&mut *all))
+            .await
+            .map_err(|e| {
+                if first(&e) {
+                    Refused::First
+                } else {
+                    Refused::Unknown(e.to_string())
+                }
+            })?;
         Ok(())
     }
 
     async fn get(&self, place: &Place, at: Option<u64>) -> Result<Option<Version>, Refused> {
+        let mut on = self.pool.acquire().await.map_err(busy)?;
         if !is_plan(place.kind) {
             let row = placed(sql!("queries/connection"), place).bind(at).bind(at);
-            return one(row, &self.pool).await.map_err(busy);
+            return one(row, &mut on).await.map_err(busy);
         }
-        let newest = one(placed(sql!("queries/plan"), place), &self.pool)
+        let newest = one(placed(sql!("queries/plan"), place), &mut on)
             .await
             .map_err(busy)?;
         let Some(at) = at else { return Ok(newest) };
@@ -278,7 +313,7 @@ impl Store for Dolt {
             return Ok(newest);
         }
         for file in [sql!("queries/plan_old"), sql!("queries/plan_older")] {
-            let old = one(placed(file, place).bind(at), &self.pool)
+            let old = one(placed(file, place).bind(at), &mut on)
                 .await
                 .map_err(busy)?;
             if old.is_some() {
@@ -293,13 +328,16 @@ impl Store for Dolt {
         kind: &'static str,
         project: &str,
     ) -> Result<Vec<(String, Version)>, Refused> {
+        let mut on = self.pool.acquire().await.map_err(busy)?;
         let file = match is_plan(kind) {
             true => sql!("queries/plans"),
             false => sql!("queries/connections"),
         };
         let rows = sqlx::query_as::<_, (Vec<u8>, u64, String)>(file);
         let rows = rows.bind(kind.as_bytes()).bind(project.as_bytes());
-        let rows = rows.fetch_all(&self.pool).await.map_err(busy)?;
+        let rows = within(ANSWER, rows.fetch_all(&mut *on))
+            .await
+            .map_err(busy)?;
         let newest = rows.into_iter().map(|(name, n, text)| {
             let name = String::from_utf8_lossy(&name).into_owned();
             (name, version(n, &text))
@@ -308,6 +346,7 @@ impl Store for Dolt {
     }
 
     async fn find(&self, who: &str, id: &str) -> Result<Option<Done>, Refused> {
-        known(&self.pool, who, id).await
+        let mut on = self.pool.acquire().await.map_err(busy)?;
+        known(&mut on, who, id).await
     }
 }
