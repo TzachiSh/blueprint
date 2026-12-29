@@ -43,6 +43,7 @@ const NAMES: Record<string, string> = {
   today: "How it is today",
   assumes: "What it takes as true",
   build: "How it is built",
+  short: "The short texts",
 };
 const KINDS: Record<string, string> = { things: "Thing", steps: "Step", setup: "Only you can set this up", extensions: "Settings of another program" };
 export const headField = (on: string): string | undefined => HEADS[on.split("/")[0] ?? ""];

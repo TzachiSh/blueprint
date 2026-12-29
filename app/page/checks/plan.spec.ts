@@ -180,9 +180,13 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
         "steps.depends_on": ["other"], "decisions.weight": "large", "things.label": "entity", "things.state": "changes",
         "contract.setting.secret": false, "contract.already": true, "contract.ends": false,
       };
+      const shortText = "Zshorttext";
+      const inDecision = ["name", "good", "bad", "lost"].flatMap((one) => [`decisions.${one}`, `decisions.instead.${one}`]);
+      const short = new Set([...inDecision, "decisions.story", "setup.name"]);
       type Schema = { type?: string; enum?: string[]; properties?: Record<string, Schema>; items?: Schema; additionalProperties?: Schema };
       const fill = (schema: Schema, path: string): unknown => {
         if (path in known) return known[path];
+        if (short.has(path)) return shortText;
         if (schema.type === "boolean") return true;
         if (schema.type === "string") return word(path);
         if (schema.type === "array") return [fill(schema.items ?? {}, path)];
@@ -193,6 +197,11 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
       const keys: Record<string, string> = { decisions: "decision", things: "thing", contract: "thing/line", steps: "step", setup: "setup" };
       for (const [name, one] of Object.entries(plans.properties as Record<string, Schema>)) {
         if (["v", "id", "extensions"].includes(name)) continue;
+        // The short texts come with a screen of their own. Until then the page leaves them out.
+        if (name === "short") {
+          set[name] = { gets: shortText };
+          continue;
+        }
         const key = keys[name];
         if (!key) set[name] = fill(one, name);
         else {
@@ -214,6 +223,7 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
       }
       expect(words.length).toBeGreaterThan(40);
       expect(words.filter((one) => !shown.includes(one))).toEqual([]);
+      expect(shown).not.toContain(shortText);
       for (const one of ["Large", "Goes away", "entity", "So today", "Can’t be undone"]) expect(shown).toContain(one);
       // What a thing uses and what a step waits for, by name.
       expect(shown).toMatch(/Uses: Zothername/);

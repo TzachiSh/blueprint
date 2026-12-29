@@ -4,6 +4,8 @@ import { type Decision, Fold, type Here, link, many, NewsTag, Pen, planOf, Rest,
 import { argsOf, type Said, wayOn } from "./said.ts";
 import { Press } from "./shell.tsx";
 
+/** The short texts of a decision and of a way. They come with a screen of their own. */
+const SHORT = ["name", "good", "bad", "lost", "story"];
 type Known = Pick<Here, "screen" | "parts" | "now" | "said">;
 /** What is said of a way that isn't on this screen. Only the agent writes what was decided, so without a choice of theirs it is its change. */
 export const [TOOK, CHANGED] = ["You took another way", "The agent changed this"];
@@ -115,7 +117,7 @@ export function DecisionCard({ decision }: { decision: Decision }) {
               >
                 <b dir="auto">{way.says}</b>
                 <span dir="auto" className="text">{way.means}</span>
-                <Rest of={way} but={["says", "means"]} />
+                <Rest of={way} but={["says", "means", ...SHORT]} />
               </Press>
             ))}
             {/* What stands, and what became of the last press. Neither knows of the other, and each has its room from the start. */}
@@ -150,7 +152,7 @@ export function DecisionCard({ decision }: { decision: Decision }) {
           </ul>
         </Fold>
       )}
-      <Rest of={decision} but={["key", "about", "decided", "why", "today", "instead", "weight", "lasting", "settles"]} />
+      <Rest of={decision} but={["key", "about", "decided", "why", "today", "instead", "weight", "lasting", "settles", ...SHORT]} />
     </article>
   );
 }

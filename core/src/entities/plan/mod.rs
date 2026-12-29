@@ -8,6 +8,7 @@ mod answers;
 mod change;
 mod form;
 mod handled;
+mod reasons;
 
 pub use form::Form;
 pub use handled::Handled;
@@ -210,6 +211,7 @@ impl Plan {
             wrong.extend(no::<()>("plan", "it is approved", "build, or write a change").err());
         }
         together(wrong)?;
+        self.tell_what_has_no_reason(by);
         self.state = Stage::WithTheOwner;
         self.stopped = None;
         let lines = self.entries("contract");

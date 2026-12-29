@@ -57,7 +57,7 @@ def missing(pl):
     m+=["things/project: that key stands for the whole project" for t in ts if t=="project"]
     return m+[f"decisions/{d['key']} settles {l}, which isn't in the contract" for d in pl.get("decisions",[]) for l in d["settles"] if not find(pl,"contract",l)]
 def words(pl):      # told to the agent, never a reason to refuse
-    n=lambda x: len(x.split()) if isinstance(x,str) else sum(n(y) for k,y in x.items() if k not in("key","state","step","depends_on","files","settles","uses","label","weight")) if isinstance(x,dict) else sum(map(n,x)) if isinstance(x,list) else 0
+    n=lambda x: len(x.split()) if isinstance(x,str) else sum(n(y) for k,y in x.items() if k not in("key","line","state","step","depends_on","files","settles","uses","label","weight")) if isinstance(x,dict) else sum(map(n,x)) if isinstance(x,list) else 0
     return sum(n(v) for k,v in pl.items() if k not in("v","id","extensions"))
 def for_owner(r): return [{"line":l["n"],"on":l["on"],"words":l["words"]} for l in lines(r,"agent")]
 def steps(r,*st): return [x["key"] for x in r["plan"]["steps"] if r["reports"].get("steps/"+x["key"]) in st]
@@ -362,8 +362,30 @@ def send(r,p,a,who):
         x["told"]=z
         if not z and (find(pl,"contract",k) or {}).get("already"): no("contract/"+k,"the owner wrote it, so it isn't so `already`","without `already`")
     if stage(r)in("approved","done"): no("plan","it is approved","build, or write a change")
+    no_reason(p,r,who)
     r["state"]="with the owner"; r["stopped"]=None; r["outdated"]=[]; new["stage"]=stage(r); new.update(differs(p,r))
     return new
+def no_reason(p,r,who):          # what the owner approved and is gone or different now, without a reason of the agent: they get a line about it, once for each other text
+    if not r["approved"]: return
+    old=r["approved"]["plan"]; why=lambda pl: {(x["line"],x["why"]) for x in pl.get("short",{}).get("was",[])}; given={k for k,_ in why(r["plan"])-why(old)}; now_={}
+    for x in old["contract"]:
+        k=x["key"]; w=k not in given and otherwise(x,find(r["plan"],"contract",k),k in r["wrote"],now(p,k)); ends=x.get("ends")
+        if w: now_["contract/"+k]=f"You approved {'that ' if ends else ''}\"{x['says']}\"{' ends' if ends else ''}, and now {w}. The agent gave no reason"
+    for l in lines(r,"agent"):
+        if l["words"].startswith("You approved ") and now_.get(l["on"])!=l["words"]: l["closed"]=True; l["did"]="taken back"
+    done=lambda n: any(l["by"]=="owner" and l["on"]==f"line/{n}" and l.get("did")=="done" for l in r["lines"])
+    for on,w in sorted(now_.items()):          # `done` to their answer, and it is still so: they hear it again
+        if not any(l["by"]=="agent" and l["rev"]>=r["approved"]["rev"] and (l["on"],l["words"])==(on,w) and (not l["closed"] or "did" not in l and not done(l["n"])) for l in r["lines"]): line(r,"agent",on,w,who)
+def otherwise(was,x,owners,holds_):          # what differs, in words. When the owner wrote the sentence, only what the agent wrote around it counts
+    q=lambda v: f'"{v}"' if isinstance(v,str) else json.dumps(v,ensure_ascii=False,separators=(",",":"))
+    f=lambda n,a,b: [] if a==b else [f"its {n} is {q(b)}, which wasn't there" if a is None else f"its {n} {q(a)} is taken out" if b is None else f"its {n} is {q(b)} and was {q(a)}"]
+    if not x: return None if owners or holds_ and all(holds_.get(k)==was.get(k) for k in("says","detail","setting")) else "it is taken out"          # left out, it may hold anyway
+    if bool(was.get("ends"))!=bool(x.get("ends")): return None if owners else "it ends" if x.get("ends") else "it stays"
+    a,b=was.get("setting"),x.get("setting"); out=[f"it says {q(x['says'])}"] if not owners and x["says"]!=was["says"] else []
+    out+=f("detail",was.get("detail"),x.get("detail"))
+    if a and b and not a.get("secret") and not b.get("secret"): out+=[y for n in sorted({*a,*b}) for y in f(n,a.get(n),b.get(n))]
+    elif a!=b: out.append("its setting is another one")
+    return ", and ".join(out) or None
 def written_over(p,r,k):          # what stands there now in place of the sentence that the owner wrote
     x=find(r["plan"],"contract",k)
     if not x and (now(p,k) or {}).get("says")==r["wrote"][k]["says"]: return ""      # left out, and it holds anyway

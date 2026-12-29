@@ -143,6 +143,7 @@ pub async fn write_names_all_its_faults_at_once<H: Harness>(h: &H) {
         "steps/s1": step(&["s2"]),
         "steps/s3": { "words": "hunter2" },
         "title": ["hunter2"],
+        "short": { "gets": " ", "lost": [{ "when": "x" }], "was": [{ "line": "p" }] },
         "contract/new-one/a": setting("DB_PASSWORD"),
         "contract/new-one/b": secret,
     });
@@ -153,6 +154,9 @@ pub async fn write_names_all_its_faults_at_once<H: Harness>(h: &H) {
         "steps/s9: can't be removed",
         "steps/s3: `title`, it is missing",
         "title: ",
+        "short/gets: ",
+        "short/lost/0: `what`, it is missing",
+        "short/was/0: `why`, it is missing",
         "contract/new-one/a: it sounds like a password or a key",
         "contract/new-one/b: a secret has only its name and type",
         "steps: a circle: s1 > s2 > s1",

@@ -85,6 +85,13 @@ def play(seed,turns=60,often=False):
                     is_=next((l["says"] for l in ap["contract"] if l["key"]==k),None)
                     if not is_ and now["holds"].get(k,{}).get("says")==t: continue          # left out of the plan, and it holds as before
                     if not any(l["by"]=="agent" and l["on"]=="contract/"+k and l["n"]>n and (f"your line {n}:" in l["words"] or (f'"{is_}"' if is_ else "taken out") in l["words"]) for l in now["lines"]): bad("the agent changed the owner's sentence, and didn't say so")
+            if b_:=before["approved"]:          # what they approved is gone or different: they got a reason, or a line about it
+                why=lambda pl: {(x["line"],x["why"]) for x in pl.get("short",{}).get("was",[])}; new={k for k,_ in why(ap)-why(b_["plan"])}; at={x["key"]:x for x in ap["contract"]}
+                for x in b_["plan"]["contract"]:
+                    y=at.get(x["key"],{}); is_=[y.get(k) for k in("says","detail","setting")]+[bool(y.get("ends"))]; was_=[x.get(k) for k in("says","detail","setting")]+[bool(x.get("ends"))]
+                    if is_!=was_ and x["key"] not in new and x["key"] not in now["wrote"] and not (not y and now["holds"].get(x["key"],{}).get("says")==x["says"]):
+                        cnt["no reason"]=cnt.get("no reason",0)+1
+                        if not any(l["by"]=="agent" and l["closed"] and "did" not in l and l["on"]=="contract/"+x["key"] and x["says"] in l["words"] and l["rev"]>=b_["rev"] for l in now["lines"]): bad("something that they approved changed without a reason, and they didn't hear it")
             approved[0]=now["rev"]; t_kept[0]=-1; text={x["key"]:(x,[l for l in ap["contract"] if l["step"]==x["key"]]) for x in ap["steps"]}
             for k in list(t_step):
                 if t_step[k][0] not in("built","accepted") or text.get(k)!=was[0].get(k): del t_step[k]
@@ -184,7 +191,7 @@ def play(seed,turns=60,often=False):
         else:
             act=R.choice(["write","write","words","words","take","old","choose","drop","send","again","rewrite","rewrite","stop","unready"]+(["choose"]*12+["rewrite"]*4+["write"]*4+["refused"]*4+["any answer"]*5)*often); r=look(); who=A[R.choice(["w1","w2"])]
             if act=="write":
-                k,v=R.choice([("decisions/d1",dec()),("decisions/d1",None),("decisions/d2",dec()),("steps/s1",step([])),("contract/n/m",line(str(R.random()))),("contract/n/m",None),("why",str(R.random())),("why","z")]); go(who,"write",rev=r["rev"],**({"remove":[k]} if v is None else {"set":{k:v}}))
+                k,v=R.choice([("decisions/d1",dec()),("decisions/d1",None),("decisions/d2",dec()),("steps/s1",step([])),("contract/n/m",line(str(R.random()))),("contract/n/m",None),("contract/n/m",{**line("m"),"detail":R.choice("xy")}),("short",{"was":[{"line":R.choice(["n/m","n/p1"]),"why":str(R.randint(0,3))}]}),("why",str(R.random())),("why","z")]); go(who,"write",rev=r["rev"],**({"remove":[k]} if v is None else {"set":{k:v}}))
             elif act=="words": go(O,"say",must=r["stage"]!="dropped",on=R.choice(["plan","steps/s1","steps/gone","decisions/d2","contract/n/m"]),words="w%d"%t)
             elif act=="rewrite": k=R.choice(["n/p1","n/m"]); go(O,"say",on="contract/"+k,says="mine %d"%t,saw=shown["marks"].get("contract/"+k) or "old")
             elif act=="stop": go(O,"say",on="plan",stop=True)

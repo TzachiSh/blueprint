@@ -13,7 +13,8 @@ export function Whole() {
   const can = useCan();
   const asked = screen.lines.filter((line) => !line.closed && line.by === "agent");
   const answers = screen.lines.filter((line) => line.by === "owner" && line.how);
-  const known = ["v", "id", "title", "about", "why", "today", "decisions", "things", "contract", "steps", "setup", "assumes", "build", "extensions"];
+  // The short texts come with a screen of their own.
+  const known = ["v", "id", "title", "about", "why", "today", "decisions", "things", "contract", "steps", "setup", "assumes", "build", "extensions", "short"];
   return (
     <div className="card whole">
       <h2 id="whole">
@@ -387,7 +388,7 @@ function Setup() {
                 <NewsTag on={on} />
               </label>
               {one.how && <Text className="quiet how">{one.how}</Text>}
-              <Rest of={one} but={["key", "what", "how"]} />
+              <Rest of={one} but={["key", "what", "how", "name"]} />
               <Before on={on} />
               <Talk on={on} />
               {can && <Pen name={on} open="Say something" label="About this" send="Send it to the agent" args={(words) => ({ on, words })} />}

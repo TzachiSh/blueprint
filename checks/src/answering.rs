@@ -627,6 +627,7 @@ pub async fn settings<H: Harness>(h: &H) {
 pub async fn taken_out_line_shows<H: Harness>(h: &H) {
     let plan = Plan::approved(h).await;
     let write = json!({ "rev": 2, "remove": [P], "set": {
+        "short": because("new-one/p", "easy says it"),
         "contract/new-one/q": line("easy", "s2"),
         "steps/s2": { "title": "delete all", "depends_on": [] },
         D: settling(decided("a", &["b"]), &["new-one/q"]),
@@ -635,11 +636,159 @@ pub async fn taken_out_line_shows<H: Harness>(h: &H) {
     plan.send(&[]).await;
     let see = plan.see().await;
     assert_eq!(see["gone"], json!([{ "line": "new-one/p", "was": "p" }]));
-    let changed = json!([P, "contract/new-one/q", D, "steps/s2"]);
+    let changed = json!([P, "contract/new-one/q", D, "short", "steps/s2"]);
     assert_eq!(see["changed"], changed);
     plan.approve().await;
     let see = plan.see().await;
     assert_eq!((&see["gone"], &see["changed"]), (&json!([]), &json!([])));
+}
+
+/// The short text with the reason for one line that isn't as it was approved.
+fn because(line: &str, why: &str) -> Value {
+    json!({ "was": [{ "line": line, "name": "n", "why": why }] })
+}
+
+impl<S: Store> Plan<S> {
+    /// What the agent says to the owner and is open: where, and the words.
+    async fn asked(&self) -> Vec<(String, String)> {
+        let lines = self.see().await["lines"].clone();
+        let open = lines.as_array().unwrap().iter();
+        let open = open.filter(|line| line["by"] == "agent" && line["closed"] == false);
+        let text = |value: &Value| value.as_str().unwrap().to_string();
+        open.map(|line| (text(&line["on"]), text(&line["words"])))
+            .collect()
+    }
+
+    /// Writes and sends it. Gives what is open for the owner then.
+    async fn sends(&self, set: Value) -> Vec<(String, String)> {
+        self.write(set).await;
+        self.send(&[]).await;
+        self.asked().await
+    }
+}
+
+fn no_reason(on: &str, words: &str) -> Vec<(String, String)> {
+    vec![(on.into(), format!("{words}. The agent gave no reason"))]
+}
+
+/// Nothing that the owner approved changes without a word. `send` goes through all the same, and they can't approve
+/// before they took it, answered, or the agent gave the reason.
+pub async fn what_was_approved_doesnt_go_without_a_reason<H: Harness>(on: impl Fn(&str) -> H) {
+    // They approved nothing yet, so nothing needs a reason.
+    let plan = Plan::sent(&on("reason")).await;
+    let free = plan.sends(json!({ P: line("early", "s2") })).await;
+    assert_eq!(free, []);
+    plan.sends(json!({ P: line("p", "s2") })).await;
+    plan.approve().await;
+
+    let says = |new: &str| no_reason(P, &format!("You approved \"p\", and now it says \"{new}\""));
+    let other = json!({ P: line("q", "s2") });
+    assert_eq!(plan.sends(other).await, says("q"));
+    plan.cant_approve().await;
+    // Once, however often it is sent.
+    plan.send(&[]).await;
+    assert_eq!(plan.asked().await, says("q"));
+    // The reason comes after all, and goes again.
+    let short = json!({ "short": because("new-one/p", "nobody used it") });
+    assert_eq!(plan.sends(short).await, []);
+    assert_eq!(plan.see().await["lines"][0]["did"], "taken back");
+    let nothing = json!({ "short": { "gets": "a" } });
+    assert_eq!(plan.sends(nothing).await, says("q"));
+    // They took it. Another text is another matter.
+    plan.take(&json!(2)).await;
+    plan.send(&[]).await;
+    assert_eq!(plan.asked().await, []);
+    assert_eq!(plan.sends(json!({ P: line("r", "s2") })).await, says("r"));
+    // `done` to their answer, and it is still so.
+    let n = plan.words("line/3", "put it back").await;
+    plan.send(&[done(&n, "it is back")]).await;
+    assert_eq!(plan.asked().await, says("r"));
+    let n = plan.words("line/5", "put it back!").await;
+    plan.send(&[not(&n, "it can't be")]).await;
+    let asked = plan.asked().await;
+    assert_eq!(asked.len(), 1, "{asked:?}");
+    assert!(asked[0].1.contains("Not done, your line 6"), "{asked:?}");
+    plan.take(&json!(7)).await;
+    // Now it is as it was, and the reason that was approved with it doesn't count for the next change.
+    let back = json!({ P: line("p", "s2"), "short": because("new-one/p", "old") });
+    assert_eq!(plan.sends(back).await, []);
+    plan.approve().await;
+    let again = json!({ P: line("s", "s2") });
+    assert_eq!(plan.sends(again).await, says("s"));
+    let new = json!({ "short": because("new-one/p", "new") });
+    assert_eq!(plan.sends(new).await, []);
+    plan.approve().await;
+    assert_eq!(plan.see().await["stage"], "approved");
+}
+
+/// What other code relies on, a setting and that a line ends are a part of it. Its example and its step aren't.
+pub async fn each_part_of_a_line_needs_a_reason<H: Harness>(on: impl Fn(&str) -> H) {
+    let with = |detail: Option<&str>, setting: Option<Value>| {
+        let mut line = line("m", "s1");
+        if let Some(detail) = detail {
+            line["detail"] = json!(detail);
+        }
+        if let Some(setting) = setting {
+            line["setting"] = setting;
+        }
+        line
+    };
+    let days = |days: &str| Some(json!({ "name": "DAYS", "type": "n", "default": days }));
+    let secret = Some(json!({ "name": "DAYS", "type": "n", "secret": true }));
+    let mut ends = with(Some("204"), days("7"));
+    ends["ends"] = json!(true);
+    let mut example = with(Some("204"), days("7"));
+    example["check"]["gives"] = json!("other");
+    example["step"] = json!("s2");
+    let plan = Plan::sent(&on("parts")).await;
+    let mut checked = step(&[]);
+    checked["checks"] = json!([{ "does": "d", "gives": "g" }]);
+    plan.sends(json!({ M: with(Some("204"), days("7")), "steps/s1": checked }))
+        .await;
+    plan.approve().await;
+    for (now, what) in [
+        (example, None),
+        (
+            with(Some("404"), days("7")),
+            Some("its detail is \"404\" and was \"204\""),
+        ),
+        (
+            with(None, days("7")),
+            Some("its detail \"204\" is taken out"),
+        ),
+        (
+            with(Some("204"), days("9")),
+            Some("its default is \"9\" and was \"7\""),
+        ),
+        // Nothing of it is repeated, once it is a secret.
+        (
+            with(Some("204"), secret),
+            Some("its setting is another one"),
+        ),
+        (with(Some("204"), None), Some("its setting is another one")),
+        (ends, Some("it ends")),
+    ] {
+        let want = what.map(|what| no_reason(M, &format!("You approved \"m\", and now {what}")));
+        assert_eq!(
+            plan.sends(json!({ M: now })).await,
+            want.unwrap_or_default()
+        );
+    }
+    plan.remove(&[M]).await;
+    plan.send(&[]).await;
+    let out = no_reason(M, "You approved \"m\", and now it is taken out");
+    assert_eq!(plan.asked().await, out);
+
+    // The sentence that they wrote is theirs. What the agent writes around it needs a reason.
+    let plan = Plan::approved(&on("theirs")).await;
+    let n = plan.rewrite("mine").await;
+    plan.send(&[done(&n, "it fits")]).await;
+    assert_eq!(plan.asked().await, []);
+    let mut around = line("mine", "s2");
+    around["detail"] = json!("x");
+    let words = "You approved \"p\", and now its detail is \"x\", which wasn't there";
+    let asked = plan.sends(json!({ P: around })).await;
+    assert_eq!(asked, no_reason(P, words));
 }
 
 pub async fn what_was_taken_out_shows_until_the_approval<H: Harness>(h: &H) {

@@ -9,6 +9,7 @@ def dec(decided="a",*ways): return {"about":"d","decided":decided,"why":"w","tod
 def step(d=[],t="s"): return {"title":t,"depends_on":d}
 def L(says="p",step="s2",**k): return {"says":says,"step":step,"check":{"does":"d","gives":"g"},**k}
 def thing(state,uses=(),name="n"): return {"name":name,"label":"feature","about":"a","state":state,"uses":list(uses)}
+def why(line,because="you said so"): return {"short":{"was":[{"line":line,"why":because}]}}      # the reason for a line that isn't as the owner approved it
 C="contract/new-one/"; P1=C+"p"; M1=C+"m"
 FULL={"title":"t","about":"a","why":"w","today":"t","build":"b","things/new-one":thing("new"),P1:L(),M1:L("m",step="s1"),"steps/s1":step(),"steps/s2":step(["s1"]),"decisions/d":dec()}
 def first(f): b=Core(Sql(f)); assert b.handle(A,{"v":VER,"id":"1","do":"write","project":"p","plan":"x","args":{"rev":0,"set":FULL}})["ok"]; return b
@@ -61,7 +62,7 @@ def a_step_that_came_back_says_why():
     t.ok(A,"report",rev=2,tried={"new-one/p":{"state":"not","text":"missing"}}); assert t.step("s2",f="no")["field"]=="cause"      # a line that isn't kept sends its step back too
     t.ok(O,"say",on="plan",stop=True); t.approve(); t.step("s2",f="no"); t.ok(A,"write",rev=3,set={"steps/s2":{**step(["s1"]),"inside":"otherwise"}}); t.ok(A,"send",rev=4); t.approve(); assert t.step("s2",f="no")["field"]=="cause"      # neither a stop nor another guess about the inside is an answer
     t.step("s2","stuck"); n=t.what(O)[0]["line"]; t.ok(O,"say",on=f"line/{n}",words="go on"); t.ok(A,"send",rev=5,handled=[{"n":n+1,"did":"done","how":"-"}]); t.approve(); assert t.step("s2",f="no")["field"]=="cause"
-    t.ok(A,"write",rev=6,set={P1:L("p, but otherwise")}); t.ok(A,"send",rev=7); t.approve(); t.step("s2")      # another contract, so it is another step
+    t.ok(A,"write",rev=6,set={P1:L("p, but otherwise"),**why("new-one/p")}); t.ok(A,"send",rev=7); t.approve(); t.step("s2")      # another contract, so it is another step
     t=T(); c=lambda x:{**step(),"checks":[{"does":x,"gives":"g"}]}; t.ok(A,"write",rev=0,set={**FULL,"steps/s3":c("d")}); t.ok(A,"send",rev=1); t.approve(); t.step("s3"); t.step("s3","back"); t.ok(A,"write",rev=2,set={"steps/s3":c("other")}); t.ok(A,"send",rev=3); t.approve(); t.step("s3")
     t.step("s2",f="no"); t.step("s1"); t.step("s1","back"); t.ok(A,"write",rev=4,remove=[M1]); t.ok(A,"write",rev=5,set={M1:FULL[M1]}); t.ok(A,"send",rev=6); t.approve(); assert t.step("s1",f="no")["field"]=="cause"      # taken out and put back is no other one
 def accepted_and_then_found_wrong(): t=T().approved(); t.built(); t.kept(); t.step("s1","back"); assert t.see()["stage"]=="approved" and t.what(A)==[{"rev":2,"build":["s1"],"accepted":["s2"]}]; t.step("s1",cause="y"); t.step("s1","accepted"); assert "have another agent try" in t.what(A)[0]
@@ -136,11 +137,11 @@ def two_plans_on_one_line():
     y.plan("d",things_base=thing("there"),contract_base_b=L("b2","s1")); y.build("d"); y.plan("e",contract_base_b=L("b2","s1",already=True)); y.plan("f",contract_base_b=L("b3","s1")); y.build("f"); assert y.of("e")["outdated"]==["base/b says now: b3"]      # also a line that only has to keep holding
 def a_changed_line_is_built_again():
     t=T().approved(); t.built(); t.ok(O,"say",on=P1,words="is it so?"); t.ok(A,"send",rev=2,handled=[{"n":1,"did":"done","how":"yes"}]); t.approve(); r=t.see()["reports"]; assert r["steps/s1"]=="accepted" and r["steps/s2"]=="built"      # the owner wrote on its line
-    t=T().approved(); t.step("s1"); t.step("s1","accepted"); t.step("s2"); t.ok(A,"write",rev=2,set={P1:L("p more")}); t.ok(A,"send",rev=3); t.approve(); r=t.see()["reports"]; assert r.get("steps/s1")=="accepted" and "steps/s2" not in r,r
+    t=T().approved(); t.step("s1"); t.step("s1","accepted"); t.step("s2"); t.ok(A,"write",rev=2,set={P1:L("p more"),**why("new-one/p")}); t.ok(A,"send",rev=3); t.approve(); r=t.see()["reports"]; assert r.get("steps/s1")=="accepted" and "steps/s2" not in r,r
 def an_old_plan_doesnt_win():
     w=World(); w.plan("a",things_mail=thing("new"),contract_mail_x=L("old","s1")); w.build("a"); w.plan("b",things_mail=thing("changes",name="post"),contract_mail_x=L("newer","s1")); w.build("b"); assert w.of("a")["stage"]=="done"; rev=w.of("a")["rev"]
     w.sure(A,"report","a",rev=rev,step="s1",state="back",text="x"); assert w.of("a")["stage"]=="writing" and w.sure(A,"todo")["result"][0]["what"]==[{"write and send":rev,"because":["mail/x says now: newer"]}] and not w.ask(A,"report","a",rev=rev,step="s1",state="built",text="x")["ok"]      # it isn't built on a contract that isn't there any more
-    assert w.sure(A,"send","a",rev=rev)["changes"]==["mail/x"]; w.sure(A,"write","a",rev=rev,set={"contract/mail/x":L("newer","s1")}); assert "changes" not in w.sure(A,"send","a",rev=rev+1); w.approves("a"); w.build("a"); assert w.line("mail/x")["says"]=="newer" and w.know()["mail"]["name"]=="post"
+    assert w.sure(A,"send","a",rev=rev)["changes"]==["mail/x"]; w.sure(A,"write","a",rev=rev,set={"contract/mail/x":L("newer","s1"),**why("mail/x")}); assert "changes" not in w.sure(A,"send","a",rev=rev+1); w.approves("a"); w.build("a"); assert w.line("mail/x")["says"]=="newer" and w.know()["mail"]["name"]=="post"
     w.plan("c",things_mail=thing("goes"),contract_mail_x=L("-","s1",ends=True)); assert w.line("mail/x")["says"]=="newer" and w.line("mail/x")["open"]==["c"]; w.build("c"); assert "mail" not in w.know() and w.of("b")["stage"]=="done"; w.again("c"); w.build("c"); w.sure(O,"drop","c"); assert "mail" not in w.know()
     w.plan("d",things_k=thing("new")); w.plan("e",things_k=thing("changes")); k=w.know()["k"]; assert k["state"]=="planned" and k["open"]==["d","e"]
 def what_was_ended_stays_ended():
@@ -228,7 +229,19 @@ def wait():
     threading.Timer(.2,lambda:Core(Sql(t.f)).handle(O,{"v":VER,"id":"z","do":"say","project":"p","plan":"x","args":{"on":"plan","words":"hi"}})).start(); s=time.time(); assert t(A,"todo",wait=5,mark=m)["result"] and time.time()-s<1
     t=T().approved(); t.built(); m=t(O,"todo")["mark"]; t.kept(); assert t(O,"todo",wait=2,mark=m)["stages"]=={"x":"done"}
 def taken_out_line_shows():
-    t=T().approved(); t.ok(A,"write",rev=2,set={C+"q":L("easy",step="s2"),"steps/s2":step(t="delete all"),"decisions/d":{**dec(),"settles":["new-one/q"]}},remove=[P1]); t.ok(A,"send",rev=3); r=t.see(); assert r["gone"]==[{"line":"new-one/p","was":"p"}] and r["changed"]==["contract/new-one/p","contract/new-one/q","decisions/d","steps/s2"]; t.approve(); assert t.see()["gone"]==[]
+    t=T().approved(); t.ok(A,"write",rev=2,set={C+"q":L("easy",step="s2"),"steps/s2":step(t="delete all"),"decisions/d":{**dec(),"settles":["new-one/q"]},**why("new-one/p")},remove=[P1]); t.ok(A,"send",rev=3); r=t.see(); assert r["gone"]==[{"line":"new-one/p","was":"p"}] and r["changed"]==["contract/new-one/p","contract/new-one/q","decisions/d","short","steps/s2"]; t.approve(); assert t.see()["gone"]==[]
+def what_was_approved_doesnt_go_without_a_reason():
+    t=T().start(); open_=lambda: [l["words"] for l in t.see()["lines"] if l["by"]=="agent" and not l["closed"]]; rev=lambda: t.see()["rev"]; w=lambda s={},**k: t.ok(A,"write",rev=rev(),set=s,**k); s=lambda *h: t.ok(A,"send",rev=rev(),handled=list(h)); q=lambda *z: {**L("m",step="s1"),**({"setting":dict(zip(("name","type","default","secret"),z))} if z else {})}
+    w({M1:L("before any approval",step="s1")}); s(); assert open_()==[]; w({M1:L("m",step="s1")}); s(); t.approve()      # they approved nothing before
+    no="You approved \"p\", and now it says \"P\". The agent gave no reason"; w({P1:L("P")}); s(); assert open_()==[no] and t.what(O)==[{"line":1,"on":P1,"words":no}]; t.no(O,"approve",saw=t.see()["view"]); s(); assert open_()==[no]      # once
+    w({**why("new-one/p")}); s(); assert open_()==[] and t.see()["lines"][0]["did"]=="taken back"; w(remove=["short"]); s(); assert open_()==[no]; t.ok(O,"say",on="line/2",taken=True); s(); assert open_()==[]      # the reason came after all. Then they said that it is all right
+    w({P1:L("PP")}); s(); assert "\"PP\"" in open_()[0]; n=t.ok(O,"say",on="line/3",words="put it back")["n"]; s({"n":n,"did":"done","how":"it is back"}); assert "\"PP\"" in open_()[0]; n=t.ok(O,"say",on="line/5",words="back!")["n"]; s({"n":n,"did":"not","how":"it can't be"}); assert [x[:8] for x in open_()]==["Not done"]      # `done`, and it wasn't
+    t.ok(O,"say",on="line/7",taken=True); w({P1:L("p"),**why("new-one/p","for later")}); s(); t.approve(); w({P1:L("other")}); s(); assert len(open_())==1; w({**why("new-one/p","a new one")}); s(); assert open_()==[]; t.approve()      # an old reason isn't one for something new
+    has=lambda x,*ks: (w({M1:x}),s()) and len(open_())==1 and all(k in open_()[0] for k in ks)
+    assert has({**q(),"detail":"204"},"its detail is \"204\", which wasn't there") and has(q("DAYS","n","7"),"its setting is another one"); w({M1:{**q("DAYS","n","7"),"detail":"a"}}); s(); t.ok(O,"say",on=f"line/{t.what(O)[0]['line']}",taken=True); t.approve()
+    assert has({**q("DAYS","n","9"),"detail":"b"},"its detail is \"b\" and was \"a\", and its default is \"9\" and was \"7\"") and has(q("DAYS","n","7"),"its detail \"a\" is taken out") and has({**L("m",step="s1"),"detail":"a","setting":{"name":"DAYS","type":"n","secret":True}},"its setting is another one") and "7" not in open_()[0]
+    w({M1:{**q("DAYS","n","7"),"detail":"a","step":"s2","check":{"does":"other","gives":"g"}},"steps/s1":{**step(),"checks":[{"does":"d","gives":"g"}]}}); s(); assert open_()==[]; w(remove=[M1]); s(); assert open_()==["You approved \"m\", and now it is taken out. The agent gave no reason"]      # its example and its step are no change
+    t=T().approved(); n=t.ok(O,"say",on=P1,says="mine",saw=t.see()["marks"][P1])["n"]; r=t.see()["rev"]; t.ok(A,"send",rev=r,handled=[{"n":n,"did":"done","how":"-"}]); t.approve(); t.ok(A,"write",rev=r+1,set={P1:{**L("mine"),"detail":"x"}}); t.ok(A,"send",rev=r+2); assert [l["words"] for l in t.see()["lines"] if l["by"]=="agent"]==["You approved \"mine\", and now its detail is \"x\", which wasn't there. The agent gave no reason"]      # their sentence is theirs, and not what the agent writes around it
 def what_was_taken_out_shows_until_the_approval():
     t=T().start(); t.ok(A,"write",rev=1,remove=["decisions/d",M1],set={"steps/s1":{**step(),"checks":[{"does":"d","gives":"g"}]}}); t.ok(A,"send",rev=2); assert t.see()["gone"]==[{"decision":"d","was":"a"},{"line":"new-one/m","was":"m"}]; t.approve(); assert t.see()["gone"]==[]
 def what_was_put_back_isnt_taken_out():
@@ -350,7 +363,7 @@ def killed_in_the_middle():
 if __name__=="__main__":
     n=0
     for k,f in list(globals().items()):
-        if callable(f) and getattr(f,"__module__","")=="__main__" and k not in("T","many","talk","dec","step","ans","thing","L","X","first","World","find"):
+        if callable(f) and getattr(f,"__module__","")=="__main__" and k not in("T","many","why","talk","dec","step","ans","thing","L","X","first","World","find"):
             try: f(); print("ok  ",k)
             except Exception as e: n+=1; print("BROKE",k,repr(e)[:300],[x.lineno for x in traceback.extract_tb(e.__traceback__)][:3])
     print("PASS" if not n else f"{n} broke")
