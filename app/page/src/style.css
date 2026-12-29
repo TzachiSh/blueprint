@@ -24,6 +24,8 @@
   --read-font-size: 17px;
   --small-font-size: 16px; /* what is beside it */
   --mark-font-size: 15px; /* marks and the bar */
+  /* The buttons of the bar have fixed places: never larger than their longest word has room for. */
+  --bar-font-size: min(var(--mark-font-size), 4.6vw, 1.25rem);
   /* Spaces */
   --gap-1: 4px;
   --gap-2: 8px;
@@ -629,7 +631,7 @@ summary::after {
   background: var(--second);
   border-radius: var(--round);
   padding: var(--gap-1) var(--gap-2);
-  font-size: min(var(--mark-font-size), 4.6vw);
+  font-size: var(--bar-font-size);
   line-height: 1.2;
   font-weight: 500;
   text-align: center;
@@ -669,7 +671,7 @@ summary::after {
   border-radius: var(--round);
   padding: 0;
   overflow-wrap: normal;
-  font-size: min(var(--mark-font-size), 4.6vw);
+  font-size: var(--bar-font-size);
   line-height: 1.25;
   font-weight: 500;
   display: grid;
