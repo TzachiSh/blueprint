@@ -305,11 +305,11 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
         await page.getByRole("button", { name: "Show the new one" }).click();
         await opensWhole(page);
         await expect(line.locator(".text").first()).toHaveText("It asks twice");
-        /** The field is open from the start when something stands in it. */
+        /** The page says it when something that isn't sent stands in the field. */
         const hasNoField = async () => {
           await line.click();
           await expect(pop(page).getByRole("button", { name: "Rewrite it" })).toBeVisible();
-          await expect(pop(page).getByRole("textbox")).toHaveCount(0);
+          await expect(pop(page).getByText("You didn’t send what you wrote.").filter({ visible: true })).toHaveCount(0);
           await pop(page).getByRole("button", { name: "Back" }).click();
         };
         await hasNoField();
@@ -461,6 +461,7 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
       await page.reload();
       await expect(whole(page)).toBeVisible();
       await expect(notSaved(page)).toBeVisible();
+      await pop(page).getByRole("button", { name: "Rewrite it" }).click();
       await expect(pop(page).getByRole("textbox", { name: "How it should be" })).toHaveValue(TWICE);
       expect(await lines("browsers")).toEqual(before);
     });
@@ -607,6 +608,7 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
           await expect(page.getByRole("button", { name: "Show the new one" })).toBeVisible({ timeout: 15_000 });
           await page.reload();
           await expect(notSaved(page)).toBeVisible({ timeout: 15_000 });
+          await pop(page).getByRole("button", { name: "Rewrite it" }).click();
           await expect(pop(page).getByRole("textbox", { name: "How it should be" })).toHaveValue(TWICE);
         } else {
           await expect.poll(() => isKept(page, id), { timeout: 15_000 }).toEqual([]);

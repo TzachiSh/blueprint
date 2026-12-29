@@ -925,8 +925,9 @@ summary::after {
   border: 1px solid var(--line);
   border-radius: 20px;
 }
+/* Cut off, and not to be scrolled: with `hidden` the browser moves what is inside when something in it gets the focus. */
 .slip {
-  overflow: hidden;
+  overflow: clip;
 }
 .gets {
   padding: 12px 20px 10px;
@@ -1459,6 +1460,10 @@ summary::after {
   flex: 1;
   padding-inline: var(--gap-2);
   min-height: 48px;
+}
+.pop .does .only {
+  order: -1;
+  max-width: calc(50% - 5px);
 }
 .pop .for > span {
   display: block;

@@ -93,6 +93,13 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
       }
     }
 
+    /** From a page of a popup they press Back there. Any other way is an address. */
+    const returns = async (page: Page, here: string) => {
+      const back = page.locator(".pop .up").filter({ visible: true });
+      if (page.url().startsWith(`${here}/`) && (await back.count())) await back.click();
+      if (page.url() !== here) await page.goto(here);
+      await expect(page).toHaveURL(here);
+    };
     /** The page has drawn what is so now, and still.ts has looked at it. */
     const draws = (page: Page) => page.evaluate(() => new Promise((drawn) => requestAnimationFrame(() => requestAnimationFrame(drawn))));
     /** Presses the first thing on the screen that isn't in `pressed` yet. Nothing when there is none. */
@@ -165,7 +172,7 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
             await settles();
           }
           found();
-          if (page.url() !== here) await page.goto(here);
+          if (page.url() !== here) await returns(page, here);
           else await one.stood();
         }
       }
@@ -252,7 +259,10 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
             await draws(page);
             found();
             if (page.url() === `${at}/${on}`) await one.stood();
-            else await go(page, at, on);
+            else {
+              await returns(page, `${at}/${on}`);
+              await go(page, at, on);
+            }
           }
         }
         // All of that was while the first one had no answer.

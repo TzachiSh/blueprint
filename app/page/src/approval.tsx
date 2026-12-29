@@ -152,6 +152,11 @@ function GoneRow({ changes: { length: n } }: { changes: Change[] }) {
   return <p className="val still"><span className="s">{many(n, "thing")} you approved {n === 1 ? "is" : "are"} <b>gone or different</b></span></p>;
 }
 
+/** One of these texts, with room for the longest from the start, so nothing below moves when another one takes its place. */
+function OneOf({ all, is }: { all: ReactNode[]; is: number }) {
+  return <span className="swap">{all.map((one, n) => <span key={n} style={n === is ? undefined : { visibility: "hidden" }}>{one}</span>)}</span>;
+}
+
 /** What the agent chose without leading them through it. Its row is behind the popup where they choose, and shows that when they come back. */
 function Chose({ all, isOpen }: { all: Decision[]; isOpen: boolean }) {
   const { standing } = decisionsOf(useHere());
@@ -162,21 +167,22 @@ function Chose({ all, isOpen }: { all: Decision[]; isOpen: boolean }) {
   const [one] = all;
   if (one && all.length === 1) {
     const [way] = took;
-    const name = way === undefined ? (one.name ?? one.decided) : (one.instead?.find(({ says }) => says === way)?.name ?? way);
+    const ways = [{ says: undefined, name: one.name ?? one.decided }, ...(one.instead ?? []).map(({ says, name }) => ({ says, name: name ?? says }))];
+    if (way !== undefined && !ways.some(({ says }) => says === way)) ways.push({ says: way, name: way });
     return (
       <Press className="val" onClick={() => open(`chose/${one.key}`)}>
         {/* A name makes sense by itself. An older plan has none. */}
         {!one.name && <span className="n" dir="auto">{one.about}</span>}
-        <span className="s">{way === undefined ? "The agent chose" : "You chose"}: <b dir="auto">{afterColon(name)}</b></span>
+        <span className="s"><OneOf all={ways.map(({ says, name }) => <Fragment key={name}>{says === undefined ? "The agent chose" : "You chose"}: <b dir="auto">{afterColon(name)}</b></Fragment>)} is={ways.findIndex(({ says }) => says === way)} /></span>
         <Go />
       </Press>
     );
   }
-  const [before, count, after] = choseOf(all.length, took.filter((way) => way !== undefined).length);
+  const counts = Array.from({ length: all.length + 1 }, (_, mine) => choseOf(all.length, mine));
   const names = all.map(nameOf);
   return (
     <Press className="val" onClick={() => open("chose")}>
-      <span className="s">{before}<b>{count}</b>{after}</span>
+      <span className="s"><OneOf all={counts.map(([before, count, after]) => <Fragment key={before + count}>{before}<b>{count}</b>{after}</Fragment>)} is={took.filter((way) => way !== undefined).length} /></span>
       <span className="n few" dir="auto">{namesOf(names, 1, names.length)}</span>
       <span className="n room" dir="auto">{names.slice(0, 3).map((name, n) => <span key={n}>{name}</span>)}{names.length > 3 && <span>and {names.length - 3} more</span>}</span>
       <Go />
@@ -392,25 +398,29 @@ function useNow(): Now & { mayApprove: boolean; mayUndo: boolean; label: string 
   };
   const toUnsent = (name: string) => {
     const place = placeOf(name);
-    if (place && (place[0] === "ask" || places(screen.plan)[place[1] ?? ""] || goneAt(screen, place[1] ?? "")) && !document.querySelector(`[data-typed="${CSS.escape(name)}"]`)) return open(...place);
+    if (place && (place[0] === "ask" || places(screen.plan)[place[1] ?? ""] || goneAt(screen, place[1] ?? ""))) return open(...place);
     document.querySelector(".approval .unsent, .waits")?.scrollIntoView({ block: "center" });
   };
+  // Ask stands in the bar itself, and leads to the same field.
+  const isAsk = unsent === "plan";
+  const notSent = isAsk ? "You didn’t send what you wrote under Ask." : "You didn’t send what you wrote.";
+  const toIt = unsent !== undefined && !isAsk ? () => toUnsent(unsent) : undefined;
   const missing = setup.filter(({ key }) => not_ready.includes(key));
   const approved = `Approved. ${missing.length > 1 ? `Waits for ${missing.length} things of yours.` : missing[0] ? `Waits for ${missing[0].name ?? "your part"}.` : "The agent can begin."}`;
   const is = (says: string, more: Partial<ReturnType<typeof useNow>> = {}) => ({ says, mayApprove: false, mayUndo, label: "Approve", ...more });
   if (stage === "dropped") return is("You dropped this plan. Nobody goes on with it.");
   if (stage === "writing") return is("The agent is writing.");
   if (stage === "approved" && goes) return is("On its way to the agent.", { label: "Approved" });
-  if (stage === "approved") return is(unsent === undefined ? approved : "Approved. You didn’t send what you wrote.", { label: "Approved", ...(unsent !== undefined && { jump: () => toUnsent(unsent) }) });
+  if (stage === "approved") return is(unsent === undefined ? approved : `Approved. ${notSent}`, { label: "Approved", jump: toIt });
   if (stage === "done") return is("This is done.", { label: "Approved" });
   if (hasChanged(screen, now.screen)) return is("There is a newer plan.");
   if (mayUndo) return is("", { label: "Approving" });
   if (yes) return is(yes.why ? "Nobody knows yet if your yes arrived." : "Your yes is on its way.", { label: "Approving" });
   if (goes) return is("On its way to the agent.");
-  if (lost) return is("Something isn’t saved.", { jump: () => toLost(lost) });
+  if (lost) return lost.field === "plan" ? is("What you wrote under Ask isn’t saved.") : is("Something isn’t saved.", { jump: () => toLost(lost) });
   if (lines.some((line) => line.by === "owner" && !line.closed)) return is("The agent works on what you said.");
   if (open_) return is("Your answer first.", { jump: () => to("waits") });
-  if (unsent !== undefined) return is("You didn’t send what you wrote.", { jump: () => toUnsent(unsent) });
+  if (unsent !== undefined) return is(notSent, { jump: toIt });
   if (!can.includes("approve")) return is("This page may not approve.");
   return is(stopped ? "Stopped. Approve lets it go on." : missing.length > 0 ? "Then it waits for your part." : "", { mayApprove: true });
 }
@@ -580,7 +590,7 @@ function Typed({ name, children }: { name: string; children: string }) {
   const [draft] = useDraft(name);
   return <span className={draft ? "typed" : undefined}>{children}</span>;
 }
-const writes = (at: string) => (open: string, field: Writes): Does => ({ isOpen: kept(`draft/${at}/${field.name}`, isText) !== undefined, name: <Typed name={field.name}>{open}</Typed>, opens: <Field {...field} /> });
+const writes = (at: string) => (open: string, field: Writes): Does => ({ isTyped: kept(`draft/${at}/${field.name}`, isText) !== undefined, name: <Typed name={field.name}>{open}</Typed>, opens: <Field {...field} /> });
 const abouts = (at: string) => (on: string, label: string) => writes(at)("Say something", { name: on, label, send: "Send it to the agent", args: (words) => ({ on, words }) });
 
 function usePages(chose: Decision[]): Page[] {
@@ -903,13 +913,13 @@ function OneDecision({ decision, at }: { decision: Decision; at: string }) {
   const say = useSay();
   const can = useCan();
   const { looked } = decisionsOf(here);
-  // To open it is to look at it.
+  // To open it is to look at it. That is told once for each text that they open: when it is refused, asking again gives the same.
   const isOpen = location.hash.split("/").at(-1) === encodeURIComponent(at);
-  const sees = isOpen && can && now.screen.stage === "with the owner" && !looked(decision);
+  const opened = isOpen && can && now.screen.stage === "with the owner" ? (screen.marks[on] ?? "") : undefined;
   useEffect(() => {
-    if (sees) say({ on, seen: true, saw: screen.marks[on] ?? "" });
+    if (opened !== undefined && !looked(decision)) say({ on, seen: true, saw: opened });
     // oxlint-disable-next-line react/exhaustive-deps
-  }, [sees]);
+  }, [opened]);
   const lines = (planOf(screen).contract ?? []).filter((line) => decision.settles?.includes(line.key));
   const lost = decision.settles?.filter((key) => !lines.some((line) => line.key === key)) ?? [];
   return (

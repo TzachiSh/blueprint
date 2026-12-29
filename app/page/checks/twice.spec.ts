@@ -161,6 +161,7 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
       await page.goto(`${at}/decide/orders`);
       await expect(card(page)).toBeVisible();
       await page.goto(place);
+      await line.getByRole("button", { name: "Say something" }).click();
       await expect(field).toHaveValue("First");
       await expect(page.locator("#waits")).toHaveCount(0);
       await line.getByRole("button", { name: "Throw it away" }).click();
@@ -178,6 +179,10 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
       await page.goto(`${at}/plan`);
       await expect(approve(page)).toBeDisabled();
       await page.getByRole("button", { name: "Show it" }).click();
+      // The field opens with its button at the bottom, never by itself: it would stand where a row was.
+      await expect(line.getByRole("textbox")).toHaveCount(0);
+      await expect(line.getByText("You didn’t send what you wrote.")).toBeVisible();
+      await line.getByRole("button", { name: "Say something" }).click();
       await expect(line.getByRole("textbox")).toHaveValue("On the decision");
     });
 

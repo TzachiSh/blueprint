@@ -1,7 +1,7 @@
 // The screen where the owner approves: what stands on it, what opens, and what becomes of a yes.
 import { chromium, expect, type Page } from "@playwright/test";
 import { test } from "./still.ts";
-import { type Agent, approve, example, plan, Trial } from "./trial.ts";
+import { type Agent, approve, example, letters, plan, Trial } from "./trial.ts";
 
 const trial = new Trial();
 test.describe.configure({ mode: "parallel" });
@@ -204,7 +204,8 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1440, height: 900
       await pop(page).getByRole("textbox").fill("Why not today?");
       await page.keyboard.press("Escape");
       await expect(approve(page)).toBeDisabled();
-      await page.getByRole("button", { name: "Show it" }).click();
+      await expect(page.locator(".bar")).toContainText("You didn’t send what you wrote under Ask.");
+      await page.getByRole("button", { name: "Ask", exact: true }).click();
       await expect(pop(page).getByRole("textbox")).toHaveValue("Why not today?");
       await pop(page).getByRole("button", { name: "Send it to the agent" }).click();
       await expect.poll(async () => (await agent.todo("opens")).map((one: { words?: string }) => one.words)).toContain("Why not today?");
@@ -384,6 +385,7 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1440, height: 900
       await expect(approve(page)).toBeDisabled();
       await page.getByRole("button", { name: "Show it" }).click();
       const field = pop(page).getByRole("textbox", { name: "About what was taken out" });
+      await pop(page).getByRole("button", { name: "Say something" }).click();
       await expect(field).toHaveValue("As a table, please");
       await expect(pop(page).getByText("The list can be exported").filter({ visible: true }).first()).toBeVisible();
       await pop(page).getByRole("button", { name: "Send it to the agent" }).filter({ visible: true }).click();
@@ -659,11 +661,11 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1440, height: 900
       await page.getByRole("button", { name: "Ask", exact: true }).click();
       await pop(page).getByRole("textbox", { name: "About the whole plan" }).fill("What about the bills?");
       await pop(page).getByRole("button", { name: "Close" }).click();
-      await expect(page.locator(".bar")).toContainText("You didn’t send what you wrote.");
+      await expect(page.locator(".bar")).toContainText("You didn’t send what you wrote under Ask.");
       await expect(approve(page)).toBeDisabled();
       await page.waitForTimeout(6000);
       expect(await stage("asks")).toBe("with the owner");
-      await page.getByRole("button", { name: "Show it" }).click();
+      await page.getByRole("button", { name: "Ask", exact: true }).click();
       await pop(page).getByRole("button", { name: "Throw it away" }).filter({ visible: true }).click();
       await pop(page).getByRole("button", { name: "Close" }).click();
       await expect(approve(page)).toBeEnabled();
@@ -827,7 +829,8 @@ test("whoever presses Next or To the end once more, late, finds nothing to press
       const id = `late-${width}-${height}-${letters}`;
       const at = await agent.sends(id, { ...example(), short: { gets: "A list", lost } });
       // Something that they typed, so that "Show it" stands there too.
-      await page.goto(`${at}/plan/ask`);
+      await page.goto(`${at}/plan/whole/${encodeURIComponent("contract/delete-user/ask")}`);
+      await pop(page).getByRole("button", { name: "Say something" }).click();
       await pop(page).getByRole("textbox").fill("What about the bills?");
       await page.goto(`${at}/decide/orders`);
       const places = [];
@@ -844,4 +847,56 @@ test("whoever presses Next or To the end once more, late, finds nothing to press
     }
     await browser.close();
   }
+});
+
+test("whoever presses Show it once more, late, finds nothing to press there, in any window", async () => {
+  test.setTimeout(180_000);
+  const agent = await trial.project("shows");
+  const at = await agent.sends("shows", example());
+  for (const percent of [100, 200]) {
+    const browser = await chromium.launch();
+    for (const [width, height] of [[320, 640], [360, 740], [390, 780], [390, 844], [600, 900], [820, 1100], [844, 390], [1024, 768], [1280, 720], [1280, 800], [1440, 900], [1920, 1080]] as const) {
+      for (const [on, opens] of [["contract/delete-user/ask", "Rewrite it"], ["contract/delete-user/ask", "Say something"], ["setup/mail", "Say something"], ["decisions/orders", "Say something"]] as const) {
+        const page = await (await browser.newContext({ viewport: { width, height } })).newPage();
+        await trial.known(page);
+        if (percent !== 100) await letters(page, percent);
+        await page.goto(`${at}/plan/whole/${encodeURIComponent(on)}`);
+        await pop(page).getByRole("button", { name: opens }).click();
+        await pop(page).getByRole("textbox").fill("More");
+        await page.goto(`${at}/plan`);
+        const jump = page.locator(".act .jump");
+        const a = (await jump.boundingBox())!;
+        await jump.click();
+        await expect(pop(page).getByRole("button", { name: opens })).toBeVisible();
+        await expect(pop(page).getByText("You didn’t send what you wrote.").filter({ visible: true })).toHaveCount(1);
+        const met = [];
+        for (const one of await page.locator(".pop").locator("button, textarea").filter({ visible: true }).all()) {
+          const b = (await one.boundingBox())!;
+          if (Math.min(a.x + a.width, b.x + b.width) - Math.max(a.x, b.x) > 1 && Math.min(a.y + a.height, b.y + b.height) - Math.max(a.y, b.y) > 1) met.push(await one.textContent());
+        }
+        expect(met, `${on}, ${width} by ${height}, ${percent} %`).toEqual([]);
+        await pop(page).getByRole("button", { name: opens }).click();
+        await expect(pop(page).getByRole("textbox")).toHaveValue("More");
+        await page.context().close();
+      }
+    }
+    await browser.close();
+  }
+});
+
+test("a look that is refused is told once, and not again and again", async ({ page }) => {
+  const agent = await trial.project("looks");
+  const at = await agent.sends("looks", example());
+  await trial.known(page);
+  let looks = 0;
+  await page.route("**/ask", async (route) => {
+    const ask = route.request().postDataJSON();
+    if (!ask.args?.seen) return route.continue();
+    looks++;
+    await route.fulfill({ json: { id: ask.id, ok: false, why: { field: "on", says: "Not now", instead: "again" } } });
+  });
+  await page.goto(`${at}/plan/whole/${encodeURIComponent("decisions/orders")}`);
+  await expect.poll(() => looks).toBe(1);
+  await page.waitForTimeout(3000);
+  expect(looks).toBe(1);
 });
