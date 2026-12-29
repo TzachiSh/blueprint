@@ -624,15 +624,17 @@ summary::after {
 .more[hidden] {
   display: none;
 }
-/* All of them have their places at once, so on a narrow screen their words go on two lines. */
+/* All of them have their places at once, so on a narrow screen each is as wide as its longest word. */
 .more button {
   background: var(--second);
   border-radius: var(--round);
   padding: var(--gap-1) var(--gap-2);
-  font-size: var(--mark-font-size);
+  font-size: min(var(--mark-font-size), 4.6vw);
   line-height: 1.2;
   font-weight: 500;
   text-align: center;
+  min-width: min-content;
+  overflow-wrap: normal;
 }
 .bar small {
   display: block;
@@ -642,13 +644,14 @@ summary::after {
   color: var(--danger);
   font-weight: 500;
 }
-/* Each has a place of its own, also on another screen. So a late second press meets nothing. */
+/* Each has a place of its own, also on another screen. So a late second press meets nothing.
+   However large the letters are, the longest word fits its place. */
 .do {
   display: grid;
   grid-template-areas: "decide end next yes";
   grid-template-columns: repeat(4, minmax(0, 1fr));
   grid-template-rows: 54px;
-  gap: var(--gap-2);
+  gap: var(--gap-1);
 }
 .to-decide {
   grid-area: decide;
@@ -663,9 +666,10 @@ summary::after {
   grid-area: yes;
 }
 .do > * {
-  border-radius: var(--round-card);
-  padding: 0 var(--gap-1);
-  font-size: var(--small-font-size);
+  border-radius: var(--round);
+  padding: 0;
+  overflow-wrap: normal;
+  font-size: min(var(--mark-font-size), 4.6vw);
   line-height: 1.25;
   font-weight: 500;
   display: grid;
