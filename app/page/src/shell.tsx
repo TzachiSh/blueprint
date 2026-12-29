@@ -113,6 +113,10 @@ export function Start({ hasProject }: { hasProject: boolean }) {
   return (
     <section className="card start">
       <h2>Get started</h2>
+      <p className="swap">
+        <b style={hasProject ? { visibility: "hidden" } : undefined}>This browser is in. Now add your first project</b>
+        <b style={hasProject ? undefined : { visibility: "hidden" }}>Your project is in. Now ask for your first plan</b>
+      </p>
       <ol className="begin">
         <Step title="Start Blueprint" isDone={health !== undefined && health !== "away"}>
           <p>In a terminal. Leave it open:</p>
@@ -150,7 +154,7 @@ export function NotIn() {
   const plan = /^#\/[^/]+\/./.test(location.hash) && <p>After that, the plan opens here by itself.</p>;
   if (!hasKey()) {
     return (
-      <Problem title="Let this browser in">
+      <Problem title="This browser isn’t let in yet">
         {entered === "wrong" ? <p>The code that opened this page was used already, or is older than a minute.</p> : <p>Each browser needs this once.</p>}
         <ol className="begin">
           <li>

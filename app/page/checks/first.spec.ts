@@ -18,7 +18,11 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
       const says = (title: string) => page.getByRole("heading", { name: title, exact: true });
       const runs = (command: string) => page.getByText(command, { exact: true });
       await page.goto(trial.page);
-      await expect(says("Let this browser in")).toBeVisible();
+      // Not let in, and no project yet: nobody can take one for the other.
+      const isOut = says("This browser isn’t let in yet");
+      const isIn = page.getByText("This browser is in. Now add your first project", { exact: true });
+      await expect(isOut).toBeVisible();
+      await expect(isIn).toHaveCount(0);
       await expect(page.getByText("Each browser needs this once")).toBeVisible();
       await expect(runs("blueprint up")).toBeVisible();
       await expect(runs("blueprint add")).toHaveCount(0);
@@ -31,7 +35,8 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
         await expect(says("Get started")).toBeVisible();
         await expect(page.getByText("In the folder of your project, in a terminal of your own:")).toBeVisible();
         await expect(runs("blueprint add")).toBeInViewport({ ratio: 1 });
-        await expect(says("Let this browser in")).toHaveCount(0);
+        await expect(isIn).toBeVisible();
+        await expect(isOut).toHaveCount(0);
       }
 
       // Another tab is in too, and so is one that opens the used code again: it doesn't replace the key that is there.
@@ -81,6 +86,7 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
       const agent = await trial.project("shop");
       await expect(says("shop")).toBeVisible({ timeout: 15_000 });
       await expect(says("Add your project ✓ Done")).toBeVisible();
+      await expect(isIn).toBeHidden();
       await page.reload();
       await expect(says("shop")).toBeVisible();
       await expect(page.getByText("No plan yet.")).toBeVisible();
