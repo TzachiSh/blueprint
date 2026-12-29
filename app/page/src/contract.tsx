@@ -205,7 +205,10 @@ function OneDecided({ decision }: { decision: Decision }) {
             </>
           ) : (
             // One short line for a decision that has no other way: its marks share one place, and a press goes first.
-            <Swap className={press ? "tag hot" : "tag"} all={[NOT_LOOKED, ...presses]} is={press ?? look} />
+            <span className="swap">
+              <Swap className="tag" all={[NOT_LOOKED]} is={press ? undefined : look} />
+              <Swap className="tag hot" all={presses} is={press} />
+            </span>
           )}
         </span>
       </a>
@@ -475,7 +478,7 @@ function Drop() {
   const say = useSay();
   if (!can.includes("approve") || screen.stage === "dropped") return null;
   return (
-    <>
+    <div className="drop">
       <Press className="link" aria-expanded={sure} isOff={sure} onClick={() => setSure(true)}>Drop this plan</Press>
       {sure && (
         <div className="talk">
@@ -485,6 +488,6 @@ function Drop() {
           </div>
         </div>
       )}
-    </>
+    </div>
   );
 }

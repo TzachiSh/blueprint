@@ -6,7 +6,7 @@
   --page: light-dark(#f4f5f7, #101113);
   --card: light-dark(#ffffff, #1a1c1f);
   --text: light-dark(#16181d, #f1f2f4);
-  --beside: light-dark(#525866, #b1b6c0); /* text beside what is read */
+  --beside: light-dark(#474d5a, #b9bec8); /* labels, marks and dates, 7 to 1 also on a quiet box. What is read has --text */
   --line: light-dark(#e6e8ec, #2c2f35); /* only parts things, says nothing */
   --edge: light-dark(#7c8391, #858c99); /* of what can be pressed or written in */
   --act: light-dark(#2558d9, #a8c2ff); /* what the owner can do, and what they chose */
@@ -16,23 +16,32 @@
   --danger: light-dark(#a3231c, #ffb9b0); /* only danger, and what failed */
   --danger-soft: light-dark(#fde7e4, #4d211d);
   --done: light-dark(#17653a, #83d6a3);
-  /* Letters. The sizes end in font-size, because a check looks for that to make them larger. */
+  /* Letters. The sizes are in rem and the widths of a window in em, so both follow what is set in the browser.
+     1rem is 16px when nobody changed it. These are for a phone, and below for wider windows. */
   --letters: "Inter Variable", "Heebo Variable", "Segoe UI", Arial, sans-serif;
   --mono: "IBM Plex Mono", Menlo, Consolas, monospace;
-  --title-font-size: 27px;
-  --head-font-size: 20px; /* headings and answers */
-  --read-font-size: 17px;
-  --small-font-size: 16px; /* what is beside it */
-  --mark-font-size: 15px; /* marks and the bar */
+  --title-font-size: 1.75rem; /* 28: the name of the page */
+  --ask-font-size: clamp(1.375rem, 6.6vw, 1.75rem); /* the question, the largest on its screen */
+  --head-font-size: 1.5rem; /* 24: the heading of a card */
+  --part-font-size: 1.25rem; /* 20: a heading in a card, and the answer */
+  --read-font-size: 1.125rem; /* 18: all that is read, and buttons */
+  --small-font-size: 1rem; /* 16: labels, marks, dates and the way back */
   /* The buttons of the bar have fixed places: never larger than their longest word has room for. */
-  --bar-font-size: min(var(--mark-font-size), 4.6vw, 1.25rem);
+  --bar-font-size: min(1rem, 4.6vw);
+  --read-line: 1.5;
+  --head-line: 1.25;
+  --longest-line: 32em; /* by the letters of the text itself: never over 75 of them */
+  --page-width: 61.25rem; /* 980 */
+  --says-height: 8rem; /* the text in the bar: four lines, and a button below */
   /* Spaces */
   --gap-1: 4px;
   --gap-2: 8px;
   --gap-3: 12px;
   --gap-4: 18px; /* inside a card */
   --gap-5: 24px;
-  --gap-6: 36px; /* between the parts of a page */
+  --para: 0.75rem; /* between two texts */
+  --below-head: 0.375rem; /* a heading belongs to what follows */
+  --above-part: 2rem; /* and not to what is above it */
   --press: 44px; /* the least height of what is pressed */
   /* Corners */
   --round-card: 14px;
@@ -44,9 +53,40 @@
   --slide: 12px; /* the farthest that something moves */
   --ease: cubic-bezier(0.2, 0, 0, 1);
 }
-@media (min-width: 820px) {
+/* A tablet, from 820 */
+@media (min-width: 51.25em) {
   :root {
-    --title-font-size: 32px;
+    --title-font-size: 2rem;
+    --ask-font-size: clamp(2rem, 3.4vw, 2.75rem);
+    --head-font-size: 1.625rem;
+    --part-font-size: 1.3125rem;
+    --read-font-size: 1.1875rem;
+    --small-font-size: 1.0625rem;
+    --bar-font-size: 1.125rem;
+    --says-height: 9rem; /* the buttons stand beside it, so it has the least width here */
+  }
+}
+/* A computer, from 1200 */
+@media (min-width: 75em) {
+  :root {
+    --title-font-size: 2.25rem;
+    --head-font-size: 1.75rem;
+    --part-font-size: 1.375rem;
+    --read-font-size: 1.25rem;
+    --page-width: 70rem;
+    --says-height: 7.75rem;
+  }
+}
+/* A large screen, from 1800: people sit farther from it */
+@media (min-width: 112.5em) {
+  :root {
+    --title-font-size: 2.5rem;
+    --head-font-size: 2rem;
+    --part-font-size: 1.5rem;
+    --read-font-size: 1.375rem;
+    --small-font-size: 1.1875rem;
+    --bar-font-size: 1.25rem;
+    --page-width: 80rem;
   }
 }
 @media (prefers-reduced-motion: reduce) {
@@ -60,12 +100,12 @@
   margin: 0;
 }
 html {
-  scroll-padding: 16px 0 210px;
+  scroll-padding: 1rem 0 14rem;
 }
 body {
   color: var(--text);
   overflow-wrap: anywhere;
-  font: 400 var(--read-font-size)/1.5 var(--letters);
+  font: 400 var(--read-font-size)/var(--read-line) var(--letters);
   background: var(--page);
 }
 #page {
@@ -74,7 +114,7 @@ body {
   flex-direction: column;
 }
 #page > :not(.bar) {
-  width: min(980px, 100% - 2 * var(--gap-3));
+  width: min(var(--page-width), 100% - 2 * var(--gap-3));
   margin-inline: auto;
 }
 h1,
@@ -82,7 +122,7 @@ h2,
 h3,
 h4 {
   font-weight: 600;
-  line-height: 1.3;
+  line-height: var(--head-line);
   text-wrap: balance;
 }
 h1 {
@@ -93,14 +133,13 @@ h2 {
   font-size: var(--head-font-size);
 }
 h3 {
-  font-size: var(--read-font-size);
+  font-size: var(--part-font-size);
 }
 h4 {
-  font-size: var(--small-font-size);
-  color: var(--beside);
+  font-size: var(--read-font-size);
 }
 b {
-  font-weight: 500;
+  font-weight: 600;
 }
 small,
 .quiet {
@@ -111,6 +150,10 @@ small,
   overflow-wrap: anywhere;
   white-space: pre-line;
 }
+p,
+.text {
+  max-width: var(--longest-line);
+}
 .hot {
   color: var(--danger);
 }
@@ -119,7 +162,7 @@ small,
 }
 code,
 pre {
-  font: 400 var(--mark-font-size)/1.5 var(--mono);
+  font: 400 var(--small-font-size)/1.5 var(--mono);
   overflow-wrap: anywhere;
 }
 pre {
@@ -183,7 +226,7 @@ button:is(:disabled, [aria-disabled]) {
 .ghost {
   border-radius: var(--round);
   padding: var(--gap-2) var(--gap-4);
-  font-weight: 500;
+  font-weight: 600;
   text-align: center;
 }
 .main {
@@ -241,6 +284,11 @@ button:is(:disabled, [aria-disabled]) {
 .head h1 {
   overflow-wrap: anywhere;
 }
+/* Above a question the name of the plan steps back. */
+.head:has(+ main .one) h1 {
+  font-size: var(--part-font-size);
+  letter-spacing: -0.01em;
+}
 /* On a phone the longest of these sentences needs two lines. */
 .head p {
   min-height: 2lh;
@@ -254,10 +302,13 @@ button:is(:disabled, [aria-disabled]) {
   margin-bottom: var(--gap-4);
 }
 .start h1,
-.start h2,
-.project h2 {
+.start h2 {
   font-size: var(--head-font-size);
   margin-bottom: var(--gap-2);
+}
+.project h2 {
+  font-size: var(--part-font-size);
+  margin-bottom: var(--below-head);
 }
 /* The words of an agent can be long. All of them stand in the plan. */
 #now .words {
@@ -272,7 +323,7 @@ button:is(:disabled, [aria-disabled]) {
   align-items: center;
   justify-content: space-between;
   gap: 0 var(--gap-3);
-  line-height: 1.4; /* two short lines, so that a long plan stays short */
+  line-height: var(--head-line); /* two short lines, so that a long plan stays short */
   min-height: var(--press);
   text-decoration: none;
   overflow-wrap: anywhere;
@@ -282,6 +333,7 @@ button:is(:disabled, [aria-disabled]) {
 }
 .go > small {
   flex-basis: 100%;
+  color: var(--text);
 }
 .swap {
   display: inline-grid;
@@ -294,7 +346,7 @@ button:is(:disabled, [aria-disabled]) {
 /* A plain fact is grey text. A fill is a state that matters, and red only danger and what failed. */
 .tag {
   display: inline-block;
-  font-size: var(--mark-font-size);
+  font-size: var(--small-font-size);
   font-weight: 500;
   color: var(--beside);
   margin-inline-end: var(--gap-3);
@@ -303,6 +355,11 @@ button:is(:disabled, [aria-disabled]) {
   border-radius: var(--round-full);
   padding: 0 var(--gap-2);
   margin-inline-end: var(--gap-1);
+}
+/* The space is between marks. After the last one it would push a short line of the plan to a third one. */
+.go > span > :last-child,
+.go > span > .swap:last-child .tag {
+  margin-inline-end: 0;
 }
 .tag.hot {
   color: var(--danger);
@@ -359,7 +416,7 @@ button:is(:disabled, [aria-disabled]) {
 }
 .count {
   font-size: var(--small-font-size);
-  font-weight: 500;
+  font-weight: 600;
   white-space: nowrap;
 }
 .about {
@@ -367,23 +424,36 @@ button:is(:disabled, [aria-disabled]) {
   flex-wrap: wrap;
   align-items: center;
   gap: var(--gap-1) var(--gap-2);
-  font-weight: 500;
+  font-weight: 600;
 }
 .about .tag {
   margin: 0;
+  letter-spacing: 0;
+}
+.one > .about {
+  max-width: none;
+  font-size: var(--ask-font-size);
+  line-height: var(--head-line);
+  letter-spacing: -0.012em;
+}
+/* How it is today: the owner decides on it. */
+.one > .text {
+  margin-top: var(--para);
+  font-size: var(--read-font-size);
+  color: var(--text);
 }
 .two {
   display: grid;
   gap: var(--gap-3);
+  margin-top: 1.25rem;
 }
 .decided {
   background: var(--second);
   border-radius: var(--round-card);
-  padding: var(--gap-3) var(--gap-3) var(--gap-3);
-  margin-top: var(--gap-3);
+  padding: var(--gap-3);
 }
 .decided h2 {
-  font-size: var(--head-font-size);
+  font-size: var(--part-font-size);
   margin: var(--gap-1) 0 var(--gap-2);
   overflow-wrap: anywhere;
 }
@@ -405,16 +475,12 @@ button:is(:disabled, [aria-disabled]) {
   overflow-wrap: anywhere;
 }
 .way span {
-  color: var(--beside);
-  font-size: var(--small-font-size);
+  margin-top: var(--gap-1);
 }
 .way[aria-pressed="true"] {
   background: var(--chosen);
   border-color: var(--act);
   box-shadow: 0 0 0 1px var(--act);
-}
-.way[aria-pressed="true"] span {
-  color: inherit;
 }
 .way[data-going] {
   border-style: dashed;
@@ -435,7 +501,7 @@ button:is(:disabled, [aria-disabled]) {
 .pen textarea {
   display: block;
   width: 100%;
-  min-height: 84px;
+  min-height: 5.25rem;
   max-height: 46svh;
   field-sizing: content;
   resize: vertical;
@@ -465,10 +531,17 @@ button:is(:disabled, [aria-disabled]) {
 
 /* The whole plan */
 .whole > section {
-  margin-top: var(--gap-5);
+  margin-top: var(--above-part);
+}
+.whole h3 {
+  margin-bottom: var(--below-head);
 }
 .thing {
-  margin-top: var(--gap-3);
+  margin-top: 1.5rem;
+}
+/* It ends the plan, so it stands apart from what is above it. */
+.drop {
+  margin-top: var(--above-part);
 }
 summary {
   list-style: none;
@@ -483,7 +556,7 @@ summary::after {
   content: "";
   position: absolute;
   right: 4px;
-  top: 17px;
+  top: calc(max(var(--press), 1lh) / 2 - 5px);
   width: 8px;
   height: 8px;
   border: solid var(--beside);
@@ -492,7 +565,7 @@ summary::after {
 }
 [open] > summary::after {
   rotate: -135deg;
-  top: 21px;
+  top: calc(max(var(--press), 1lh) / 2 - 1px);
 }
 .fold {
   border-top: 1px solid var(--line);
@@ -517,7 +590,10 @@ summary::after {
   padding: var(--gap-3) var(--gap-3);
   margin-bottom: var(--gap-3);
 }
-.line .quiet.text,
+.line .quiet.text {
+  font-size: var(--read-font-size);
+  color: var(--text);
+}
 .setting {
   font-size: var(--small-font-size);
 }
@@ -560,8 +636,8 @@ summary::after {
   cursor: pointer;
 }
 .need input {
-  width: 24px;
-  height: 24px;
+  width: 1.5rem;
+  height: 1.5rem;
   flex: none;
   accent-color: var(--done);
 }
@@ -601,7 +677,7 @@ summary::after {
   z-index: 3;
 }
 .bar > div {
-  width: min(980px, 100% - 2 * var(--gap-3));
+  width: min(var(--page-width), 100% - 2 * var(--gap-3));
   margin-inline: auto;
   display: flex;
   flex-direction: column;
@@ -612,12 +688,13 @@ summary::after {
   display: flex;
   flex: none;
   flex-direction: column;
-  height: 112px;
+  height: var(--says-height);
 }
 .says {
   flex: 1;
   overflow: auto;
-  font-size: var(--mark-font-size);
+  font-size: var(--small-font-size);
+  line-height: 1.3;
 }
 .more {
   display: flex;
@@ -652,7 +729,7 @@ summary::after {
   display: grid;
   grid-template-areas: "decide end next yes";
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  grid-template-rows: 54px;
+  grid-template-rows: max(54px, 2.5 * var(--bar-font-size) + 6px); /* two lines */
   gap: var(--gap-1);
 }
 .to-decide {
@@ -682,7 +759,7 @@ summary::after {
   background: var(--second);
   text-decoration: none;
 }
-@media (min-width: 820px) {
+@media (min-width: 51.25em) {
   .head p {
     min-height: 1lh;
   }
@@ -694,9 +771,6 @@ summary::after {
     gap: var(--gap-5);
     align-items: start;
   }
-  .ways {
-    margin-top: var(--gap-3);
-  }
   .bar > div {
     flex-direction: row;
     align-items: center;
@@ -704,10 +778,15 @@ summary::after {
   }
   .now {
     flex: 1;
-    height: 112px;
   }
   .do {
-    flex: 0 0 440px;
+    flex: 0 0 min(32rem, 54%);
+  }
+}
+/* A low window, or very large letters: it would take half of what is seen, so it stands at the end of the page. */
+@media (max-height: 30em) {
+  .bar {
+    position: static;
   }
 }
 
@@ -722,7 +801,7 @@ summary::after {
   border-top: 1px solid var(--line);
 }
 .begin :is(h2, h3) {
-  font-size: var(--read-font-size);
+  font-size: var(--part-font-size);
   margin: 0;
 }
 .begin .did {
@@ -730,26 +809,27 @@ summary::after {
 }
 /* A command, and beside it the button that copies it. */
 .run {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
+  display: flex;
+  flex-wrap: wrap; /* with very large letters the button stands below, and no word of the command breaks */
   align-items: center;
-  max-width: 560px;
+  max-width: 35rem;
   margin: var(--gap-2) 0;
   background: var(--second);
   border-radius: var(--round);
 }
 .run pre {
+  flex: 1 1 9em;
   margin: 0;
   padding: var(--gap-2) var(--gap-3);
   background: none;
-  font-size: var(--mark-font-size);
+  font-size: var(--small-font-size);
   white-space: pre-wrap;
 }
 .run button {
   align-self: stretch;
   min-height: var(--press);
   padding: 0 var(--gap-3);
-  font-size: var(--mark-font-size);
+  font-size: var(--small-font-size);
   font-weight: 500;
   color: var(--act);
 }

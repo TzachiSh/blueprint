@@ -329,16 +329,24 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
       for (const font of [100, 150, 200]) {
         test(`on the decision with ways of ${letters} letters and a font of ${font} %: whatever becomes of a press, nothing moves`, async ({ page }) => {
           test.setTimeout(90_000);
-          await page.route("**/*.css", async (route) => {
-            const css = await (await route.fetch()).text();
-            const larger = css.replace(/(font(?:-size)?:[^;}]*?)(\d+)px/g, (_, before, size) => `${before}${(size * font) / 100}px`);
-            expect(font === 100 || larger !== css).toBe(true);
-            await route.fulfill({ contentType: "text/css", body: larger });
-          });
           const id = `card-${letters}-${font}`;
           const at = await agent.sends(id, { ...plan(), ...decision(OWN, [first, second]) });
           await page.goto(`${at}/decide/sort`);
           await status(page, OWN, STAYS);
+          // The letters follow what is set in the browser: those that are read, and those in the bar.
+          const sizes = () => Promise.all([button(page, OWN), next(page)].map((one) => one.evaluate((it) => parseFloat(getComputedStyle(it).fontSize))));
+          const [read, bar] = await sizes();
+          if (font !== 100) {
+            const browser = await page.context().newCDPSession(page);
+            await browser.send("Page.enable");
+            await browser.send("Page.setFontSizes", { fontSizes: { standard: (16 * font) / 100 } });
+            await page.reload();
+            await status(page, OWN, STAYS);
+            // Not the whole of it: in the same window larger letters have less room, so the page takes the scale of a narrower one.
+            const [readNow, barNow] = await sizes();
+            expect(readNow).toBeGreaterThan(read * (1 + (font - 100) / 200));
+            expect(barNow).toBeGreaterThan(bar);
+          }
           for (const ends of ["saved", "late", "lost"] as const) {
             await press(page, first, ends, [OWN, STAYS]);
             await press(page, second, ends, [first, THIS]);
