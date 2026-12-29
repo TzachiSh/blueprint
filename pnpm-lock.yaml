@@ -27,9 +27,12 @@ importers:
       '@axe-core/playwright':
         specifier: ^4.14.1
         version: 4.14.1(playwright-core@1.66.1)
-      '@fontsource-variable/rubik':
+      '@fontsource-variable/heebo':
         specifier: ^6.0.0
         version: 6.0.0
+      '@fontsource-variable/inter':
+        specifier: ^6.0.1
+        version: 6.0.1
       '@fontsource/ibm-plex-mono':
         specifier: ^6.0.0
         version: 6.0.0
@@ -79,8 +82,11 @@ packages:
     peerDependencies:
       playwright-core: '>= 1.0.0'
 
-  '@fontsource-variable/rubik@6.0.0':
-    resolution: {integrity: sha512-qw1Pky8ivv3Gj7Uf3XXAyboB9T10JE6oG7SmRKGv9ry1TJsEjzOqAf/ZX0t+rCp85Gqav1WvhhPtHtLXGSxwNA==}
+  '@fontsource-variable/heebo@6.0.0':
+    resolution: {integrity: sha512-puqwbMRa331HCajkDlVg2HPaM66NSTUlCGJ7ID7cDk3g2UTWaEVPgiUosPFUXwjGNrS6cqhblnLb5+rm83rQgw==}
+
+  '@fontsource-variable/inter@6.0.1':
+    resolution: {integrity: sha512-VFakf7imBMTVCdtuReS2pq/Bg7oD+aN6iEl50LgA9Xtw8+IiI94JDRfTNhzbtSrOB5a30GddSB0xLOxqvaa8Hw==}
 
   '@fontsource/ibm-plex-mono@6.0.0':
     resolution: {integrity: sha512-tx9ksbWJzCJLroqro+mscU1O82pkhY1EnMmzToY6GPJ+wmVPYiQfgykYzzk/XX59PP0PexpbpDZANHbidMAsQw==}
@@ -724,7 +730,9 @@ snapshots:
       axe-core: 4.14.1
       playwright-core: 1.66.1
 
-  '@fontsource-variable/rubik@6.0.0': {}
+  '@fontsource-variable/heebo@6.0.0': {}
+
+  '@fontsource-variable/inter@6.0.1': {}
 
   '@fontsource/ibm-plex-mono@6.0.0': {}
 
