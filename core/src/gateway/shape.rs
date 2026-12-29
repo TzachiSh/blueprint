@@ -4,14 +4,17 @@
 use crate::{
     No,
     entities::access::Need,
-    fault::{fault, together},
+    fault::{faults, together},
     no,
 };
+use blueprint_contract::code;
 use jsonschema::{ValidationError, Validator, error::ValidationErrorKind};
 use serde_json::{Map, Value, json};
 use std::collections::{BTreeMap, HashSet};
 
-const HELP: &str = "what this ask takes stands in the help of your tool";
+/// So many bytes, and so many objects and lists inside one another.
+const LARGEST: usize = 1_000_000;
+const DEEPEST: u32 = 32;
 
 /// The asks of the contract, by their `do`.
 pub struct Shapes {
@@ -104,12 +107,12 @@ impl Shapes {
         &'a self,
         ask: &'a Value,
     ) -> Result<(&'a Map<String, Value>, &'a str, &'a Shape), No> {
-        if serde_json::to_string(ask).map_or(0, |text| text.len()) > 1_000_000 {
-            return no("ask", "more than 1 MB", "a smaller one");
+        if serde_json::to_string(ask).map_or(0, |text| text.len()) > LARGEST {
+            return no(code!("ask_too_large"), "ask", [("most", "1 MB".into())]);
         }
-        fits(ask, 32)?;
+        fits(ask, DEEPEST)?;
         let Some(fields) = ask.as_object() else {
-            return no("ask", "it is no object", HELP);
+            return no(code!("wrong_type"), "ask", [("type", json!(["object"]))]);
         };
         let ours = blueprint_contract::VERSION;
         if fields.get("v").and_then(Value::as_str) != Some(ours) {
@@ -119,15 +122,12 @@ impl Shapes {
                 Some(_) => "something else".to_string(),
                 None => "none".to_string(),
             };
-            return no(
-                "v",
-                format!("this is contract {ours}, and the ask says {theirs}"),
-                "the same version on both sides",
-            );
+            let details = [("ours", ours.into()), ("theirs", theirs.into())];
+            return no(code!("other_version"), "v", details);
         }
         let name = fields.get("do").and_then(Value::as_str);
         let Some((name, shape)) = name.and_then(|name| self.asks.get_key_value(name)) else {
-            return no("do", "there is no such ask", HELP);
+            return no(code!("ask_unknown"), "do", []);
         };
         all(&shape.envelope, ask)?;
         Ok((fields, name.as_str(), shape))
@@ -136,7 +136,7 @@ impl Shapes {
     /// The whole ask against its part of the schema. Of several forms it takes the one that the fields point to.
     pub fn inside(&self, shape: &Shape, ask: &Value) -> Result<(), No> {
         let Ok(whole) = validator(&pick(&shape.whole, ask), &self.defs) else {
-            return no("blueprint", "it broke here", "tell whoever runs Blueprint");
+            return no(code!("broke"), "blueprint", []);
         };
         all(&whole, ask)
     }
@@ -155,7 +155,7 @@ fn fits(value: &Value, left: u32) -> Result<(), No> {
     fn inside<'a>(mut all: impl Iterator<Item = &'a Value>, left: u32) -> Result<(), No> {
         match left.checked_sub(1) {
             Some(left) => all.try_for_each(|one| fits(one, left)),
-            None => no("ask", "more than 32 levels deep", "a flatter one"),
+            None => no(code!("ask_too_deep"), "ask", [("most", DEEPEST.into())]),
         }
     }
     let too_big = |n: &serde_json::Number| match (n.as_u64(), n.as_i64(), n.as_f64()) {
@@ -166,11 +166,7 @@ fn fits(value: &Value, left: u32) -> Result<(), No> {
         _ => true,
     };
     match value {
-        Value::Number(n) if too_big(n) => no(
-            "ask",
-            "a whole number too big to come back exactly",
-            "write it as text",
-        ),
+        Value::Number(n) if too_big(n) => no(code!("number_too_big"), "ask", []),
         Value::Array(all) => inside(all.iter(), left),
         Value::Object(all) => inside(all.values(), left),
         _ => Ok(()),
@@ -229,32 +225,11 @@ fn all(validator: &Validator, ask: &Value) -> Result<(), No> {
     let named = errors
         .iter()
         .filter(|error| !under(error.instance_path().as_str()));
-    together(named.flat_map(refusals).collect())
-}
-
-/// One for each field that is missing or that nobody knows, and else one for the place.
-fn refusals(error: &ValidationError) -> Vec<No> {
-    let path = error.instance_path().as_str().trim_start_matches('/');
-    let path: String = path.chars().take(200).collect();
-    let (names, says) = fault(error);
-    let no = |field: String| No {
-        field: if field.is_empty() {
-            "ask".into()
-        } else {
-            field
-        },
-        says: says.clone(),
-        instead: HELP.into(),
+    let of = |error: &ValidationError| {
+        faults(
+            error,
+            error.instance_path().as_str().trim_start_matches('/'),
+        )
     };
-    if names.is_empty() {
-        return vec![no(path)];
-    }
-    let field = |name: &str| {
-        let name: String = name.chars().take(64).collect();
-        match path.is_empty() {
-            true => name,
-            false => format!("{path}/{name}"),
-        }
-    };
-    names.into_iter().map(|name| no(field(name))).collect()
+    together(named.flat_map(of).collect())
 }

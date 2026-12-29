@@ -1,0 +1,598 @@
+{
+  "not_json": {
+    "when": "The body is no JSON, or the header names another type",
+    "says": "it isn't sent as JSON",
+    "instead": "one JSON object, sent as application/json"
+  },
+  "ask_too_large": {
+    "when": "Over 2 MiB at the server, over 1 MB at the core",
+    "says": "This is larger than {most}",
+    "instead": "Send less at once",
+    "details": {
+      "most": "the largest that is taken, such as 1 MB"
+    }
+  },
+  "ask_too_deep": {
+    "when": "More than 32 levels",
+    "says": "more than {most} levels deep",
+    "instead": "a flatter one",
+    "details": {
+      "most": "so many levels are taken"
+    }
+  },
+  "number_too_big": {
+    "when": "A whole number above 2^53",
+    "says": "a whole number too big to come back exactly",
+    "instead": "write it as text"
+  },
+  "other_version": {
+    "when": "`v` isn't the one of this Blueprint, or is missing",
+    "says": "this is contract {ours}, and the ask says {theirs}",
+    "instead": "the same version on both sides",
+    "details": {
+      "ours": "the version of this Blueprint"
+    },
+    "owner": {
+      "says": "This page has another version than Blueprint",
+      "instead": "Load the page again"
+    }
+  },
+  "ask_unknown": {
+    "when": "`do` is missing or names nothing",
+    "says": "there is no such ask",
+    "instead": "what this ask takes stands in the help of your tool"
+  },
+  "not_built_yet": {
+    "when": "The contract has the ask, and this Blueprint doesn't",
+    "says": "this Blueprint can't do that yet",
+    "instead": "ask whoever runs it for a newer one"
+  },
+  "id_used": {
+    "when": "The same `id` with other content",
+    "says": "this id was another ask",
+    "instead": "a new id"
+  },
+  "too_many": {
+    "when": "200 rounds, and somebody else was first each time",
+    "says": "Too many asks came at once",
+    "instead": "the same ask again",
+    "owner": {
+      "instead": "Nothing was saved. Press again"
+    }
+  },
+  "field_missing": {
+    "when": "A field has to be there. `field` names it. Also a `plan` or `project` that the ask needs",
+    "says": "it is missing",
+    "instead": "what an ask takes stands in the help of your tool, and the form of a plan in `guide`"
+  },
+  "field_unknown": {
+    "when": "A field that the contract doesn't have",
+    "says": "nobody knows this field",
+    "instead": "what an ask takes stands in the help of your tool, and the form of a plan in `guide`"
+  },
+  "wrong_key": {
+    "when": "A key in a map is written wrong",
+    "says": "one of its keys isn't written as a key has to be",
+    "instead": "what an ask takes stands in the help of your tool, and the form of a plan in `guide`"
+  },
+  "not_one_of": {
+    "when": "Only some values are allowed",
+    "says": "value is not one of {allowed}",
+    "instead": "what an ask takes stands in the help of your tool, and the form of a plan in `guide`",
+    "details": {
+      "allowed": "every value that is taken"
+    }
+  },
+  "wrong_type": {
+    "when": "A text where a number belongs, and so on",
+    "says": "value is not of type {type}",
+    "instead": "what an ask takes stands in the help of your tool, and the form of a plan in `guide`",
+    "details": {
+      "type": "the names of the types that are taken, as JSON Schema has them"
+    }
+  },
+  "empty": {
+    "when": "An empty text, list or map",
+    "says": "it is empty",
+    "instead": "what an ask takes stands in the help of your tool, and the form of a plan in `guide`"
+  },
+  "wrong_pattern": {
+    "when": "A text isn't written as it has to be",
+    "says": "value does not match {pattern}",
+    "instead": "what an ask takes stands in the help of your tool, and the form of a plan in `guide`",
+    "details": {
+      "pattern": "the regular expression that it has to match"
+    }
+  },
+  "too_long": {
+    "when": "A text over its limit: `id`, project",
+    "says": "value is longer than {most} characters",
+    "instead": "what an ask takes stands in the help of your tool, and the form of a plan in `guide`",
+    "details": {
+      "most": "so many characters are taken"
+    }
+  },
+  "too_small": {
+    "when": "A number under its limit: 0",
+    "says": "value is less than the minimum of {least}",
+    "instead": "what an ask takes stands in the help of your tool, and the form of a plan in `guide`",
+    "details": {
+      "least": "the smallest number that is taken"
+    }
+  },
+  "too_big": {
+    "when": "A number over its limit: `wait`",
+    "says": "value is greater than the maximum of {most}",
+    "instead": "what an ask takes stands in the help of your tool, and the form of a plan in `guide`",
+    "details": {
+      "most": "the largest number that is taken"
+    }
+  },
+  "misfit": {
+    "when": "Any other fault of the form, also when an ask has several forms and fits none",
+    "says": "it doesn't fit",
+    "instead": "what an ask takes stands in the help of your tool, and the form of a plan in `guide`"
+  },
+  "key_missing": {
+    "when": "The ask came without a key",
+    "says": "no key came with this",
+    "instead": "send the key that you were given",
+    "owner": {
+      "says": "This browser isn't let in yet",
+      "instead": "Press Ctrl-C where Blueprint runs, and start it again: `blueprint up`. It lets in the browser that it opens"
+    }
+  },
+  "nobody_in": {
+    "when": "The key is one that this Blueprint made for the page or the CLI, and no `blueprint add` let it in yet",
+    "says": "this key is right, but nobody let it in yet",
+    "instead": "the owner runs `blueprint add` in the folder of the project",
+    "owner": {
+      "says": "This browser is in. Now add your first project",
+      "instead": "Run `blueprint add` in the folder of your project"
+    }
+  },
+  "key_unknown": {
+    "when": "The key is a wrong one or an old one",
+    "says": "nobody has this key",
+    "instead": "the owner grants",
+    "owner": {
+      "says": "Blueprint doesn't know the key of this browser",
+      "instead": "Press Ctrl-C where Blueprint runs, and start it again: `blueprint up`. It opens the page and lets this browser in"
+    }
+  },
+  "other_address": {
+    "when": "Another `Host` or `Origin`",
+    "says": "This comes from another page, or by another address",
+    "instead": "Open {page}",
+    "details": {
+      "page": "the address of the page"
+    }
+  },
+  "code_used": {
+    "when": "`/enter` with a code that doesn't count",
+    "says": "This link is wrong, used, or older than a minute",
+    "instead": "Press Ctrl-C where Blueprint runs, and start it again: `blueprint up`. It opens the page with a new link"
+  },
+  "window_missing": {
+    "when": "Only a window may do this, and none is named",
+    "says": "no window name",
+    "instead": "name the window"
+  },
+  "window_name": {
+    "when": "The name of the window is no text, or has over 200 characters",
+    "says": "the name of the window can't be used",
+    "instead": "a text of at most {most} characters",
+    "details": {
+      "most": "so many characters are taken"
+    }
+  },
+  "project_unknown": {
+    "when": "It isn't there, or not for this connection",
+    "says": "There is no such project here",
+    "instead": "the owner adds it, or list without a project",
+    "owner": {
+      "instead": "Go to all projects. If it isn't there, run `blueprint add` in its folder"
+    }
+  },
+  "may_not": {
+    "when": "The capability is missing",
+    "says": "this connection may not {need}",
+    "instead": "the owner can grant it",
+    "details": {
+      "need": "the capability"
+    },
+    "owner": {
+      "says": "This page may not {need} here",
+      "instead": "Run `blueprint add` in the folder of the project: it lets this page in again"
+    }
+  },
+  "only_the_owner": {
+    "when": "`grant`, `revoke`, `connections` with another key",
+    "says": "this connection may not {need}",
+    "instead": "only the owner",
+    "details": {
+      "need": "the capability"
+    }
+  },
+  "name_of_the_owner": {
+    "when": "`grant` to `owner`",
+    "says": "the owner's own key opens only this",
+    "instead": "another name"
+  },
+  "hash_missing": {
+    "when": "A new connection without a key, or the hash of an empty text",
+    "says": "it needs the hash of a key",
+    "instead": "the hash of a key that you made"
+  },
+  "key_taken": {
+    "when": "Another connection has it",
+    "says": "it is taken",
+    "instead": "a new one"
+  },
+  "writes_and_decides": {
+    "when": "`write` with `answer` or `approve`",
+    "says": "whoever writes doesn't also decide",
+    "instead": "two connections"
+  },
+  "nothing_to_take": {
+    "when": "`revoke` where nothing was granted",
+    "says": "it has nothing here",
+    "instead": "connections"
+  },
+  "plan_unknown": {
+    "when": "There is none with that id",
+    "says": "There is no such plan here",
+    "instead": "list",
+    "owner": {
+      "instead": "Go to all projects"
+    }
+  },
+  "plan_unreadable": {
+    "when": "It is there, and this version can't read it",
+    "says": "This plan is here, but can't be read",
+    "instead": "list",
+    "owner": {
+      "instead": "Start a newer Blueprint, if there is one. Until then nothing writes over this plan"
+    }
+  },
+  "plan_dropped": {
+    "when": "Any change after `drop`",
+    "says": "This is over: the owner dropped it",
+    "instead": "write a new plan",
+    "owner": {
+      "instead": "Ask the agent for a new plan"
+    }
+  },
+  "other_window": {
+    "when": "`write` or `send` from another window",
+    "says": "another window has it: {window}",
+    "instead": "take, if the user wants that, or another id for another plan",
+    "details": {
+      "window": "the window that has the plan"
+    }
+  },
+  "old_rev": {
+    "when": "`rev` isn't the newest",
+    "says": "the newest is {newest}",
+    "instead": "read it again",
+    "details": {
+      "newest": "the newest `rev`"
+    }
+  },
+  "plan_is_new": {
+    "when": "A `rev` above 0 for a plan that isn't there",
+    "says": "the newest is {newest}",
+    "instead": "0, for a new plan",
+    "details": {
+      "newest": "0"
+    }
+  },
+  "no_change_to_send": {
+    "when": "`send` while it is approved",
+    "says": "it is approved",
+    "instead": "build, or write a change"
+  },
+  "not_sent_yet": {
+    "when": "Approve while the agent writes",
+    "says": "The agent is still writing this plan",
+    "instead": "Wait until the agent sends it"
+  },
+  "approved_already": {
+    "when": "Approve a second time",
+    "says": "This plan is approved already",
+    "instead": "Nothing: the agent builds it"
+  },
+  "plan_over": {
+    "when": "Approve when it is done",
+    "says": "This plan is done",
+    "instead": "Nothing: it is over"
+  },
+  "still_open": {
+    "when": "Approve with open lines",
+    "says": "still open: line {open.line}",
+    "instead": "todo",
+    "details": {
+      "open": "each open line: `line` is its number, and `about` its first 100 characters"
+    },
+    "owner": {
+      "says": "Still open: {open.about}",
+      "instead": "Answer what waits for you. The agent does the rest, and then you approve"
+    }
+  },
+  "nobody_builds": {
+    "when": "Stop when it isn't approved",
+    "says": "nobody builds it: it is {stage}",
+    "instead": "nothing: there is no building to stop",
+    "details": {
+      "stage": "the stage that the plan is in"
+    },
+    "owner": {
+      "says": "Nobody builds this plan",
+      "instead": "Nothing: there is no building to stop"
+    }
+  },
+  "nothing_to_write": {
+    "when": "No `set` and no `remove`",
+    "says": "nothing to write",
+    "instead": "set or remove"
+  },
+  "one_by_one": {
+    "when": "A whole list, or an entry without a key",
+    "says": "written one by one",
+    "instead": "{where}"
+  },
+  "not_yours": {
+    "when": "`id`, `v`, or a place that isn't there",
+    "says": "not yours to set",
+    "instead": "the form in `guide`"
+  },
+  "cant_remove": {
+    "when": "It isn't there, or has to stay",
+    "says": "can't be removed",
+    "instead": "read it again"
+  },
+  "extension_too_long": {
+    "when": "Over 4000 characters",
+    "says": "over {most} characters",
+    "instead": "settings only, and the rest at the client",
+    "details": {
+      "most": "so many characters are taken"
+    }
+  },
+  "secret_has_more": {
+    "when": "`secret` with a default or anything else",
+    "says": "a secret has only its name and type in a plan",
+    "instead": "without {more}"
+  },
+  "maybe_secret": {
+    "when": "A setting that sounds like a password",
+    "says": "it sounds like a password or a key",
+    "instead": "say `secret`: true, and then nothing but its name and type. Or false, when it is none"
+  },
+  "circle": {
+    "when": "Steps that wait for one another",
+    "says": "a circle: {way}",
+    "instead": "take one out"
+  },
+  "part_missing": {
+    "when": "A part without which the owner can't decide",
+    "says": "{part} is missing",
+    "instead": "the form in `guide`",
+    "details": {
+      "part": "its field"
+    }
+  },
+  "part_empty": {
+    "when": "It is there, with nothing in it",
+    "says": "{part} is empty",
+    "instead": "the form in `guide`",
+    "details": {
+      "part": "its field"
+    }
+  },
+  "depends_on_nothing": {
+    "when": "`depends_on` names no step",
+    "says": "{step} depends on {on}, which isn't there",
+    "instead": "the form in `guide`",
+    "details": {
+      "step": "the key of the step",
+      "on": "the key that names no step"
+    }
+  },
+  "step_keeps_nothing": {
+    "when": "A step without a line and without `checks`",
+    "says": "step {step} keeps no line of the contract, and has no `checks`",
+    "instead": "the form in `guide`",
+    "details": {
+      "step": "the key of the step"
+    }
+  },
+  "kept_by_nothing": {
+    "when": "`step` of a line names none",
+    "says": "{line} is kept by {step}, which isn't there",
+    "instead": "the form in `guide`",
+    "details": {
+      "line": "the line of the contract",
+      "step": "the key that names no step"
+    }
+  },
+  "line_without_check": {
+    "when": "No `check` and no `no_check`",
+    "says": "{line} has no `check`, and no `no_check` that says why",
+    "instead": "the form in `guide`",
+    "details": {
+      "line": "the line of the contract"
+    }
+  },
+  "about_nothing": {
+    "when": "The thing isn't in `things`",
+    "says": "{line} is about {thing}, which isn't in `things`",
+    "instead": "the form in `guide`",
+    "details": {
+      "line": "the line of the contract",
+      "thing": "the key that names no thing"
+    }
+  },
+  "about_what_goes": {
+    "when": "The thing `goes`, and the line stays",
+    "says": "{line} is about a thing that this plan takes out",
+    "instead": "the form in `guide`",
+    "details": {
+      "line": "the line of the contract"
+    }
+  },
+  "already_and_ends": {
+    "when": "Both are true",
+    "says": "{line} can't be `already` and `ends`",
+    "instead": "the form in `guide`",
+    "details": {
+      "line": "the line of the contract"
+    }
+  },
+  "key_of_the_whole": {
+    "when": "A thing with the key `project`",
+    "says": "things/project: that key stands for the whole project",
+    "instead": "the form in `guide`"
+  },
+  "settles_nothing": {
+    "when": "`settles` names no line",
+    "says": "decisions/{decision} settles {line}, which isn't in the contract",
+    "instead": "the form in `guide`",
+    "details": {
+      "decision": "the key of the decision",
+      "line": "the key that names no line of the contract"
+    }
+  },
+  "not_handled": {
+    "when": "Open lines that `handled` leaves out",
+    "says": "not handled yet: {lines}",
+    "instead": "say how, for each",
+    "details": {
+      "lines": "the numbers of the lines"
+    }
+  },
+  "line_twice": {
+    "when": "The same number twice",
+    "says": "line {line} stands there twice",
+    "instead": "each line once"
+  },
+  "line_not_open": {
+    "when": "No open line of the owner has it",
+    "says": "line {line} isn't open",
+    "instead": "todo"
+  },
+  "way_not_written": {
+    "when": "`done`, and the contract says the same as before",
+    "says": "line {line}: the owner took another way, and {same} says the same as before",
+    "instead": "make `decided` \"{words}\", word for word, and write its lines for it. What you add goes into `why`. Or say why not",
+    "details": {
+      "line": "the number of the line",
+      "words": "the way that the owner took"
+    }
+  },
+  "way_not_decided": {
+    "when": "`done`, and `decided` is another way",
+    "says": "line {line}: `decided` isn't the way that the owner took",
+    "instead": "make `decided` \"{words}\", word for word, and write its lines for it. What you add goes into `why`. Or say why not",
+    "details": {
+      "line": "the number of the line",
+      "words": "the way that the owner took"
+    }
+  },
+  "sentence_changed": {
+    "when": "`done`, and their sentence is gone",
+    "says": "line {line}: the owner's sentence was changed or taken out",
+    "instead": "leave their sentence as it is, or `not` and why",
+    "details": {
+      "line": "the number of the line"
+    }
+  },
+  "sentence_stands": {
+    "when": "`not`, and their sentence is there",
+    "says": "line {line}: the owner's sentence still stands",
+    "instead": "write what can stand, and then `not` and why. Or `done`",
+    "details": {
+      "line": "the number of the line"
+    }
+  },
+  "not_already": {
+    "when": "`already` on a line that the owner wrote",
+    "says": "the owner wrote it, so it isn't so `already`",
+    "instead": "without `already`"
+  },
+  "written_anew": {
+    "when": "The place has another text by now",
+    "says": "Somebody wrote this anew since you looked",
+    "instead": "read it again",
+    "owner": {
+      "instead": "Look at the new text, then press again"
+    }
+  },
+  "new_since": {
+    "when": "Approve of an older screen",
+    "says": "The plan changed since you looked",
+    "instead": "Look at the new one, then approve"
+  },
+  "not_in_plan": {
+    "when": "The place was taken out",
+    "says": "This isn't in the plan any more",
+    "instead": "Look at the plan as it is now, or write words"
+  },
+  "way_unknown": {
+    "when": "A way that isn't offered",
+    "says": "There is no such way here",
+    "instead": "Take one that stands there, or write words"
+  },
+  "says_that_already": {
+    "when": "Their sentence is the one that stands",
+    "says": "It says that already",
+    "instead": "Nothing, or another sentence"
+  },
+  "no_such_line": {
+    "when": "All right, on a line that isn't open",
+    "says": "This isn't open",
+    "instead": "Look at the plan again: what is open stands there"
+  },
+  "turned_off": {
+    "when": "The part is off in the settings",
+    "says": "This is turned off here",
+    "instead": "Write words"
+  },
+  "store_away": {
+    "when": "Nothing listens at its address",
+    "says": "The database isn't running",
+    "instead": "nothing was saved. The same ask again, once somebody has started it",
+    "owner": {
+      "instead": "Nothing was saved. Start it in Blueprint's folder: `docker compose up --detach --wait`. Then do the same again"
+    }
+  },
+  "store_busy": {
+    "when": "It gives no answer in time, or an error, before anything was saved",
+    "says": "The database is busy",
+    "instead": "nothing was saved. The same ask again. If it stays so, somebody has to look whether the database is in order",
+    "owner": {
+      "instead": "Nothing was saved. Press again. If it stays busy, look in Blueprint's folder whether the database is in order: `docker compose ps`"
+    }
+  },
+  "maybe_saved": {
+    "when": "It broke at or after the commit, or the task ended",
+    "says": "This may be saved, but something broke",
+    "instead": "the same ask again, with the same id",
+    "owner": {
+      "instead": "Look in the plan whether it is there. If it isn't, press again"
+    }
+  },
+  "broke": {
+    "when": "A fault in Blueprint itself, before the save",
+    "says": "Something broke in Blueprint",
+    "instead": "the same ask again. If it stays so, tell whoever runs Blueprint",
+    "owner": {
+      "instead": "Do the same again. If it breaks again, press Ctrl-C where Blueprint runs, and start it again: `blueprint up`"
+    }
+  },
+  "cause_missing": {
+    "when": "`report` that a step is built, after it came back, without a `cause`",
+    "says": "it came back: say why that could happen at all",
+    "instead": "`cause`, one sentence. `told` has what came back"
+  }
+}

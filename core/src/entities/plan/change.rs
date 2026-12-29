@@ -2,7 +2,11 @@
 
 use super::{Form, Plan};
 use crate::{No, fault::together, no};
-use blueprint_contract::asks::{Gone, GoneDecision, GoneLine, Stage};
+use blueprint_contract::{
+    asks::{Gone, GoneDecision, GoneLine, Stage},
+    code,
+    errors::Code,
+};
 use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet};
 
@@ -16,7 +20,8 @@ impl Plan {
         let entry = value.as_object().filter(|_| !key.is_empty());
         if form.one_by_one(field) {
             let Some(entry) = entry else {
-                return refuse(place, "written one by one", &format!("{field}/<key>"));
+                let by = [("where", format!("{field}/<key>").into())];
+                return refuse(code!("one_by_one"), place, by);
             };
             let mut entry = entry.clone();
             entry.insert("key".into(), json!(key));
@@ -32,18 +37,19 @@ impl Plan {
         }
         if field == "extensions" {
             let Some(entry) = entry else {
-                return refuse(place, "written one by one", "extensions/<client>");
+                let by = [("where", "extensions/<client>".into())];
+                return refuse(code!("one_by_one"), place, by);
             };
             if value.to_string().chars().count() > LONGEST_EXTENSION {
-                let says = format!("over {LONGEST_EXTENSION} characters");
-                return refuse(place, &says, "settings only, and the rest at the client");
+                let most = [("most", LONGEST_EXTENSION.into())];
+                return refuse(code!("extension_too_long"), place, most);
             }
             let all = self.plan.entry(field).or_insert_with(|| json!({}));
             all[key] = json!(entry);
             return Ok(());
         }
         if place.contains('/') || ["", "id", "v"].contains(&field) {
-            return refuse(place, "not yours to set", "the form in `guide`");
+            return refuse(code!("not_yours"), place, []);
         }
         self.plan.insert(field.into(), value.clone());
         Ok(())
@@ -70,7 +76,7 @@ impl Plan {
             _ => None,
         };
         let Some(gone) = gone else {
-            return refuse(place, "can't be removed", "read it again");
+            return refuse(code!("cant_remove"), place, []);
         };
         let was = |field: &str| gone[field].as_str().unwrap_or_default().to_string();
         match field {
@@ -133,8 +139,8 @@ impl Plan {
             more.sort();
             if setting.get("secret") == Some(&json!(true)) && !more.is_empty() {
                 let more: String = more.join(", ").chars().take(100).collect();
-                let says = "a secret has only its name and type in a plan";
-                wrong.extend(refuse(&place, says, &format!("without {more}")).err());
+                let more = [("more", more.into())];
+                wrong.extend(refuse(code!("secret_has_more"), &place, more).err());
             }
             let sounds = |text: &str| form.sounds_like_a_secret.is_match(text);
             let suspect = |(field, value): (&String, &Value)| match (field.as_str(), value) {
@@ -143,9 +149,7 @@ impl Plan {
                 _ => sounds(field) || sounds(&value.to_string()),
             };
             if !setting.contains_key("secret") && setting.iter().any(suspect) {
-                let says = "it sounds like a password or a key";
-                let instead = "say `secret`: true, and then nothing but its name and type. Or false, when it is none";
-                wrong.extend(refuse(&place, says, instead).err());
+                wrong.extend(refuse(code!("maybe_secret"), &place, []).err());
             }
         }
         wrong
@@ -197,17 +201,21 @@ impl Plan {
             if let Some(from) = way.iter().position(|key| key == next) {
                 let circle = [&way[from..], &[*next]].concat().join(" > ");
                 let circle: String = circle.chars().take(300).collect();
-                return no("steps", format!("a circle: {circle}"), "take one out");
+                return no(code!("circle"), "steps", [("way", circle.into())]);
             }
             way.push(next);
         }
     }
 }
 
-fn refuse(place: &str, says: &str, instead: &str) -> Result<(), No> {
+fn refuse<const N: usize>(
+    code: Code,
+    place: &str,
+    details: [(&'static str, Value); N],
+) -> Result<(), No> {
     let place: String = place.chars().take(200).collect();
     let place = if place.is_empty() { "args/set" } else { &place };
-    no(place, says, instead)
+    no(code, place, details)
 }
 
 /// The words that somebody reads. Told to the agent, and never a reason to refuse.

@@ -4,6 +4,7 @@
 use crate::{
     passes::Harness,
     planning::{AGENT, OWNER, Plan, decision, full, line, step},
+    way_in::seal,
 };
 use blueprint_core::{VERSION, ports::Store};
 use serde_json::{Value, json};
@@ -151,7 +152,7 @@ pub async fn write_names_all_its_faults_at_once<H: Harness>(h: &H) {
     let all = [
         "no/where: not yours to set",
         "steps/s9: can't be removed",
-        "steps/s3: `title`, it is missing",
+        "steps/s3/title: it is missing",
         "title: ",
         "contract/new-one/a: it sounds like a password or a key",
         "contract/new-one/b: a secret has only its name and type",
@@ -229,5 +230,62 @@ pub async fn many_bad_keys_are_refused_at_once<H: Harness>(h: &H) {
         has(&why, &["and 59980 more"]);
         assert!(took < Duration::from_secs(30), "{field}: {took:?}");
         println!("{field}: {took:?}");
+    }
+}
+
+/// What is open is named by its own words for the owner, and by its number for a program. The facts are the same.
+pub async fn the_owner_reads_what_is_open_in_words<H: Harness>(h: &H) {
+    let mut plan = Plan::sent(h).await;
+    let owner = plan.world.owner.clone();
+    plan.world.core.knows(OWNER.0, AGENT.0, &owner);
+    let long = format!("Who sees it? {}", "x".repeat(300));
+    for words in ["May a guest see it?", &long] {
+        plan.ok(OWNER, "say", json!({ "on": "plan", "words": words }))
+            .await;
+    }
+    const OTHER: (&str, &str) = ("the key of another program", "");
+    let may = json!({ "to": "other", "can": ["read", "approve"], "key": seal(OTHER.0) });
+    plan.world.own("grant", Some("p"), may).await;
+    let saw = plan.see().await["view"].clone();
+    let approve = json!({ "saw": saw });
+    let page = plan.no(OWNER, "approve", approve.clone()).await;
+    has(&page, &["\"May a guest see it?\" and \"Who sees it? xxx"]);
+    assert!(page["says"].as_str().unwrap().len() < 200, "{page}");
+    let other = plan.no(OTHER, "approve", approve).await;
+    assert_eq!(other["says"], "still open: line 1, 2");
+    for why in [&page, &other] {
+        assert_eq!(why["code"], "still_open");
+        let open = &why["details"]["open"];
+        assert_eq!(
+            open[0],
+            json!({ "line": 1, "about": "May a guest see it?" })
+        );
+        assert_eq!(open[1]["line"], 2);
+    }
+    assert_ne!(page["instead"], other["instead"]);
+}
+
+/// The facts of an error never repeat what somebody wrote into the ask that is refused.
+pub async fn the_facts_repeat_nothing_of_the_ask<H: Harness>(h: &H) {
+    let plan = Plan::sent(h).await;
+    let ask = json!({ "v": "hunter2", "id": "f", "do": "list" });
+    let mut all = vec![plan.world.core.ask(OWNER.0, "", ask).await["why"].clone()];
+    let twice = json!([{ "n": 77, "did": "done", "how": "hunter2" }, { "n": 77, "did": "done", "how": "x" }]);
+    let set = json!({ "title": 5, "hunter2/x": 1, "steps/hunter2": step(&["hunter2"]) });
+    for (name, args) in [
+        ("write", json!({ "rev": 1, "set": set })),
+        ("write", json!({ "rev": 99, "set": { "title": "hunter2" } })),
+        (
+            "write",
+            json!({ "rev": 1, "set": { "steps/hunter2": step(&["hunter2"]) } }),
+        ),
+        ("send", json!({ "rev": 1, "handled": twice })),
+    ] {
+        all.push(plan.no(AGENT, name, args).await);
+    }
+    assert_eq!(all[2]["details"], json!({ "newest": 1 }), "{all:?}");
+    for why in all {
+        let facts = why["details"].to_string();
+        assert!(!facts.contains("hunter2") && !facts.contains("77"), "{why}");
     }
 }

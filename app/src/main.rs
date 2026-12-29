@@ -9,6 +9,7 @@ mod server;
 mod store;
 mod telemetry;
 
+use blueprint_contract::code;
 use blueprint_core::Core;
 use clap::{Parser, Subcommand};
 use config::Config;
@@ -123,7 +124,7 @@ async fn up(config: Config, keys: &Keys, open: bool, new_owner_key: bool) -> any
     let store = store::Dolt::open(&config.store).await?;
     let events = events::Nats::open(&config.events).await?;
     let core = Core::open(store.clone(), events.clone(), parts).await;
-    let (core, mut owner) = core.map_err(anyhow::Error::msg)?;
+    let (mut core, mut owner) = core.map_err(anyhow::Error::msg)?;
     if new_owner_key && owner.is_none() {
         owner = Some(core.new_owner_key().await.map_err(anyhow::Error::msg)?);
     }
@@ -131,8 +132,10 @@ async fn up(config: Config, keys: &Keys, open: bool, new_owner_key: bool) -> any
         keys.write(Whose::Owner, &key)?;
     }
     let owner = keys.read(Whose::Owner)?.unwrap_or_default();
+    core.knows(&keys.need(Whose::Page)?, &keys.need(Whose::Cli)?, &owner);
     let known = json!({ "v": blueprint_contract::VERSION, "id": "start", "do": "list" });
-    if core.ask(&owner, "", known).await["ok"] != true {
+    let known = core.ask(&owner, "", known).await;
+    if code!("key_missing").is_in(&known) || code!("key_unknown").is_in(&known) {
         println!(
             "The owner's key isn't in {}, or belongs to another store. `blueprint add` needs it: \
              start with `blueprint up --new-owner-key`",

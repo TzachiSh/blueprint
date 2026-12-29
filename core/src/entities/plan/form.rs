@@ -1,6 +1,6 @@
 //! What contract/plan.schema.json says of a plan: what fits, what is written one by one, and the form in the guide.
 
-use crate::{No, fault::fault};
+use crate::{No, fault::faults};
 use jsonschema::Validator;
 use regex::Regex;
 use serde_json::{Map, Value};
@@ -58,22 +58,11 @@ impl Form {
             {
                 at[1] = key.into();
             }
-            let place: String = at.join("/").chars().take(200).collect();
-            let (names, says) = fault(&error);
-            if names.is_empty() {
-                return vec![(place, says)];
-            }
-            let one = |name| (place.clone(), format!("`{name}`, {says}"));
-            names.into_iter().map(one).collect()
+            faults(&error, &at.join("/"))
         };
-        let mut all: Vec<_> = self.whole.iter_errors(plan).flat_map(of).collect();
-        all.sort();
-        let no = |(field, says)| No {
-            field,
-            says,
-            instead: "the form in `guide`".into(),
-        };
-        all.into_iter().map(no).collect()
+        let mut all: Vec<No> = self.whole.iter_errors(plan).flat_map(of).collect();
+        all.sort_by(|a, b| (&a.field, a.code.name()).cmp(&(&b.field, b.code.name())));
+        all
     }
 
     /// The plan as `write` takes it, in the order of the schema.

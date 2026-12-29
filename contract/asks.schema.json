@@ -1194,13 +1194,17 @@
     },
     "why": {
      "type": "object",
-     "additionalProperties": false,
      "required": [
+      "code",
       "field",
       "says",
       "instead"
      ],
      "properties": {
+      "code": {
+       "type": "string",
+       "description": "Its name in errors.json"
+      },
       "field": {
        "type": "string"
       },
@@ -1209,6 +1213,10 @@
       },
       "instead": {
        "type": "string"
+      },
+      "details": {
+       "type": "object",
+       "description": "The facts of this error, by their names. errors.json says for each code what they are"
       }
      }
     }

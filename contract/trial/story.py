@@ -269,7 +269,7 @@ def grants():
     new=c.owner_key(anew=True); assert not k(owner,"connections",None)["ok"] and k(new,"connections",None)["ok"] and c.owner_key() is None and k(page,"read")["ok"]
     raw=b"".join(open(t.f+x,"rb").read() for x in("","-wal") if os.path.exists(t.f+x)); assert new.encode() not in raw and owner.encode() not in raw
 def one_plan_that_cant_be_read():
-    t=T().start(); t.b.s.c.execute("insert into r select kind,project,'bad',1,'{broken',at from r where plan='x' and n=1"); r=t.ok(O,"list"); assert r["unreadable"]==["bad"] and r["result"][0]["plan"]=="x" and t.what(O) and t.b.handle(O,{"v":VER,"id":"b","do":"read","project":"p","plan":"bad"})["why"]["says"]=="it can't be read"
+    t=T().start(); t.b.s.c.execute("insert into r select kind,project,'bad',1,'{broken',at from r where plan='x' and n=1"); r=t.ok(O,"list"); assert r["unreadable"]==["bad"] and r["result"][0]["plan"]=="x" and t.what(O) and t.b.handle(O,{"v":VER,"id":"b","do":"read","project":"p","plan":"bad"})["why"]["code"]=="plan_unreadable"
 def one_of_a_wrong_shape():
     t=T().start()
     for i,x in enumerate(('{}','[]','{"plan":{"v":"0.9","id":"b"}}','{"plan":{"v":"0.9","id":"b"},"rev":0,"state":"writing","lines":[],"gone":[],"seen":{},"approved":null,"reports":{},"told":[]}','{"plan":{"v":"9.9","id":"b"},"seen":{},"approved":null}','"x"')): t.b.s.c.execute("insert into r select kind,project,?,1,?,at from r where plan='x' and n=1",("bad%d"%i,x))
@@ -299,7 +299,7 @@ def order_of_fields_doesnt_matter():
 def guide():
     t=T(); g=t.b.handle({**A,"session":""},{"v":VER,"id":"1","do":"guide"}); assert g["ok"] and all(f'"{k}' in g["text"] for k in("title","decisions/<key>","contract/<thing>/<line>","build")) and '"extensions' not in g["text"]
     assert t.b.handle(t.b.owner,{"v":VER,"id":"1","do":"guide"})["ok"] and not Core.handle(t.b,{"key":"nobody"},{"v":VER,"id":"1","do":"guide"})["ok"]
-    r=t.no(A,"write",rev=0,set={"title":5,"about":"a","steps/s1":{"depends_on":[]},"decisions/d":{**dec(),"weight":"x"}}); assert all(x in r["says"] for x in("title:","steps/s1:","decisions/d/weight:")),r
+    r=t.no(A,"write",rev=0,set={"title":5,"about":"a","steps/s1":{"depends_on":[]},"decisions/d":{**dec(),"weight":"x"}}); assert all(x in r["says"] for x in("title:","steps/s1/title:","decisions/d/weight:")),r
     w=t.ok(A,"write",rev=0,set=FULL)["words"]; assert w==21,w; assert t.ok(A,"send",rev=1)["stage"]=="with the owner"
 def depth_and_numbers():
     d=x={}
@@ -331,7 +331,7 @@ def malformed():
     for do in NEEDS:
         for a in({"rev":"1"},{"set":3},{"zz":1},{"on":"decisions/zz","choose":"a","saw":"x"},{"on":"decisions/d","seen":True,"saw":"x"},{"on":"decisions/d"},{"on":"line/99","taken":True},{"on":"small","taken":True},{"rev":1,"handled":[{"n":99,"did":"done","how":"x"}]},{"rev":1},{"rev":1,"set":{"steps":[]}},{"rev":1,"set":{"steps/s1":None}},{"rev":1,"set":{"":1}},{"rev":1,"set":{"steps/A b":step()}},{"rev":1,"set":{"decisions/e":{}}},{"rev":1,"remove":["title"]},{"on":"","words":"x"},{"on":"//","words":"x"}): bad.append({**q,"id":"b%d"%len(bad),"do":do,"plan":"x","args":a})
     for a in bad:
-        for w in(O,A): r=t.b.handle(w,a); json.dumps(r).encode(); assert r["ok"] or set(r["why"])=={"field","says","instead"}
+        for w in(O,A): r=t.b.handle(w,a); json.dumps(r).encode(); assert r["ok"] or set(r["why"])-{"details"}=={"code","field","says","instead"}
 def many(f,k):
     b=Core(Sql(f))
     for j in range(15): assert b.handle(O,{"v":VER,"id":f"{k}-{j}","do":"say","project":"p","plan":"x","args":{"on":"plan","words":f"{k}-{j}"}})["ok"]

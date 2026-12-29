@@ -4,7 +4,7 @@
 use crate::{CLI_MAY, PAGE_MAY};
 use blueprint_sdk::{
     Client, Failed,
-    contract::{CLI, PAGE, asks::Project, seal},
+    contract::{CLI, PAGE, asks::Project, code, seal},
 };
 use serde_json::{Value, json};
 use std::{
@@ -48,9 +48,12 @@ pub async fn add(
     let known = owner.ask(json!({ "do": "list" })).await?;
     if known["ok"] != true {
         println!("{}", serde_json::to_string_pretty(&known["why"])?);
-        anyhow::bail!(
+        // Any other error is none of the key, and what helps stands in it.
+        anyhow::ensure!(
+            !code!("key_unknown").is_in(&known),
             "Blueprint doesn't know the owner's key. `blueprint up --new-owner-key` makes a new one"
         );
+        anyhow::bail!("Nothing was changed");
     }
     println!("The folder is {}", folder.path.display());
     let name = match folder.project {

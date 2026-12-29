@@ -39,6 +39,18 @@ pub(crate) struct World<S: Store> {
     n: AtomicU64,
 }
 
+/// A refusal has these four texts, and beside them nothing but its facts, by their names.
+pub(crate) fn has_its_parts(why: &Value) -> bool {
+    let Some(why) = why.as_object() else {
+        return false;
+    };
+    why.iter().all(|(name, part)| match name.as_str() {
+        "code" | "field" | "says" | "instead" => part.is_string(),
+        "details" => part.as_object().is_some_and(|facts| !facts.is_empty()),
+        _ => false,
+    }) && ["code", "field", "says", "instead"].map(|part| why.contains_key(part)) == [true; 4]
+}
+
 /// The store on the harness's data.
 pub(crate) async fn open<H: Harness>(h: &H) -> H::Store {
     let store = h.open().await;
@@ -105,13 +117,8 @@ impl<S: Store> World<S> {
     async fn refused(&self, key: &str, name: &str, project: Option<&str>, args: Value) -> String {
         let answer = self.ask(key, name, project, args).await;
         assert_eq!(answer["ok"], false, "{name} should be refused: {answer}");
-        let why = answer["why"].as_object().unwrap();
-        assert_eq!(why.len(), 3, "{answer}");
-        assert!(
-            why["says"].is_string() && why["instead"].is_string(),
-            "{answer}"
-        );
-        why["field"].as_str().unwrap().to_string()
+        assert!(has_its_parts(&answer["why"]), "{answer}");
+        answer["why"]["field"].as_str().unwrap().to_string()
     }
 
     /// What Blueprint makes of this key in a project, seen from outside: it asks for something that only the owner may.
@@ -251,11 +258,8 @@ pub async fn the_other_limits<H: Harness>(h: &H) {
     for ask in bad {
         for key in [owner, "nobody"] {
             let answer = world.core.ask(key, "w1", ask.clone()).await;
-            let why = answer["why"]
-                .as_object()
-                .unwrap_or_else(|| panic!("{ask}: {answer}"));
             assert_eq!(answer["ok"], false);
-            assert!(why.len() == 3 && why["field"].is_string(), "{answer}");
+            assert!(has_its_parts(&answer["why"]), "{ask}: {answer}");
         }
     }
     assert_eq!(world.table().await, json!({}));
@@ -452,6 +456,37 @@ pub async fn no_text_in_the_trace<H: Harness>(h: &H) {
             "{text}"
         );
     }
+}
+
+/// No key, a wrong one, and one that Blueprint made and nobody let in yet are three errors. The last one is said only to
+/// whoever has that key.
+pub async fn each_fault_of_a_key_has_its_code<H: Harness>(h: &H) {
+    let mut world = World::new(h).await;
+    let list = json!({ "v": VERSION, "id": "k", "do": "list" });
+    let owner = world.owner.clone();
+    for (key, code) in [
+        ("", "key_missing"),
+        ("nobody", "key_unknown"),
+        (PAGE, "key_unknown"),
+    ] {
+        let answer = world.core.ask(key, "", list.clone()).await;
+        assert_eq!(answer["why"]["code"], code, "{answer}");
+    }
+    world.core.knows(PAGE, CLI, &owner);
+    for (key, code) in [
+        ("", "key_missing"),
+        ("nobody", "key_unknown"),
+        (PAGE, "nobody_in"),
+        (CLI, "nobody_in"),
+    ] {
+        let answer = world.core.ask(key, "", list.clone()).await;
+        assert_eq!(answer["why"]["code"], code, "{answer}");
+        assert!(has_its_parts(&answer["why"]), "{answer}");
+    }
+    // The owner reads their own words at the page, and a program its own.
+    let page = world.core.ask(PAGE, "", list.clone()).await;
+    let cli = world.core.ask(CLI, "", list).await;
+    assert_ne!(page["why"]["says"], cli["why"]["says"], "{page}, {cli}");
 }
 
 /// Four start at once on one store that has nothing in it, and one of them gets the key.

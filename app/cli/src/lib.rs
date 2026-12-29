@@ -12,8 +12,8 @@ pub use add::{Folder, add, at_a_terminal};
 use anyhow::Context;
 use asks::OneAsk;
 use blueprint_sdk::{
-    Client, Failed,
-    contract::{HELLO, asks::Capability},
+    Client, Failed, changes,
+    contract::{HELLO, asks::Capability, code},
 };
 use clap::{ArgMatches, FromArgMatches, Subcommand};
 use serde_json::{Map, Value, json};
@@ -102,13 +102,13 @@ pub async fn run(
     window: &str,
     project: Option<&str>,
 ) -> anyhow::Result<bool> {
-    let answer = match command {
-        Command::Fixed(Fixed::Health) => client.health().await?,
+    let (ask, answer, repeat): (Value, Value, Repeat) = match command {
+        Command::Fixed(Fixed::Health) => (Value::Null, client.health().await?, as_flag),
         Command::Fixed(Fixed::Ask { json }) => {
-            let answer = client.ask(Value::Object(object(&json, "the ask")?)).await;
-            // Here the id stands in the JSON, and there is no `--id`.
-            let in_json = |id: &str| format!("put `\"id\":\"{id}\"` into its JSON");
-            answer.map_err(|failed| anyhow::Error::msg(failed.says(in_json)))?
+            let ask = Value::Object(object(&json, "the ask")?);
+            let answer = client.ask(ask.clone()).await;
+            let answer = answer.map_err(|failed| anyhow::Error::msg(failed.says(in_json)))?;
+            (ask, answer, in_json)
         }
         Command::One(one) => {
             let (name, json) = (one.name.clone(), one.json);
@@ -125,14 +125,14 @@ pub async fn run(
                     "{}",
                     in_text(client, window, &name, &ask, answer.clone()).await?
                 );
-                hint(&answer);
+                hint(&ask, &answer, as_flag);
                 return Ok(answer["ok"] == true);
             }
-            answer
+            (ask, answer, as_flag)
         }
     };
     println!("{}", serde_json::to_string_pretty(&answer)?);
-    hint(&answer);
+    hint(&ask, &answer, repeat);
     Ok(answer["ok"] == true)
 }
 
@@ -224,11 +224,31 @@ fn what_it_needs(answer: &Value) -> (Vec<&Value>, Vec<&String>) {
     )
 }
 
-/// How to get what a refusal says is missing.
-fn hint(answer: &Value) {
-    if answer["why"]["instead"] == "the owner grants" {
+/// How somebody gives the id when they ask again.
+type Repeat = fn(&str) -> String;
+
+fn as_flag(id: &str) -> String {
+    format!("add `--id {id}`")
+}
+
+/// For `ask`: there the id stands in the JSON, and there is no `--id`.
+fn in_json(id: &str) -> String {
+    format!("put `\"id\":\"{id}\"` into its JSON")
+}
+
+/// How to get what a refusal says is missing, or to repeat the ask.
+fn hint(ask: &Value, answer: &Value, repeat: Repeat) {
+    if code!("nobody_in").is_in(answer) || code!("key_unknown").is_in(answer) {
         eprintln!("The owner lets the CLI in: `blueprint add`, in the folder of the project.");
-    } else if answer["why"]["instead"] == "name the window" {
+    } else if let Some(id) = answer["id"]
+        .as_str()
+        .filter(|_| code!("maybe_saved").is_in(answer) && changes(ask.get("do")))
+    {
+        eprintln!(
+            "Repeat it exactly as it was, with the old `rev`, and {}: that gives its answer, and does nothing twice.",
+            repeat(id)
+        );
+    } else if code!("window_missing").is_in(answer) {
         eprintln!(
             "Only the window of an agent does this. Claude Code gives its name, as CLAUDE_CODE_SESSION_ID."
         );

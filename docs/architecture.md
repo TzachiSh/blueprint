@@ -6,7 +6,7 @@ One core that decides, and an app that runs it and brings the technology.
 
 ```
 blueprint/
-  contract/        what can be asked: the messages, the schemas, examples, the guide, and the types made from them
+  contract/        what can be asked: the messages, the schemas, the list of errors, examples, the guide, and the types made from them
   core/            decides. A library that runs nothing by itself
     gateway/         the one way in: who asks, may they, is it well formed. Then load, hand to a feature, save, tell
     features/        what it can do, one folder each
@@ -64,6 +64,7 @@ The page is a TypeScript package and uses `sdk/ts`. MCP will be the seventh. Ano
 | In the app no part uses another. Only `main` puts them together, and hands each its settings | `scripts/rules.sh` |
 | `store` and `events` fill the core's ports. `cli`, `page` and `mcp` speak only through the sdk | The build |
 | Each ask, with the capability that it needs, is defined once, in `contract/` | The build makes the types from it. A reviewer looks that nobody writes a second one |
+| Each error is defined once, in `contract/errors.json`. The code names only its code, the field and the facts | The build: `code!` takes no code that isn't there. A reviewer looks that nobody writes a sentence beside it |
 | Each setting is written once, in `app/config` | `scripts/rules.sh`: nobody else reads the environment |
 | Every part has a check | `scripts/rules.sh` looks that the check is there. A reviewer looks that it checks something |
 
@@ -110,7 +111,7 @@ One `id` goes the whole way, and every line in the telemetry has it.
 - **Saved first, told after.** A crash between the two loses the bell, and not the approval. The other way round, an agent could build on an approval that isn't there.
 - **Each ask runs to its end** in a task of its own, also when the client went away. Otherwise something could be saved and nobody told.
 - **The core and its ports are async** (tokio). `wait` sleeps until the core's next save, and doesn't look at the store again and again. When Blueprint stops, open waits end.
-- **A refusal names the field.** The generated types can't say what was wrong, so the gateway checks an ask against the part of the schema that its `do` names (`jsonschema`), and `masked()` keeps what somebody wrote out of the refusal.
+- **A refusal names the error and the field.** The generated types can't say what was wrong, so the gateway checks an ask against the part of the schema that its `do` names (`jsonschema`), and `core/src/fault.rs` gives each fault its code. What somebody wrote isn't in it.
 - **A plan is kept as it came,** with the fields that nobody knows. A type written by hand would lose them.
 - **The owner's key** is made by the core at the first start and given once. `main` writes it into a file that only the owner's account can read, and the store has only its hash. If it is lost, `up --new-owner-key` makes a new one.
 - **`blueprint add`, `allow`, `revoke` and `connections`** use the owner's key. The first three ask at a terminal, and refuse where nobody sits at one or where Claude Code started them.
@@ -144,6 +145,8 @@ One `id` goes the whole way, and every line in the telemetry has it.
 | Change | Places |
 | --- | --- |
 | A new ask | `contract/`, one folder in `features/`, one line that turns it on, and a button or a command. If an agent has to hear of it, also `entities/plan` |
+| An error says something else | `contract/errors.json` |
+| A new error | The same, and the place that refuses with it |
 | A new field in the plan | `contract/`, and its place on the page. The form in the guide follows by itself. If it needs a rule, `guide.md`. Old plans open |
 | A field gets another name | `contract/`, one function in `entities/plan` that brings an old plan up and keeps what the owner said, and whoever shows it. This is the hardest change |
 | Another store | One folder in `app/`, and one line in `main` |

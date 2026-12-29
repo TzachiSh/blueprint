@@ -4,7 +4,7 @@
 
 use crate::{
     passes::Harness,
-    way_in::{CLI, PAGE, World, open, seal},
+    way_in::{CLI, PAGE, World, has_its_parts, open, seal},
 };
 use blueprint_core::{
     Core, Parts, VERSION,
@@ -144,7 +144,7 @@ pub async fn guide<H: Harness>(h: &H) {
     let why = plan
         .no(AGENT, "write", json!({ "rev": 0, "set": set }))
         .await;
-    for place in ["title:", "steps/s1:", "decisions/d/weight:"] {
+    for place in ["title:", "steps/s1/title:", "decisions/d/weight:"] {
         assert!(why["says"].as_str().unwrap().contains(place), "{why}");
     }
     let set = json!({ "rev": 0, "set": full() });
@@ -374,11 +374,8 @@ pub async fn malformed<H: Harness>(h: &H) {
             if answer["ok"] == true && i >= never {
                 continue;
             }
-            let why = answer["why"].as_object();
-            let why = why.unwrap_or_else(|| panic!("{ask}: {answer}"));
-            let parts = ["field", "says", "instead"].map(|part| why[part].is_string());
-            assert!(why.len() == 3 && parts == [true; 3], "{ask}: {answer}");
-            assert_ne!(why["field"], "blueprint", "{ask}: {answer}");
+            assert!(has_its_parts(&answer["why"]), "{ask}: {answer}");
+            assert_ne!(answer["why"]["field"], "blueprint", "{ask}: {answer}");
         }
     }
     // Two of them were right: `send` of what is there, which says nothing new, and the owner's words on `//`,

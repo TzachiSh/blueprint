@@ -14,7 +14,7 @@ use crate::{
     },
     ports::{Done, Events, Place, Refused, Store},
 };
-use blueprint_contract::seal;
+use blueprint_contract::{errors, errors::Reader, seal};
 use serde_json::json;
 use tokio::sync::watch;
 
@@ -27,6 +27,10 @@ pub struct Core<S: Store, E: Events> {
     /// Wakes whoever waits: something was saved, or, with `true`, Blueprint stops.
     news: watch::Sender<bool>,
     clock: Clock,
+    /// The hashes of the keys that whoever runs Blueprint made for the page and the CLI.
+    made: Vec<String>,
+    /// And of those by which the owner asks: the page's key and their own.
+    owners: Vec<String>,
 }
 
 /// Where a plan stands: one record each.
@@ -53,6 +57,7 @@ impl<S: Store, E: Events> Core<S, E> {
     /// At the first start it makes the owner's key and gives it, this once. The store gets only its hash.
     /// It refuses to start when the table of connections is there and can't be read.
     pub async fn open(store: S, events: E, parts: Parts) -> Result<(Self, Option<String>), String> {
+        errors::read()?;
         let core = Self {
             store,
             events,
@@ -61,6 +66,8 @@ impl<S: Store, E: Events> Core<S, E> {
             form: Form::read()?,
             news: watch::Sender::new(false),
             clock: Clock::default(),
+            made: Vec::new(),
+            owners: Vec::new(),
         };
         // Before the key: it is given only once, so nothing may fail after it.
         let newest = core.newest().await;
@@ -68,6 +75,26 @@ impl<S: Store, E: Events> Core<S, E> {
         core.clock.after(newest);
         let key = core.owner_key(false).await?;
         Ok((core, key))
+    }
+
+    /// The keys that whoever runs Blueprint has. By them it knows, also without the store, that the owner reads the
+    /// answer. And only whoever has the right key of the page or the CLI hears that nobody let it in yet.
+    pub fn knows(&mut self, page: &str, cli: &str, owner: &str) {
+        self.made = vec![seal(page), seal(cli)];
+        self.owners = vec![seal(page), seal(owner)];
+    }
+
+    /// How many characters the name of a window may have.
+    pub fn longest_window(&self) -> usize {
+        self.shapes.longest_window
+    }
+
+    /// Who reads the answer to an ask with this key.
+    pub fn reader(&self, key: &str) -> Reader {
+        match !key.is_empty() && self.owners.contains(&seal(key)) {
+            true => Reader::Owner,
+            false => Reader::Program,
+        }
     }
 
     /// The newest time in the store. A project that is in no table any more left it by a change of the table,

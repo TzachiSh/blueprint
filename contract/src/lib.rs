@@ -1,4 +1,4 @@
-//! The types of the contract, made from its two schemas when this is built. Nothing here is written by hand.
+//! The types of the contract, made from its two schemas when this is built. None of them is written by hand.
 //! A field that a type doesn't know is kept in `extra` and goes out again.
 //! Maps are kept in order, so the same answer is written the same each time.
 
@@ -17,6 +17,8 @@ pub mod plan {
         map_type = ::std::collections::BTreeMap,
     );
 }
+
+pub mod errors;
 
 /// The schemas as text, for whoever has to say which field is wrong.
 pub const ASKS: &str = include_str!("../asks.schema.json");
