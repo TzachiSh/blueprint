@@ -41,7 +41,7 @@ impl Change {
 
 /// All that they have to hear about one line of the contract.
 struct News {
-    /// Of all the changes, also of what the words leave out. It is the `id` of the line, and by it Blueprint knows what
+    /// Of all the changes, also of what the words leave out. It is `change` on the line, and by it Blueprint knows what
     /// they heard.
     mark: String,
     words: String,
@@ -56,7 +56,9 @@ impl Plan {
         let now = self.news();
         for line in self.lines.iter_mut().filter(|x| x.open_of(SaidBy::Agent)) {
             let said = &mut line.said;
-            if said.id.is_some() && now.get(&said.on).map(|news| &news.mark) != said.id.as_ref() {
+            if said.change.is_some()
+                && now.get(&said.on).map(|news| &news.mark) != said.change.as_ref()
+            {
                 said.closed = true;
                 said.did = Some(SaidDid::TakenBack);
             }
@@ -64,7 +66,7 @@ impl Plan {
         for (on, news) in now {
             if !self.heard(&on, &news) {
                 let said = &mut self.line(SaidBy::Agent, &on, &news.words, by).said;
-                said.id = Some(news.mark);
+                said.change = Some(news.mark);
                 said.rewritten = news.is_about_their_sentence.then_some(true);
             }
         }
@@ -160,14 +162,14 @@ impl Plan {
         let told = self.wrote.get(key(on)).and_then(|x| x.told.as_ref());
         let mut nots = self
             .said_by(SaidBy::Agent, on)
-            .filter(|x| x.rewritten.is_some() && x.id.is_none() && x.rev >= since);
+            .filter(|x| x.rewritten.is_some() && x.change.is_none() && x.rev >= since);
         now.is_some() && now.as_ref() == told && nots.any(|x| self.counts(x))
     }
 
     fn heard(&self, on: &str, news: &News) -> bool {
         let mut same = self
             .said_by(SaidBy::Agent, on)
-            .filter(|x| x.id.as_ref() == Some(&news.mark));
+            .filter(|x| x.change.as_ref() == Some(&news.mark));
         same.any(|x| !x.closed || x.rev >= news.since && self.counts(x))
     }
 

@@ -202,6 +202,8 @@ impl Plan {
             how: None,
             handled_rev: None,
             rewritten: None,
+            answers: None,
+            change: None,
             offers: None,
         };
         self.lines.push(Line { said, chose: None });

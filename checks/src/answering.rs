@@ -169,6 +169,8 @@ pub async fn another_way_and_back<H: Harness>(on: impl Fn(&str) -> H) {
     let todo = plan.todo(OWNER).await;
     let words = todo[0]["words"].as_str().unwrap();
     assert!(words.contains("Not done, your line 1: it breaks the orders"));
+    let line = &plan.see().await["lines"][1];
+    assert_eq!((&line["answers"], line.get("change")), (&n, None), "{line}");
     plan.cant_approve().await;
 }
 
@@ -806,6 +808,11 @@ impl<S: Store> Plan<S> {
         assert_eq!(asked.len(), 1, "{set}: {asked:?}");
         self.cant_approve().await;
         let n = self.todo(OWNER).await[0]["line"].clone();
+        let line = self.see().await["lines"][n.as_u64().unwrap() as usize - 1].clone();
+        assert!(
+            line["change"].is_string() && line.get("answers").is_none(),
+            "{line}"
+        );
         self.take(&n).await;
         self.send(&[]).await;
         assert_eq!(self.asked().await, [], "once");

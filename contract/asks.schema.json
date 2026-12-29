@@ -1481,7 +1481,7 @@
     },
     "id": {
      "type": "string",
-     "description": "On a line of the owner: the ask that it came with. A line from before 28 December 2026 has none. On a line of the agent about a change of what the owner approved or wrote: the mark of all that changed"
+     "description": "On a line of the owner: the ask that it came with. A line from before 28 December 2026 has none."
     },
     "chosen": {
      "const": true,
@@ -1507,6 +1507,15 @@
     },
     "rewritten": {
      "const": true
+    },
+    "answers": {
+     "type": "integer",
+     "minimum": 0,
+     "description": "On a line of the agent that says why it didn't do what a line of the owner asked: the number of that line"
+    },
+    "change": {
+     "type": "string",
+     "description": "On a line of the agent about a change of what the owner approved or wrote: the mark of all that changed"
     },
     "offers": {
      "$ref": "#/$defs/Agreed",
