@@ -1,6 +1,6 @@
 // What stands around every screen: where somebody is, whether the parts are there, and what to say when something isn't.
 import { type ComponentProps, type ReactNode, useRef, useState } from "react";
-import { type Steps, useBlueprint } from "./blueprint.ts";
+import { useBlueprint } from "./blueprint.ts";
 
 export function Top({ path }: { path: { name: string; to?: string | undefined }[] }) {
   return (
@@ -106,90 +106,86 @@ function Command({ says }: { says: string }) {
 function Step({ title, isDone, children }: { title: string; isDone?: boolean | "asking"; children: ReactNode }) {
   return (
     <li>
-      <Part>{title}{isDone !== "asking" && <> <small className={isDone ? "did" : undefined}>{isDone === undefined ? "This page can’t see it" : isDone ? "✓ Done" : "Not yet"}</small></>}</Part>
+      <h3>{title}{isDone !== "asking" && <> <small className={isDone ? "did" : undefined}>{isDone === undefined ? "This page can’t see it" : isDone ? "✓ Done" : "Not yet"}</small></>}</h3>
       {children}
     </li>
   );
 }
 
-/** From nothing to the first plan. It stays until that is there. */
-function Start({ hasProject }: { hasProject: boolean }) {
+/**
+ * From nothing to the first plan, for a key that no project knows, and until that plan is there. `projects`: those that are there already.
+ * The steps are the same ones all the way, so what somebody opened or copied in them stays. Only the list of the projects has them,
+ * because only it sees how far somebody is.
+ */
+export function Start({ projects }: { projects: ReactNode }) {
   const { health } = useBlueprint();
+  const hasProject = !!projects;
   return (
-    <section className="card start">
-      <Title>Get started</Title>
-      <p className="swap">
-        <b style={hasProject ? { visibility: "hidden" } : undefined}>This browser has a key. Now add your first project</b>
-        <b style={hasProject ? undefined : { visibility: "hidden" }}>Your project is in. Now ask for your first plan</b>
-      </p>
-      <ol className="begin">
-        <Step title="Start Blueprint" isDone={health === undefined ? "asking" : health !== "away"}>
-          <p>In a terminal. Leave it open:</p>
-          <Command says="blueprint up" />
-        </Step>
-        <Step title="Connect Claude Code">
-          <details>
-            <summary>Three commands, only once</summary>
-            <p>In a second terminal, in the folder of Blueprint itself:</p>
-            <Command says="cargo install --path app --locked" />
-            <Command says={'claude plugin marketplace add "$PWD"'} />
-            <Command says="claude plugin install blueprint@blueprint" />
-          </details>
-        </Step>
-        <Step title="Add your project" isDone={hasProject}>
-          <p>In the folder of your project, in a terminal of your own:</p>
-          <Command says="blueprint add" />
-          <p>It asks for a name, and whether all is right. Answer that yourself, and not through an agent.</p>
-        </Step>
-        <Step title="Ask for your first plan" isDone={false}>
-          <p>In the same folder, start a new session of Claude Code:</p>
-          <Command says="claude" />
-          <p>Then say this to it:</p>
-          <Command says="Run blueprint guide. Then ask me what I want, and write a plan for it." />
-          <p>When the plan is there, “Show the new one” stands at the bottom of this page. Press it.</p>
-        </Step>
-      </ol>
-    </section>
+    <main>
+      <section className="card start">
+        <h2>Get started</h2>
+        <p className="swap">
+          <b style={hasProject ? { visibility: "hidden" } : undefined}>This browser has a key. Now add your first project</b>
+          <b style={hasProject ? undefined : { visibility: "hidden" }}>Your project is in. Now ask for your first plan</b>
+        </p>
+        <ol className="begin">
+          <Step title="Start Blueprint" isDone={health === undefined ? "asking" : health !== "away"}>
+            <p>In a terminal. Leave it open:</p>
+            <Command says="blueprint up" />
+          </Step>
+          <Step title="Connect Claude Code">
+            <details>
+              <summary>Three commands, only once</summary>
+              <p>In a second terminal, in the folder of Blueprint itself:</p>
+              <Command says="cargo install --path app --locked" />
+              <Command says={'claude plugin marketplace add "$PWD"'} />
+              <Command says="claude plugin install blueprint@blueprint" />
+            </details>
+          </Step>
+          <Step title="Add your project" isDone={hasProject}>
+            <p>In the folder of your project, in a terminal of your own:</p>
+            <Command says="blueprint add" />
+            <p>It asks for a name, and whether all is right. Answer that yourself, and not through an agent.</p>
+          </Step>
+          <Step title="Ask for your first plan" isDone={false}>
+            <p>In the same folder, start a new session of Claude Code:</p>
+            <Command says="claude" />
+            <p>Then say this to it:</p>
+            <Command says="Run blueprint guide. Then ask me what I want, and write a plan for it." />
+            <p>When the plan is there, “Show the new one” stands at the bottom of this page. Press it.</p>
+          </Step>
+        </ol>
+      </section>
+      {projects || <p className="quiet">You added a project already? Then this key may be an old one. Start Blueprint again, and it opens this page with the new one.</p>}
+    </main>
   );
 }
 
-/**
- * What to do, for whoever has no key, or a key that no project knows, and until the first plan is there. `projects`: those that are there
- * already. The steps are the same ones all the way, so what somebody opened or copied in them stays. Without a key nothing here can be
- * pressed: another tab may get in, and then something else stands here by itself.
- */
-export function NotIn({ steps, projects }: { steps: Steps; projects?: ReactNode }) {
+/** Without a key nothing here can be pressed: another tab may get in, and then something else stands here by itself. */
+export function NotLetIn() {
   const { entered } = useBlueprint();
-  if (steps === "without a key") {
-    return (
-      <main>
-        <section className="card start">
-          <Title>This browser isn’t let in yet</Title>
-          {entered === "wrong" && <p>The code that opened this page was used already, or is older than a minute.</p>}
-          <p>Blueprint lets a browser in when it starts: the one that it opens on its own computer. A phone or another computer can’t get in by itself yet.</p>
-          <ol className="begin">
-            <li>
-              <Part>Stop Blueprint</Part>
-              <p>On its computer, press Ctrl-C in the terminal where it runs. What is saved stays. If it doesn’t run, go on.</p>
-            </li>
-            <li>
-              <Part>Start it again</Part>
-              <pre>blueprint up</pre>
-            </li>
-            <li>
-              <Part>Go on in the page that opens</Part>
-              <p>Only the browser that it opens in is let in.</p>
-            </li>
-          </ol>
-          {isPlan() && <p>If that is this browser, the plan then opens here by itself.</p>}
-        </section>
-      </main>
-    );
-  }
   return (
     <main>
-      <Start hasProject={!!projects} />
-      {projects || <p className="quiet">You added a project already? Then this key may be an old one. Start Blueprint again, and it opens this page with the new one.</p>}
+      <section className="card start">
+        <Title>This browser isn’t let in yet</Title>
+        {entered === "wrong" && <p>The code that opened this page was used already, or is older than a minute.</p>}
+        <p>Blueprint lets a browser in when it starts: the one that it opens on its own computer. A phone or another computer can’t get in by itself yet.</p>
+        <ol className="begin">
+          <li>
+            <Part>Stop Blueprint</Part>
+            <p>On its computer, press Ctrl-C in the terminal where it runs. What is saved stays. If it doesn’t run, go on.</p>
+          </li>
+          <li>
+            <Part>Start it again</Part>
+            <pre>blueprint up</pre>
+          </li>
+          <li>
+            <Part>Go on in the page that opens</Part>
+            <p>Only the browser that it opens in is let in.</p>
+          </li>
+        </ol>
+        {isPlan() && <p>If that is this browser, the plan then opens here by itself.</p>}
+      </section>
     </main>
   );
 }

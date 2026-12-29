@@ -200,7 +200,7 @@ export type Steps = "without a key" | "with a key";
 /**
  * The steps of getting in that stand there, and what takes them away when the owner goes on. `isEmpty`: the look was good, and there is no
  * plan in it. `hasMore`: what it gave before is on the screen, and stays there. While Blueprint is away nobody can tell more, so the steps
- * stay. Those with a key have buttons, and nothing takes their place without a press.
+ * stay. With a key there is something to press, and nothing takes its place without a press.
  */
 export function useSteps({ hadKey, no, away }: Look, isEmpty: boolean, hasMore: boolean): [Steps | undefined, () => void] {
   const { entered, health } = useBlueprint();

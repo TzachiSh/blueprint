@@ -23,6 +23,7 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
       const isIn = page.getByText("This browser has a key. Now add your first project", { exact: true });
       await expect(page.getByRole("main")).toContainText("This browser isn’t let in yet");
       await expect(isOut).toBeVisible();
+      await expect(page.getByRole("heading", { level: 1 })).toHaveText(["Projects"]);
       await expect(isIn).toHaveCount(0);
       await expect(page.getByText("A phone or another computer can’t get in by itself yet.")).toBeVisible();
       await expect(runs("blueprint up")).toBeVisible();
@@ -85,6 +86,13 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
       await expect(says("Start Blueprint ✓ Done")).toBeVisible();
       await expect(says("Get started")).toBeVisible();
 
+      // A bookmark of a plan that is gone. That tab can't see how far they are, so it leads to the list, which can.
+      const bookmark = await context.newPage();
+      await bookmark.goto(`${trial.page}/#/shop/gone`);
+      const told = bookmark.getByRole("heading", { level: 1 });
+      await expect(told).toHaveText(["This plan didn’t open"]);
+      await expect(bookmark.getByText("Get started")).toHaveCount(0);
+
       const agent = await trial.project("shop");
       await expect(says("shop")).toBeVisible({ timeout: 15_000 });
       await expect(says("Add your project ✓ Done")).toBeVisible();
@@ -105,6 +113,10 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
       await expect(plan).toContainText("The agent writes");
       await expect(says("Get started")).toHaveCount(0);
       await agent.run({ do: "send", plan: "first", args: { rev } });
+      await expect(told).toHaveText(["This plan didn’t open"]);
+      await bookmark.getByRole("main").getByRole("link", { name: "All projects" }).click();
+      await expect(bookmark.getByRole("link", { name: /^An admin can delete a user/ })).toBeVisible();
+      await bookmark.close();
       const waits = plan.filter({ hasText: "Waits for your yes" });
       while (!(await waits.isVisible())) await shows.click();
       await waits.click();

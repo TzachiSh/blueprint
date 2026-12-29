@@ -9,7 +9,7 @@ import { type Decision, type Here, link, many, planOf, Stays, type Still, told, 
 import { isText, kept as keptAt, names, version, watch } from "./kept.ts";
 import { arrive, hasChanged, look as looked, newsOf, see } from "./saw.ts";
 import { argsOf, hurry, isInDoubt, isLost, isYes, leave, type Said, textOf, undo, useSaid } from "./said.ts";
-import { Bar, NotIn, Press, Problem, State, Top, Waiting } from "./shell.tsx";
+import { Bar, NotLetIn, Press, Problem, State, Top, Waiting } from "./shell.tsx";
 
 /** A plan that is built is shown with where its steps stand. */
 const isBuilt = ({ stage }: Screen) => stage === "approved" || stage === "done";
@@ -76,21 +76,30 @@ export function PlanPage({ project, plan, view }: { project: string; plan: strin
         </Where.Provider>
       ) : steps ? (
         <>
-          <NotIn steps={steps} />
+          {steps === "without a key" ? <NotLetIn /> : (
+            <NotShown title="This plan didn’t open">When this page asked for it, no project knew the key of this browser. The list of all projects says what comes next.</NotShown>
+          )}
           <Bar show={now && goOn}>{now ? <b>The plan is here.</b> : <State />}</Bar>
         </>
       ) : no ? (
-        <main>
-          <section className="card start">
-            <h1>{no.field === "plan" || no.field === "project" ? "There is no such plan here" : "This can’t be shown"}</h1>
-            <p dir="auto">{no.says}.</p>
-            <p><a href="#/">All projects</a></p>
-          </section>
-        </main>
+        <NotShown title={no.field === "plan" || no.field === "project" ? "There is no such plan here" : "This can’t be shown"}>{no.says}.</NotShown>
       ) : (
         <Waiting away={away} />
       )}
     </>
+  );
+}
+
+/** Why the plan isn't there, and the way on. */
+function NotShown({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <main>
+      <section className="card start">
+        <h1>{title}</h1>
+        <p dir="auto">{children}</p>
+        <p><a href="#/">All projects</a></p>
+      </section>
+    </main>
   );
 }
 

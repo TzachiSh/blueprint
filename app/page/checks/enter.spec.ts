@@ -53,32 +53,32 @@ test("the address of a plan opens it, also in a browser that has no key yet", as
   await expect(page.getByRole("article")).toContainText("They stay, without the name", { timeout: 15_000 });
 });
 
-test("at the address of a plan the steps for an old key stay, until the owner wants the plan", async ({ page, context }) => {
+test("at the address of a plan an old key is told, and that stays until the owner wants the plan", async ({ page, context }) => {
   const agent = await trial.project("old-key");
   const at = await agent.sends("first", example());
   await page.goto(trial.page);
   await page.evaluate(() => localStorage.setItem("blueprint/key", JSON.stringify("an-old-key")));
   await page.goto(at);
   await page.reload();
-  const steps = page.getByRole("heading", { level: 1 });
-  await expect(steps).toHaveText(["Get started"]);
-  await page.getByRole("button", { name: "Copy: blueprint up", exact: true }).click();
-  const pressed = page.getByRole("button", { name: /^(Copied|Marked): blueprint up$/ });
-  await expect(pressed).toBeVisible();
+  const told = page.getByRole("heading", { level: 1 });
+  const leads = page.getByRole("main").getByRole("link", { name: "All projects" });
+  await expect(told).toHaveText(["This plan didn’t open"]);
+  await expect(leads).toBeVisible();
   await trial.stop();
   await givesUp(page);
-  await expect(steps).toHaveText(["Get started"]);
-  await expect(pressed).toBeVisible();
+  await expect(told).toHaveText(["This plan didn’t open"]);
+  await expect(leads).toBeVisible();
   await trial.start();
-  // Another tab gets the new key. What they copied stays under the finger until they go on.
+  // Another tab gets the new key. The link stays under the finger until they go on.
   const opened = await context.newPage();
   await opened.goto(`${trial.page}/${/#code=\w+/.exec(trial.file("open.html"))?.[0]}`);
   const shows = page.getByRole("button", { name: "Show the new one" });
   await expect(shows).toBeVisible({ timeout: 15_000 });
-  await expect(pressed).toBeVisible();
+  await expect(leads).toBeVisible();
   await shows.click();
   await expect(page.getByRole("article")).toContainText("They stay, without the name");
-  await expect(page.getByText("Get started")).toHaveCount(0);
+  await expect(told).toHaveCount(1);
+  await expect(told).not.toHaveText("This plan didn’t open");
 });
 
 test("the first project comes together with its plan, and the steps stay until the owner goes on", async ({ page }) => {
