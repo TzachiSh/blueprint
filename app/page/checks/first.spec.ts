@@ -21,6 +21,7 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
       // Not let in, and no project yet: nobody can take one for the other.
       const isOut = says("This browser isn’t let in yet");
       const isIn = page.getByText("This browser has a key. Now add your first project", { exact: true });
+      await expect(page.getByRole("main")).toContainText("This browser isn’t let in yet");
       await expect(isOut).toBeVisible();
       await expect(isIn).toHaveCount(0);
       await expect(page.getByText("A phone or another computer can’t get in by itself yet.")).toBeVisible();

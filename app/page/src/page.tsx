@@ -95,7 +95,7 @@ function Projects() {
     const isStart = still.every(({ plans, unreadable }) => plans.length === 0 && unreadable.length === 0);
     says = <main>{isStart && <Start hasProject />}<Now projects={still} />{still.map((one) => <OneProject key={one.name} project={one} />)}</main>;
   } else if (isOut(entered, no) || now) {
-    says = <main><NotIn /></main>;
+    says = <NotIn />;
   } else if (no) {
     says = <Problem title="This can’t be shown"><p>{no.says}.</p></Problem>;
   }

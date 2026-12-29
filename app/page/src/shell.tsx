@@ -101,7 +101,7 @@ function Command({ says }: { says: string }) {
 function Step({ title, isDone, children }: { title: string; isDone?: boolean; children: ReactNode }) {
   return (
     <li>
-      <h3>{title} <small className={isDone ? "did" : undefined}>{isDone === undefined ? "This page can’t see it" : isDone ? "✓ Done" : "Not yet"}</small></h3>
+      <h2>{title} <small className={isDone ? "did" : undefined}>{isDone === undefined ? "This page can’t see it" : isDone ? "✓ Done" : "Not yet"}</small></h2>
       {children}
     </li>
   );
@@ -112,7 +112,7 @@ export function Start({ hasProject }: { hasProject: boolean }) {
   const { health } = useBlueprint();
   return (
     <section className="card start">
-      <h2>Get started</h2>
+      <h1>Get started</h1>
       <p className="swap">
         <b style={hasProject ? { visibility: "hidden" } : undefined}>This browser has a key. Now add your first project</b>
         <b style={hasProject ? undefined : { visibility: "hidden" }}>Your project is in. Now ask for your first plan</b>
@@ -151,36 +151,39 @@ export function Start({ hasProject }: { hasProject: boolean }) {
 /** What to do, for whoever has no key, or a key that no project knows. */
 export function NotIn() {
   const { entered } = useBlueprint();
-  const plan = /^#\/[^/]+\/./.test(location.hash) && <p>After that, the plan opens here by itself.</p>;
+  const isPlan = /^#\/[^/]+\/./.test(location.hash);
   if (!hasKey()) {
     return (
-      <Problem title="This browser isn’t let in yet">
-        {entered === "wrong" && <p>The code that opened this page was used already, or is older than a minute.</p>}
-        <p>Blueprint lets a browser in when it starts: the one that it opens on its own computer. A phone or another computer can’t get in by itself yet.</p>
-        <ol className="begin">
-          <li>
-            <h3>Stop Blueprint</h3>
-            <p>On its computer, press Ctrl-C in the terminal where it runs. What is saved stays. If it doesn’t run, go on.</p>
-          </li>
-          <li>
-            <h3>Start it again</h3>
-            <Command says="blueprint up" />
-          </li>
-          <li>
-            <h3>Go on in the page that opens</h3>
-            <p>Only the browser that it opens in is let in.</p>
-          </li>
-        </ol>
-        {plan}
-      </Problem>
+      <main>
+        <section className="card start">
+          <h1>This browser isn’t let in yet</h1>
+          {entered === "wrong" && <p>The code that opened this page was used already, or is older than a minute.</p>}
+          <p>Blueprint lets a browser in when it starts: the one that it opens on its own computer. A phone or another computer can’t get in by itself yet.</p>
+          <ol className="begin">
+            <li>
+              <h2>Stop Blueprint</h2>
+              <p>On its computer, press Ctrl-C in the terminal where it runs. What is saved stays. If it doesn’t run, go on.</p>
+            </li>
+            <li>
+              <h2>Start it again</h2>
+              <Command says="blueprint up" />
+            </li>
+            <li>
+              <h2>Go on in the page that opens</h2>
+              <p>Only the browser that it opens in is let in.</p>
+            </li>
+          </ol>
+          {isPlan && <p>If that is this browser, the plan then opens here by itself.</p>}
+        </section>
+      </main>
     );
   }
   return (
-    <>
+    <main>
       <Start hasProject={false} />
-      {plan}
+      {isPlan && <p>After that, the plan opens here by itself.</p>}
       <p className="quiet">You added a project already? Then this key may be an old one. Start Blueprint again, and it opens this page with the new one.</p>
-    </>
+    </main>
   );
 }
 
