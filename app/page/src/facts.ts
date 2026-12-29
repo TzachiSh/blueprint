@@ -1,7 +1,7 @@
 // What Blueprint says by itself about a plan that waits for a yes: how much is gone or different, what the agent chose, and
 // what can't be undone. It counts and compares. The names and the reasons are the agent's words.
 import type { Plan, Screen } from "blueprint-sdk";
-import { same } from "./compare.ts";
+import { compare, same } from "./compare.ts";
 import { type Line, planOf } from "./here.tsx";
 
 export type Short = NonNullable<Plan["short"]>;
@@ -50,6 +50,11 @@ export function changesOf(screen: Screen): Change[] {
     if (!isTheirs && was.says !== now.says) differs.push({ was: was.says, now: now.says });
     if (was.detail !== now.detail) differs.push({ of: "What other code relies on", was: was.detail, now: now.detail });
     if (!same(was.setting, now.setting)) differs.push({ of: "The setting", was: settingOf(was), now: settingOf(now) });
+    // Any other field counts too, also one that this page doesn't know. The step and the example are how it is built and tried.
+    const text = (value: unknown) => (value === undefined || typeof value === "string" ? value : JSON.stringify(value));
+    for (const { on, was: old, now: is } of compare(was, now)) {
+      if (!["key", "says", "detail", "setting", "ends", "step", "check", "no_check", "already"].includes(on)) differs.push({ of: on, was: text(old), now: text(is) });
+    }
     if (differs.length === 0) return [];
     // Which line it is, when its sentence is as it was.
     if (differs[0]?.of) differs.unshift({ of: now.says });

@@ -106,6 +106,43 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1440, height: 900
       });
     }
 
+    for (const first of ["", "Leave it out"]) {
+      test(`the agent says done to “Put it back”${first && " after “Leave it out”"} and changes nothing: they see that it isn’t back`, async ({ page }) => {
+        const at = await changed("done", [4]);
+        await page.goto(at);
+        const waits = page.locator("#waits");
+        if (first) {
+          await waits.getByRole("button", { name: first }).click();
+          await expect(approve(page)).toBeEnabled();
+          await page.reload();
+          await expect(gone(page)).toHaveCount(8);
+          await expect(waits).toHaveCount(0);
+        }
+        const card = page.getByRole("article").filter({ hasText: "Old 4" });
+        await card.getByRole("button", { name: "Put it back" }).click();
+        await expect(card.getByRole("button", { name: "Sent" })).toHaveAttribute("aria-pressed", "true");
+        await expect.poll(async () => (await agent.read("done")).lines.filter(({ by }: { by: string }) => by === "owner").length).toBe(1);
+        const { n } = (await agent.read("done")).lines.find(({ by }: { by: string }) => by === "owner");
+        await again("done", { build: "Middle. One agent" }, { handled: [{ n, did: "done", how: "It is back" }] });
+        await page.reload();
+        await expect(waits.getByText("Old 4")).toBeVisible();
+        await expect(waits).toContainText("It is gone");
+        await expect(approve(page)).toBeDisabled();
+        // Nothing but the owner's word lets it go.
+        await waits.getByRole("button", { name: "Leave it out" }).click();
+        await expect(approve(page)).toBeEnabled();
+      });
+    }
+
+    test("“Keep the change” takes one that is only different", async ({ page }) => {
+      await page.goto(await changed("keep", [7]));
+      const waits = page.locator("#waits");
+      await expect(waits.getByText("New 7")).toBeVisible();
+      await expect(waits.getByRole("button", { name: "Leave it out" })).toHaveCount(0);
+      await waits.getByRole("button", { name: "Keep the change" }).click();
+      await expect(approve(page)).toBeEnabled();
+    });
+
     test("a reason that they approved before was for an earlier change", async ({ page }) => {
       const at = await changed("twice");
       await yes("twice");

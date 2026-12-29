@@ -226,6 +226,12 @@ function askedAt(lines: ReturnType<typeof useHere>["screen"]["lines"], change: C
   return lines.findLast((line) => line.by === "agent" && !line.closed && line.on === change.on && !NOT_DONE.test(line.words));
 }
 
+/** Where "Put it back" goes: to the agent's line about this change when they took that already, or else to the place. */
+function backAt({ lines }: Screen, change: Change): string {
+  const line = change.why === undefined && lines.findLast((line) => line.by === "agent" && line.on === change.on && !NOT_DONE.test(line.words) && line.did !== "taken back");
+  return line ? `line/${line.n}` : change.on;
+}
+
 /** What the agent answered, and what waits for a word of theirs before they can approve. */
 function Waits({ changes }: { changes: Change[] }) {
   const { screen, now } = useHere();
@@ -328,7 +334,7 @@ function Changed({ changes }: { changes: Change[] }) {
           <h3 dir="auto">{change.name ?? (change.isGone ? "Gone" : "Different")}</h3>
           <Differs change={change} />
           <p className="why" dir="auto">{change.why ?? "The agent gave no reason. You left it like this."}</p>
-          <PutBack to={change.on} />
+          <PutBack to={backAt(screen, change)} />
         </article>
       ))}
       {seen.map((one) => (
@@ -378,7 +384,8 @@ function useNow(): Now & { mayApprove: boolean; mayUndo: boolean; label: string 
     // They see there that it isn't so, and press again if they want it.
     if (one.field === undefined && !decision) leave(at, ({ id }) => id === one.id);
     if (decision && !planOf(screen).decisions?.some((d) => d.key === decision && one.field !== undefined)) return void (location.hash = link(project, plan, "decide", decision));
-    const card = one.field === undefined && document.getElementById(`was-${on}`);
+    const place = screen.lines.find(({ n }) => on === `line/${n}`)?.on ?? on;
+    const card = one.field === undefined && (document.getElementById(on.replace("/", "-")) ?? document.getElementById(`was-${place}`));
     if (card) card.scrollIntoView({ block: "center" });
     else toUnsent(one.field ?? on);
   };
