@@ -209,10 +209,10 @@
        {
         "says": "They are deleted too",
         "means": "Nothing of the person is left. The sums in the reports change",
-        "name": "They are deleted too",
+        "name": "The orders of a deleted user are deleted too",
         "good": "No personal data left",
         "bad": "Reports change",
-        "lost": "The orders never come back"
+        "lost": "The orders of a deleted user never come back"
        },
        {
         "says": "A user who has orders can't be deleted",
@@ -224,10 +224,10 @@
       "settles": [
        "delete-user/orders"
       ],
-      "name": "They stay, without the name",
+      "name": "The orders of a deleted user stay, without the name",
       "good": "Reports stay right",
       "bad": "Nobody sees who bought",
-      "lost": "The name never comes back",
+      "lost": "The name on the orders of a deleted user never comes back",
       "story": "Dana asked to be deleted, and has two orders"
      },
      "decisions/ask": {
@@ -335,7 +335,7 @@
    "id": "r8",
    "ok": true,
    "rev": 2,
-   "words": 382
+   "words": 403
   }
  },
  {
@@ -447,10 +447,10 @@
         {
          "says": "They are deleted too",
          "means": "Nothing of the person is left. The sums in the reports change",
-         "name": "They are deleted too",
+         "name": "The orders of a deleted user are deleted too",
          "good": "No personal data left",
          "bad": "Reports change",
-         "lost": "The orders never come back"
+         "lost": "The orders of a deleted user never come back"
         },
         {
          "says": "A user who has orders can't be deleted",
@@ -462,10 +462,10 @@
        "settles": [
         "delete-user/orders"
        ],
-       "name": "They stay, without the name",
+       "name": "The orders of a deleted user stay, without the name",
        "good": "Reports stay right",
        "bad": "Nobody sees who bought",
-       "lost": "The name never comes back",
+       "lost": "The name on the orders of a deleted user never comes back",
        "story": "Dana asked to be deleted, and has two orders",
        "key": "orders"
       },
@@ -610,9 +610,9 @@
      "mail"
     ],
     "next": [],
-    "view": "29a6751730",
+    "view": "74b040d9c5",
     "marks": {
-     "decisions/orders": "1925374ba4",
+     "decisions/orders": "2e02a18b3a",
      "decisions/ask": "d80c102402",
      "contract/delete-user/gone": "31fcf51dc8",
      "contract/delete-user/admin": "6881879bac",
@@ -667,7 +667,7 @@
    "args": {
     "on": "decisions/orders",
     "choose": "They are deleted too",
-    "saw": "1925374ba4"
+    "saw": "2e02a18b3a"
    }
   },
   "answer": {
@@ -800,10 +800,10 @@
       "settles": [
        "delete-user/orders"
       ],
-      "name": "They are deleted too",
+      "name": "The orders of a deleted user are deleted too",
       "good": "No personal data left",
       "bad": "Reports change",
-      "lost": "The orders never come back",
+      "lost": "The orders of a deleted user never come back",
       "story": "Dana asked to be deleted, and has two orders"
      },
      "short": {
@@ -838,7 +838,7 @@
    "id": "r17",
    "ok": true,
    "rev": 4,
-   "words": 342
+   "words": 351
   }
  },
  {
@@ -931,7 +931,7 @@
    "project": "shop",
    "plan": "delete-user",
    "args": {
-    "saw": "7596d7bc3d"
+    "saw": "7f8e2ae18b"
    }
   },
   "answer": {
@@ -1081,7 +1081,7 @@
    "project": "shop",
    "plan": "delete-user",
    "args": {
-    "saw": "f3959fbac1"
+    "saw": "80ce09ab77"
    }
   },
   "answer": {
