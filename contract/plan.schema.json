@@ -520,7 +520,7 @@
        "name": {
         "type": "string",
         "pattern": "\\S",
-        "description": "What they had approved, in two or three words"
+        "description": "What they had approved, in a few words that say first what it is about"
        },
        "why": {
         "type": "string",

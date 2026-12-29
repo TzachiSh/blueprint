@@ -227,7 +227,7 @@
       "name": "The orders of a deleted user stay, without the name",
       "good": "Reports stay right",
       "bad": "Nobody sees who bought",
-      "lost": "The name on the orders of a deleted user never comes back",
+      "lost": "The name of a deleted user never comes back",
       "story": "Dana asked to be deleted, and has two orders"
      },
      "decisions/ask": {
@@ -335,7 +335,7 @@
    "id": "r8",
    "ok": true,
    "rev": 2,
-   "words": 403
+   "words": 400
   }
  },
  {
@@ -465,7 +465,7 @@
        "name": "The orders of a deleted user stay, without the name",
        "good": "Reports stay right",
        "bad": "Nobody sees who bought",
-       "lost": "The name on the orders of a deleted user never comes back",
+       "lost": "The name of a deleted user never comes back",
        "story": "Dana asked to be deleted, and has two orders",
        "key": "orders"
       },
@@ -610,9 +610,9 @@
      "mail"
     ],
     "next": [],
-    "view": "74b040d9c5",
+    "view": "925b9d5a80",
     "marks": {
-     "decisions/orders": "2e02a18b3a",
+     "decisions/orders": "6a13dcf1d1",
      "decisions/ask": "d80c102402",
      "contract/delete-user/gone": "31fcf51dc8",
      "contract/delete-user/admin": "6881879bac",
@@ -667,7 +667,7 @@
    "args": {
     "on": "decisions/orders",
     "choose": "They are deleted too",
-    "saw": "2e02a18b3a"
+    "saw": "6a13dcf1d1"
    }
   },
   "answer": {
@@ -818,7 +818,11 @@
       "limit": "Until you switch it on at the mail service, nothing is built",
       "lost": [
        {
-        "what": "The name and the orders of a deleted user never come back",
+        "what": "The name of a deleted user never comes back",
+        "when": "after each deletion"
+       },
+       {
+        "what": "The orders of a deleted user never come back",
         "when": "after each deletion"
        }
       ]
@@ -838,7 +842,7 @@
    "id": "r17",
    "ok": true,
    "rev": 4,
-   "words": 351
+   "words": 360
   }
  },
  {
@@ -931,7 +935,7 @@
    "project": "shop",
    "plan": "delete-user",
    "args": {
-    "saw": "7f8e2ae18b"
+    "saw": "391b5d7672"
    }
   },
   "answer": {
@@ -1081,7 +1085,7 @@
    "project": "shop",
    "plan": "delete-user",
    "args": {
-    "saw": "80ce09ab77"
+    "saw": "41fc638484"
    }
   },
   "answer": {
