@@ -46,19 +46,45 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
       await page.reload();
       await expect(says("Get started")).toBeVisible();
 
+      // Each step says whether it is done, or that the page can't know, and each command has a button that copies it.
+      await expect(says("Start Blueprint ✓ Done")).toBeVisible();
+      await expect(says("Connect Claude Code This page can’t see it")).toBeVisible();
+      await expect(says("Add your project Not yet")).toBeVisible();
+      await expect(says("Ask for your first plan Not yet")).toBeVisible();
+      await page.getByText("Three commands, only once").click();
+      await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+      const commands = [
+        "blueprint up",
+        "cargo install --path app --locked",
+        'claude plugin marketplace add "$PWD"',
+        "claude plugin install blueprint@blueprint",
+        "blueprint add",
+        "claude",
+        "Run blueprint guide. Then ask me what I want, and write a plan for it.",
+      ];
+      await expect(page.locator("pre")).toHaveText(commands);
+      for (const command of commands) {
+        await page.getByRole("button", { name: `Copy: ${command}`, exact: true }).click();
+        await expect(page.getByRole("button", { name: `Copied: ${command}`, exact: true })).toBeVisible();
+        expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(command);
+      }
+
       // Blueprint stops and starts again. The page that stayed open needs no new code, and hears of the project after it.
       await trial.stop();
       await expect(page.getByText("Server: away")).toBeVisible({ timeout: 15_000 });
+      await expect(says("Start Blueprint Not yet")).toBeVisible();
       await trial.start();
       await expect(page.getByText("Server: up")).toBeVisible({ timeout: 15_000 });
+      await expect(says("Start Blueprint ✓ Done")).toBeVisible();
       await expect(says("Get started")).toBeVisible();
 
       const agent = await trial.project("shop");
       await expect(says("shop")).toBeVisible({ timeout: 15_000 });
-      await expect(says("Get started")).toHaveCount(0);
+      await expect(says("Add your project ✓ Done")).toBeVisible();
       await page.reload();
       await expect(says("shop")).toBeVisible();
       await expect(page.getByText("No plan yet.")).toBeVisible();
+      await expect(says("Ask for your first plan Not yet")).toBeVisible();
 
       // The list stays as it is until they want the new one, and the page offers that for as long as the list is old.
       const shows = page.getByRole("button", { name: "Show the new one" });
@@ -66,6 +92,7 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
       const { rev } = await agent.run({ do: "write", plan: "first", args: { rev: 0, set: example() } });
       await shows.click();
       await expect(plan).toContainText("The agent writes");
+      await expect(says("Get started")).toHaveCount(0);
       await agent.run({ do: "send", plan: "first", args: { rev } });
       const waits = plan.filter({ hasText: "Waits for your yes" });
       while (!(await waits.isVisible())) await shows.click();

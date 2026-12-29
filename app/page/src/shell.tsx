@@ -88,9 +88,9 @@ function Command({ says }: { says: string }) {
     }
   };
   return (
-    <div className="row">
-      <pre ref={text} className="text">{says}</pre>
-      <Press className="ghost" aria-label={`${now}: ${says}`} onClick={() => void copy()}>
+    <div className="run">
+      <pre ref={text}>{says}</pre>
+      <Press aria-label={`${now}: ${says}`} onClick={() => void copy()}>
         <span className="swap">{CAN.map((one) => <span key={one} style={one === now ? undefined : { visibility: "hidden" }}>{one}</span>)}</span>
       </Press>
     </div>
@@ -101,7 +101,7 @@ function Command({ says }: { says: string }) {
 function Step({ title, isDone, children }: { title: string; isDone?: boolean; children: ReactNode }) {
   return (
     <li>
-      <h3>{title} <small className={isDone ? "ok" : undefined}>{isDone === undefined ? "This page can’t see it" : isDone ? "✓ Done" : "Not yet"}</small></h3>
+      <h3>{title} <small className={isDone ? "did" : undefined}>{isDone === undefined ? "This page can’t see it" : isDone ? "✓ Done" : "Not yet"}</small></h3>
       {children}
     </li>
   );
@@ -113,15 +113,15 @@ export function Start({ hasProject }: { hasProject: boolean }) {
   return (
     <section className="card start">
       <h2>Get started</h2>
-      <ol className="steps">
+      <ol className="begin">
         <Step title="Start Blueprint" isDone={health !== undefined && health !== "away"}>
           <p>In a terminal. Leave it open:</p>
           <Command says="blueprint up" />
         </Step>
         <Step title="Connect Claude Code">
           <details>
-            <summary>Once for this computer</summary>
-            <p>In a second terminal, in the folder that Blueprint came in:</p>
+            <summary>Three commands, only once</summary>
+            <p>In a second terminal, in the folder of Blueprint itself:</p>
             <Command says="cargo install --path app --locked" />
             <Command says={'claude plugin marketplace add "$PWD"'} />
             <Command says="claude plugin install blueprint@blueprint" />
@@ -152,7 +152,7 @@ export function NotIn() {
     return (
       <Problem title="Let this browser in">
         {entered === "wrong" ? <p>The code that opened this page was used already, or is older than a minute.</p> : <p>Each browser needs this once.</p>}
-        <ol className="steps">
+        <ol className="begin">
           <li>
             <h3>Stop Blueprint</h3>
             <p>Press Ctrl-C in the terminal where it runs. Go on when it doesn’t run.</p>
