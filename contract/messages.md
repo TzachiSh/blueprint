@@ -185,7 +185,7 @@ Each item is one act. A connection gets only the items that its capabilities all
 ## Limits
 These are refused like any other ask: one of more than 1 MB, one more than 32 levels deep, a whole number above 2^53 (write it as text), a project name over 100 characters, a window name or an `id` over 200, another `v` than Blueprint's own, and any ask while the store is busy. An ask of a wrong shape never crashes anything.
 
-When something broke after the saving, the answer says that it may have been saved. Its field is then `blueprint`. A refusal with any other field changed nothing. The same ask with the same `id` tells. A plan that can't be read doesn't hide the others: `list`, `todo` and `search` name it under `unreadable`. The whole record is looked at, not only the plan in it. `wait` is at most 3600 seconds.
+When something broke after the saving, the answer says that it may have been saved. Its field is then `blueprint`. With any other field, this try changed nothing. An earlier one with the same `id` that got no answer may still have been saved. The same ask with the same `id` tells. A plan that can't be read doesn't hide the others: `list`, `todo` and `search` name it under `unreadable`. The whole record is looked at, not only the plan in it. `wait` is at most 3600 seconds.
 
 ## Versions
 - **A new field in a plan, which may be missing, needs no new `v`.** Whoever doesn't know it keeps it and passes it on. A new field in an ask needs one, because an ask with a field that nobody knows is refused. A new field in an answer needs no new `v` either. Whoever doesn't know it leaves it. Until the first release this is a draft, and 0.9 stays 0.9.
