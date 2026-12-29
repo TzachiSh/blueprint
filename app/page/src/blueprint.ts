@@ -145,9 +145,10 @@ const answers = (asks: Asked[]): Promise<Answer[]> =>
 
 /**
  * Asks all of these together, then what `more` makes of their answers, and again whenever there is news. All that is one look: it is good
- * when every answer is, and what became of it stays until the next one ends, whatever is asked by then. So a component asks the same for as
- * long as it is there. While Blueprint is away the last answer stays. News that comes during a look waits for its end: when each one began
- * the look anew, many of them at once would leave the page without any.
+ * when every answer is, and what became of it stays until the next one ends. What a component asks first is what it asks for as long as it is
+ * there, and other asks later are ignored: give it a `key` of what it asks about, as `PlanPage` has. While Blueprint is away the last answer
+ * stays. News that comes during a look waits for its end: when each one began the look anew, many of them at once would leave the page
+ * without any.
  */
 export function useLook(asks: Asked[], more?: (got: Answer[]) => Asked[]): Look {
   const { news, entered, aways } = useBlueprint();
