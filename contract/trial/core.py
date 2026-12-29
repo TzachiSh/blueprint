@@ -379,9 +379,10 @@ def tell(p,r,who):          # what isn't as they said last. One line of the agen
         ds=differs_from_last(p,r,k); s=sentence(ds); n=z.get("not")
         if s and n and n["was"]==content(s) and counts(r["lines"][n["n"]-1]): ds=[d for d in ds if d not in s]; s=[]
         own=bool(z["own"] and s)          # a reason doesn't spare them a change of their own sentence
-        if not ds or not own and k in given: continue
+        spared=not own and k in given; at={"contract/"+k,*(f"line/{l['n']}" for l in r["lines"] if l["by"]=="agent" and l["on"]=="contract/"+k)}
+        if not ds or spared and not any(l.get("back") and l.get("did")=="done" and l["rev"]>=approved and l["on"] in at for l in r["lines"]): continue          # they want it back, and the agent said `done`: then a reason is not enough
         x=z["line"] if own else find(old,"contract",k); q=f"\"{x['says']}\""; head=f"You wrote {q}" if own else f"You approved that {q} ends" if x.get("ends") else f"You approved {q}"
-        news["contract/"+k]=(content(ds),head+", and now "+", and ".join(d[3] for d in ds)+("" if own else ". The agent gave no reason"),z["rev"] if own else approved,own)
+        news["contract/"+k]=(content(ds),head+(" and want it back" if spared else "")+", and now "+", and ".join(d[3] for d in ds)+("" if own or spared else ". The agent gave no reason"),z["rev"] if own else approved,own)
     for l in lines(r,"agent"):
         if "change" in l and news.get(l["on"],("",))[0]!=l["change"]: l["closed"]=True; l["did"]="taken back"
     for on,(m,w,since,own) in news.items():
@@ -412,7 +413,7 @@ add(NEEDS_,LOADS,IN,globals())
 # answer: say
 NEEDS_='answer'
 LOADS={'say': 'plan!, project!'}
-IN={'say':{'oneOf':[{'type': 'object', 'additionalProperties': False, 'required': ['on', 'seen', 'saw'], 'properties': {'on': {'type': 'string', 'pattern': '^decisions/'}, 'seen': {'const': True}, 'saw': {'type': 'string', 'minLength': 1}}}, {'type': 'object', 'additionalProperties': False, 'required': ['on', 'choose', 'saw'], 'properties': {'on': {'type': 'string', 'pattern': '^decisions/'}, 'choose': {'type': 'string', 'minLength': 1}, 'saw': {'type': 'string', 'minLength': 1}}}, {'type': 'object', 'additionalProperties': False, 'required': ['on', 'words'], 'properties': {'on': {'type': 'string', 'minLength': 1}, 'words': {'type': 'string', 'minLength': 1}}}, {'type': 'object', 'additionalProperties': False, 'required': ['on', 'taken'], 'properties': {'on': {'type': 'string', 'pattern': '^line/[0-9]+$'}, 'taken': {'const': True}}},shape(["on","says","saw"],on={"type":"string","pattern":"^contract/"},says={"type":"string","pattern":"\\S"},saw=T),shape(["on","ready","saw"],on={"type":"string","pattern":"^setup/"},ready={"type":"boolean"},saw=T),shape(["on","stop"],on={"const":"plan"},stop=YES)]}}
+IN={'say':{'oneOf':[{'type': 'object', 'additionalProperties': False, 'required': ['on', 'seen', 'saw'], 'properties': {'on': {'type': 'string', 'pattern': '^decisions/'}, 'seen': {'const': True}, 'saw': {'type': 'string', 'minLength': 1}}}, {'type': 'object', 'additionalProperties': False, 'required': ['on', 'choose', 'saw'], 'properties': {'on': {'type': 'string', 'pattern': '^decisions/'}, 'choose': {'type': 'string', 'minLength': 1}, 'saw': {'type': 'string', 'minLength': 1}}}, {'type': 'object', 'additionalProperties': False, 'required': ['on', 'words'], 'properties': {'on': {'type': 'string', 'minLength': 1}, 'words': {'type': 'string', 'minLength': 1}}}, shape(["on","words","back"],on={"type":"string","pattern":"^(contract/|line/[0-9]+$)"},words=T,back=YES),{'type': 'object', 'additionalProperties': False, 'required': ['on', 'taken'], 'properties': {'on': {'type': 'string', 'pattern': '^line/[0-9]+$'}, 'taken': {'const': True}}},shape(["on","says","saw"],on={"type":"string","pattern":"^contract/"},says={"type":"string","pattern":"\\S"},saw=T),shape(["on","ready","saw"],on={"type":"string","pattern":"^setup/"},ready={"type":"boolean"},saw=T),shape(["on","stop"],on={"const":"plan"},stop=YES)]}}
 def say(r,p,a,who):
     pl,new=r['plan'],{}
     on=a.get("on","plan"); its=next((l for l in lines(r,"agent") if on==f"line/{l['n']}"),None); opens=False
@@ -437,7 +438,7 @@ def say(r,p,a,who):
             r["rev"]+=1
     elif "words" in a:
         if its: its["closed"]=True
-        new["n"]=line(r,"owner",on,a["words"],who); opens=True
+        new["n"]=line(r,"owner",on,a["words"],who,**({"back":True} if "back" in a else {})); opens=True
     elif "says" in a:          # their own sentence stands at once, and the agent looks whether the rest still fits
         x=find(pl,"contract",on[9:])
         if a["says"]==x["says"]: no("says","it says that already","another sentence, or words")

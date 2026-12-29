@@ -73,12 +73,14 @@ impl Plan {
         Ok(Some(n))
     }
 
-    /// Their own words, on any place. On a line of the agent they answer it.
-    pub fn words(&mut self, on: &str, words: &str, by: &By) -> u64 {
+    /// Their own words, on any place. On a line of the agent they answer it. `back`: they want back what they approved.
+    pub fn words(&mut self, on: &str, words: &str, back: bool, by: &By) -> u64 {
         if let Some(line) = self.asked(on) {
             line.said.closed = true;
         }
-        let n = self.line(SaidBy::Owner, on, words, by).said.n;
+        let said = &mut self.line(SaidBy::Owner, on, words, by).said;
+        said.back = back.then_some(true);
+        let n = said.n;
         self.opens();
         n
     }
@@ -202,6 +204,7 @@ impl Plan {
             how: None,
             handled_rev: None,
             rewritten: None,
+            back: None,
             answers: None,
             change: None,
             offers: None,

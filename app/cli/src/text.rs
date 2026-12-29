@@ -274,7 +274,9 @@ fn words(page: &mut Page, one: &Value) {
         one.take(name);
     }
     let (n, by, on) = (one.take("n"), one.word("by"), one.word("on"));
+    let back = one.is("back");
     let how = match (one.is("chosen"), one.is("rewritten")) {
+        _ if back => ", who wants back what they approved",
         (true, _) => ", a way that they took",
         (_, true) if by == "owner" => ", their own sentence",
         (_, true) => ", where the owner wrote a sentence",
