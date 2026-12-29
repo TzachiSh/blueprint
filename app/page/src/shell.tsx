@@ -1,6 +1,6 @@
 // What stands around every screen: where somebody is, whether the parts are there, and what to say when something isn't.
 import { type ComponentProps, type ReactNode, useRef, useState } from "react";
-import { hasKey, useBlueprint } from "./blueprint.ts";
+import { type Steps, useBlueprint } from "./blueprint.ts";
 
 export function Top({ path }: { path: { name: string; to?: string | undefined }[] }) {
   return (
@@ -53,12 +53,17 @@ export function Bar(props: { trouble?: string | undefined; show?: Does; jump?: D
   );
 }
 
+/** The list of the projects has its first heading above what stands there. At the address of a plan the card has it. */
+const isPlan = () => /^#\/[^/]+\/./.test(location.hash);
+const Title = ({ children }: { children: ReactNode }) => (isPlan() ? <h1>{children}</h1> : <h2>{children}</h2>);
+const Part = ({ children }: { children: ReactNode }) => (isPlan() ? <h2>{children}</h2> : <h3>{children}</h3>);
+
 /** Nothing is there yet. Asking looks different from away. */
 export function Waiting({ away }: { away: boolean }) {
   return (
     <main>
       <div className="card start" role="status">
-        {away ? <><h1>Blueprint is away</h1><p>This page asks again by itself. Start it in a terminal:</p><pre>blueprint up</pre></> : <p className="asking">Asking Blueprint…</p>}
+        {away ? <><Title>Blueprint is away</Title><p>This page asks again by itself. Start it in a terminal:</p><pre>blueprint up</pre></> : <p className="asking">Asking Blueprint…</p>}
       </div>
     </main>
   );
@@ -98,10 +103,10 @@ function Command({ says }: { says: string }) {
 }
 
 /** `isDone`: what the page can see. Without it, it can't know. Nothing in a step moves when it is done. */
-function Step({ title, isDone, children }: { title: string; isDone?: boolean; children: ReactNode }) {
+function Step({ title, isDone, children }: { title: string; isDone?: boolean | "asking"; children: ReactNode }) {
   return (
     <li>
-      <h2>{title} <small className={isDone ? "did" : undefined}>{isDone === undefined ? "This page can’t see it" : isDone ? "✓ Done" : "Not yet"}</small></h2>
+      <Part>{title}{isDone !== "asking" && <> <small className={isDone ? "did" : undefined}>{isDone === undefined ? "This page can’t see it" : isDone ? "✓ Done" : "Not yet"}</small></>}</Part>
       {children}
     </li>
   );
@@ -112,13 +117,13 @@ function Start({ hasProject }: { hasProject: boolean }) {
   const { health } = useBlueprint();
   return (
     <section className="card start">
-      <h1>Get started</h1>
+      <Title>Get started</Title>
       <p className="swap">
         <b style={hasProject ? { visibility: "hidden" } : undefined}>This browser has a key. Now add your first project</b>
         <b style={hasProject ? undefined : { visibility: "hidden" }}>Your project is in. Now ask for your first plan</b>
       </p>
       <ol className="begin">
-        <Step title="Start Blueprint" isDone={health !== undefined && health !== "away"}>
+        <Step title="Start Blueprint" isDone={health === undefined ? "asking" : health !== "away"}>
           <p>In a terminal. Leave it open:</p>
           <Command says="blueprint up" />
         </Step>
@@ -153,31 +158,30 @@ function Start({ hasProject }: { hasProject: boolean }) {
  * already. The steps are the same ones all the way, so what somebody opened or copied in them stays. Without a key nothing here can be
  * pressed: another tab may get in, and then something else stands here by itself.
  */
-export function NotIn({ projects }: { projects?: ReactNode }) {
+export function NotIn({ steps, projects }: { steps: Steps; projects?: ReactNode }) {
   const { entered } = useBlueprint();
-  const isPlan = /^#\/[^/]+\/./.test(location.hash);
-  if (!hasKey() && !projects) {
+  if (steps === "without a key") {
     return (
       <main>
         <section className="card start">
-          <h1>This browser isn’t let in yet</h1>
+          <Title>This browser isn’t let in yet</Title>
           {entered === "wrong" && <p>The code that opened this page was used already, or is older than a minute.</p>}
           <p>Blueprint lets a browser in when it starts: the one that it opens on its own computer. A phone or another computer can’t get in by itself yet.</p>
           <ol className="begin">
             <li>
-              <h2>Stop Blueprint</h2>
+              <Part>Stop Blueprint</Part>
               <p>On its computer, press Ctrl-C in the terminal where it runs. What is saved stays. If it doesn’t run, go on.</p>
             </li>
             <li>
-              <h2>Start it again</h2>
+              <Part>Start it again</Part>
               <pre>blueprint up</pre>
             </li>
             <li>
-              <h2>Go on in the page that opens</h2>
+              <Part>Go on in the page that opens</Part>
               <p>Only the browser that it opens in is let in.</p>
             </li>
           </ol>
-          {isPlan && <p>If that is this browser, the plan then opens here by itself.</p>}
+          {isPlan() && <p>If that is this browser, the plan then opens here by itself.</p>}
         </section>
       </main>
     );
@@ -185,8 +189,7 @@ export function NotIn({ projects }: { projects?: ReactNode }) {
   return (
     <main>
       <Start hasProject={!!projects} />
-      {isPlan && <p>After that, the plan opens here by itself.</p>}
-      {projects ?? <p className="quiet">You added a project already? Then this key may be an old one. Start Blueprint again, and it opens this page with the new one.</p>}
+      {projects || <p className="quiet">You added a project already? Then this key may be an old one. Start Blueprint again, and it opens this page with the new one.</p>}
     </main>
   );
 }

@@ -721,7 +721,7 @@ summary::after {
 .begin > li + li {
   border-top: 1px solid var(--line);
 }
-.begin h2 {
+.begin :is(h2, h3) {
   font-size: var(--read-font-size);
   margin: 0;
 }

@@ -1,7 +1,7 @@
 // How a browser gets in, and what the page says while something isn't there. It has a Blueprint of its own, which it stops.
 import { expect } from "@playwright/test";
 import { test } from "./still.ts";
-import { example, Trial } from "./trial.ts";
+import { example, givesUp, Trial } from "./trial.ts";
 
 const trial = Trial.another();
 test.describe.configure({ mode: "serial" });
@@ -40,13 +40,91 @@ test("the address of a plan opens it, also in a browser that has no key yet", as
   await page.goto(await agent.sends("first", example()));
   await expect(page.getByText("This browser isn’t let in yet")).toBeVisible();
   await expect(page.getByText("blueprint up", { exact: true })).toBeVisible();
-  // The owner does it, and Blueprint opens another tab.
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText(["This browser isn’t let in yet"]);
+  // The owner does it, and Blueprint opens another tab. The steps stay while it is away.
   await trial.stop();
+  await givesUp(page);
+  await expect(page.getByText("This browser isn’t let in yet")).toBeVisible();
+  await expect(page.getByText("Go on in the page that opens")).toBeVisible();
   await trial.start();
   const opened = await context.newPage();
   await opened.goto(`${trial.page}/${/#code=\w+/.exec(trial.file("open.html"))?.[0]}`);
   await expect(opened.getByRole("heading", { name: "address" })).toBeVisible();
   await expect(page.getByRole("article")).toContainText("They stay, without the name", { timeout: 15_000 });
+});
+
+test("at the address of a plan the steps for an old key stay, until the owner wants the plan", async ({ page, context }) => {
+  const agent = await trial.project("old-key");
+  const at = await agent.sends("first", example());
+  await page.goto(trial.page);
+  await page.evaluate(() => localStorage.setItem("blueprint/key", JSON.stringify("an-old-key")));
+  await page.goto(at);
+  await page.reload();
+  const steps = page.getByRole("heading", { level: 1 });
+  await expect(steps).toHaveText(["Get started"]);
+  await page.getByRole("button", { name: "Copy: blueprint up", exact: true }).click();
+  const pressed = page.getByRole("button", { name: /^(Copied|Marked): blueprint up$/ });
+  await expect(pressed).toBeVisible();
+  await trial.stop();
+  await givesUp(page);
+  await expect(steps).toHaveText(["Get started"]);
+  await expect(pressed).toBeVisible();
+  await trial.start();
+  // Another tab gets the new key. What they copied stays under the finger until they go on.
+  const opened = await context.newPage();
+  await opened.goto(`${trial.page}/${/#code=\w+/.exec(trial.file("open.html"))?.[0]}`);
+  const shows = page.getByRole("button", { name: "Show the new one" });
+  await expect(shows).toBeVisible({ timeout: 15_000 });
+  await expect(pressed).toBeVisible();
+  await shows.click();
+  await expect(page.getByRole("article")).toContainText("They stay, without the name");
+  await expect(page.getByText("Get started")).toHaveCount(0);
+});
+
+test("the first project comes together with its plan, and the steps stay until the owner goes on", async ({ page }) => {
+  const agent = await trial.project("together");
+  await agent.sends("first", example());
+  await trial.known(page);
+  let has: string[] = [];
+  await page.route("**/ask", async (route) => {
+    const ask = route.request().postDataJSON();
+    if (ask.do !== "list" || ask.project) return route.continue();
+    const response = await route.fetch();
+    const got = await response.json();
+    got.projects = Object.fromEntries(Object.entries(got.projects).filter(([project]) => has.includes(project)));
+    await route.fulfill({ response, json: got });
+  });
+  let go = () => {};
+  const held = new Promise<void>((resolve) => (go = resolve));
+  await page.route("**/health", async (route) => {
+    await held;
+    await route.continue();
+  });
+  await page.goto(trial.page);
+  const says = (title: string) => page.getByRole("heading", { name: title, exact: true });
+  // Nobody knows yet whether it runs, so nothing is said about it.
+  await expect(says("Start Blueprint")).toBeVisible();
+  go();
+  await expect(says("Start Blueprint ✓ Done")).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText(["Projects"]);
+  await page.getByRole("button", { name: "Copy: blueprint up", exact: true }).click();
+  const pressed = page.getByRole("button", { name: /^(Copied|Marked): blueprint up$/ });
+  await expect(pressed).toBeVisible();
+  has = [agent.project];
+  await page.evaluate(() => dispatchEvent(new Event("online")));
+  const shows = page.getByRole("button", { name: "Show the new one" });
+  await expect(shows).toBeVisible({ timeout: 15_000 });
+  await expect(pressed).toBeVisible();
+  await shows.click();
+  await expect(page.getByRole("link", { name: /^An admin can delete a user/ })).toBeVisible();
+  await expect(says("Get started")).toHaveCount(0);
+});
+
+test("a plan that isn’t there is told under a heading of its own", async ({ page }) => {
+  await trial.known(page);
+  await trial.project("empty");
+  await page.goto(`${trial.page}/#/empty/none`);
+  await expect(page.getByRole("main").getByRole("heading", { level: 1 })).toHaveText(["There is no such plan here"]);
 });
 
 test("still asking looks different from away", async ({ page }) => {

@@ -1,15 +1,15 @@
 // One plan. What is on the screen stays as it is until the owner goes on. What happens meanwhile, and what they do, is in the bar.
 import type { ListGives, Screen } from "blueprint-sdk";
 import { type ReactNode, useEffect, useMemo, useState, useSyncExternalStore } from "react";
-import { isOut, useBlueprint, useLook } from "./blueprint.ts";
+import { useLook, useSteps } from "./blueprint.ts";
 import { places } from "./compare.ts";
 import { Whole } from "./contract.tsx";
 import { DecisionCard, decisionsOf } from "./decision.tsx";
 import { type Decision, type Here, link, many, planOf, Stays, type Still, told, unsaved, useDraft, useHere, useOut, useSay, Where } from "./here.tsx";
 import { isText, kept as keptAt, names, version, watch } from "./kept.ts";
-import { arrive, hasChanged, look, newsOf, see } from "./saw.ts";
+import { arrive, hasChanged, look as looked, newsOf, see } from "./saw.ts";
 import { argsOf, hurry, isInDoubt, isLost, isYes, leave, type Said, textOf, undo, useSaid } from "./said.ts";
-import { Bar, NotIn, Press, Problem, Top, Waiting } from "./shell.tsx";
+import { Bar, NotIn, Press, Problem, State, Top, Waiting } from "./shell.tsx";
 
 /** A plan that is built is shown with where its steps stand. */
 const isBuilt = ({ stage }: Screen) => stage === "approved" || stage === "done";
@@ -30,8 +30,8 @@ function typedElsewhere(at: string, { screen, parts, can }: Here["now"], said: S
 }
 
 export function PlanPage({ project, plan, view }: { project: string; plan: string; view: string[] }) {
-  const { got, no, away, began, again } = useLook([{ do: "read", project, plan }, { do: "list", project }]);
-  const { entered } = useBlueprint();
+  const look = useLook([{ do: "read", project, plan }, { do: "list", project }]);
+  const { got, no, away, began, again } = look;
   const [kept, setKept] = useState<Still & { of: string; turn: number }>();
   const at = `${encodeURIComponent(project)}/${plan}`;
   const of = view.join("/");
@@ -44,7 +44,7 @@ export function PlanPage({ project, plan, view }: { project: string; plan: strin
     if (isBehind) again();
   }, [isBehind, began, again]);
   useEffect(() => {
-    if (now) look(at, now.screen);
+    if (now) looked(at, now.screen);
   }, [at, now]);
   /** The owner went on, or asks for the new one. */
   const take = () => {
@@ -55,7 +55,8 @@ export function PlanPage({ project, plan, view }: { project: string; plan: strin
     setKept({ of, turn: (kept?.turn ?? 0) + 1, screen, parts, can, news: newsOf(screen, base), isAll: base.baseAll, typed: typedElsewhere(at, now, said), first });
   };
   const still = kept?.of === of ? kept : undefined;
-  if (now && !still && isSettled) take();
+  const [steps, goOn] = useSteps(look, false, !!kept);
+  if (now && !still && isSettled && !steps) take();
 
   const title = kept ? (planOf(kept.screen).title ?? plan) : plan;
   useEffect(() => {
@@ -73,13 +74,19 @@ export function PlanPage({ project, plan, view }: { project: string; plan: strin
         <Where.Provider value={{ ...still, project, plan, at, now, said, trouble: unsaved(at, said, began) ?? (no && told(no)), show }}>
           <Inside view={view} turn={still.turn} />
         </Where.Provider>
-      ) : isOut(entered, no) ? (
-        <NotIn />
+      ) : steps ? (
+        <>
+          <NotIn steps={steps} />
+          <Bar show={now && goOn}>{now ? <b>The plan is here.</b> : <State />}</Bar>
+        </>
       ) : no ? (
-        <Problem title={no.field === "plan" || no.field === "project" ? "There is no such plan here" : "This can’t be shown"}>
-          <p dir="auto">{no.says}.</p>
-          <p><a href="#/">All projects</a></p>
-        </Problem>
+        <main>
+          <section className="card start">
+            <h1>{no.field === "plan" || no.field === "project" ? "There is no such plan here" : "This can’t be shown"}</h1>
+            <p dir="auto">{no.says}.</p>
+            <p><a href="#/">All projects</a></p>
+          </section>
+        </main>
       ) : (
         <Waiting away={away} />
       )}

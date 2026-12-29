@@ -1,7 +1,7 @@
 // The first minutes: from an empty home and an empty store to the first plan, with what the page says at each step.
 import { expect } from "@playwright/test";
 import { test } from "./still.ts";
-import { card, example, Trial } from "./trial.ts";
+import { card, example, givesUp, Trial } from "./trial.ts";
 
 for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800 }, phone: { width: 390, height: 780 } })) {
   test.describe(name, () => {
@@ -78,11 +78,7 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
       // Blueprint stops and starts again. The page that stayed open needs no new code, and hears of the project after it.
       await trial.stop();
       await expect(page.getByText("Server: away")).toBeVisible({ timeout: 15_000 });
-      // The page asks in that time too, and gives up. Only then it asks anew, with another id.
-      const asks = (not?: string) => page.waitForRequest((request) => request.method() === "POST" && request.postDataJSON().id !== not);
-      const asked = asks();
-      await page.evaluate(() => dispatchEvent(new Event("online")));
-      await asks((await asked).postDataJSON().id);
+      await givesUp(page);
       await expect(says("Start Blueprint Not yet")).toBeVisible();
       await trial.start();
       await expect(page.getByText("Server: up")).toBeVisible({ timeout: 15_000 });

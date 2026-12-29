@@ -3,7 +3,7 @@
 // Check: app/page/checks/plan.spec.ts
 import type { Answer, Asked, Item, ListGives, ProjectsGives, Stage, TodoGives } from "blueprint-sdk";
 import { useEffect, useState } from "react";
-import { isOut, useBlueprint, useLook } from "./blueprint.ts";
+import { useBlueprint, useLook, useSteps } from "./blueprint.ts";
 import { same } from "./compare.ts";
 import { link, many, told } from "./here.tsx";
 import { PlanPage } from "./plan.tsx";
@@ -83,30 +83,32 @@ type Drawn = ReturnType<typeof drawn>;
 const namesOf = ([list]: Answer[]) => Object.keys((list as unknown as ProjectsGives | undefined)?.projects ?? {}).sort();
 const eachOf = (got: Answer[]) => namesOf(got).flatMap((project): Asked[] => [{ do: "list", project }, { do: "todo", project }]);
 
+const hasNoPlan = (all?: Drawn[]) => !!all?.every(({ plans, unreadable }) => plans.length === 0 && unreadable.length === 0);
+
 function Projects() {
-  const { entered, health } = useBlueprint();
-  const { got, no, away, isOld } = useLook([{ do: "list" }], eachOf);
+  const { health } = useBlueprint();
+  const look = useLook([{ do: "list" }], eachOf);
+  const { got, no, away, isOld } = look;
   const now = got && namesOf(got).map((name, n) => drawn(name, got[2 * n + 1] as unknown as ListGives, got[2 * n + 2] as unknown as TodoGives));
   // As with a plan: what is on the screen stays until the owner wants the new one.
   const [still, setStill] = useState<Drawn[]>([]);
-  if (still.length === 0 && now && now.length > 0) setStill(now);
-  // Whoever is getting in keeps the steps, also while Blueprint is away.
-  const isAway = away || health === "away";
-  const [isNew, setIsNew] = useState(false);
-  if (!isNew && (isOut(entered, no) || now?.length === 0)) setIsNew(true);
-  let says = <Waiting away={isAway} />;
-  if (still.length > 0) {
-    const projects = <><Now projects={still} />{still.map((one) => <OneProject key={one.name} project={one} />)}</>;
-    says = still.every(({ plans, unreadable }) => plans.length === 0 && unreadable.length === 0) ? <NotIn projects={projects} /> : <main>{projects}</main>;
-  } else if (isOut(entered, no) || now || (isNew && isAway)) {
-    says = <NotIn />;
-  } else if (no) {
-    says = <Problem title="This can’t be shown"><p>{no.says}.</p></Problem>;
-  }
+  const [steps, goOn] = useSteps(look, hasNoPlan(still.length > 0 ? still : now), still.length > 0);
+  // Projects without a plan come below the steps. For a plan the steps go, so that waits for a press.
+  if (still.length === 0 && now && now.length > 0 && (!steps || hasNoPlan(now))) setStill(now);
+  const projects = still.length > 0 && <><Now projects={still} />{still.map((one) => <OneProject key={one.name} project={one} />)}</>;
+  const says =
+    steps ? <NotIn steps={steps} projects={projects} />
+    : projects ? <main>{projects}</main>
+    : no ? <main><Problem title="This can’t be shown"><p>{no.says}.</p></Problem></main>
+    : <Waiting away={away || health === "away"} />;
   // While Blueprint is away the bar says it by itself.
   const isTold = isOld && health !== "away";
   const trouble = isOld && no && !away ? told(no) : isTold ? "Blueprint doesn’t answer everything right now." : undefined;
-  const show = now && still.length > 0 && !same(still, now) ? () => setStill(now) : undefined;
+  const take = () => {
+    setStill(now ?? []);
+    goOn();
+  };
+  const show = now && !same(still, now) ? take : undefined;
   return (
     <>
       <Top path={[]} />
