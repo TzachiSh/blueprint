@@ -5,7 +5,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 ports="${BLUEPRINT_PORTS:-479}"
-for port in 0 1 2 3 5; do
+for port in 0 1 2 3 4 5; do
   if (exec 3<>"/dev/tcp/127.0.0.1/$ports$port") 2>/dev/null; then
     echo "Something listens on $ports$port. Another check may be running: say other ports, such as BLUEPRINT_PORTS=480. After a check that was killed: end what still runs of it, and then STORE_PASSWORD=- EVENTS_PASSWORD=- docker compose -p blueprint-checks-$ports down --volumes" >&2
     exit 1
@@ -30,11 +30,17 @@ rm -rf "$left"
 # First all that works, so that nothing uses Dolt or starts it again, and then Dolt and NATS with their data and network.
 end() {
   set +e # also when there is no terminal any more to write to
-  local works="" passed="" said
+  local works="" passed="" said browsers group
   read -r works && read -r passed
   if [ -n "$works" ]; then
-    kill -KILL -- "-$works" 2>/dev/null # all of it is thrown away, and a browser ends when who started it is gone
-    while kill -0 -- "-$works" 2>/dev/null; do sleep 0.1; done
+    # Each browser is a group of its own and ends by itself when who started it is gone. So it only has to be known: frozen,
+    # nobody starts another one. Until the last one is gone, its folder in this one is in use.
+    kill -STOP -- "-$works" 2>/dev/null
+    browsers=$(pgrep -u "$UID" -f -- "--user-data-dir=$BLUEPRINT_HOME/")
+    kill -KILL -- "-$works" 2>/dev/null
+    for group in $works $browsers; do
+      while kill -0 -- "-$group" 2>/dev/null; do sleep 0.1; done
+    done
   fi
   said=$(docker compose down --volumes 2>&1) || echo "$said" >&2
   if [ -z "$passed" ] && [ -f "$BLUEPRINT_HOME/telemetry.jsonl" ]; then
@@ -50,6 +56,7 @@ checks() {
   grep -q "^test result: ok\. $# passed" <<<"$said" || { echo "Not all of these $# checks ran: $*" >&2; return 1; }
 }
 work() {
+  export TMPDIR="$BLUEPRINT_HOME" # what is temporary goes with the rest, also when nobody has the time to remove it
   docker compose up --detach --wait
   # What every store has to pass, on this Dolt, and nothing is lost when its container starts again.
   checks checks::dolt_passes checks::before_a_restart_of_dolt checks::each_save_is_one_commit checks::an_old_database_opens
@@ -87,7 +94,8 @@ work() {
   docker compose restart dolt
   docker compose up --detach --wait
   node scripts/outside.mjs "$bin" after
-  # In a browser. One of the checks starts another Blueprint and stops it, with a database of its own and port ${ports}5.
+  # In a browser. Some checks start another Blueprint, with a database of its own: on port ${ports}5 to stop it, and on
+  # ${ports}4 one that nobody started before.
   docker compose exec -T dolt sh -c "DOLT_CLI_PASSWORD=\$DOLT_ROOT_PASSWORD dolt --host 127.0.0.1 --port 3306 --user root --no-tls sql -q 'create database another'"
   # The browser doesn't notice the containers that others start and stop on this computer meanwhile.
   alone=(node scripts/alone.mjs "$BLUEPRINT_HOME" "${ports}0,${ports}1,${ports}2,${ports}3")
