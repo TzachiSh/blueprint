@@ -13,7 +13,8 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
     });
     test.afterAll(() => trial?.stop());
 
-    test("a browser gets in, and the first project and its first plan come to it by themselves", async ({ page }) => {
+    test("a browser gets in, and the first project and its first plan come to it by themselves", async ({ page, context }) => {
+      test.setTimeout(90_000);
       const says = (title: string) => page.getByRole("heading", { name: title, exact: true });
       const runs = (command: string) => page.getByText(command, { exact: true });
       await page.goto(trial.page);
@@ -22,7 +23,8 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
       await expect(runs("blueprint up")).toBeVisible();
       await expect(runs("blueprint add")).toHaveCount(0);
 
-      await page.goto(`${trial.page}/${/#code=\w+/.exec(trial.file("open.html"))?.[0]}`);
+      const door = `${trial.page}/${/#code=\w+/.exec(trial.file("open.html"))?.[0]}`;
+      await page.goto(door);
       // The key alone shows nothing yet, so the page says what comes next, also when it is loaded again.
       for (const again of [false, true]) {
         if (again) await page.reload();
@@ -32,6 +34,25 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
         await expect(page.getByText("no key yet")).toHaveCount(0);
       }
 
+      // Another tab is in too, and so is one that opens the used code again: it doesn't replace the key that is there.
+      for (const at of [trial.page, door]) {
+        const other = await context.newPage();
+        await other.goto(at);
+        await expect(other.getByRole("heading", { name: "No project yet", exact: true })).toBeVisible();
+        await other.reload();
+        await expect(other.getByRole("heading", { name: "No project yet", exact: true })).toBeVisible();
+        await other.close();
+      }
+      await page.reload();
+      await expect(says("No project yet")).toBeVisible();
+
+      // Blueprint stops and starts again. The page that stayed open needs no new code, and hears of the project after it.
+      await trial.stop();
+      await expect(page.getByText("Server: away")).toBeVisible({ timeout: 15_000 });
+      await trial.start();
+      await expect(page.getByText("Server: up")).toBeVisible({ timeout: 15_000 });
+      await expect(says("No project yet")).toBeVisible();
+
       const agent = await trial.project("shop");
       await expect(says("shop")).toBeVisible({ timeout: 15_000 });
       await expect(says("No project yet")).toHaveCount(0);
@@ -39,16 +60,16 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
       await expect(says("shop")).toBeVisible();
       await expect(page.getByText("No plan yet.")).toBeVisible();
 
-      // The list stays as it is until they want the new one, so each step of the agent is one press.
+      // The list stays as it is until they want the new one, and the page offers that for as long as the list is old.
       const shows = page.getByRole("button", { name: "Show the new one" });
       const plan = page.getByRole("link", { name: /^An admin can delete a user/ });
       const { rev } = await agent.run({ do: "write", plan: "first", args: { rev: 0, set: example() } });
-      await shows.click({ timeout: 15_000 });
+      await shows.click();
       await expect(plan).toContainText("The agent writes");
       await agent.run({ do: "send", plan: "first", args: { rev } });
-      await shows.click({ timeout: 15_000 });
-      await expect(plan).toContainText("Waits for you");
-      await plan.click();
+      const waits = plan.filter({ hasText: "Waits for you" });
+      while (!(await waits.isVisible())) await shows.click();
+      await waits.click();
       await expect(card(page)).toContainText("They stay, without the name");
     });
   });
