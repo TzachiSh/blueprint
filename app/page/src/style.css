@@ -32,7 +32,11 @@
   --head-line: 1.25;
   --longest-line: 32em; /* by the letters of the text itself: never over 75 of them */
   --page-width: 61.25rem; /* 980 */
-  --says-height: 8rem; /* the text in the bar: four lines, and a button below */
+  /* The bar keeps its place in every window, so that a second press meets nothing else. In a low one it is lower. */
+  --says-height: 7.75rem; /* the text in it: four lines, and a button below */
+  --do-height: max(54px, 2.5 * var(--bar-font-size) + 6px); /* two lines on a button */
+  --bar-gap: var(--gap-1);
+  --bar-height: calc(var(--says-height) + var(--bar-gap) + var(--do-height) + 2 * var(--gap-2) + 1px);
   /* Spaces */
   --gap-1: 4px;
   --gap-2: 8px;
@@ -63,6 +67,7 @@
     --small-font-size: 1.0625rem;
     --bar-font-size: 1.125rem;
     --says-height: 9rem; /* the buttons stand beside it, so it has the least width here */
+    --bar-height: calc(var(--says-height) + 2 * var(--gap-3) + 1px);
   }
 }
 /* A computer, from 1200 */
@@ -89,6 +94,17 @@
     --page-width: 80rem;
   }
 }
+/* A low window, or very large letters in it */
+@media (max-height: 30em) {
+  :root {
+    --says-height: 5.5rem;
+  }
+}
+@media (max-height: 30em) and (min-width: 51.25em) {
+  :root {
+    --says-height: 7.25rem;
+  }
+}
 @media (prefers-reduced-motion: reduce) {
   :root {
     --slide: 0px;
@@ -100,7 +116,7 @@
   margin: 0;
 }
 html {
-  scroll-padding: 4rem 0 14rem;
+  scroll-padding: 4rem 0 calc(var(--bar-height) + var(--gap-3)); /* what gets the focus isn't under the bar */
 }
 body {
   color: var(--text);
@@ -681,8 +697,8 @@ summary::after {
   margin-inline: auto;
   display: flex;
   flex-direction: column;
-  gap: var(--gap-2);
-  padding-block: var(--gap-3) calc(var(--gap-3) + env(safe-area-inset-bottom, 0px));
+  gap: var(--bar-gap);
+  padding-block: var(--gap-2) calc(var(--gap-2) + env(safe-area-inset-bottom, 0px));
 }
 .now {
   display: flex;
@@ -694,7 +710,7 @@ summary::after {
   flex: 1;
   overflow: auto;
   font-size: var(--small-font-size);
-  line-height: 1.3;
+  line-height: var(--head-line);
 }
 .more {
   display: flex;
@@ -729,7 +745,7 @@ summary::after {
   display: grid;
   grid-template-areas: "decide end next yes";
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  grid-template-rows: max(54px, 2.5 * var(--bar-font-size) + 6px); /* two lines */
+  grid-template-rows: var(--do-height);
   gap: var(--gap-1);
 }
 .to-decide {
@@ -773,6 +789,8 @@ summary::after {
   }
   .bar > div {
     flex-direction: row;
+    gap: var(--gap-2);
+    padding-block: var(--gap-3) calc(var(--gap-3) + env(safe-area-inset-bottom, 0px));
     align-items: center;
     justify-content: space-between;
   }
