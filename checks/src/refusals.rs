@@ -18,6 +18,15 @@ fn has(why: &Value, parts: &[&str]) {
     }
 }
 
+/// Of several faults each of these is one by itself, and not only a part of another one: `title:` is in `steps/s1/title:`.
+pub(crate) fn has_each(why: &Value, begins: &[&str]) {
+    let says = why["says"].as_str().unwrap_or_default();
+    for begin in begins {
+        let is_there = says.split("; ").any(|fault| fault.starts_with(begin));
+        assert!(is_there, "no fault begins with {begin:?} in {why}");
+    }
+}
+
 /// A plan of the owner's words and the agent's mistakes: the plan doesn't hang together, and a line is open.
 async fn broken<S: Store>(plan: &Plan<S>) {
     let words = json!({ "on": "contract/new-one/p", "words": "hunter2" });
@@ -158,7 +167,7 @@ pub async fn write_names_all_its_faults_at_once<H: Harness>(h: &H) {
         "contract/new-one/b: a secret has only its name and type",
         "steps: a circle: s1 > s2 > s1",
     ];
-    has(&why, &all);
+    has_each(&why, &all);
     assert!(!why.to_string().contains("hunter2"), "{why}");
     assert_eq!(plan.see().await, before, "a refused ask changed something");
 }

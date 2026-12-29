@@ -157,7 +157,7 @@
     "instead": "the owner grants",
     "owner": {
       "says": "Blueprint doesn't know the key of this browser",
-      "instead": "Press Ctrl-C where Blueprint runs, and start it again: `blueprint up`. It opens the page and lets this browser in"
+      "instead": "Press Ctrl-C where Blueprint runs, and start it again: `blueprint up`. It lets in the browser that it opens"
     }
   },
   "other_address": {

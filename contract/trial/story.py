@@ -299,7 +299,7 @@ def order_of_fields_doesnt_matter():
 def guide():
     t=T(); g=t.b.handle({**A,"session":""},{"v":VER,"id":"1","do":"guide"}); assert g["ok"] and all(f'"{k}' in g["text"] for k in("title","decisions/<key>","contract/<thing>/<line>","build")) and '"extensions' not in g["text"]
     assert t.b.handle(t.b.owner,{"v":VER,"id":"1","do":"guide"})["ok"] and not Core.handle(t.b,{"key":"nobody"},{"v":VER,"id":"1","do":"guide"})["ok"]
-    r=t.no(A,"write",rev=0,set={"title":5,"about":"a","steps/s1":{"depends_on":[]},"decisions/d":{**dec(),"weight":"x"}}); assert all(x in r["says"] for x in("title:","steps/s1/title:","decisions/d/weight:")),r
+    r=t.no(A,"write",rev=0,set={"title":5,"about":"a","steps/s1":{"depends_on":[]},"decisions/d":{**dec(),"weight":"x"}}); assert all(any(q.startswith(x) for q in r["says"].split("; ")) for x in("title:","steps/s1/title:","decisions/d/weight:")),r
     w=t.ok(A,"write",rev=0,set=FULL)["words"]; assert w==21,w; assert t.ok(A,"send",rev=1)["stage"]=="with the owner"
 def depth_and_numbers():
     d=x={}

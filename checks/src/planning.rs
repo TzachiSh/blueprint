@@ -4,6 +4,7 @@
 
 use crate::{
     passes::Harness,
+    refusals::has_each,
     way_in::{CLI, PAGE, World, has_its_parts, open, seal},
 };
 use blueprint_core::{
@@ -144,9 +145,7 @@ pub async fn guide<H: Harness>(h: &H) {
     let why = plan
         .no(AGENT, "write", json!({ "rev": 0, "set": set }))
         .await;
-    for place in ["title:", "steps/s1/title:", "decisions/d/weight:"] {
-        assert!(why["says"].as_str().unwrap().contains(place), "{why}");
-    }
+    has_each(&why, &["title:", "steps/s1/title:", "decisions/d/weight:"]);
     let set = json!({ "rev": 0, "set": full() });
     assert_eq!(plan.ok(AGENT, "write", set).await["words"], 21);
     let sent = plan.ok(AGENT, "send", json!({ "rev": 1 })).await;

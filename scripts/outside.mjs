@@ -243,6 +243,7 @@ const checks = {
       assert.deepEqual(out.map((line) => line.fields.code), [code], code);
     }
     assert.ok(lines.some((line) => line.fields.message === "out" && line.fields.code === "not_json"));
+    for (const { fields } of lines) for (const name of ["says", "instead", "details"]) assert.ok(!(name in fields), name);
   },
 
   async "an ask that is too large is refused, and the next one on that connection arrives"() {
@@ -735,9 +736,12 @@ const away = {
       assert.ok(["store_busy", "store_away"].includes(why.code), JSON.stringify(why));
       assert.match(why.says, /database/);
       assert.doesNotMatch(JSON.stringify(why), /key/);
+      // Without the database it still knows by the key that the owner reads this.
+      assert.doesNotMatch(why.instead, /same ask/);
     }
     const write = await cli(["write", "fourth", JSON.stringify({ rev: 0, set: { title: sentence } })]);
     assert.match(write.out, /database/);
+    assert.match(write.out, /The same ask again/);
     assert.doesNotMatch(write.out + write.err, /blueprint add/);
     // Neither the text that wasn't saved nor the password of the database.
     for (const one of [sentence, "/checks@", "root:checks", key("owner")]) assert.ok(!file("telemetry.jsonl").includes(one), "the log has a text");
