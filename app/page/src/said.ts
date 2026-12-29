@@ -200,11 +200,7 @@ const run = (at: string): Promise<void> =>
     }
   });
 
-let answered = 0;
-/** When the last yes of this page was over. A look that began before doesn't show what became of it. */
-export const yesEnded = () => answered;
 function end(at: string, one: Said, why: Said["why"]): void {
-  if (isYes(one)) answered = Date.now();
   // A look may have ended it before its answer came.
   if (!saidOn(at).some(({ id, ended }) => id === one.id && ended === undefined)) return;
   // What isn't saved stands in its field.
@@ -216,48 +212,62 @@ function end(at: string, one: Said, why: Said["why"]): void {
   put(at, { ...one, ended: Date.now(), ...(why && { why }) });
 }
 
-/** When every yes of this page is over. A look that began before that wouldn’t show what became of it. */
-const yesOver = () =>
-  new Promise<void>((done) => {
-    const look = () => {
-      if ([...plans()].some((at) => saidOn(at).some((one) => isYes(one) && one.by === ME && one.ended === undefined))) return;
-      stop();
-      done();
-    };
-    const stop = watch(look);
-    look();
-  });
 /** It was for another version than this one. */
 export const isBefore = ({ ask }: Said, { view }: Screen) => ask.do === "approve" && ask.args.saw !== view;
 const plans = () => new Set(names("said/").map((name) => name.slice(0, name.lastIndexOf("/"))));
-/** What became of a yes that isn't in the plan: it was for another version, or why it didn't go out. */
-export type Fate = "before" | NonNullable<Said["why"]>;
-/** Of each plan that waits for a yes and had one from this browser. The plan itself says it. Nothing as long as one of a closed page is on its way. */
-export async function fates(): Promise<Record<string, Fate> | undefined> {
-  await yesOver();
-  const all: Record<string, Fate> = {};
-  const open = new Set((await navigator.locks.query()).held?.map(({ name }) => name));
-  for (const at of plans()) {
-    const mine = saidOn(at).filter(isYes);
-    // One that still has its Undo in another tab is told there.
-    if (mine.some((one) => one.ended === undefined && (one.by === ME || !open.has(one.by)))) return undefined;
-    const [first] = mine.filter((one) => one.ended !== undefined);
-    if (!first) continue;
-    const { project, plan } = first.ask;
-    const began = Date.now();
-    const got = await send({ do: "read", project, plan }).catch(() => undefined);
-    const no = got && refusal(got);
-    if (!got || no) {
-      // It is gone, and the yes with it.
-      if (no && (no.field === "plan" || no.field === "project")) for (const one of mine) forget(at, one);
-      continue;
-    }
-    const now = { screen: got.result as Screen, began };
-    for (const one of mine) if (isOver(at, one, now)) settle(at, one, now);
-    const last = saidOn(at).findLast((one) => isYes(one) && one.why);
-    if (last?.why && now.screen.stage === "with the owner") all[at] = isBefore(last, now.screen) ? "before" : last.why;
+/** What became of a yes that isn't in the plan: it was for another version, why it didn't go out, or nobody knows yet. */
+export type Fate = "before" | "open" | NonNullable<Said["why"]>;
+/** When no yes for this plan is under way, of this page or of one that was closed. One that still has its Undo in another tab is told there. */
+async function yesOver(at: string): Promise<void> {
+  for (;;) {
+    const open = new Set((await navigator.locks.query()).held?.map(({ name }) => name));
+    if (!saidOn(at).some((one) => isYes(one) && one.ended === undefined && (one.by === ME || !open.has(one.by)))) return;
+    await new Promise<void>((done) => {
+      const stop = watch(() => {
+        stop();
+        done();
+      });
+    });
   }
-  return all;
+}
+/** The plan itself says it. */
+async function fateOf(at: string): Promise<Fate | undefined> {
+  await yesOver(at);
+  const mine = saidOn(at).filter((one) => isYes(one) && one.ended !== undefined);
+  const [first] = mine;
+  if (!first) return undefined;
+  const { project, plan } = first.ask;
+  const began = Date.now();
+  const got = await send({ do: "read", project, plan }).catch(() => undefined);
+  const no = got && refusal(got);
+  if (!got || no) {
+    // It is gone, and the yes with it.
+    if (no && (no.field === "plan" || no.field === "project")) for (const one of mine) forget(at, one);
+    return undefined;
+  }
+  const now = { screen: got.result as Screen, began };
+  for (const one of mine) if (isOver(at, one, now)) settle(at, one, now);
+  const last = saidOn(at).findLast((one) => isYes(one) && one.why);
+  if (!last?.why || now.screen.stage !== "with the owner") return undefined;
+  return isBefore(last, now.screen) ? "before" : last.why;
+}
+/** So long the list waits for a yes, so that it is right from the start. Longer than that, only the place of that plan is open. */
+const SOON = 2000;
+/** What is still being found out. Another look waits for the same answer, so none pile up. */
+const asked = new Map<string, Promise<Fate | undefined>>();
+/** What became of each yes from this browser that isn't known to be in its plan, and those that nobody knows yet. */
+export async function fates(): Promise<{ all: Record<string, Fate>; open: Promise<unknown>[] }> {
+  const all: Record<string, Fate> = {};
+  const open: Promise<unknown>[] = [];
+  const soon = new Promise<"open">((done) => setTimeout(done, SOON, "open"));
+  await Promise.all([...plans()].filter((at) => saidOn(at).some(isYes)).map(async (at) => {
+    const one = asked.get(at) ?? fateOf(at).finally(() => asked.delete(at));
+    asked.set(at, one);
+    const fate = await Promise.race([one, soon]);
+    if (fate) all[at] = fate;
+    if (fate === "open") open.push(one);
+  }));
+  return { all, open };
 }
 /** Whatever an earlier page didn't get to send. */
 export const resume = () => plans().forEach((at) => void run(at));

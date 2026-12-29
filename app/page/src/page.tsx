@@ -2,13 +2,12 @@
 // In: answers. Out: asks. What it shows is in docs/spec.md, "The page".
 // Check: app/page/checks/plan.spec.ts
 import type { Answer, Asked, Item, ListGives, ProjectsGives, Stage, TodoGives } from "blueprint-sdk";
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useEffect, useState } from "react";
 import { useBlueprint, useLook, useSteps } from "./blueprint.ts";
 import { same } from "./compare.ts";
 import { link, many, told } from "./here.tsx";
 import { PlanPage } from "./plan.tsx";
-import { version, watch } from "./kept.ts";
-import { type Fate, fates, resume, yesEnded } from "./said.ts";
+import { type Fate, fates, resume } from "./said.ts";
 import { Bar, NotLetIn, Press, Problem, Start, State, Top, Waiting } from "./shell.tsx";
 
 /** The address: #/<project>/<plan>, and what of it. */
@@ -79,11 +78,14 @@ function waitsFor(what: Item[], fate: Fate | undefined): Waits | undefined {
 
 /** What stands there of one project. Those that wait for the owner come first. */
 function drawn(name: string, list: ListGives, todo: TodoGives, became: Record<string, Fate>) {
-  const waits = new Map(todo.result.map((one) => [one.plan, waitsFor(one.what, became[`${encodeURIComponent(name)}/${one.plan}`])]));
-  const plans = list.result.map(({ plan, title, stage }) => ({ plan, title: title ?? plan, stage, waits: waits.get(plan) }));
+  const fateOf = (plan: string) => became[`${encodeURIComponent(name)}/${plan}`];
+  // With a yes on its way, nobody knows whether the plan still waits for one.
+  const open = new Set(todo.result.filter(({ plan, what }) => fateOf(plan) === "open" && what.some((one) => "approve" in one)).map(({ plan }) => plan));
+  const waits = new Map(todo.result.filter(({ plan }) => !open.has(plan)).map((one) => [one.plan, waitsFor(one.what, fateOf(one.plan))]));
+  const plans = list.result.map(({ plan, title, stage }) => ({ plan, title: title ?? plan, stage, isOpen: open.has(plan), waits: waits.get(plan) }));
   const unreadable = list.unreadable ?? [];
   // Whoever may not approve isn't told what waits for a yes, and nobody knows what a plan waits for that can't be read.
-  const isAll = list.can.includes("answer") && list.can.includes("approve") && unreadable.length === 0;
+  const isAll = list.can.includes("answer") && list.can.includes("approve") && unreadable.length === 0 && open.size === 0;
   return { name, plans: plans.sort((a, b) => Number(!!b.waits) - Number(!!a.waits)), unreadable, isAll };
 }
 type Drawn = ReturnType<typeof drawn>;
@@ -96,14 +98,13 @@ const hasNoPlan = (all?: Drawn[]) => !!all?.every(({ plans, unreadable }) => pla
 function Projects() {
   const { health } = useBlueprint();
   const look = useLook([{ do: "list" }], eachOf, fates);
-  const { got, no, away, isOld, began, again, first: became } = look;
-  const news = useSyncExternalStore(watch, version);
-  // This look is from before a yes was over, of this page or of one that was closed.
-  const isBehind = !!got && (!became || yesEnded() > began);
+  const { got, no, away, isOld, again, first: became } = look;
   useEffect(() => {
-    if (isBehind) again();
-  }, [isBehind, began, news, again]);
-  const now = !got || !became || isBehind ? undefined : namesOf(got).map((name, n) => drawn(name, got[2 * n + 1] as unknown as ListGives, got[2 * n + 2] as unknown as TodoGives, became));
+    let isHere = true;
+    for (const one of became?.open ?? []) void one.then(() => isHere && again());
+    return () => void (isHere = false);
+  }, [became, again]);
+  const now = !got || !became ? undefined : namesOf(got).map((name, n) => drawn(name, got[2 * n + 1] as unknown as ListGives, got[2 * n + 2] as unknown as TodoGives, became.all));
   // As with a plan: what is on the screen stays until the owner wants the new one.
   const [still, setStill] = useState<Drawn[]>([]);
   const [steps, goOn] = useSteps(look, hasNoPlan(still.length > 0 ? still : now), still.length > 0);
@@ -181,11 +182,11 @@ function OneProject({ project: { name, plans, unreadable } }: { project: Drawn }
       <h2 dir="auto">{name}</h2>
       {plans.length === 0 && <p className="quiet">No plan yet. Ask your agent for something, and its plan stands here.</p>}
       <ul className="plain">
-        {plans.map(({ plan, title, stage, waits }) => (
+        {plans.map(({ plan, title, stage, isOpen, waits }) => (
           <li key={plan}>
             <a className="go" href={link(name, plan)}>
               <b dir="auto">{title}</b>
-              <span className={waits ? "tag hot" : "tag"}>{waits?.says ?? STAGES[stage]}</span>
+              <span className={waits ? "tag hot" : "tag"}>{waits?.says ?? (isOpen ? "Your yes is on its way" : STAGES[stage])}</span>
             </a>
           </li>
         ))}

@@ -544,6 +544,40 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1440, height: 900
       for (const text of ["Orders stay, the names are deleted", ...texts]) await expect(pop(page).getByRole("heading", { level: 3, name: text, exact: true })).toHaveCount(1);
     });
 
+    for (const what of ["yes", "look for what became of it"]) {
+      test(`a ${what} that hangs leaves only its own plan open in the list`, async ({ page }, { testId }) => {
+        const other = await trial.project(`other-${testId}`);
+        await other.sends("other", { ...example(), title: "The other" });
+        const at = await agent.sends("hangs", { ...example(), title: `Hangs ${testId}` });
+        await agent.sends("beside", { ...example(), title: "The one beside" });
+        const card = (project: string, plan: string) => page.locator(`a[href="#/${project}/${plan}"]`);
+        await page.goto(`${at}/plan`);
+        let isLeft = false;
+        let goOn = () => {};
+        const held = new Promise<void>((done) => (goOn = done));
+        const hangs = what === "yes" ? "approve" : "read";
+        await page.route("**/ask", async (route) => {
+          if (isLeft && route.request().postDataJSON().do === hangs) await held;
+          await route.continue();
+        });
+        await approve(page).click();
+        isLeft = true;
+        await page.getByRole("link", { name: "Plans" }).click();
+        await expect(card(other.project, "other")).toContainText("Waits for your yes", { timeout: 6000 });
+        await expect(card(agent.project, "beside")).toContainText("Waits for your yes");
+        // The list itself says by now that it is approved.
+        await expect(card(agent.project, "hangs")).toContainText(what === "yes" ? "Your yes is on its way" : "Waits for your setup");
+        if (what === "yes") await expect(page.locator("#now")).not.toContainText(`Hangs ${testId}`);
+        // News of the others still comes.
+        await other.sends("more", { ...example(), title: "One more" });
+        await page.getByRole("button", { name: "Show the new one" }).click({ timeout: 12_000 });
+        await expect(card(other.project, "more")).toBeVisible();
+        goOn();
+        if (what === "yes") await page.getByRole("button", { name: "Show the new one" }).click();
+        await expect(card(agent.project, "hangs")).toContainText("Waits for your setup");
+      });
+    }
+
     test("a yes goes out before the list asks for anything", async ({ page }) => {
       for (const n of [1, 2, 3, 4]) await agent.sends(`more${n}`, example());
       await page.goto(`${await agent.sends("first", example())}/plan`);
@@ -747,9 +781,24 @@ for (const [width, height, letters] of [[844, 390, 16], [1280, 460, 16], [1440, 
       await page.evaluate((part) => scrollTo(0, part * document.documentElement.scrollHeight), part);
       expect(await place(), `scrolled to ${part}`).toEqual(at);
     }
-    // Something of the plan is left to read.
-    const [top, bottom] = [(await page.locator(".way-back").boundingBox())!, (await page.locator(".bar .box").boundingBox())!];
-    expect(bottom.y - top.y - top.height).toBeGreaterThan(height * 0.2);
+    // Most of a low window is for the plan.
+    const isWide = width >= 40 * letters;
+    await page.evaluate(() => scrollTo(0, 300));
+    const line = (await page.locator(".way-back").boundingBox())!;
+    const left = (await page.locator(".bar .box").boundingBox())!.y - Math.max(0, line.y + line.height);
+    expect(left / height).toBeGreaterThan(isWide ? 0.45 : 0.2);
+    // The button for a newer plan is in view wherever they scrolled to, and moves nothing.
+    const { rev } = await agent.read("low");
+    const fresh = page.getByRole("button", { name: "Show the new one" });
+    await expect(fresh).toHaveCount(0);
+    const written = await agent.run({ do: "write", plan: "low", args: { rev, set: { about: "Another one" } } });
+    await agent.run({ do: "send", plan: "low", args: { rev: written.rev } });
+    await expect(fresh).toHaveCount(1);
+    await expect(fresh).toBeInViewport({ ratio: 1 });
+    expect(await place()).toEqual(at);
+    await fresh.click();
+    await expect(approve(page)).toBeEnabled();
+    expect(await place()).toEqual(at);
     const [x, y] = [at[0]! + at[2]! / 2, at[1]! + at[3]! / 2];
     await page.mouse.click(x, y);
     await expect(page.locator(".bar .undo")).toBeInViewport({ ratio: 1 });

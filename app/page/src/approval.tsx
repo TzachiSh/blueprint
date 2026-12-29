@@ -428,7 +428,6 @@ function NewOne() {
   return <Press className="ghost" isAway={!isElse} onClick={show}>Show the new one</Press>;
 }
 
-/** What can't be undone, right above Approve. The places in it never change hands: Ask, Undo or what is so now, Show it, Approve. */
 function useAway(): string | undefined {
   const { health } = useBlueprint();
   return health === "away" ? "Blueprint is away. What you see is from before, and what you type stays here."
@@ -440,6 +439,10 @@ function useTrouble(): string | undefined {
   return useAway() ?? trouble;
 }
 
+/**
+ * What can't be undone, right above Approve. The places in it never change hands: Ask, Undo or what is so now, Show it, Approve. A low
+ * window has one more before Approve, for the button that stands at the top elsewhere.
+ */
 function ApprovalBar() {
   const { trouble, at } = useHere();
   const say = useSay();
@@ -461,6 +464,7 @@ function ApprovalBar() {
           </div>
           <Press className="undo" isAway={!mayUndo} onClick={() => undo(at)}><span>Undo</span> <small>5 seconds</small></Press>
           <Press className="ghost jump" isAway={!jump} onClick={jump}>Show it</Press>
+          <div className="new-here"><NewOne /></div>
           <Press className="main yes" isOff={!mayApprove} onClick={() => say("approve")}><Swap all={["Approve", "Approving", "Approved"]} is={label} /></Press>
         </div>
       </div>
@@ -484,9 +488,10 @@ function useFits(n: number) {
       const more = rows[most]?.offsetHeight ?? 0;
       const bar = strip.closest<HTMLElement>(".box");
       const others = (bar?.offsetHeight ?? 0) - strip.offsetHeight;
-      const nav = document.querySelector<HTMLElement>(".way-back")?.offsetHeight ?? 0;
-      // A quarter of the window is left to read, and the bar never has more than two thirds of it.
-      let room = Math.min(innerHeight * 0.65, innerHeight * 0.75 - nav) - others;
+      const line = document.querySelector<HTMLElement>(".way-back");
+      const nav = line && getComputedStyle(line).position === "sticky" ? line.offsetHeight : 0;
+      // A quarter of the window is left to read, and the bar never grows over half of it.
+      let room = Math.min(innerHeight * 0.5, innerHeight * 0.75 - nav) - others;
       let count = 0;
       for (const one of rows.slice(0, most)) {
         room -= one.offsetHeight;

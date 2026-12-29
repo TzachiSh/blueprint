@@ -863,6 +863,9 @@ summary::after {
   display: flex;
   justify-content: flex-end;
 }
+.new-here {
+  display: none;
+}
 .newer button {
   height: var(--press);
   padding: 0 var(--gap-3);
@@ -1630,5 +1633,35 @@ summary::after {
   }
   .pop footer {
     padding: 16px 32px 20px;
+  }
+}
+
+/* A low window needs its height for the plan. The line at the top scrolls away, and the button for a newer plan has a place in the bar. */
+@media (max-height: 30em) and (min-width: 40em) {
+  .yes-bar {
+    padding-bottom: 0;
+  }
+  .way-back {
+    position: static;
+  }
+  .newer {
+    display: none;
+  }
+  .act {
+    grid-template-columns: auto 1fr auto 7.5rem minmax(7.25rem, auto);
+  }
+  .act .yes {
+    grid-column: 5;
+  }
+  .new-here {
+    display: block;
+    grid-area: 1 / 4;
+  }
+  .new-here button {
+    width: 100%;
+    padding: 0 6px;
+    white-space: normal;
+    font-size: var(--small-font-size);
+    line-height: 1.15;
   }
 }
