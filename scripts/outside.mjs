@@ -255,6 +255,41 @@ const checks = {
     }
   },
 
+  async "one limit for how large an ask is, whoever finds it"() {
+    // The first the server refuses by its length, and the second while it reads. Just under the limit it goes on.
+    const list = (n) => JSON.stringify({ v: "0.9", id: "large", do: "list", x: "x".repeat(n) });
+    const chunked = { ...json, "transfer-encoding": "chunked" };
+    for (const [headers, n] of [[json, 2_500_000], [json, 1_500_000], [json, 1_000_000], [chunked, 1_500_000]]) {
+      const { why } = JSON.parse((await http("POST", "/ask", headers, list(n))).text);
+      assert.deepEqual([why.code, why.says, why.details], ["ask_too_large", "This is larger than 1 MB", { most: 1 }], `${n}`);
+    }
+    assert.equal(JSON.parse((await http("POST", "/ask", json, list(999_000))).text).why.code, "field_unknown");
+  },
+
+  async "what the server refuses repeats no key and no code, and is one line in the log"() {
+    const code = /#code=(\w+)"/.exec(file("open.html"))[1];
+    const size = () => file("telemetry.jsonl").trim().split("\n").length;
+    const page = key("page");
+    const window = { ...json, authorization: `Bearer ${page}`, "blueprint-window": `${page}\u00fc` };
+    for (const [to, headers, body] of [
+      ["/ask", json, `{"${page}": "${code}`],
+      ["/ask", { ...json, host: `${page}.example` }, "{}"],
+      ["/ask", { ...json, origin: `http://${code}.example` }, "{}"],
+      ["/ask", window, Buffer.from(JSON.stringify({ v: "0.9", id: "w", do: "list" }))],
+      ["/ask", json, JSON.stringify(page.repeat(40_000))],
+      ["/enter", json, JSON.stringify({ code: `${code}${page}` })],
+      ["/enter", json, `{"code": "${code}`],
+      ["/ask", { ...json, authorization: `Bearer ${code}` }, JSON.stringify({ v: page, id: "k", do: "list", [page]: 1 })],
+    ]) {
+      const before = size();
+      const { text } = await http("POST", to, headers, body);
+      assert.equal(JSON.parse(text).ok, false, text);
+      for (const one of [page, code]) assert.ok(!text.includes(one), `${to} says ${text}`);
+      assert.equal(size() - before, 1, text);
+    }
+    for (const one of [page, code]) assert.ok(!file("telemetry.jsonl").includes(one), "the log has a key or a code");
+  },
+
   async "the page gets its key for the code, once"() {
     const code = /#code=(\w+)"/.exec(file("open.html"))[1];
     const enter = async (code) => JSON.parse((await http("POST", "/enter", json, JSON.stringify({ code }))).text);

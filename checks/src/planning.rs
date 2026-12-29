@@ -89,11 +89,19 @@ impl<S: Store> Plan<S> {
         answer
     }
 
-    /// The refusal that this ask gets.
+    /// The whole answer to an ask that has to be refused.
+    pub async fn refused(&self, by: By, name: &str, args: Value) -> Value {
+        let answer = self.ask(by, name, args.clone()).await;
+        assert_eq!(
+            answer["ok"], false,
+            "{name} {args} should be refused: {answer}"
+        );
+        answer
+    }
+
+    /// Only why.
     pub async fn no(&self, by: By, name: &str, args: Value) -> Value {
-        let answer = self.ask(by, name, args).await;
-        assert_eq!(answer["ok"], false, "{name} should be refused: {answer}");
-        answer["why"].clone()
+        self.refused(by, name, args).await["why"].clone()
     }
 
     /// The same, and it says this.

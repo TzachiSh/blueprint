@@ -15,13 +15,17 @@ def error(code,f,**facts):      # as a program reads it. What the owner reads in
     return {"code":code,"field":f,"says":s,"instead":i,**({"details":d} if d else {})}
 def no(code,f,**facts): raise No(error(code,f,**facts))
 def later(f,s,i="read it again"): raise No({"code":"later","field":f,"says":s,"instead":i})      # what the real core can't do yet: its codes come into the list with it
+# What somebody wrote comes back only when it has the form of a version, a field's name or a key. Anything else may be a password.
+is_name=lambda x: bool(re.fullmatch("[a-z_]{1,40}",x)); is_key=lambda x: bool(re.fullmatch("[a-z0-9/-]+",x))
+theirs=lambda v: "none" if v is None else str(v) if re.fullmatch(r"\d{1,3}(\.\d{1,3}){0,2}",str(v)) else "something else"
+def place(k): f,_,key=k.partition("/"); return k[:200] if is_name(f) and is_key(key) else f if is_name(f) else "args/set"
 def misfit(es,at=lambda p: p):      # what doesn't fit a schema: an error for each fault
     out=[]
     for e in es:
         k,v,q=e.validator,e.validator_value,at(list(e.path)); one=lambda code,f=q,**facts: out.append(error(code,"/".join(map(str,f)) or "ask",**facts))
         if "propertyNames" in e.schema_path: one("wrong_key")
         elif k=="required": [one("field_missing",[*q,x]) for x in v if x not in e.instance and e.message.startswith(repr(x))]
-        elif k=="additionalProperties": [one("field_unknown",[*q,x]) for x in sorted(set(e.instance)-set(e.schema.get("properties",{})))]
+        elif k=="additionalProperties": [one("field_unknown",[*q,x] if is_name(x) else q) for x in sorted(set(e.instance)-set(e.schema.get("properties",{})))]
         elif k in("enum","const"): one("not_one_of",allowed=v if k=="enum" else [v])
         elif k=="type": one("wrong_type",type=v if isinstance(v,list) else [v])
         elif k in("minLength","minItems","minProperties") or k=="pattern" and v=="\\S": one("empty")
@@ -77,13 +81,13 @@ def missing(pl):      # (code, details) of each fault
     m=[("part_empty" if f in pl else "part_missing",{"part":f}) for f in S["x-to-send"] if not pl.get(f)]
     m+=[("depends_on_nothing",{"step":x["key"],"on":d}) for x in pl.get("steps",[]) for d in x.get("depends_on",[]) if d not in ks]
     m+=[("step_keeps_nothing",{"step":k}) for k in ks if not any(x["step"]==k for x in ls) and not find(pl,"steps",k).get("checks")]
-    m+=[("kept_by_nothing",{"line":x["key"],"step":x["step"]}) for x in ls if x["step"] not in ks]
-    m+=[("line_without_check",{"line":x["key"]}) for x in ls if not x.get("check") and not x.get("no_check") and not x.get("ends")]
-    m+=[("about_nothing",{"line":x["key"],"thing":thing(x)}) for x in ls if thing(x) not in [*ts,"project"]]
-    m+=[("about_what_goes",{"line":x["key"]}) for x in ls if not x.get("ends") and (t:=find(pl,"things",thing(x))) and t["state"]=="goes"]
-    m+=[("already_and_ends",{"line":x["key"]}) for x in ls if x.get("already") and x.get("ends")]
+    m+=[("kept_by_nothing",{"requirement":x["key"],"step":x["step"]}) for x in ls if x["step"] not in ks]
+    m+=[("line_without_check",{"requirement":x["key"]}) for x in ls if not x.get("check") and not x.get("no_check") and not x.get("ends")]
+    m+=[("about_nothing",{"requirement":x["key"],"thing":thing(x)}) for x in ls if thing(x) not in [*ts,"project"]]
+    m+=[("about_what_goes",{"requirement":x["key"]}) for x in ls if not x.get("ends") and (t:=find(pl,"things",thing(x))) and t["state"]=="goes"]
+    m+=[("already_and_ends",{"requirement":x["key"]}) for x in ls if x.get("already") and x.get("ends")]
     m+=[("key_of_the_whole",{}) for t in ts if t=="project"]
-    return m+[("settles_nothing",{"decision":d["key"],"line":l}) for d in pl.get("decisions",[]) for l in d["settles"] if not find(pl,"contract",l)]
+    return m+[("settles_nothing",{"decision":d["key"],"requirement":l}) for d in pl.get("decisions",[]) for l in d["settles"] if not find(pl,"contract",l)]
 def words(pl):      # told to the agent, never a reason to refuse
     n=lambda x: len(x.split()) if isinstance(x,str) else sum(n(y) for k,y in x.items() if k not in("key","state","step","depends_on","files","settles","uses","label","weight")) if isinstance(x,dict) else sum(map(n,x)) if isinstance(x,list) else 0
     return sum(n(v) for k,v in pl.items() if k not in("v","id","extensions"))
@@ -322,15 +326,15 @@ def write(r,a,who):
     for k,v in a.get("set",{}).items():
         h,_,key=k.partition("/")
         if h in KEYED:
-            if not key or not isinstance(v,dict): no("one_by_one",k,where=h+"/<key>")
+            if not key or not isinstance(v,dict): no("one_by_one",place(k),where=h+"/<key>")
             l=pl.setdefault(h,[]); i=next((i for i,x in enumerate(l) if x["key"]==key),None); v={**v,"key":key}
             if i is None: l.append(v)
             else: l[i]=v
         elif h=="extensions":
-            if not key or not isinstance(v,dict): no("one_by_one",k,where="extensions/<client>")
-            if len(json.dumps(v,ensure_ascii=False))>4000: no("extension_too_long",k,most=4000)
+            if not key or not isinstance(v,dict): no("one_by_one",place(k),where="extensions/<client>")
+            if len(json.dumps(v,ensure_ascii=False))>4000: no("extension_too_long",place(k),most=4000)
             pl.setdefault(h,{})[key]=v
-        elif key or h in("","id","v"): no("not_yours",k)
+        elif key or h in("","id","v"): no("not_yours",place(k) if is_name(key) else place(h))
         else: pl[h]=v
     for k in a.get("remove",[]):
         h,_,key=k.partition("/"); old=find(pl,h,key) if h in KEYED else None
@@ -342,15 +346,15 @@ def write(r,a,who):
             del pl[h][key]
             if not pl[h]: del pl[h]
         elif not key and h in pl and h not in(*KEYED,"extensions","id","v","title","about"): pl.pop(h)
-        else: no("cant_remove",k)
-    by_key=lambda q: [q[0],pl[q[0]][q[1]].get("key",q[1]),*q[2:]] if len(q)>1 and q[0] in KEYED and isinstance(q[1],int) and isinstance(pl[q[0]][q[1]],dict) else q
+        else: no("cant_remove",place(k))
+    by_key=lambda q: [q[0],*([k] if is_key(str(k:=pl[q[0]][q[1]].get("key",q[1]))) else []),*q[2:]] if len(q)>1 and q[0] in KEYED and isinstance(q[1],int) and isinstance(pl[q[0]][q[1]],dict) else q
     together(sorted(misfit(LOOSE.iter_errors(pl),by_key),key=lambda x: (x["field"],x["code"])))      # all at once, by the places of `write`
     for x in pl.get("contract",[]):
         if (z:=x.get("setting")) is None: continue
         at="contract/"+x["key"]; says=lambda *ks: [t for k,v in z.items() if k not in("type","secret",*ks) for t in((v,) if k in("name","default") else (k,json.dumps(v)))]
         if "secret" not in z and any(SECRET.search(t) for t in says()): no("maybe_secret",at)
-        if z.get("secret") and (more:=set(z)-{"name","type","secret"}): no("secret_has_more",at,more=", ".join(sorted(more))[:100])
-    ks={x["key"]:x.get("depends_on",[]) for x in pl.get("steps",[])}
+        if z.get("secret") and (more:=set(z)-{"name","type","secret"}): no("secret_has_more",at,more=" and ".join(sorted({x if x=="default" else "anything else" for x in more},reverse=True)))
+    ks={x["key"]:x.get("depends_on",[]) for x in pl.get("steps",[]) if is_key(x["key"])}
     seen=set()
     def walk(k,b):
         if k in seen and k not in b: return
@@ -585,11 +589,11 @@ class Core:
         try:
             try: json.dumps(ask,ensure_ascii=False,allow_nan=False).encode()
             except (ValueError,TypeError): i=None; no("not_json","ask")
-            if len(json.dumps(ask))>1_000_000: no("ask_too_large","ask",most="1 MB")
+            if len(json.dumps(ask))>1_000_000: no("ask_too_large","ask",most=1)
             fits(ask)
-            if isinstance(ask,dict) and ask.get("v")!=VER: no("other_version","v",ours=VER,theirs=str(ask.get("v"))[:20])
+            if isinstance(ask,dict) and ask.get("v")!=VER: no("other_version","v",ours=VER,theirs=theirs(ask.get("v")))
             for e in V(shape(["v","id","do"],v={"const":VER},id={**T,"maxLength":200},do={"enum":list(ASKS)},project={**T,"maxLength":100},plan=S["properties"]["id"],args={"type":"object"})).iter_errors(ask): together(misfit([e]))
-            if x:=set(ask)-OUTSIDE[ask["do"]]: no("field_unknown",sorted(x)[0])
+            if x:=set(ask)-OUTSIDE[ask["do"]]: x=sorted(x)[0]; no("field_unknown",x if is_name(x) else "ask")
             t=s.table()[1]; name=who_is(t,who["key"]); me=who.get("session",""); w=name+"/"+me
             a,do,pj,p=ask.get("args",{}),ask["do"],ask.get("project"),ask.get("plan"); capability,form,on,f=ASKS[do]; on=on.split(", "); s.trace(i,"in",who=w,do=do)
             if len(me)>200: no("window_name","connection",most=200)

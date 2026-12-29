@@ -19,13 +19,11 @@ use axum::{
     routing::{get, post},
 };
 use blueprint_contract::{
-    ASK_PATH, ENTER_PATH, HEALTH_PATH, VERSION, WINDOW,
-    asks::Id,
-    code,
+    ASK_PATH, ENTER_PATH, HEALTH_PATH, VERSION, WINDOW, code,
     errors::{self, Code, Details, Reader},
 };
 use blueprint_core::{
-    Core,
+    Core, LARGEST_MB,
     ports::{Events, Store},
 };
 use serde_json::{Value, json};
@@ -51,8 +49,8 @@ pub const CODE: Duration = Duration::from_secs(60);
 /// So long what is still running may take to end when Blueprint stops.
 const END: Duration = Duration::from_secs(5);
 
-/// So many bytes an ask can have.
-const MOST: usize = 2 * 1024 * 1024;
+/// So many bytes an ask can have: the limit of the core, so that nobody is told two.
+const MOST: usize = LARGEST_MB * 1_000_000;
 
 /// What the page gets for the code, once.
 pub struct Enter {
@@ -157,7 +155,6 @@ async fn ours(State(address): State<Arc<str>>, request: Request, next: Next) -> 
         throw_away(request.into_body()).await;
         too_large()
     } else {
-        tracing::warn!(host, origin, "refused: it comes from elsewhere");
         throw_away(request.into_body()).await;
         let (code, details) = (code!("other_address"), vec![("page", page.into())]);
         let status = StatusCode::FORBIDDEN;
@@ -182,7 +179,7 @@ async fn ours(State(address): State<Arc<str>>, request: Request, next: Next) -> 
 
 fn too_large() -> Response {
     let status = StatusCode::PAYLOAD_TOO_LARGE;
-    let most = vec![("most", format!("{} MB", MOST / 1024 / 1024).into())];
+    let most = vec![("most", LARGEST_MB.into())];
     refusal(
         status,
         None,
@@ -226,18 +223,17 @@ async fn ask<S: Store + 'static, E: Events + 'static>(
         let said = headers.get(name).map(HeaderValue::as_bytes);
         String::from_utf8(said.unwrap_or_default().into()).ok()
     };
-    // Every line that is written while this ask runs carries its id, also in the core, the store and the events.
-    let id = ask["id"].as_str().filter(|id| id.parse::<Id>().is_ok());
-    let id = id.map(ToOwned::to_owned);
     // One that isn't there is like one that nobody has: the core refuses both.
     let key = text(AUTHORIZATION).unwrap_or_default();
     let key = key.strip_prefix("Bearer ").unwrap_or_default().to_owned();
+    let id = core.id(&key, &ask).map(ToOwned::to_owned);
     let reader = core.reader(&key);
     let Some(window) = text(HeaderName::from_static(WINDOW)) else {
         let most = vec![("most", core.longest_window().into())];
         let (status, code) = (StatusCode::BAD_REQUEST, code!("window_name"));
         return refusal(status, id.as_deref(), code, "connection", most, reader);
     };
+    // Every line that is written while this ask runs carries its id, also in the core, the store and the events.
     let span = tracing::info_span!("ask", id);
     let run = async move { core.ask(&key, &window, ask).await };
     match tokio::spawn(run.instrument(span)).await {
@@ -260,9 +256,11 @@ async fn open(State(door): State<Door>, sent: Result<Json<Value>, JsonRejection>
             sent["code"] == enter.code.as_str() && Instant::now() < *until
         })
     });
-    tracing::info!(ok = entered.is_some(), "enter");
     match entered {
-        Some((enter, _)) => Json(json!({ "ok": true, "key": enter.key })).into_response(),
+        Some((enter, _)) => {
+            tracing::info!("the page got its key");
+            Json(json!({ "ok": true, "key": enter.key })).into_response()
+        }
         None => {
             let (status, code) = (StatusCode::FORBIDDEN, code!("code_used"));
             refusal(status, None, code, "code", Vec::new(), Reader::Owner)

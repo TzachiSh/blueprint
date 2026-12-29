@@ -4,7 +4,7 @@
 use crate::{
     passes::Harness,
     planning::{AGENT, OWNER, Plan, decision, full, line, step},
-    way_in::seal,
+    way_in::{Lines, seal},
 };
 use blueprint_core::{VERSION, ports::Store};
 use serde_json::{Value, json};
@@ -296,5 +296,225 @@ pub async fn the_facts_repeat_nothing_of_the_ask<H: Harness>(h: &H) {
     for why in all {
         let facts = why["details"].to_string();
         assert!(!facts.contains("hunter2") && !facts.contains("77"), "{why}");
+    }
+}
+
+/// A key, a code and a password that Blueprint knows, in every place that a client can write into: no refusal has it,
+/// and no line of the trace. Like `no_text_in_the_trace` it has to be alone in its program.
+pub async fn no_secret_is_repeated<H: Harness>(new: impl Fn(&str) -> H) {
+    let (lines, _on) = Lines::caught();
+    // Each of them is also a good name for a step, so nothing but the secret is wrong with it.
+    const KEY: &str = "a1b2c3d4e5f60718293a4b5c6d7e8f90";
+    for (what, mark, is_sent) in [
+        ("a key that nobody knows", KEY, true),
+        ("a key", "00ff11ee22dd33cc44bb55aa66997788", false),
+        ("a code", "c0de00112233445566778899aabbccdd", false),
+        ("a password", "pass-word-0f1e2d3c4b5a", false),
+    ] {
+        let mut plan = Plan::sent(&new(what)).await;
+        let owner = plan.world.owner.clone();
+        match what {
+            "a key" => plan.world.core.knows(OWNER.0, AGENT.0, mark),
+            _ => plan.world.core.knows(OWNER.0, AGENT.0, &owner),
+        }
+        if !is_sent && what != "a key" {
+            plan.world.core.hides([mark.to_string()]);
+        }
+        let mut answers = Vec::new();
+        for ask in whole_asks(mark, true) {
+            let key = if is_sent { mark } else { AGENT.0 };
+            for window in ["w1", mark] {
+                answers.push(plan.world.core.ask(key, window, ask.clone()).await);
+            }
+        }
+        if is_sent {
+            assert!(answers.iter().all(|one| one["ok"] == false));
+        } else {
+            answers.extend(refused_places(&plan, mark).await);
+            answers.extend(of_the_plan(&plan, mark).await);
+        }
+        for answer in &answers {
+            let text = answer.to_string().to_lowercase();
+            assert!(!text.contains(mark), "{what} is in {answer}");
+        }
+    }
+    // A password that Blueprint doesn't know, and that has the form of no name. An `id` always comes back, so it isn't there.
+    let unknown = "Passw0rd!Of9";
+    let plan = Plan::sent(&new("a password of something else")).await;
+    let mut answers = refused_places(&plan, unknown).await;
+    for ask in whole_asks(unknown, false) {
+        answers.push(plan.world.core.ask(AGENT.0, "w1", ask).await);
+    }
+    for answer in &answers {
+        assert!(!answer.to_string().contains("Passw0rd"), "{answer}");
+    }
+    let text = lines.text().to_lowercase();
+    assert!(
+        text.contains("window_missing") || text.contains("other_window"),
+        "{text}"
+    );
+    for mark in [KEY, "00ff11ee", "c0de0011", "pass-word", "passw0rd"] {
+        assert!(!text.contains(mark), "{mark} is in the trace");
+    }
+}
+
+/// With this in place of each part of an ask. Whoever sends its key in another place too is refused at the way in.
+fn whole_asks(mark: &str, with_id: bool) -> Vec<Value> {
+    let whole = |more: Value| {
+        let mut ask = json!({ "v": VERSION, "id": "s", "do": "read", "project": "p", "plan": "x", "args": {} });
+        for (field, value) in more.as_object().into_iter().flatten() {
+            ask[field] = value.clone();
+        }
+        ask
+    };
+    let mut all = vec![
+        whole(json!({ "v": mark })),
+        whole(json!({ "do": mark })),
+        whole(json!({ mark: 1 })),
+        whole(json!({ "args": mark })),
+        whole(json!({ "args": { mark: 1 } })),
+        whole(json!({ "project": mark })),
+        whole(json!({ "plan": mark })),
+    ];
+    if with_id {
+        for id in [mark.to_string(), format!("ask-{mark}")] {
+            all.push(json!({ "v": VERSION, "id": id, "do": "list" }));
+        }
+    }
+    all
+}
+
+/// Asks about a plan that are refused, with this in each place that somebody can write.
+async fn refused_places<S: Store>(plan: &Plan<S>, mark: &str) -> Vec<Value> {
+    let mut all = Vec::new();
+    let mut secret = line("p", "s1");
+    secret["setting"] = json!({ "name": "KEY", "type": "a text", "secret": true, mark: "x" });
+    let place = |field: &str| format!("{field}/{mark}");
+    for args in [
+        json!({ "rev": 1, "set": { place("steps"): {} } }),
+        json!({ "rev": 1, "set": { format!("{mark}/x"): 1 } }),
+        json!({ "rev": 1, "set": { format!("steps/{mark} Secret"): step(&[]) } }),
+        json!({ "rev": 1, "set": { "title": [mark] } }),
+        json!({ "rev": 1, "set": { place("steps"): step(&[mark]) } }),
+        json!({ "rev": 1, "set": { "contract/new-one/p": secret } }),
+        json!({ "rev": 1, "remove": [place("steps")] }),
+        json!({ "rev": 1, mark: 1 }),
+        json!({ "rev": 99, "set": { "title": mark } }),
+    ] {
+        all.push(plan.refused(AGENT, "write", args).await);
+    }
+    let handled =
+        json!([{ "n": 7, "did": "done", "how": mark }, { "n": 7, "did": "done", "how": mark }]);
+    all.push(
+        plan.ask(AGENT, "send", json!({ "rev": 1, "handled": handled }))
+            .await,
+    );
+    for args in [
+        json!({ "on": place("decisions"), "seen": true, "saw": mark }),
+        json!({ "on": place("line"), "taken": true }),
+        json!({ "on": "decisions/d", "choose": mark, "saw": mark }),
+        json!({ "on": "contract/new-one/p", "says": mark, "saw": mark }),
+        json!({ mark: mark }),
+    ] {
+        all.push(plan.refused(OWNER, "say", args).await);
+    }
+    all.push(plan.ask(OWNER, "approve", json!({ "saw": mark })).await);
+    for args in [
+        json!({ "to": mark, "can": [mark], "key": mark }),
+        json!({ "to": "new", "can": ["read"], "key": mark }),
+        json!({ "to": "new", "can": ["read"], mark: 1 }),
+    ] {
+        let ask = json!({ "v": VERSION, "id": "g", "do": "grant", "project": "p", "args": args });
+        all.push(plan.world.core.ask(&plan.world.owner, "", ask).await);
+    }
+    came_up(
+        &all,
+        &[
+            "field_missing",
+            "field_unknown",
+            "not_yours",
+            "wrong_pattern",
+            "secret_has_more",
+            "cant_remove",
+            "not_in_plan",
+        ],
+    );
+    all
+}
+
+/// It stands in the plan itself, and other refusals name it: a step, a line of the contract, a window, a way and words.
+async fn of_the_plan<S: Store>(plan: &Plan<S>, mark: &str) -> Vec<Value> {
+    let mut all = Vec::new();
+    let place = |field: &str| format!("{field}/{mark}");
+    plan.ok(AGENT, "write", json!({ "rev": 1, "set": {
+        place("steps"): step(&["gone"]),
+        format!("contract/new-one/{mark}"): line("p", "gone"),
+        format!("contract/{mark}/x"): line("p", mark),
+        "decisions/d": { "about": "d", "decided": "a", "why": "w", "today": "t", "weight": "large",
+            "instead": [{ "says": format!("With {mark}"), "means": "-" }], "settles": [format!("new-one/{mark}")] },
+        "decisions/e": { "about": "d", "decided": "a", "why": "w", "today": "t", "weight": "large",
+            "instead": [{ "says": "b", "means": "-" }], "settles": [format!("{mark}/zz")] },
+    } }))
+    .await;
+    all.push(plan.ask(AGENT, "send", json!({ "rev": 2 })).await);
+    let whole = json!({ "rev": 2, "set": { place("steps"): step(&[]), format!("contract/new-one/{mark}"): line("p", mark), "decisions/e": decision(json!("a"), json!("b")) },
+        "remove": [format!("contract/{mark}/x")] });
+    plan.ok(AGENT, "write", whole).await;
+    plan.ok(AGENT, "send", json!({ "rev": 3 })).await;
+    let seen = plan.see().await;
+    let way = json!({ "on": "decisions/d", "choose": format!("With {mark}"), "saw": seen["marks"]["decisions/d"] });
+    plan.ok(OWNER, "say", way).await;
+    plan.ok(
+        OWNER,
+        "say",
+        json!({ "on": "plan", "words": format!("It is {mark}") }),
+    )
+    .await;
+    let done =
+        json!([{ "n": 1, "did": "done", "how": "x" }, { "n": 2, "did": "done", "how": "x" }]);
+    all.push(
+        plan.ask(AGENT, "send", json!({ "rev": 3, "handled": done }))
+            .await,
+    );
+    let saw = plan.see().await["view"].clone();
+    all.push(plan.ask(OWNER, "approve", json!({ "saw": saw })).await);
+    let circle =
+        json!({ "rev": 3, "set": { place("steps"): step(&["s2"]), "steps/s2": step(&[mark]) } });
+    all.push(plan.ask(AGENT, "write", circle).await);
+    plan.ok(AGENT, "take", json!({})).await;
+    let from =
+        json!({ "v": VERSION, "id": "t", "do": "take", "project": "p", "plan": "x", "args": {} });
+    let taken = plan.world.core.ask(AGENT.0, mark, from).await;
+    assert_eq!(taken["ok"], true, "{taken}");
+    all.push(
+        plan.ask(AGENT, "write", json!({ "rev": 3, "set": { "title": "t" } }))
+            .await,
+    );
+    // A connection with such a name, which the log says at each of its asks.
+    let named = json!({ "to": mark, "can": ["read"], "key": seal("key of another") });
+    plan.world.own("grant", Some("p"), named).await;
+    let list = json!({ "v": VERSION, "id": "l", "do": "list" });
+    all.push(plan.world.core.ask("key of another", "", list).await);
+    came_up(
+        &all,
+        &[
+            "depends_on_nothing",
+            "way_not_written",
+            "still_open",
+            "circle",
+            "other_window",
+        ],
+    );
+    all
+}
+
+/// Each of these refusals names something, so without it the check would see less than it says.
+fn came_up(all: &[Value], codes: &[&str]) {
+    let came: Vec<&str> = all
+        .iter()
+        .filter_map(|one| one["why"]["code"].as_str())
+        .collect();
+    for code in codes {
+        assert!(came.contains(code), "{code} never came up: {came:?}");
     }
 }

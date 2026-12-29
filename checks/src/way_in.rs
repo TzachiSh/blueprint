@@ -376,27 +376,39 @@ pub async fn a_refusal_names_the_field_and_not_what_was_written<H: Harness>(h: &
     );
 }
 
+/// What the trace says, for as long as the guard is there.
+#[derive(Clone, Default)]
+pub(crate) struct Lines(Arc<Mutex<Vec<u8>>>);
+
+impl std::io::Write for Lines {
+    fn write(&mut self, text: &[u8]) -> std::io::Result<usize> {
+        self.0.lock().unwrap().extend_from_slice(text);
+        Ok(text.len())
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+impl Lines {
+    pub fn caught() -> (Self, tracing::subscriber::DefaultGuard) {
+        let lines = Self::default();
+        let to = lines.clone();
+        let trace = tracing_subscriber::fmt()
+            .with_writer(move || to.clone())
+            .finish();
+        (lines, tracing::subscriber::set_default(trace))
+    }
+
+    pub fn text(&self) -> String {
+        String::from_utf8(self.0.lock().unwrap().clone()).unwrap()
+    }
+}
+
 /// On a runtime of one thread, and before anything else asked in this program:
 /// the trace is caught on the thread that asks, and `tracing` remembers for each line whether anybody listens.
 pub async fn no_text_in_the_trace<H: Harness>(h: &H) {
-    #[derive(Clone, Default)]
-    struct Lines(Arc<Mutex<Vec<u8>>>);
-    impl std::io::Write for Lines {
-        fn write(&mut self, text: &[u8]) -> std::io::Result<usize> {
-            self.0.lock().unwrap().extend_from_slice(text);
-            Ok(text.len())
-        }
-        fn flush(&mut self) -> std::io::Result<()> {
-            Ok(())
-        }
-    }
-    let lines = Lines::default();
-    let to = lines.clone();
-    let trace = tracing_subscriber::fmt()
-        .with_writer(move || to.clone())
-        .finish();
-    let _on = tracing::subscriber::set_default(trace);
-
+    let (lines, _on) = Lines::caught();
     let world = World::with_both(h).await;
     let owner = world.owner.as_str();
     let key = seal("Secret key");
@@ -443,8 +455,7 @@ pub async fn no_text_in_the_trace<H: Harness>(h: &H) {
         )
         .await;
 
-    let text = String::from_utf8(lines.0.lock().unwrap().clone()).unwrap();
-    let text = text.to_lowercase();
+    let text = lines.text().to_lowercase();
     assert!(
         text.contains("saved") && text.contains("grant") && text.contains("owner"),
         "{text}"

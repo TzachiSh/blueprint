@@ -1,14 +1,18 @@
 //! The agent writes: place by place, and then the whole has to fit.
 
 use super::{Form, Plan};
-use crate::{No, fault::together, no};
+use crate::{
+    No,
+    fault::{is_key, is_name, together},
+    no,
+};
 use blueprint_contract::{
     asks::{Gone, GoneDecision, GoneLine, Stage},
     code,
     errors::Code,
 };
 use serde_json::{Value, json};
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 
 /// So much a client may keep for itself in one plan.
 const LONGEST_EXTENSION: usize = 4000;
@@ -49,6 +53,8 @@ impl Plan {
             return Ok(());
         }
         if place.contains('/') || ["", "id", "v"].contains(&field) {
+            // Nothing here is known, so nothing says that the second part is a key.
+            let place = if is_name(key) { place } else { field };
             return refuse(code!("not_yours"), place, []);
         }
         self.plan.insert(field.into(), value.clone());
@@ -133,12 +139,16 @@ impl Plan {
             };
             let place = format!("contract/{key}");
             let more = setting.keys().map(String::as_str);
-            let mut more: Vec<&str> = more
-                .filter(|field| !["name", "type", "secret"].contains(field))
+            let more = more.filter(|field| !["name", "type", "secret"].contains(field));
+            // The name of another field may be the secret itself.
+            let more: BTreeSet<&str> = more
+                .map(|field| match field {
+                    "default" => field,
+                    _ => "anything else",
+                })
                 .collect();
-            more.sort();
             if setting.get("secret") == Some(&json!(true)) && !more.is_empty() {
-                let more: String = more.join(", ").chars().take(100).collect();
+                let more = Vec::from_iter(more.into_iter().rev()).join(" and ");
                 let more = [("more", more.into())];
                 wrong.extend(refuse(code!("secret_has_more"), &place, more).err());
             }
@@ -159,6 +169,8 @@ impl Plan {
     fn circle(&self) -> Result<(), No> {
         let steps: HashMap<&str, Vec<&str>> = self
             .entries("steps")
+            // A key that is written wrong is refused already, and isn't repeated here.
+            .filter(|(key, _)| is_key(key))
             .map(|(key, step)| {
                 let on = step["depends_on"].as_array().into_iter().flatten();
                 (key, on.filter_map(Value::as_str).collect())
@@ -213,8 +225,12 @@ fn refuse<const N: usize>(
     place: &str,
     details: [(&'static str, Value); N],
 ) -> Result<(), No> {
-    let place: String = place.chars().take(200).collect();
-    let place = if place.is_empty() { "args/set" } else { &place };
+    let (field, key) = place.split_once('/').unwrap_or((place, ""));
+    let place = match (is_name(field), is_key(key)) {
+        (true, true) => place.chars().take(200).collect(),
+        (true, false) => field.to_string(),
+        (false, _) => "args/set".into(),
+    };
     no(code, place, details)
 }
 

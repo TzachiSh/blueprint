@@ -248,16 +248,16 @@ impl Plan {
             let (key, step) = (line.key.as_str(), line.step.as_str());
             let thing = key.split('/').next().unwrap_or_default();
             let ends = line.ends == Some(true);
-            let of_line = |code| No::new(code, "plan", [("line", json!(key))]);
+            let of_line = |code| No::new(code, "plan", [("requirement", json!(key))]);
             if !steps.contains(step) {
-                let details = [("line", key.into()), ("step", step.into())];
+                let details = [("requirement", key.into()), ("step", step.into())];
                 out.push(No::new(code!("kept_by_nothing"), "plan", details));
             }
             if line.check.is_none() && line.no_check.is_none() && !ends {
                 out.push(of_line(code!("line_without_check")));
             }
             if thing != WHOLE && !things.contains_key(thing) {
-                let details = [("line", key.into()), ("thing", thing.into())];
+                let details = [("requirement", key.into()), ("thing", thing.into())];
                 out.push(No::new(code!("about_nothing"), "plan", details));
             }
             if things.get(thing) == Some(&State::Goes) && !ends {
@@ -273,7 +273,10 @@ impl Plan {
         for decision in &plan.decisions {
             let settles = decision.settles.iter();
             for line in settles.filter(|line| !lines.contains(line.as_str())) {
-                let details = [("decision", json!(decision.key)), ("line", json!(line))];
+                let details = [
+                    ("decision", json!(decision.key)),
+                    ("requirement", json!(line)),
+                ];
                 out.push(No::new(code!("settles_nothing"), "plan", details));
             }
         }

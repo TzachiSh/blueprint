@@ -12,8 +12,9 @@ use jsonschema::{ValidationError, Validator, error::ValidationErrorKind};
 use serde_json::{Map, Value, json};
 use std::collections::{BTreeMap, HashSet};
 
-/// So many bytes, and so many objects and lists inside one another.
-const LARGEST: usize = 1_000_000;
+/// So many bytes, for whoever sends: the server doesn't read more either. And so many objects and lists inside one another.
+const LARGEST: usize = LARGEST_MB * 1_000_000;
+pub const LARGEST_MB: usize = 1;
 const DEEPEST: u32 = 32;
 
 /// The asks of the contract, by their `do`.
@@ -108,7 +109,7 @@ impl Shapes {
         ask: &'a Value,
     ) -> Result<(&'a Map<String, Value>, &'a str, &'a Shape), No> {
         if serde_json::to_string(ask).map_or(0, |text| text.len()) > LARGEST {
-            return no(code!("ask_too_large"), "ask", [("most", "1 MB".into())]);
+            return no(code!("ask_too_large"), "ask", [("most", LARGEST_MB.into())]);
         }
         fits(ask, DEEPEST)?;
         let Some(fields) = ask.as_object() else {
@@ -117,10 +118,10 @@ impl Shapes {
         let ours = blueprint_contract::VERSION;
         if fields.get("v").and_then(Value::as_str) != Some(ours) {
             let theirs = match fields.get("v") {
-                Some(Value::String(v)) => v.chars().take(20).collect(),
-                Some(Value::Number(v)) => v.to_string().chars().take(20).collect(),
-                Some(_) => "something else".to_string(),
-                None => "none".to_string(),
+                Some(Value::String(v)) => version(v),
+                Some(Value::Number(v)) => version(&v.to_string()),
+                Some(_) => ELSE.into(),
+                None => "none".into(),
             };
             let details = [("ours", ours.into()), ("theirs", theirs.into())];
             return no(code!("other_version"), "v", details);
@@ -141,6 +142,19 @@ impl Shapes {
         all(&whole, ask)
     }
 }
+
+/// Only what has the form of a version, such as 0.9. Anything else there may be a key or a password.
+fn version(v: &str) -> String {
+    let parts = v.split('.');
+    let is_number =
+        |part: &str| (1..=3).contains(&part.len()) && part.bytes().all(|one| one.is_ascii_digit());
+    match parts.clone().count() <= 3 && parts.clone().all(is_number) {
+        true => v.into(),
+        false => ELSE.into(),
+    }
+}
+
+const ELSE: &str = "something else";
 
 fn validator(schema: &Value, defs: &Value) -> Result<Validator, String> {
     let mut schema = schema.clone();

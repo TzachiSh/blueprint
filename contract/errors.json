@@ -6,10 +6,10 @@
   },
   "ask_too_large": {
     "when": "Over 2 MiB at the server, over 1 MB at the core",
-    "says": "This is larger than {most}",
+    "says": "This is larger than {most} MB",
     "instead": "Send less at once",
     "details": {
-      "most": "the largest that is taken, such as 1 MB"
+      "most": "so many MB are taken"
     }
   },
   "ask_too_deep": {
@@ -409,44 +409,44 @@
   },
   "kept_by_nothing": {
     "when": "`step` of a line names none",
-    "says": "{line} is kept by {step}, which isn't there",
+    "says": "{requirement} is kept by {step}, which isn't there",
     "instead": "the form in `guide`",
     "details": {
-      "line": "the line of the contract",
+      "requirement": "the line of the contract",
       "step": "the key that names no step"
     }
   },
   "line_without_check": {
     "when": "No `check` and no `no_check`",
-    "says": "{line} has no `check`, and no `no_check` that says why",
+    "says": "{requirement} has no `check`, and no `no_check` that says why",
     "instead": "the form in `guide`",
     "details": {
-      "line": "the line of the contract"
+      "requirement": "the line of the contract"
     }
   },
   "about_nothing": {
     "when": "The thing isn't in `things`",
-    "says": "{line} is about {thing}, which isn't in `things`",
+    "says": "{requirement} is about {thing}, which isn't in `things`",
     "instead": "the form in `guide`",
     "details": {
-      "line": "the line of the contract",
+      "requirement": "the line of the contract",
       "thing": "the key that names no thing"
     }
   },
   "about_what_goes": {
     "when": "The thing `goes`, and the line stays",
-    "says": "{line} is about a thing that this plan takes out",
+    "says": "{requirement} is about a thing that this plan takes out",
     "instead": "the form in `guide`",
     "details": {
-      "line": "the line of the contract"
+      "requirement": "the line of the contract"
     }
   },
   "already_and_ends": {
     "when": "Both are true",
-    "says": "{line} can't be `already` and `ends`",
+    "says": "{requirement} can't be `already` and `ends`",
     "instead": "the form in `guide`",
     "details": {
-      "line": "the line of the contract"
+      "requirement": "the line of the contract"
     }
   },
   "key_of_the_whole": {
@@ -456,11 +456,11 @@
   },
   "settles_nothing": {
     "when": "`settles` names no line",
-    "says": "decisions/{decision} settles {line}, which isn't in the contract",
+    "says": "decisions/{decision} settles {requirement}, which isn't in the contract",
     "instead": "the form in `guide`",
     "details": {
       "decision": "the key of the decision",
-      "line": "the key that names no line of the contract"
+      "requirement": "the key that names no line of the contract"
     }
   },
   "not_handled": {

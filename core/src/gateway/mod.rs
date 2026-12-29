@@ -3,6 +3,7 @@
 //! Check: checks/tests/way_in.rs
 
 mod run;
+mod secrets;
 mod shape;
 
 use crate::{
@@ -15,8 +16,10 @@ use crate::{
     ports::{Done, Events, Place, Refused, Store},
 };
 use blueprint_contract::{errors, errors::Reader, seal};
-use serde_json::json;
+use serde_json::{Value, json};
 use tokio::sync::watch;
+
+pub use shape::LARGEST_MB;
 
 pub struct Core<S: Store, E: Events> {
     store: S,
@@ -31,6 +34,7 @@ pub struct Core<S: Store, E: Events> {
     made: Vec<String>,
     /// And of those by which the owner asks: the page's key and their own.
     owners: Vec<String>,
+    secrets: secrets::Secrets,
 }
 
 /// Where a plan stands: one record each.
@@ -68,6 +72,7 @@ impl<S: Store, E: Events> Core<S, E> {
             clock: Clock::default(),
             made: Vec::new(),
             owners: Vec::new(),
+            secrets: secrets::Secrets::default(),
         };
         // Before the key: it is given only once, so nothing may fail after it.
         let newest = core.newest().await;
@@ -82,6 +87,19 @@ impl<S: Store, E: Events> Core<S, E> {
     pub fn knows(&mut self, page: &str, cli: &str, owner: &str) {
         self.made = vec![seal(page), seal(cli)];
         self.owners = vec![seal(page), seal(owner)];
+        self.hides([page, cli, owner].map(String::from));
+    }
+
+    /// What else no refusal and no line of the log may repeat: the code for the page, and the passwords in the settings.
+    pub fn hides(&mut self, secrets: impl IntoIterator<Item = String>) {
+        self.secrets.add(secrets);
+    }
+
+    /// The `id` of an ask, for the answer and for each line of the log. Nothing when it is none, or has a secret in it.
+    pub fn id<'a>(&self, key: &str, ask: &'a Value) -> Option<&'a str> {
+        let id = ask.get("id").and_then(Value::as_str)?;
+        let fits = id.chars().count() <= self.shapes.longest_id;
+        (fits && !self.secrets.is_in(key, id)).then_some(id)
     }
 
     /// How many characters the name of a window may have.

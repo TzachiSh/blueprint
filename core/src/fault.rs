@@ -11,6 +11,19 @@ use jsonschema::{
 };
 use serde_json::json;
 
+/// Whether it is written as the contract writes the name of a field. Anything else that somebody put in the place of one
+/// may be a key or a password, so then only the place around it is named.
+pub fn is_name(name: &str) -> bool {
+    let is_letter = |one: u8| one.is_ascii_lowercase() || one == b'_';
+    (1..=40).contains(&name.len()) && name.bytes().all(is_letter)
+}
+
+/// Whether it is written as the contract writes a key of a step, a decision or the like. Such a one is named.
+pub fn is_key(key: &str) -> bool {
+    let fits = |one: u8| one.is_ascii_lowercase() || one.is_ascii_digit() || b"-/".contains(&one);
+    !key.is_empty() && key.bytes().all(fits)
+}
+
 /// One for each field that is missing or that nobody knows, and else one for the place. `at` is the place, or empty for
 /// the whole. No key that somebody wrote wrong is in it, only that there is one.
 pub fn faults(error: &ValidationError, at: &str) -> Vec<No> {
@@ -26,12 +39,11 @@ pub fn faults(error: &ValidationError, at: &str) -> Vec<No> {
         others: Vec::new(),
     };
     let each = |names: Vec<&str>, code: Code| {
-        let field = |name: &str| {
-            let name: String = name.chars().take(64).collect();
-            match at.is_empty() {
-                true => name,
-                false => format!("{at}/{name}"),
-            }
+        let field = |name: &str| match (at.is_empty(), is_name(name)) {
+            (true, true) => name.into(),
+            (true, false) => "ask".into(),
+            (false, true) => format!("{at}/{name}"),
+            (false, false) => at.clone(),
         };
         let all = names.into_iter().map(|name| No::new(code, field(name), []));
         all.collect::<Vec<_>>()

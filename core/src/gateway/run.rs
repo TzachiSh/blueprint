@@ -68,8 +68,7 @@ impl<S: Store, E: Events> Core<S, E> {
     /// One ask. `key` is the key of the connection and `window` the name of its window, or empty.
     /// It never fails: what can't be done is a refusal that names the field.
     pub async fn ask(&self, key: &str, window: &str, ask: Value) -> Value {
-        let id = ask.get("id").and_then(Value::as_str);
-        let id = id.filter(|id| id.chars().count() <= self.shapes.longest_id);
+        let id = self.id(key, &ask);
         match self.answer(key, window, &ask, id).await {
             Ok(answer) => {
                 tracing::info!(id, ok = true, "out");
@@ -81,7 +80,9 @@ impl<S: Store, E: Events> Core<S, E> {
                 let field = if known { field } else { "?" };
                 tracing::info!(id, ok = false, code = no.code.name(), field, "out");
                 let says = says(&no, self.reader(key));
-                refusal(id, no.code, &no.field, says, &no.details)
+                let mut answer = refusal(id, no.code, &no.field, says, &no.details);
+                answer["why"] = self.secrets.hide_in(key, answer["why"].take());
+                answer
             }
         }
     }
@@ -94,6 +95,10 @@ impl<S: Store, E: Events> Core<S, E> {
         id: Option<&str>,
     ) -> Result<Value, No> {
         let (fields, name, shape) = self.shapes.outside(ask)?;
+        // The `id` stands in every answer and in the log, so one with a key in it does nothing.
+        if id.is_none() {
+            return no(code!("misfit"), "id", []);
+        }
         let table = self.table().await.map_err(refused)?.1;
         let who = who_is(table.as_ref(), key, &self.made)?;
         let Some(table) = table else {
@@ -104,7 +109,9 @@ impl<S: Store, E: Events> Core<S, E> {
             let most = [("most", longest.into())];
             return no(code!("window_name"), "connection", most);
         }
-        tracing::info!(id, who, window, ask = name, "in");
+        let hidden = |text| self.secrets.hide(key, text);
+        let (whose, from) = (hidden(&who), hidden(window));
+        tracing::info!(id, who = whose, window = from, ask = name, "in");
         let field = |name: &str| fields.get(name).and_then(Value::as_str);
         let asked = Asked {
             id: id.unwrap_or_default(),

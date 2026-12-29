@@ -1,6 +1,9 @@
 //! What contract/plan.schema.json says of a plan: what fits, what is written one by one, and the form in the guide.
 
-use crate::{No, fault::faults};
+use crate::{
+    No,
+    fault::{faults, is_key},
+};
 use jsonschema::Validator;
 use regex::Regex;
 use serde_json::{Map, Value};
@@ -56,7 +59,10 @@ impl Form {
                 && let Ok(i) = i.parse::<usize>()
                 && let Some(key) = plan[field.as_str()][i]["key"].as_str()
             {
-                at[1] = key.into();
+                match is_key(key) {
+                    true => at[1] = key.into(),
+                    false => at.truncate(1),
+                }
             }
             faults(&error, &at.join("/"))
         };
