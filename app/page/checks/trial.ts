@@ -178,6 +178,13 @@ export const card = (page: Page) => page.getByRole("article");
 export const next = (page: Page) => page.getByRole("button", { name: "Next", exact: true });
 export const approve = (page: Page) => page.getByRole("button", { name: "Approve", exact: true });
 export const whole = (page: Page) => page.getByRole("heading", { name: "This is what you approve" });
+/** The size of letters that somebody sets in the browser. While no page is open: what is open takes it at once, and all of it moves. */
+export async function letters(page: Page, percent: number): Promise<void> {
+  await page.goto("about:blank");
+  const browser = await page.context().newCDPSession(page);
+  await browser.send("Page.enable");
+  await browser.send("Page.setFontSizes", { fontSizes: { standard: (16 * percent) / 100 } });
+}
 /** While Blueprint is away the page asks too, and gives up. Only then the same ask goes out anew, with another id. */
 export async function givesUp(page: Page): Promise<void> {
   const asks = (not?: Got) =>

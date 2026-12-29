@@ -1,7 +1,7 @@
 // Fast fingers: a press that comes right after another, and what is left of a press.
 import { expect, type Page } from "@playwright/test";
 import { test } from "./still.ts";
-import { type Agent, approve, card, next, plan, Trial } from "./trial.ts";
+import { type Agent, approve, card, letters, next, plan, Trial } from "./trial.ts";
 
 const trial = new Trial();
 
@@ -201,6 +201,40 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
       await own!.click();
       await expect(own!).toHaveAttribute("aria-pressed", "true");
       await expect.poll(open).toEqual([]);
+    });
+  });
+}
+
+// Where the bar would cover much of what is seen it keeps its place too. A press that comes well after the first one counts for itself,
+// so nothing else may stand there: neither a way of the next question nor what sends.
+for (const [width, height, percent] of [[844, 390, 100], [1280, 460, 100], [1440, 900, 200]] as const) {
+  test.describe(`${width}x${height} with letters of ${percent} %`, () => {
+    test.use({ viewport: { width, height } });
+
+    test("Next again and again at the same place goes on, and chooses nothing", async ({ page }) => {
+      const agent = await trial.project(`twice-low-${width}`);
+      const names = ["one", "two", "three", "four"];
+      const ways = (name: string) => ["first", "second", "third"].map((way) => ({ says: `The ${way} way of ${name}`, means: "It is told in a sentence that needs more than one line on a narrow screen, as most of them do" }));
+      const questions = names.map((name) => [`decisions/${name}`, { about: `Question ${name}`, decided: `The own way of ${name}`, why: "It is short", weight: "large", settles: ["delete-user/ask"], instead: ways(name) }]);
+      const { "decisions/orders": _, "decisions/who": __, ...others } = plan() as Record<string, object>;
+      const at = await agent.sends("low", { ...others, ...Object.fromEntries(questions) });
+      await trial.known(page);
+      if (percent !== 100) await letters(page, percent);
+      await page.goto(`${at}/decide/one`);
+      const question = card(page).getByRole("heading", { level: 2 }).first();
+      await expect(page.locator(".one > .about")).toContainText("Question one");
+      await page.evaluate(() => document.fonts.ready);
+      await next(page).click({ trial: true });
+      const { x, y, width: wide, height: high } = (await next(page).boundingBox())!;
+      for (const name of names.slice(1)) {
+        await page.mouse.click(x + wide / 2, y + high / 2);
+        await page.waitForTimeout(700);
+        await expect(page.locator(".one > .about")).toContainText(`Question ${name}`);
+      }
+      await expect(question).toHaveText("The own way of four");
+      const { seen, lines } = await agent.read("low");
+      expect(lines).toEqual([]);
+      expect(Object.keys(seen).sort()).toEqual(["one", "three", "two"]);
     });
   });
 }
