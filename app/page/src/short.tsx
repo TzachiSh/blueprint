@@ -1,6 +1,5 @@
 // The short texts of a plan where all of it is shown. What stands first on the screen for a yes is in approval.tsx.
 import type { Plan } from "blueprint-sdk";
-import { nameOf } from "./facts.ts";
 import { Rest } from "./here.tsx";
 
 type Short = NonNullable<Plan["short"]>;
@@ -26,7 +25,7 @@ export function Shorts({ of: { gets, shows = [], limit, lost, was = [], ...other
     ...Object.fromEntries(shows.map(({ of, now, then }, n) => [of ?? `Example ${n + 1}`, `Now: ${now}\nThen: ${then}`])),
     ...(limit && { "What won’t work, or has to wait": limit }),
     ...(lost && { "Can’t be undone": lost.map(({ what, when, more, later }) => [what, when, more, later && "It can’t be changed later"].filter(Boolean).join(". ")).join("\n") || "Nothing is lost for good" }),
-    ...Object.fromEntries(was.map(({ line, name, why }) => [`Changed: ${nameOf({ name, says: line })}`, why])),
+    ...Object.fromEntries(was.map(({ line, name, why }) => [`Changed: ${name ?? line}`, why])),
   };
   return (
     <>

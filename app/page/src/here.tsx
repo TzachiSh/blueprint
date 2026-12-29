@@ -85,7 +85,7 @@ export function unsaved(at: string, said: Said[], began: number): string | undef
   }
   const no = said.findLast((one) => isYes(one) && !isInDoubt(one, began))?.why;
   if (no === "past") says.push("Something that you said isn’t saved, so nothing is approved.");
-  else if (no === "away") says.push("Your yes didn’t arrive: it isn’t approved. Press again.");
+  else if (no === "away") says.push("Your yes didn’t go out. Press again.");
   else if (typeof no === "object") says.push(no.field === "saw" ? "The plan changed since you looked, so nothing is approved. Look at the new one." : told(no));
   return says.length > 0 ? says.join(" ") : undefined;
 }

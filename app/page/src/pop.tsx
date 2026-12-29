@@ -6,7 +6,7 @@ import { link } from "./here.tsx";
 import { Press } from "./shell.tsx";
 
 /** What one can do on a page. With `opens` it opens in the page, at its end. */
-export type Does = { name: ReactNode; is?: string; isOff?: boolean; isPressed?: boolean; onClick?: () => void; opens?: ReactNode };
+export type Does = { name: ReactNode; is?: string; isOff?: boolean; isPressed?: boolean; onClick?: () => void; opens?: ReactNode; /** From the start. */ isOpen?: boolean };
 export type Page = {
   id: string;
   /** The page with the row that leads here. */
@@ -110,6 +110,7 @@ export function Pop({ pages, path }: { pages: Page[]; path: string[] }) {
     const left = old.length > path.length ? old[path.length] : undefined;
     page?.querySelector(".in")?.scrollTo(0, left ? (tops.current[at] ?? 0) : 0);
     const row = left && page?.querySelector<HTMLElement>(`[data-to="${CSS.escape(left)}"]`);
+    if (!left) page?.querySelector(".unsent")?.scrollIntoView({ block: "center" });
     (row || page?.querySelector<HTMLElement>("h2"))?.focus({ preventScroll: true });
     // oxlint-disable-next-line react/exhaustive-deps
   }, [at]);
@@ -142,11 +143,13 @@ export function Pop({ pages, path }: { pages: Page[]; path: string[] }) {
 
 function OnePage({ page: { id, title, body, note, does = [] }, isNow, isTurned, keeps }: { page: Page; isNow: boolean; isTurned: boolean; keeps: (top: number) => void }) {
   // What opens stands below what is open already, so nothing moves.
-  const [opened, setOpened] = useState<number[]>([]);
+  const [opened, setOpened] = useState<number[]>(() => does.flatMap(({ isOpen }, n) => (isOpen ? [n] : [])));
   const inside = useRef<HTMLDivElement>(null);
   const last = opened.at(-1);
+  const before = useRef(last);
   useLayoutEffect(() => {
-    if (last === undefined) return;
+    if (last === before.current) return;
+    before.current = last;
     const one = inside.current?.lastElementChild;
     one?.scrollIntoView({ block: "nearest" });
     one?.querySelector<HTMLElement>("textarea, button")?.focus({ preventScroll: true });

@@ -100,7 +100,7 @@
   margin: 0;
 }
 html {
-  scroll-padding: 1rem 0 14rem;
+  scroll-padding: 4rem 0 14rem;
 }
 body {
   color: var(--text);
@@ -861,11 +861,29 @@ summary::after {
   clip-path: inset(50%);
   white-space: nowrap;
 }
+/* It stays in sight, because what is new is told in it. */
 .way-back {
+  position: sticky;
+  top: 0;
+  z-index: 2;
   display: flex;
   align-items: center;
-  gap: var(--gap-4);
+  gap: var(--gap-3);
+  height: 3.25rem;
+  background: var(--page);
   font-size: var(--small-font-size);
+}
+.way-back b {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.way-back button {
+  flex: none;
+  padding: 0 var(--gap-3);
+  background: var(--card);
+  font-size: var(--bar-font-size);
 }
 .way-back a {
   display: inline-flex;
@@ -1066,7 +1084,6 @@ summary::after {
   color: var(--danger);
 }
 
-/* Its bar. The room for what is so by itself is kept, so nothing moves when something comes. */
 .yes-bar {
   background: none;
   border: 0;
@@ -1075,28 +1092,6 @@ summary::after {
   display: block;
   width: 100%;
   padding: 0;
-}
-.yes-bar .tells {
-  display: flex;
-  align-items: center;
-  gap: var(--gap-2);
-  height: 4.25rem;
-  padding-inline: var(--gap-3);
-  background: var(--page);
-}
-.tells button {
-  flex: none;
-  max-width: 30%;
-  padding: var(--gap-1) var(--gap-2);
-  border-radius: var(--round);
-  background: var(--second);
-  font-size: var(--bar-font-size);
-  font-weight: 500;
-  line-height: 1.2;
-  text-align: center;
-}
-.tells .says {
-  max-height: 100%;
 }
 .yes-bar .box {
   background: var(--card);
@@ -1153,15 +1148,16 @@ summary::after {
   font-size: var(--small-font-size);
   color: var(--beside);
 }
+/* Each has a place of its own. What is so now has the place of Undo, and that of Show it while there is nothing to show. */
 .act {
   display: grid;
-  grid-template-columns: auto 1fr minmax(7.25rem, auto);
-  gap: var(--gap-2);
+  grid-template: 3.875rem / auto 1fr auto minmax(7.25rem, auto);
+  gap: 6px;
   align-items: center;
-  padding: 10px 12px 12px;
+  padding: 8px 12px 10px;
 }
 .act button {
-  min-height: 56px;
+  height: 3.5rem;
   border-radius: var(--round-card);
 }
 .act .ask {
@@ -1169,29 +1165,27 @@ summary::after {
   font-weight: 500;
 }
 .act .yes {
-  grid-area: auto;
+  grid-area: 1 / 4;
   padding-inline: 12px;
 }
 :is(.act .yes, .change .ghost) .swap > * {
   justify-self: center;
 }
-.act .place {
-  display: grid;
-  align-items: center;
+.act .says {
+  grid-area: 1 / 2 / auto / 4;
+  max-height: 100%;
+  font-size: var(--bar-font-size);
+  line-height: 1.25;
 }
-.act .place > * {
-  grid-area: 1 / 1;
-}
-.act p {
-  font-size: var(--small-font-size);
-  line-height: 1.3;
-  text-wrap: balance;
+.act .says.beside-it {
+  grid-area: 1 / 2;
 }
 .undo {
-  padding: 4px 2px;
+  grid-area: 1 / 2;
+  padding: 0 2px;
   border: 1.5px solid var(--edge);
   color: var(--act);
-  font-size: var(--small-font-size);
+  font-size: var(--bar-font-size);
   font-weight: 600;
   line-height: 1.2;
   text-align: center;
@@ -1199,8 +1193,19 @@ summary::after {
 .undo small {
   font-weight: 400;
 }
+.act .jump {
+  grid-area: 1 / 3;
+  padding-inline: 6px;
+  font-size: var(--bar-font-size);
+  font-weight: 500;
+}
 
 /* What opens: one popup in the middle, on every screen. Its heading, its cross and what one can do are always in view. */
+.pop textarea {
+  field-sizing: fixed;
+  height: 8rem;
+  resize: none;
+}
 #page > .pop {
   position: fixed;
   inset: 0;
@@ -1310,7 +1315,11 @@ summary::after {
 .pop .marks + * {
   margin-top: var(--gap-2);
 }
+/* It covers what scrolls, so it is a layer of its own. */
 .pop footer {
+  position: sticky;
+  bottom: 0;
+  background: var(--card);
   display: grid;
   align-content: center;
   flex: none;
@@ -1374,9 +1383,11 @@ summary::after {
 }
 @media (min-width: 51.25em) {
   /* What they approve, what can't be undone and Approve belong together: the bar is as wide as the card and right under it. */
+  #page > .way-back {
+    margin-top: auto;
+  }
   .approval {
     flex: none;
-    margin-top: auto;
     padding-bottom: 0;
   }
   .slip:not(.little) {
@@ -1462,18 +1473,13 @@ summary::after {
     flex-direction: column;
     width: min(var(--page-width), 100% - 2 * var(--gap-3));
     margin: 0 auto;
-    margin-bottom: max(0px, 11vh - 5.5rem);
-    background: var(--page);
+    padding-bottom: 11vh;
+    background: linear-gradient(transparent 20px, var(--page) 20px);
   }
   .yes-bar .box {
     border: 1px solid var(--line);
     border-radius: 20px;
     overflow: hidden;
-  }
-  .yes-bar .tells {
-    order: 1;
-    height: 5.5rem;
-    padding: 0;
   }
   .strip {
     padding: 12px 20px;
@@ -1494,20 +1500,24 @@ summary::after {
     padding-inline: 20px;
   }
   .act {
-    grid-template-columns: auto 1fr 15rem;
+    grid-template-columns: auto 1fr auto 15rem;
+    gap: var(--gap-3);
     padding-inline: 20px;
   }
   .act .ask {
     min-width: 7rem;
   }
-  .act .place {
-    justify-items: end;
-  }
-  .act p {
-    font-size: var(--read-font-size);
+  .act .says {
     text-align: end;
   }
+  .act .says p {
+    max-width: none;
+  }
+  .act .jump {
+    padding-inline: var(--gap-4);
+  }
   .undo {
+    justify-self: end;
     min-width: 15rem;
   }
   .pop .x {

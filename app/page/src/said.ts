@@ -212,9 +212,6 @@ function end(at: string, one: Said, why: Said["why"]): void {
 
 /** Whether a yes of the owner didn't go out, and nobody pressed again since. */
 export const didNotGoOut = (at: string) => saidOn(at).some((one) => isYes(one) && (one.why === "away" || one.why === "past"));
-/** There is a yes that isn't told as sent or not yet. */
-export const hasYes = (at: string) => saidOn(at).some(isYes);
-
 const plans = () => new Set(names("said/").map((name) => name.slice(0, name.lastIndexOf("/"))));
 /** Whatever an earlier page didn't get to send. */
 export const resume = () => plans().forEach((at) => void run(at));

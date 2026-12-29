@@ -30,12 +30,20 @@ function look(CAN: string) {
     }
     return layers.get(one) ?? null;
   };
+  /** The one box in a layer that scrolls, when this stands in it. */
+  const boxOf = (one: Element, layer: Element): Element | undefined => {
+    for (let at = one.parentElement; at && layer.contains(at); at = at.parentElement) {
+      if (at.scrollHeight > at.clientHeight && getComputedStyle(at).overflowY === "auto") return at;
+    }
+    return undefined;
+  };
   const placeOf = (one: Element): Place => {
     const { x, y, width, height } = one.getBoundingClientRect();
     const layer = layerOf(one);
+    const box = layer ? boxOf(one, layer) : document.scrollingElement;
     const name = `${one.tagName.toLowerCase()} "${(one.getAttribute("aria-label") ?? one.textContent ?? "").trim().slice(0, 50)}"`;
     // Scrolling moves the page, and not what stands in it.
-    return { name, x: x + (layer ? 0 : scrollX), y: y + (layer ? 0 : scrollY), width, height, layer };
+    return { name, x: x + (box?.scrollLeft ?? 0), y: y + (box?.scrollTop ?? 0), width, height, layer };
   };
   const meet = (a: Place, b: Place) =>
     a.layer === b.layer && Math.min(a.x + a.width, b.x + b.width) - Math.max(a.x, b.x) > 1 && Math.min(a.y + a.height, b.y + b.height) - Math.max(a.y, b.y) > 1;

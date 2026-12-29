@@ -5,9 +5,9 @@ import { fields, places } from "./compare.ts";
 import { useBlueprint } from "./blueprint.ts";
 import { Changes, OneThing, Unsent } from "./contract.tsx";
 import { decisionsOf, TOOK, CHANGED } from "./decision.tsx";
-import { type Change, changesOf, choseOf, day, hardOf, nameOf, namesOf, shortOf, whenOf } from "./facts.ts";
+import { afterColon, type Change, changesOf, choseOf, day, hardOf, nameOf, namesOf, shortOf, whenOf } from "./facts.ts";
 import { type Decision, Field, type Line, link, many, markOf, NewsTag, OneLine, Pen, planOf, Rest, Swap, Text, useCan, useDraft, useHere, useNews, useOut, useSay, type Writes } from "./here.tsx";
-import { names, version, watch } from "./kept.ts";
+import { isText, kept, names, version, watch } from "./kept.ts";
 import { argsOf, goesOn, holds, hurry, isInDoubt, isLost, isYes, leave, type Said, undo } from "./said.ts";
 import { hasChanged } from "./saw.ts";
 import { type Does, Go, Icon, open, type Page, Pop, Row } from "./pop.tsx";
@@ -19,17 +19,12 @@ const Arrow = () => <svg className="i" viewBox="0 0 24 24" role="img" aria-label
 /** The agent says this of a line of theirs that it didn't do. Nothing else ties the two together. */
 const NOT_DONE = /^Not done, your line (\d+): /;
 
-/** One of these, in the room of the largest of them. */
-function Room({ all, is }: { all: Record<string, ReactNode>; is: string }) {
-  return <span className="swap">{Object.entries(all).map(([key, one]) => <span key={key} style={key === is ? undefined : { visibility: "hidden" }}>{one}</span>)}</span>;
-}
-
 export function Approval({ path }: { path: string[] }) {
   const here = useHere();
   const { screen, project, plan, at, isAll, news } = here;
   const { title, setup = [] } = planOf(screen);
   const { gets, shows = [], limit } = shortOf(screen);
-  const { led, small, first } = decisionsOf(here);
+  const { small } = decisionsOf(here);
   const changes = changesOf(screen);
   const pages = usePages();
   // An address may name a page that this plan doesn't have any more.
@@ -39,24 +34,22 @@ export function Approval({ path }: { path: string[] }) {
   }, [isThere, project, plan]);
   // Undo is under the popup, so the seconds wait for it.
   const isOpen = path.length > 0;
-  const [isAgain, setAgain] = useState(false);
   useEffect(() => {
     if (!isOpen) return;
     holds(at);
-    setAgain(true);
     return () => goesOn(at);
   }, [isOpen, at]);
   const [show] = shows;
-  const unseen = led.filter((d) => screen.not_looked_at.includes(d.key)).length;
   const replaces = screen.approved && (changes.length > 0 || news.length > 0);
   const accepts = setup.length + changes.length + small.length > 0 || !!limit;
   return (
     <>
+      <nav className="way-back" aria-label="Where you are">
+        <a href="#/"><Icon d="M15 5l-7 7 7 7" />Plans</a>
+        <b dir="auto">{project}</b>
+        <NewOne />
+      </nav>
       <main className="approval">
-        <nav className="way-back" aria-label="Where you are">
-          <a href="#/"><Icon d="M15 5l-7 7 7 7" />Plans</a>
-          <b dir="auto">{project}</b>
-        </nav>
         <Waits changes={changes} />
         <Unsent />
         <article className={accepts ? "slip" : "slip little"}>
@@ -77,25 +70,20 @@ export function Approval({ path }: { path: string[] }) {
                 {setup.map((one) => <YourPart key={one.key} id={one.key} />)}
                 {changes.length > 0 && <GoneRow changes={changes} />}
                 {limit && <p className="val still"><span className="s" dir="auto">{limit}</span></p>}
-                {small.length > 0 && <Chose small={small} />}
+                {small.length > 0 && <Chose small={small} isOpen={isOpen} />}
               </section>
             </>
           )}
         </article>
-        <Changed changes={changes} />
         <div className="links">
           <Press className="lk" onClick={() => open("whole")}>Whole plan<Go /></Press>
-          {led.length > 0 && (
-            <a className="lk to-decide" href={link(project, plan, "decide", (first ?? led[0])?.key ?? "")}>
-              {unseen > 0 ? `${many(unseen, "decision")} not looked at` : many(led.length, "decision")}<Go />
-            </a>
-          )}
           {replaces && screen.approved && <span className="beside">Replaces your {day(new Date(screen.approved.at).toISOString())} plan</span>}
           {!replaces && isAll && news.length > 0 && <span className="beside">{many(news.length, "place")} new since you saw it</span>}
           <Stop />
         </div>
+        <Changed changes={changes} />
       </main>
-      <ApprovalBar isAgain={isAgain} setAgain={setAgain} />
+      <ApprovalBar />
       <Pop pages={pages} path={isThere ? path : []} />
     </>
   );
@@ -132,41 +120,38 @@ function YourPart({ id }: { id: string }) {
   );
 }
 
-const goneText = (n: number) => <>{many(n, "thing")} you approved {n === 1 ? "is" : "are"} <b>gone or different</b></>;
-function GoneRow({ changes }: { changes: Change[] }) {
-  const named = changes.flatMap(({ name }) => name ?? []);
-  return (
-    <div className="val still">
-      <span className="s">{goneText(changes.length)}</span>
-      {named.length > 0 && <span className="n" dir="auto">{namesOf(named, 2, changes.length)}</span>}
-    </div>
-  );
+/** Each of them stands in the open below, or on top. */
+function GoneRow({ changes: { length: n } }: { changes: Change[] }) {
+  return <p className="val still"><span className="s">{many(n, "thing")} you approved {n === 1 ? "is" : "are"} <b>gone or different</b></span></p>;
 }
 
-/** What the agent chose without leading them through it. */
-function Chose({ small }: { small: Decision[] }) {
-  const here = useHere();
-  const { standing } = decisionsOf(here);
-  const one = small.length === 1 ? small[0] : undefined;
-  if (one) {
-    const { known, stands, isTheirs, took } = standing(one);
-    const name = (way: string) => (way === one.decided ? nameOf(one) : nameOf(one.instead?.find(({ says }) => says === way) ?? { says: way }));
-    const all = Object.fromEntries([
-      ...known.flatMap((way) => [[`agent ${way}`, <>The agent chose: <b dir="auto">{name(way)}</b></>], [`owner ${way}`, <>You chose: <b dir="auto">{name(way)}</b></>]]),
-      ...[TOOK, CHANGED].map((text) => [text, <b key={text}>{text}</b>]),
-    ]) as Record<string, ReactNode>;
-    const is = isTheirs && stands === undefined ? (took === undefined ? CHANGED : TOOK) : took === undefined ? `agent ${one.decided}` : `owner ${took}`;
-    return <Press className="val" onClick={() => open(`decisions/${one.key}`)}><span className="s"><Room all={all} is={is} /></span><Go /></Press>;
+/** What the agent chose without leading them through it. Its row is behind the popup where they choose, and shows that when they come back. */
+function Chose({ small, isOpen }: { small: Decision[]; isOpen: boolean }) {
+  const { standing } = decisionsOf(useHere());
+  const taken = () => small.map((d) => standing(d).took);
+  const [took, setTook] = useState(taken);
+  useEffect(() => {
+    if (!isOpen) setTook(taken());
+    // oxlint-disable-next-line react/exhaustive-deps
+  }, [isOpen]);
+  const [one] = small;
+  if (one && small.length === 1) {
+    const [way] = took;
+    const name = way === undefined ? (one.name ?? one.decided) : (one.instead?.find(({ says }) => says === way)?.name ?? way);
+    return (
+      <Press className="val" onClick={() => open(`chose/${one.key}`)}>
+        {/* A name makes sense by itself. An older plan has none. */}
+        {!one.name && <span className="n" dir="auto">{one.about}</span>}
+        <span className="s">{way === undefined ? "The agent chose" : "You chose"}: <b dir="auto">{afterColon(name)}</b></span>
+        <Go />
+      </Press>
+    );
   }
-  const mine = small.filter((d) => standing(d).took !== undefined).length;
-  const all = Object.fromEntries(small.map((_, n) => n).concat(small.length).map((n) => {
-    const [before, count, after] = choseOf(small.length, n);
-    return [`${n}`, <Fragment key={n}>{before}<b>{count}</b>{after}</Fragment>];
-  }));
+  const [before, count, after] = choseOf(small.length, took.filter((way) => way !== undefined).length);
   const names = small.map(nameOf);
   return (
     <Press className="val" onClick={() => open("chose")}>
-      <span className="s"><Room all={all} is={`${mine}`} /></span>
+      <span className="s">{before}<b>{count}</b>{after}</span>
       <span className="n few" dir="auto">{namesOf(names, 1, names.length)}</span>
       <span className="n room" dir="auto">{names.slice(0, 3).map((name, n) => <span key={n}>{name}</span>)}{names.length > 3 && <span>and {names.length - 3} more</span>}</span>
       <Go />
@@ -241,7 +226,7 @@ function Waits({ changes }: { changes: Change[] }) {
                 <p className="why">The agent gave no reason.</p>
                 {can && (
                   <div className="row">
-                    <LeaveOut to={to} isClosed={!!is?.closed && !isAnswered} isOff={!!is?.closed || isAnswered} say={() => say({ on: to, taken: true })} />
+                    <LeaveOut name={change.isGone ? "Leave it out" : "Keep the change"} to={to} isClosed={!!is?.closed && !isAnswered} isOff={!!is?.closed || isAnswered} say={() => say({ on: to, taken: true })} />
                     <PutBack to={to} isOff={!!is?.closed && !isAnswered} />
                   </div>
                 )}
@@ -268,9 +253,9 @@ function Waits({ changes }: { changes: Change[] }) {
     </>
   );
 }
-function LeaveOut({ to, isClosed, isOff, say }: { to: string; isClosed: boolean; isOff: boolean; say: () => void }) {
+function LeaveOut({ name, to, isClosed, isOff, say }: { name: string; to: string; isClosed: boolean; isOff: boolean; say: () => void }) {
   const goes = useOut((one) => argsOf(one).on === to);
-  return <Press className="ghost" aria-pressed={isClosed} isOff={isOff || goes} onClick={say}>Leave it out</Press>;
+  return <Press className="ghost" aria-pressed={isClosed} isOff={isOff || goes} onClick={say}>{name}</Press>;
 }
 function NotDone({ n, asked, how }: { n: number; asked: string; how: string }) {
   const { now } = useHere();
@@ -354,14 +339,14 @@ function useNow(): Now & { mayApprove: boolean; mayUndo: boolean; label: string 
   if (stage === "writing") return is("The agent is writing.");
   if (stage === "approved") return is(approved, { label: "Approved" });
   if (stage === "done") return is("This is done.", { label: "Approved" });
-  if (hasChanged(screen, now.screen)) return is("");
+  if (hasChanged(screen, now.screen)) return is("There is a newer plan.");
   if (mayUndo) return is("", { label: "Approving" });
   if (yes) return is(yes.why ? "Nobody knows yet if your yes arrived." : "Your yes is on its way.", { label: "Approving" });
   if (goes) return is("On its way to the agent.");
   if (lost) return is("Something isn’t saved.", { jump: () => toLost(lost) });
   if (lines.some((line) => line.by === "owner" && !line.closed)) return is("The agent works on what you said.");
   if (open_) return is("Your answer first.", { jump: () => to("waits") });
-  if (unsent !== undefined) return is("You wrote something and didn’t send it.", { jump: () => toUnsent(unsent) });
+  if (unsent !== undefined) return is("You didn’t send what you wrote.", { jump: () => toUnsent(unsent) });
   if (!can.includes("approve")) return is("This page may not approve.");
   return is(stopped ? "Stopped. Approve lets it go on." : missing.length > 0 ? "Then it waits for your part." : "", { mayApprove: true });
 }
@@ -374,50 +359,38 @@ function Stop() {
   return <Press className="lk stop" isAway={now.screen.stage !== "approved" || !now.parts.stop || can.length === 0} isOff={goes} onClick={() => say({ on: "plan", stop: true })}>Stop</Press>;
 }
 
-/** What can't be undone, right above Approve. The places in it never change hands: Ask, then Undo and what is so now, then Approve. */
-function ApprovalBar({ isAgain, setAgain }: { isAgain: boolean; setAgain: (is: boolean) => void }) {
-  const { screen, now, trouble, show, at } = useHere();
+/** It has a place of its own, far from what they press on this plan. */
+function NewOne() {
+  const { screen, now, show } = useHere();
+  const isElse = hasChanged(screen, now.screen) || now.screen.stage === "approved" || now.screen.stage === "done";
+  return <Press className="ghost" isAway={!isElse} onClick={show}>Show the new one</Press>;
+}
+
+/** What can't be undone, right above Approve. The places in it never change hands: Ask, Undo or what is so now, Show it, Approve. */
+function ApprovalBar() {
+  const { trouble, at } = useHere();
   const { health } = useBlueprint();
   const say = useSay();
   const can = useCan();
   const { says, jump, mayApprove, mayUndo, label } = useNow();
   // Whoever goes elsewhere has no Undo there.
   useEffect(() => () => hurry(at), [at]);
-  const isOld = hasChanged(screen, now.screen);
-  const isElse = isOld || now.screen.stage === "approved" || now.screen.stage === "done";
   const away = health === "away" ? "Blueprint is away. What you see is from before, and what you type stays here."
     : health !== undefined && !health.store ? "The store is away, so nothing can be saved right now. What you type stays here." : undefined;
   return (
     <footer className="bar yes-bar">
-      <div className="tells">
-        <div className="says" tabIndex={0}>
-          {trouble && <p role="alert" className="trouble">{trouble}</p>}
-          {away && <p className="trouble">{away}</p>}
-          {isOld && <p><b>There is a newer plan. What you see is from before.</b></p>}
-        </div>
-        <Press isAway={!jump} onClick={jump}>Show it</Press>
-        <Press isAway={!isElse} onClick={show}>Show the new one</Press>
-      </div>
       <div className="box">
         <Hard />
         <div className="act">
           <Press className="ghost ask" isAway={!can} onClick={() => open("ask")}>Ask</Press>
-          <div className="place">
-            <p role="status" style={mayUndo ? { visibility: "hidden" } : undefined}>{says}</p>
-            <Press className="undo" isAway={!mayUndo} onClick={() => undo(at)}>
-              <span>Undo</span> <small><Room all={{ first: "5 seconds", again: "5 more seconds" }} is={isAgain ? "again" : "first"} /></small>
-            </Press>
+          <div className={jump ? "says beside-it" : "says"} role="status" tabIndex={0} style={mayUndo && !away && !trouble ? { visibility: "hidden" } : undefined}>
+            {away && <p className="trouble">{away}</p>}
+            {trouble && <p role="alert" className="trouble">{trouble}</p>}
+            {says && <p>{says}</p>}
           </div>
-          <Press
-            className="main yes"
-            isOff={!mayApprove}
-            onClick={() => {
-              setAgain(false);
-              say("approve");
-            }}
-          >
-            <Swap all={["Approve", "Approving", "Approved"]} is={label} />
-          </Press>
+          <Press className="undo" isAway={!mayUndo} onClick={() => undo(at)}><span>Undo</span> <small>5 seconds</small></Press>
+          <Press className="ghost jump" isAway={!jump} onClick={jump}>Show it</Press>
+          <Press className="main yes" isOff={!mayApprove} onClick={() => say("approve")}><Swap all={["Approve", "Approving", "Approved"]} is={label} /></Press>
         </div>
       </div>
     </footer>
@@ -493,13 +466,14 @@ function Typed({ name, children }: { name: string; children: string }) {
   const [draft] = useDraft(name);
   return <span className={draft ? "typed" : undefined}>{children}</span>;
 }
-const writes = (open: string, field: Writes): Does => ({ name: <Typed name={field.name}>{open}</Typed>, opens: <Field {...field} /> });
-const about = (on: string, label: string) => writes("Say something", { name: on, label, send: "Send it to the agent", args: (words) => ({ on, words }) });
+const writes = (at: string) => (open: string, field: Writes): Does => ({ isOpen: kept(`draft/${at}/${field.name}`, isText) !== undefined, name: <Typed name={field.name}>{open}</Typed>, opens: <Field {...field} /> });
+const abouts = (at: string) => (on: string, label: string) => writes(at)("Say something", { name: on, label, send: "Send it to the agent", args: (words) => ({ on, words }) });
 
 function usePages(): Page[] {
   const here = useHere();
   const { screen, can, now } = here;
   const say = useSay();
+  const [write, about] = [writes(here.at), abouts(here.at)];
   const mayWrite = useCan();
   const plan = planOf(screen);
   const { decisions = [], contract = [], things = [], setup = [], steps = [] } = plan;
@@ -598,7 +572,7 @@ function usePages(): Page[] {
         title: line.says,
         body: <OneRequirement line={line} />,
         does: pen([
-          ...(now.parts.rewrite ? [writes("Write this line anew", {
+          ...(now.parts.rewrite ? [write("Write this line anew", {
             name: `says ${on}`, label: "How it should be", hint: "Your sentence stands at once. The agent makes the rest fit it.",
             first: line.says, send: "This is how it should be", args: (says) => ({ on, says, saw: markOf(here, on) }),
           })] : []),
@@ -649,9 +623,9 @@ function usePages(): Page[] {
       note: "Press one to see why.",
       body: small.map((d) => <DecisionRow key={d.key} to={`chose/${d.key}`} decision={d} />),
     },
-    ...(small.length > 1 ? small : []).map((d): Page => ({
+    ...small.map((d): Page => ({
       id: `chose/${d.key}`,
-      up: "chose",
+      ...(small.length > 1 && { up: "chose" }),
       title: d.about,
       body: <OneDecision decision={d} />,
       does: pen([
@@ -689,12 +663,12 @@ function OneThingOpen({ on }: { on: string }) {
   return thing ? <OneThing thing={thing} isOpen /> : null;
 }
 
-/** What stands, and in one line how far the owner is with it. */
+/** What stands, and what the owner did with it. */
 function DecisionRow({ decision, to }: { decision: Decision; to: string }) {
-  const { standing, sends, fails, looked } = decisionsOf(useHere());
+  const { standing, sends, fails } = decisionsOf(useHere());
   const { took, stands, isTheirs } = standing(decision);
   const says = fails(decision) !== undefined ? "Not saved" : sends(decision).length > 0 ? "On its way"
-    : took !== undefined ? "Your way" : isTheirs && stands === undefined ? CHANGED : looked(decision) ? "You looked at it" : "Not looked at";
+    : took !== undefined ? "Your way" : isTheirs && stands === undefined ? CHANGED : undefined;
   return (
     <Row to={to}>
       <small dir="auto">{decision.about}</small>
@@ -702,7 +676,7 @@ function DecisionRow({ decision, to }: { decision: Decision; to: string }) {
       <span>
         {decision.lasting && <span className="tag hot">Can’t be undone</span>}
         <NewsTag on={`decisions/${decision.key}`} />
-        <span className="tag">{says}</span>
+        {says && <span className="tag">{says}</span>}
       </span>
     </Row>
   );

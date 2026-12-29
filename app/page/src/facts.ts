@@ -6,8 +6,11 @@ import { type Line, planOf } from "./here.tsx";
 
 export type Short = NonNullable<Plan["short"]>;
 export const shortOf = (screen: Screen): Short => planOf(screen).short ?? {};
-/** An older plan has no name for it, and then the whole text stands there. */
-export const nameOf = (one: { name?: string | undefined; decided?: string; says?: string }) => one.name ?? one.decided ?? one.says ?? "";
+/** Words that begin small after a colon. Any other first word may be a name. */
+const SMALL = /^(They|It|The|An?|Only|Each|Every|No|Nobody|One|All|This|There|In|On|With|Without|What|When|Whoever|As)\b/;
+export const afterColon = (text: string) => text.replace(SMALL, (word) => word.toLowerCase());
+/** What was chosen, so that it makes sense by itself. An older plan has no name for it: then what it is about goes first. */
+export const nameOf = (one: { name?: string | undefined; about?: string; decided?: string }) => one.name ?? `${one.about}: ${afterColon(one.decided ?? "")}`;
 
 /** One text of a line, as they approved it and as it is now. Nothing: it wasn't there, or isn't any more. */
 export type Differs = { of?: string; was?: string | undefined; now?: string | undefined };
@@ -63,7 +66,7 @@ export function hardOf(screen: Screen): Hard[] | undefined {
   const says = (text: string) => all.some(({ what, more = "" }) => words(text).every((word) => words(`${what} ${more}`).includes(word)));
   for (const d of (planOf(screen).decisions ?? []).filter((one) => one.lasting)) {
     const what = d.lost ?? nameOf(d);
-    if (!says(what)) all.push({ what, more: d.lost ? undefined : d.about });
+    if (!says(what)) all.push({ what });
   }
   return all.length > 0 || lost ? all : undefined;
 }
