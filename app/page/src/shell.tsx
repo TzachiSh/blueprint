@@ -2,9 +2,10 @@
 import { type ComponentProps, type ReactNode, useRef, useState } from "react";
 import { useBlueprint } from "./blueprint.ts";
 
-export function Top({ path }: { path: { name: string; to?: string | undefined }[] }) {
+/** `isShort`: on a phone it takes one line, from the start. */
+export function Top({ path, isShort }: { path: { name: string; to?: string | undefined }[]; isShort?: boolean }) {
   return (
-    <nav className="top" aria-label="Where you are">
+    <nav className={isShort ? "top short" : "top"} aria-label="Where you are">
       <a href="#/">Blueprint</a>
       {path.map((one, n) => (one.to ? <a key={n} href={one.to} dir="auto">{one.name}</a> : <b key={n} aria-current="page" dir="auto">{one.name}</b>))}
     </nav>
