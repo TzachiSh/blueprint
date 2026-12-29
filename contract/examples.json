@@ -796,6 +796,7 @@
   "answer": {
    "id": "r18",
    "ok": true,
+   "rev": 5,
    "stage": "with the owner",
    "new": [
     "delete-user/gone",
@@ -823,7 +824,7 @@
      "plan": "delete-user",
      "what": [
       {
-       "approve": 4,
+       "approve": 5,
        "handled": [
         1,
         2,
@@ -852,13 +853,13 @@
    "project": "shop",
    "plan": "delete-user",
    "args": {
-    "saw": "379e9a61c1"
+    "saw": "4ff97b6a80"
    }
   },
   "answer": {
    "id": "r20",
    "ok": true,
-   "rev": 5
+   "rev": 6
   }
  },
  {
@@ -878,7 +879,7 @@
      "plan": "delete-user",
      "what": [
       {
-       "rev": 5,
+       "rev": 6,
        "waits for the setup": [
         "mail"
        ]
@@ -959,7 +960,7 @@
      "plan": "delete-user",
      "what": [
       {
-       "rev": 5,
+       "rev": 6,
        "build": [
         "list"
        ]
@@ -1002,13 +1003,13 @@
    "project": "shop",
    "plan": "delete-user",
    "args": {
-    "saw": "e2c1023a03"
+    "saw": "7cbf8ffb0b"
    }
   },
   "answer": {
    "id": "r26",
    "ok": true,
-   "rev": 6
+   "rev": 7
   }
  },
  {
@@ -1125,7 +1126,7 @@
    "project": "shop",
    "plan": "delete-user",
    "args": {
-    "rev": 6,
+    "rev": 7,
     "step": "list",
     "state": "built",
     "text": "Tried on two users",
@@ -1154,7 +1155,7 @@
      "plan": "delete-user",
      "what": [
       {
-       "rev": 6,
+       "rev": 7,
        "have another agent review": [
         "list"
        ]
@@ -1178,7 +1179,7 @@
    "project": "shop",
    "plan": "delete-user",
    "args": {
-    "rev": 6,
+    "rev": 7,
     "step": "list",
     "state": "back",
     "text": "Omer, who is no admin, sees Delete after a reload"
@@ -1199,7 +1200,7 @@
    "project": "shop",
    "plan": "delete-user",
    "args": {
-    "rev": 6,
+    "rev": 7,
     "step": "list",
     "state": "built",
     "text": "Hidden after a reload too"
@@ -1225,7 +1226,7 @@
    "project": "shop",
    "plan": "delete-user",
    "args": {
-    "rev": 6,
+    "rev": 7,
     "step": "list",
     "state": "built",
     "text": "The list asks the server who is an admin",
@@ -1248,7 +1249,7 @@
    "project": "shop",
    "plan": "delete-user",
    "args": {
-    "rev": 6,
+    "rev": 7,
     "step": "list",
     "state": "accepted",
     "text": "It does what the contract says"
@@ -1276,7 +1277,7 @@
      "plan": "delete-user",
      "what": [
       {
-       "rev": 6,
+       "rev": 7,
        "have another agent try": [
         "delete-user/gone",
         "delete-user/admin",
@@ -1305,7 +1306,7 @@
    "project": "shop",
    "plan": "delete-user",
    "args": {
-    "rev": 6,
+    "rev": 7,
     "tried": {
      "delete-user/gone": {
       "state": "kept",
@@ -1373,7 +1374,7 @@
    "project": "shop",
    "plan": "delete-user",
    "args": {
-    "rev": 6,
+    "rev": 7,
     "noticed": {
      "delete-user/order": {
       "says": "The list is sorted by name now",

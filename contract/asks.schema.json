@@ -1485,7 +1485,7 @@
     },
     "chosen": {
      "const": true,
-     "description": "It is another way that the owner took"
+     "description": "It is a way that the owner took"
     },
     "rev": {
      "type": "integer",

@@ -54,13 +54,13 @@ impl Plan {
         let line = self.lines[at].clone();
         let on = line.said.on.as_str();
         if let Some(chose) = line.chose.as_ref().filter(|_| one.done)
-            && let Some(same) = self.says_the_same(key(on), chose)
+            && let Some(says) = self.not_that_way(key(on), &line.said.words, chose)
         {
-            return no(
-                "handled",
-                format!("line {n}: the owner took another way, and {same} says the same as before"),
-                "write it for that, or say why not",
+            let instead = format!(
+                "make `decided` \"{}\", word for word, and write its lines for it. What you add goes into `why`. Or say why not",
+                line.said.words
             );
+            return no("handled", format!("line {n}: {says}"), &instead);
         }
         if line.said.rewritten.is_some() {
             let now = self.written_over(key(on));
@@ -99,6 +99,21 @@ impl Plan {
             self.line(SaidBy::Agent, on, &words, by).said.rewritten = line.said.rewritten;
         }
         Ok(())
+    }
+
+    /// Why the plan isn't for the way that they took. Nothing when it is: `decided` is that way, and the contract changed
+    /// for it. When it was `decided` already as they took it, the contract may be for it, and nothing has to change.
+    fn not_that_way(&self, decision: &str, way: &str, chose: &Chose) -> Option<String> {
+        if chose.was != way
+            && let Some(same) = self.says_the_same(decision, chose)
+        {
+            return Some(format!(
+                "the owner took another way, and {same} says the same as before"
+            ));
+        }
+        let decided = self.find("decisions", decision).map(|x| &x["decided"]);
+        let is_that = decided.is_some_and(|decided| decided == way);
+        (!is_that).then(|| "`decided` isn't the way that the owner took".into())
     }
 
     /// After another way was taken, one of the lines that settle it has to say something else, whether `settles`

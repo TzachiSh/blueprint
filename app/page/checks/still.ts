@@ -1,6 +1,6 @@
 // Nothing moves under the finger. Whatever a check does, this looks at each frame where everything stands that can be
 // pressed. It knows no button by its name, so one that somebody adds later is looked at too.
-import { test as base, expect } from "@playwright/test";
+import { type BrowserContext, test as base, expect, type Page } from "@playwright/test";
 
 /** Whatever can be pressed. */
 export const CAN = "button, a[href], input, textarea, select, summary, label, [role=button]";
@@ -120,15 +120,47 @@ function look(CAN: string) {
   requestAnimationFrame(frame);
 }
 
+/**
+ * Follows what a check answers in Blueprint's place, in all of its tabs. The page asks again by itself when a connection
+ * breaks, so an ask can come while the check ends. Playwright would break its answer off and tell that in the next check.
+ * What it gives back lets each new ask through to Blueprint, and waits for the answers that began. What goes wrong in
+ * them still counts.
+ */
+function follows(context: BrowserContext): () => Promise<void> {
+  const open = new Set<Promise<unknown>>();
+  let isOver = false;
+  const follow = (one: Page | BrowserContext) => {
+    const real = one.route.bind(one);
+    one.route = (url, answers, options) =>
+      real(url, (route, request) => {
+        if (isOver) return route.fallback();
+        const is = Promise.resolve(answers(route, request));
+        open.add(is);
+        const ends = () => void open.delete(is);
+        is.then(ends, ends);
+        return is;
+      }, options);
+  };
+  follow(context);
+  context.on("page", follow);
+  return async () => {
+    isOver = true;
+    while (open.size > 0) await Promise.allSettled(open);
+  };
+}
+
 /** Every check that uses this `test` also fails when something moved in it, in any of its tabs. */
 export const test = base.extend<{ moved: string[] }>({
   // Playwright wants the empty braces.
   // oxlint-disable-next-line no-empty-pattern
   moved: async ({}, use) => use([]),
-  context: async ({ context, moved }, use) => {
+  context: async ({ context, moved }, use, info) => {
+    const ends = follows(context);
     await context.exposeFunction("moved", (says: string) => moved.push(says));
     await context.addInitScript(look, CAN);
     await use(context);
+    // One that failed may not have let go of an answer that it held.
+    if (info.status === info.expectedStatus) await ends();
     expect([...new Set(moved)], "nothing moves under the finger").toEqual([]);
   },
 });
