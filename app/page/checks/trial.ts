@@ -42,12 +42,12 @@ export class Trial {
     writeFileSync(join(home, "config.toml"), config.replace(/^address = .+$/m, address).replace(/\/blueprint"$/m, `/${store}"`));
     return new Trial(home);
   }
-  /** One that nobody started before: its store is empty. It has the port of `pnpm dev`, the only other one whose page hears the bell. */
-  static first(): Trial {
+  /** One that nobody started before: its store is empty. At first it has the port of `pnpm dev`, the only other one whose page hears the bell. */
+  static first(port = "4"): Trial {
     const store = `first_${randomUUID().slice(0, 8)}`;
     const sql = `DOLT_CLI_PASSWORD=$DOLT_ROOT_PASSWORD dolt --host 127.0.0.1 --port 3306 --user root --no-tls sql -q 'create database ${store}'`;
     execFileSync("docker", ["compose", "exec", "-T", "dolt", "sh", "-c", sql], { cwd: fileURLToPath(new URL("../../..", import.meta.url)) });
-    return Trial.another("4", store);
+    return Trial.another(port, store);
   }
 
   file(name: string): string {

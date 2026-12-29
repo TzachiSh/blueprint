@@ -707,7 +707,7 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1440, height: 900
 }
 
 test("a yes that couldn’t go out is told in the list and on the plan", async ({ browser }) => {
-  const other = Trial.another();
+  const other = Trial.first("6");
   await other.start();
   try {
     const agent = await other.project("away");

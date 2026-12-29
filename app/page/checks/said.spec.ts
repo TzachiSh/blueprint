@@ -394,6 +394,7 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
       await page.reload();
       await expect(notSaved(page)).toBeVisible({ timeout: 15_000 });
       await page.unrouteAll({ behavior: "wait" });
+      await pop(page).getByRole("button", { name: "Rewrite it" }).click();
       await isIt(page).click();
       await expect.poll(() => lines("old-look")).toEqual([...before, TWICE]);
       await expect(notSaved(page)).toHaveCount(0);
