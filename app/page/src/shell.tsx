@@ -114,7 +114,7 @@ export function Start({ hasProject }: { hasProject: boolean }) {
     <section className="card start">
       <h2>Get started</h2>
       <p className="swap">
-        <b style={hasProject ? { visibility: "hidden" } : undefined}>This browser is in. Now add your first project</b>
+        <b style={hasProject ? { visibility: "hidden" } : undefined}>This browser has a key. Now add your first project</b>
         <b style={hasProject ? undefined : { visibility: "hidden" }}>Your project is in. Now ask for your first plan</b>
       </p>
       <ol className="begin">
@@ -178,7 +178,7 @@ export function NotIn() {
     <>
       <Start hasProject={false} />
       {plan}
-      <p className="quiet">You added a project already? Then the key of this page is an old one. Start Blueprint again, and it opens this page with the new one.</p>
+      <p className="quiet">You added a project already? Then this key may be an old one. Start Blueprint again, and it opens this page with the new one.</p>
     </>
   );
 }
