@@ -65,7 +65,7 @@ function waitsFor(what: Item[], isLost: boolean): Waits | undefined {
     return { says: "Waits for your setup", why: `You approved it. The building waits for ${many(missing.length, "thing")} that only you can set up.`, does: "Set it up", to: ["plan", "setup"], turn: 1 };
   }
   if (sent && isLost) {
-    return { says: "Your yes didn’t go out", why: "You pressed Approve, and Blueprint was away. It isn’t approved.", does: "Approve it again", to: ["plan"], turn: 0 };
+    return { says: "Your yes didn’t go out", why: "You pressed Approve, and Blueprint was away. It isn’t approved.", does: "Approve it again", to: ["plan"], turn: -1 };
   }
   if (sent) {
     return { says: "Waits for your yes", why: `${sent.handled.length > 0 ? "The agent worked on what you said. " : ""}Nobody builds it before your yes.`, does: "Go through it", to: [], turn: 2 };

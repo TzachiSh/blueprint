@@ -1165,10 +1165,12 @@ summary::after {
   padding: 8px 12px 10px;
 }
 .act button {
+  white-space: nowrap;
   height: 3.5rem;
   border-radius: var(--round-card);
 }
 .act .ask {
+  font-size: min(var(--read-font-size), 6vw);
   padding-inline: 11px;
   font-weight: 500;
 }
@@ -1188,7 +1190,8 @@ summary::after {
 .act .says.beside-it {
   grid-area: 1 / 2;
 }
-.undo {
+.act .undo {
+  white-space: normal;
   grid-area: 1 / 2;
   padding: 0 2px;
   border: 1.5px solid var(--edge);
@@ -1225,10 +1228,10 @@ summary::after {
     grid-row: 2;
   }
   .way-back {
-    padding-right: 7rem;
+    padding-right: min(7rem, 34vw);
   }
   .newer button {
-    width: 6.5rem;
+    width: min(6.5rem, 32vw);
     line-height: 1.1;
   }
 }

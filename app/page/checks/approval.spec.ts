@@ -315,6 +315,11 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1440, height: 900
         plans: (tab: Page) => tab.getByRole("link", { name: "Plans" }).click(),
         closes: (tab: Page) => tab.close({ runBeforeUnload: true }),
         reloads: async (tab: Page) => void (await tab.reload()),
+        // As with another app on a phone, or its screen turned off.
+        hides: (tab: Page) => tab.evaluate(() => {
+          Object.defineProperty(document, "visibilityState", { value: "hidden" });
+          document.dispatchEvent(new Event("visibilitychange"));
+        }),
       })) {
         const at = await agent.sends(id, example());
         const tab = await context.newPage();

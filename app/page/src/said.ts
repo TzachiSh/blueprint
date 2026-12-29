@@ -215,6 +215,11 @@ export const didNotGoOut = (at: string) => saidOn(at).some((one) => isYes(one) &
 const plans = () => new Set(names("said/").map((name) => name.slice(0, name.lastIndexOf("/"))));
 /** Whatever an earlier page didn't get to send. */
 export const resume = () => plans().forEach((at) => void run(at));
+// Another app, or the screen turned off: nobody sees the Undo, and a phone may end the browser before the five seconds are over.
+// Then not even what is kept here would be left of the yes.
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "hidden") plans().forEach(hurry);
+});
 // They did press Approve. When nothing stands in its way, it still goes out while the page closes.
 addEventListener("pagehide", () => {
   for (const at of plans()) {
