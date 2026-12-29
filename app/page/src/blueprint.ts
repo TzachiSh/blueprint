@@ -35,7 +35,7 @@ function set(more: Partial<State>) {
   for (const tell of all) tell();
 }
 const again = () => set({ news: state.news + 1 });
-export const hasKey = () => key !== "";
+const hasKey = () => key !== "";
 
 export function useBlueprint(): State {
   return useSyncExternalStore(
@@ -111,11 +111,9 @@ export type Refusal = { field: string; says: string; instead: string };
 export const refusal = (answer?: Answer): Refusal | undefined =>
   answer && !answer.ok ? (answer.why as Refusal) : undefined;
 
-/** This browser has no key, or one that nobody let in. */
-export const isOut = (entered: State["entered"], no?: Refusal) =>
-  (!hasKey() && (entered === "wrong" || no !== undefined)) || no?.field === "connection";
-
 export type Look = {
+  /** Whether this browser had a key when the look began. */
+  hadKey: boolean;
   /** The last answers that were none of them a refusal. They stay when a later look is refused. */
   got?: Answer[];
   no?: Refusal;
@@ -153,7 +151,7 @@ const answers = (asks: Asked[]): Promise<Answer[]> =>
 export function useLook(asks: Asked[], more?: (got: Answer[]) => Asked[]): Look {
   const { news, entered, aways } = useBlueprint();
   const [mine, setMine] = useState(0);
-  const [look, setLook] = useState<Omit<Look, "again" | "isOld"> & { aways: number }>({ away: false, began: 0, aways: 0 });
+  const [look, setLook] = useState<Omit<Look, "again" | "isOld"> & { aways: number }>({ hadKey: hasKey(), away: false, began: 0, aways: 0 });
   const [what] = useState({ asks, more });
   /** The look that is under way, and whether there was news since it began. */
   const now = useRef<{ hasNews: boolean }>(undefined);
@@ -167,6 +165,7 @@ export function useLook(asks: Asked[], more?: (got: Answer[]) => Asked[]): Look 
     }
     const began = Date.now();
     const { aways } = state;
+    const hadKey = hasKey();
     const me = { hasNews: false };
     now.current = me;
     const end = (isAway: boolean) => {
@@ -181,20 +180,36 @@ export function useLook(asks: Asked[], more?: (got: Answer[]) => Asked[]): Look 
     whole().then(
       (got) => {
         if (now.current !== me) return;
-        setLook({ got, away: false, began, aways });
+        setLook({ got, hadKey, away: false, began, aways });
         end(false);
       },
       (e: unknown) => {
         if (now.current !== me) return;
         const no = e instanceof Refused ? e.no : undefined;
         const busy = no?.field === "store";
-        setLook((old) => (!no ? { ...old, no, away: true } : busy && old.got ? { ...old, away: true } : { ...old, no, away: busy, began }));
+        setLook((old) => (!no ? { ...old, no, away: true } : busy && old.got ? { ...old, away: true } : { ...old, no, hadKey, away: busy, began }));
         end(!no || busy);
       },
     );
   }, [what, news, mine, entered, again]);
   const isOld = look.got !== undefined && (look.away || look.no !== undefined || aways !== look.aways);
   return { ...look, again, isOld };
+}
+
+export type Steps = "without a key" | "with a key";
+/**
+ * The steps of getting in that stand there, and what takes them away when the owner goes on. `isEmpty`: the look was good, and there is no
+ * plan in it. `hasMore`: what it gave before is on the screen, and stays there. While Blueprint is away nobody can tell more, so the steps
+ * stay. With a key there is something to press, and nothing takes its place without a press.
+ */
+export function useSteps({ hadKey, no, away }: Look, isEmpty: boolean, hasMore: boolean): [Steps | undefined, () => void] {
+  const { entered, health } = useBlueprint();
+  const [steps, setSteps] = useState<Steps>();
+  const isOut = !hasMore && ((!hadKey && (entered === "wrong" || no !== undefined)) || no?.field === "connection");
+  const stays = steps === "with a key" || away || health === "away";
+  const now = isEmpty ? "with a key" : isOut ? (hadKey ? "with a key" : "without a key") : stays ? steps : undefined;
+  if (now !== steps) setSteps(now);
+  return [now, () => setSteps(undefined)];
 }
 
 /** Something that the owner says. It throws when Blueprint is away. */

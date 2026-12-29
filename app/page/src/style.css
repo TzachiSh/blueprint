@@ -710,3 +710,46 @@ summary::after {
     flex: 0 0 440px;
   }
 }
+
+/* Getting in */
+.begin {
+  padding-inline-start: var(--gap-5);
+}
+.begin > li {
+  padding: var(--gap-3) 0;
+}
+.begin > li + li {
+  border-top: 1px solid var(--line);
+}
+.begin :is(h2, h3) {
+  font-size: var(--read-font-size);
+  margin: 0;
+}
+.begin .did {
+  color: var(--done);
+}
+/* A command, and beside it the button that copies it. */
+.run {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  max-width: 560px;
+  margin: var(--gap-2) 0;
+  background: var(--second);
+  border-radius: var(--round);
+}
+.run pre {
+  margin: 0;
+  padding: var(--gap-2) var(--gap-3);
+  background: none;
+  font-size: var(--mark-font-size);
+  white-space: pre-wrap;
+}
+.run button {
+  align-self: stretch;
+  min-height: var(--press);
+  padding: 0 var(--gap-3);
+  font-size: var(--mark-font-size);
+  font-weight: 500;
+  color: var(--act);
+}

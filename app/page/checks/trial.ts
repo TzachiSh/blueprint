@@ -178,6 +178,14 @@ export const card = (page: Page) => page.getByRole("article");
 export const next = (page: Page) => page.getByRole("button", { name: "Next", exact: true });
 export const approve = (page: Page) => page.getByRole("button", { name: "Approve", exact: true });
 export const whole = (page: Page) => page.getByRole("heading", { name: "This is what you approve" });
+/** While Blueprint is away the page asks too, and gives up. Only then the same ask goes out anew, with another id. */
+export async function givesUp(page: Page): Promise<void> {
+  const asks = (not?: Got) =>
+    page.waitForRequest((one) => one.method() === "POST" && (!not || (one.postDataJSON().do === not.do && one.postDataJSON().id !== not.id)));
+  const asked = asks();
+  await page.evaluate(() => dispatchEvent(new Event("online")));
+  await asks((await asked).postDataJSON());
+}
 /** Shows what the agent sent. The page offers it already while the agent writes, and once more when `send` changes something. */
 export async function showSent(page: Page): Promise<void> {
   const shows = page.getByRole("button", { name: "Show the new one" });
