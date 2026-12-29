@@ -1,6 +1,6 @@
 // One plan. What is on the screen stays as it is until the owner goes on. What happens meanwhile, and what they do, is in the bar.
 import type { ListGives, Screen } from "blueprint-sdk";
-import { type ReactNode, useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { type ReactNode, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { isOut, useBlueprint, useLook } from "./blueprint.ts";
 import { places } from "./compare.ts";
 import { Whole } from "./contract.tsx";
@@ -32,9 +32,11 @@ function typedElsewhere(at: string, { screen, parts, can }: Here["now"], said: S
 export function PlanPage({ project, plan, view }: { project: string; plan: string; view: string[] }) {
   const { got, no, away, began, again } = useLook([{ do: "read", project, plan }, { do: "list", project }]);
   const { entered } = useBlueprint();
-  const [kept, setKept] = useState<Still & { of: string; turn: number }>();
+  const [kept, setKept] = useState<Still & { of: string; turn: number; isOther: boolean }>();
   const at = `${encodeURIComponent(project)}/${plan}`;
   const of = view.join("/");
+  /** At which of its two places in the bar Next stands on the next screen: never where it was just pressed. */
+  const isOther = useRef(false);
   const known = got?.[1] as unknown as ListGives | undefined;
   const now = useMemo(() => known && { screen: got?.[0]?.result as Screen, parts: known.parts, can: known.can, began }, [got, known, began]);
   const [said, isSettled] = useSaid(at, now);
@@ -52,7 +54,7 @@ export function PlanPage({ project, plan, view }: { project: string; plan: strin
     const { screen, parts, can } = now;
     const base = arrive(at, screen);
     const { first } = decisionsOf({ screen, parts, now, said });
-    setKept({ of, turn: (kept?.turn ?? 0) + 1, screen, parts, can, news: newsOf(screen, base), isAll: base.baseAll, typed: typedElsewhere(at, now, said), first });
+    setKept({ of, turn: (kept?.turn ?? 0) + 1, isOther: isOther.current, screen, parts, can, news: newsOf(screen, base), isAll: base.baseAll, typed: typedElsewhere(at, now, said), first });
   };
   const still = kept?.of === of ? kept : undefined;
   if (now && !still && isSettled) take();
@@ -71,7 +73,7 @@ export function PlanPage({ project, plan, view }: { project: string; plan: strin
       <Top path={[{ name: project, to: "#/" }, { name: title, to: kept && view[0] === "decide" ? link(project, plan, "plan") : undefined }]} />
       {now && still ? (
         <Where.Provider value={{ ...still, project, plan, at, now, said, trouble: unsaved(at, said, began) ?? (no && told(no)), show }}>
-          <Inside view={view} turn={still.turn} />
+          <Inside view={view} turn={still.turn} isOther={still.isOther} turnNext={() => void (isOther.current = !still.isOther)} />
         </Where.Provider>
       ) : isOut(entered, no) ? (
         <NotIn />
@@ -87,7 +89,7 @@ export function PlanPage({ project, plan, view }: { project: string; plan: strin
   );
 }
 
-function Inside({ view, turn }: { view: string[]; turn: number }) {
+function Inside({ view, turn, isOther, turnNext }: { view: string[]; turn: number; isOther: boolean; turnNext: () => void }) {
   const { project, plan, screen, now, at, first } = useHere();
   const whole = link(project, plan, "plan");
   // The address of a plan alone leads to where the owner goes on.
@@ -121,7 +123,7 @@ function Inside({ view, turn }: { view: string[]; turn: number }) {
     <>
       <header className="head">
         <h1 dir="auto">{planOf(screen).title ?? plan}</h1>
-        <p><Stands /></p>
+        <Stands />
       </header>
       <main>
         <Stays key={`${view.join("/")} ${turn}`}>
@@ -135,7 +137,7 @@ function Inside({ view, turn }: { view: string[]; turn: number }) {
           )}
         </Stays>
       </main>
-      {!deciding ? <ApproveBar key="plan" /> : <NextBar key={view[1]} on={`decisions/${view[1]}`} decision={decision} />}
+      {!deciding ? <ApproveBar key="plan" /> : <NextBar key={view[1]} on={`decisions/${view[1]}`} decision={decision} isOther={isOther} turnNext={turnNext} />}
     </>
   );
 }
@@ -150,8 +152,8 @@ function Stands() {
     done: "Done",
     dropped: "Dropped",
   }[screen.stage];
-  const waits = screen.stage === "approved" && screen.not_ready.length > 0;
-  return <>{says}{waits && ". The building waits for what only you can set up"}</>;
+  const waits = ". The building waits for what only you can set up";
+  return <p data-longest={`Approved${waits}`}><span>{says}{screen.stage === "approved" && screen.not_ready.length > 0 && waits}</span></p>;
 }
 
 /** Which decision this is, of those that the owner is led through. */
@@ -160,7 +162,8 @@ function Way({ decision }: { decision: Decision }) {
   const { project, plan } = here;
   const { led, looked } = decisionsOf(here);
   const at = led.findIndex((d) => d.key === decision.key);
-  if (at < 0) return <p className="count">A small decision of the agent</p>;
+  const end = <a className="count" href={link(project, plan, "plan")}>To the end</a>;
+  if (at < 0) return <nav className="way-bar" aria-label="Decisions"><span className="count">A small decision of the agent</span>{end}</nav>;
   return (
     <nav className="way-bar" aria-label="Decisions">
       <ol>
@@ -178,6 +181,7 @@ function Way({ decision }: { decision: Decision }) {
         ))}
       </ol>
       <span className="count">{at + 1} of {led.length}</span>
+      {end}
     </nav>
   );
 }
@@ -194,7 +198,7 @@ function PlanBar({ children, ...others }: { children: ReactNode; jump?: (() => v
 }
 
 /** Next leaves the decision as it is, and waits for nothing. When something is typed, it is sent first. One that is gone is left in the same way. */
-function NextBar({ on, decision }: { on: string; decision: Decision | undefined }) {
+function NextBar({ on, decision, isOther, turnNext }: { on: string; decision: Decision | undefined; isOther: boolean; turnNext: () => void }) {
   const here = useHere();
   const { project, plan, at: name, screen, can, now } = here;
   const { led, looked, chosen, sends } = decisionsOf(here);
@@ -212,17 +216,11 @@ function NextBar({ on, decision }: { on: string; decision: Decision | undefined 
       if (isNew) say({ on, words }, on);
       if (!looked(decision)) say({ on, seen: true, saw: screen.marks[on] ?? "" });
     }
+    turnNext();
     location.hash = next ? link(project, plan, "decide", next.key) : whole;
   };
   return (
-    <PlanBar
-      does={
-        <>
-          <a className="alt to-end" href={whole}>To the end</a>
-          <Press className="main to-next" onClick={go}>{isNew ? "Send, and next" : "Next"}</Press>
-        </>
-      }
-    >
+    <PlanBar does={<Press className={isOther ? "main to-next other" : "main to-next"} onClick={go}>{isNew ? "Send, and next" : "Next"}</Press>}>
       {!decision ? "Next goes on without it."
         : isNew ? "Next sends what you wrote to the agent."
         : isGoing || sends(decision).length > 0 ? "What you said is on its way."
@@ -273,14 +271,7 @@ function ApproveBar() {
     if (stage === "dropped") return <b>You dropped this plan. Nobody goes on with it.</b>;
     if (stage === "approved") {
       if (isGoing) return <b>What you said is on its way.</b>;
-      const { approved } = now.screen;
-      const unseen = approved?.not_looked_at.length ?? 0;
-      return (
-        <>
-          <b>You approved this. {missing ? "The building waits for you." : "The agent builds it."}</b>
-          <small>{approved && new Date(approved.at).toLocaleString()}{unseen > 0 && `. You didn’t look at ${many(unseen, "decision")}`}</small>
-        </>
-      );
+      return <b>You approved this. {missing ? "The building waits for you." : "The agent builds it."}</b>;
     }
     if (mayUndo) return <b>{isGoing ? "Your yes goes out when what you said is saved, and not before five seconds." : "Your yes goes out in five seconds."}</b>;
     if (yes) return <b>{yes.why ? "Blueprint didn’t say yes or no. The page looks whether it is approved." : "Your yes is on its way."}</b>;
@@ -289,7 +280,7 @@ function ApproveBar() {
     const not = now.screen.not_looked_at.length;
     return (
       <>
-        <b>Your yes covers all of it: {many(planOf(screen).contract?.length ?? 0, "line")} of the contract.</b>
+        <b>Your yes covers all {many(planOf(screen).contract?.length ?? 0, "line")} of the contract.</b>
         <small>
           {not > 0 && `You didn’t look at ${many(not, "decision")}. `}
           {now.screen.stopped ? "The agent goes on where it was." : missing ? "It is built as soon as you have set up what only you can." : "The agent builds it then, without asking again."}
@@ -320,7 +311,7 @@ function ApproveBar() {
         <>
           {first && !isBuilt(screen) && screen.stage !== "dropped" && <a className="alt to-decide" href={link(project, plan, "decide", first.key)}>Decisions</a>}
           <Press
-            className="main yes"
+            className={stage === "approved" ? "main yes given" : "main yes"}
             isAway={!mayApprove || !(isTheirs || stage === "approved")}
             isOff={!isTheirs || !!yes || why !== undefined}
             onClick={() => say("approve")}

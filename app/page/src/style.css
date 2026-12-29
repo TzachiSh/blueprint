@@ -20,7 +20,7 @@
   margin: 0;
 }
 html {
-  scroll-padding: 16px 0 210px;
+  scroll-padding: 16px 0 130px;
 }
 body {
   color: var(--ink);
@@ -88,6 +88,10 @@ pre {
 a {
   color: inherit;
   text-underline-offset: 4px;
+}
+/* As high as a thumb needs, and the lines of the text stay where they are. */
+p > a {
+  padding-block: 12px;
 }
 ul,
 ol {
@@ -197,9 +201,17 @@ button:is(:disabled, [aria-disabled]) {
 .head h1 {
   overflow-wrap: anywhere;
 }
-/* On a phone the longest of these sentences needs two lines. */
-.head p {
-  min-height: 2lh;
+/* One of several sentences, in the room of the longest. So nothing below moves when it changes. */
+[data-longest] {
+  display: grid;
+}
+[data-longest]::after {
+  content: attr(data-longest);
+  visibility: hidden;
+}
+[data-longest] > span,
+[data-longest]::after {
+  grid-area: 1 / 1;
 }
 
 .card {
@@ -278,12 +290,13 @@ button:is(:disabled, [aria-disabled]) {
 /* One decision */
 .way-bar {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 12px;
+  gap: 0 12px;
 }
 .way-bar ol {
   display: flex;
-  flex: 1;
+  flex: 1 1 100px;
   gap: 4px;
 }
 .way-bar li {
@@ -312,6 +325,10 @@ button:is(:disabled, [aria-disabled]) {
   font-size: 14px;
   font-weight: 500;
   white-space: nowrap;
+}
+.way-bar a.count {
+  padding: 11px 0;
+  margin-inline-start: auto;
 }
 .about {
   display: flex;
@@ -553,40 +570,17 @@ summary::after {
 .bar > div {
   width: min(980px, 100% - 28px);
   margin-inline: auto;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  padding-block: 10px calc(10px + env(safe-area-inset-bottom, 0px));
+  display: grid;
 }
-.now {
-  display: flex;
-  flex: none;
-  flex-direction: column;
-  height: 112px;
-}
+/* What doesn't fit can be scrolled. */
 .says {
-  flex: 1;
+  align-self: center;
+  max-height: 100%;
   overflow: auto;
-  font-size: 15px;
-}
-.more {
-  display: flex;
-  gap: 6px;
-}
-.more[hidden] {
-  display: none;
-}
-.more button {
-  flex: none;
-  color: #0e1b26;
-  background: #ffffff;
-  border-radius: 14px;
-  padding: 8px 10px;
-  font-size: 15px;
-  font-weight: 500;
 }
 .bar small {
   display: block;
+  font-size: inherit;
   color: #d3e2ec;
 }
 .trouble {
@@ -594,18 +588,20 @@ summary::after {
   font-weight: 500;
 }
 /* Each has a place of its own, also on another screen. So a late second press meets nothing. */
-.do {
-  display: grid;
-  grid-template-areas: "decide end next yes";
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  grid-template-rows: 54px;
-  gap: 6px;
+.show {
+  grid-area: show;
+}
+.to-it {
+  grid-area: it;
+}
+.undo {
+  grid-area: undo;
+}
+.stop {
+  grid-area: stop;
 }
 .to-decide {
   grid-area: decide;
-}
-.to-end {
-  grid-area: end;
 }
 .to-next {
   grid-area: next;
@@ -613,38 +609,134 @@ summary::after {
 .yes {
   grid-area: yes;
 }
-.do > * {
-  border-radius: 16px;
-  padding: 0 4px;
-  font-size: 16px;
-  line-height: 1.25;
-  font-weight: 500;
+.bar :is(button, a) {
   display: grid;
   place-items: center;
+  align-self: center;
+  border-radius: 14px;
+  padding: 0 2px;
+  line-height: 1.2;
+  font-weight: 500;
   text-align: center;
+  color: #0e1b26;
+  background: #ffffff;
 }
-.do .alt {
+.bar .alt {
   background: #ffffff26;
   color: #ffffff;
   text-decoration: none;
 }
-.do .main {
-  background: #ffffff;
-  color: #0e1b26;
-}
-.do .main:is(:disabled, [aria-disabled]) {
+.bar [aria-disabled] {
   background: #ffffff40;
   color: #ffffff;
+}
+.bar [hidden] {
+  display: none;
 }
 .bar :focus-visible {
   outline-color: #ff9470;
 }
+/* While they type on a phone, its room is for the field and its buttons. It comes back where the keys were. */
+@media (pointer: coarse) {
+  #page:has(textarea:focus) .bar {
+    visibility: hidden;
+  }
+}
+
+/* On a phone: a line for the words and one for the buttons, as high as the letters need, whatever they say. Three lines of
+   words have room there, and four of the smaller ones that a longer message has, or one beside more buttons. */
+@media not ((min-width: 820px) and (min-height: 501px)) {
+  .bar > div {
+    font-size: 14px;
+    line-height: 1.2;
+    grid-template-areas: "it says stop show" "decide other next yes";
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    grid-template-rows: 4.1em 3.15em;
+    gap: 1px 6px;
+    padding-block: 4px calc(4px + env(safe-area-inset-bottom, 0px));
+  }
+  .bar :is(button, a) {
+    height: 100%;
+    max-height: 3.15em;
+    min-height: 44px;
+    font-size: min(15px, 4.3vw);
+  }
+  .says {
+    grid-row: 1;
+    grid-column: it-start / show-end;
+  }
+  .bar:is(:has(.trouble), :has(.show:not([hidden]))) .says {
+    font-size: 13px;
+    line-height: 1.1;
+  }
+  .bar:has(.to-it:not([hidden])) .says {
+    grid-column-start: says-start;
+  }
+  .bar:has(.show:not([hidden])) .says {
+    grid-column-end: stop-end;
+  }
+  .bar:has(.stop:not([hidden])) .says {
+    grid-column-end: says-end;
+  }
+  .undo {
+    grid-area: next;
+  }
+  /* Next takes turns between two places, so where it was pressed nothing stands on the screen that it leads to. */
+  .to-next.other {
+    grid-area: other;
+  }
+  .bar > :has(.to-next)::before {
+    content: "";
+    grid-area: other-start / other-start / next-end / next-end;
+    border-radius: 14px;
+    background: #ffffff1a;
+  }
+  /* It is given, and nothing to press any more. */
+  .bar .given {
+    background: none;
+  }
+}
+/* A phone that lies on its side has one line for all of it. */
+@media (min-width: 700px) and (max-height: 500px) {
+  .bar > div {
+    grid-template-areas: "it says stop show decide other next yes";
+    grid-template-columns: minmax(0, 6em) minmax(30%, 1fr) repeat(6, minmax(0, 6em));
+    grid-template-rows: 3.7em;
+  }
+  .bar :is(button, a) {
+    font-size: min(15px, 1.8vw);
+  }
+}
+@media (min-width: 820px) and (min-height: 501px) {
+  .bar > div {
+    font-size: 15px;
+    grid-template-areas: "says says says says says decide . next yes" "show it undo stop . decide . next yes";
+    grid-template-columns: minmax(0, 9.4em) minmax(0, 5em) repeat(2, minmax(0, 4em)) minmax(0, 1fr) repeat(4, minmax(0, 7em));
+    grid-template-rows: 62px 44px;
+    gap: 6px;
+    padding-block: 10px;
+  }
+  .bar :is(button, a) {
+    height: 54px;
+    border-radius: 16px;
+    font-size: min(16px, 1.8vw);
+  }
+  .bar .more {
+    height: 44px;
+    border-radius: 14px;
+    font-size: min(15px, 1.8vw);
+  }
+  .says {
+    grid-area: says;
+    align-self: start;
+  }
+  .bar:not(:has(.more:not([hidden]))) .says {
+    grid-row-end: span 2;
+  }
+}
 @media (min-width: 820px) {
   h1 {
     font-size: 30px;
-  }
-  .head p {
-    min-height: 1lh;
   }
   .card {
     padding: 24px 28px;
@@ -660,17 +752,5 @@ summary::after {
   }
   .decided h2 {
     font-size: 22px;
-  }
-  .bar > div {
-    flex-direction: row;
-    align-items: center;
-    justify-content: space-between;
-  }
-  .now {
-    flex: 1;
-    height: 112px;
-  }
-  .do {
-    flex: 0 0 440px;
   }
 }

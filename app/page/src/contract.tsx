@@ -16,9 +16,14 @@ export function Whole() {
   const known = ["v", "id", "title", "about", "why", "today", "decisions", "things", "contract", "steps", "setup", "assumes", "build", "extensions"];
   return (
     <div className="card whole">
-      <h2 id="whole">
-        {now.screen.stage === "with the owner" ? "This is what you approve" : now.screen.stage === "writing" ? "What the agent wrote so far" : "What you agreed on"}
+      <h2 id="whole" data-longest="What the agent wrote so far">
+        <span>{now.screen.stage === "with the owner" ? "This is what you approve" : now.screen.stage === "writing" ? "What the agent wrote so far" : "What you agreed on"}</span>
       </h2>
+      {screen.stage === "approved" && screen.approved && (
+        <p className="quiet">
+          You approved it on {new Date(screen.approved.at).toLocaleString()}{screen.approved.not_looked_at.length > 0 && `. You didn’t look at ${many(screen.approved.not_looked_at.length, "decision")}`}
+        </p>
+      )}
       <Changes />
       {asked.length > 0 && (
         <section id="waits">

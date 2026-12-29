@@ -69,6 +69,8 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
         { name: "Send, and next", at: "/decide/orders", isNext: true, first: async (page) => {
           await page.getByRole("button", { name: /None of these/ }).click();
           await page.getByRole("textbox").fill("Ask me first");
+          // With a finger, the bar comes back when the keyboard goes.
+          await page.getByRole("textbox").blur();
         }, after: async (_, got) => {
           expect(got.lines).toHaveLength(1);
           expect(seen(got)).toEqual(["orders"]);
@@ -100,7 +102,7 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
         await trial.known(page);
         await page.goto(`${await agent.sends(id, plan())}${at}`);
         await first?.(page);
-        const what = page.locator(".bar").getByRole(isLink ? "link" : "button", { name, exact: true });
+        const what = page.getByRole(isLink ? "link" : "button", { name, exact: true });
         // It is there, enabled, and moves no more: a letter in another font would push it away from under the press.
         await page.evaluate(() => document.fonts.ready);
         await what.click({ trial: true });
