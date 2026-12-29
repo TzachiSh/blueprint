@@ -900,3 +900,28 @@ test("a look that is refused is told once, and not again and again", async ({ pa
   await page.waitForTimeout(3000);
   expect(looks).toBe(1);
 });
+
+test("a popup that somebody opens by its address has its size from the start, however late the letters come", async ({ page }) => {
+  const agent = await trial.project("late-letters");
+  const at = await agent.sends("letters", example());
+  await trial.known(page);
+  await page.setViewportSize({ width: 390, height: 780 });
+  await page.route("**/*.woff2", async (route) => {
+    await page.waitForTimeout(500);
+    await route.continue();
+  });
+  await page.addInitScript(() => {
+    const sizes: number[] = [];
+    Object.assign(window, { sizes });
+    const looks = () => {
+      const height = document.querySelector("dialog[open]")?.getBoundingClientRect().height;
+      if (height && sizes.at(-1) !== height) sizes.push(height);
+      requestAnimationFrame(looks);
+    };
+    looks();
+  });
+  await page.goto(`${at}/plan/drop`);
+  await expect(pop(page).getByRole("heading", { level: 2, name: "Drop this plan" })).toBeFocused();
+  await page.waitForTimeout(1500);
+  expect(await page.evaluate(() => (window as unknown as { sizes: number[] }).sizes)).toHaveLength(1);
+});

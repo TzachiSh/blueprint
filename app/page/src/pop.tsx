@@ -1,7 +1,7 @@
 // What opens: one popup in the middle of the screen, with one subject at a time. A press on a row turns to its page, in the same popup.
 // Which page is open stands in the address, so Back goes one step back, and from the first page it closes. Whatever can be pressed on
 // a page stands at its top or its bottom, and never where a row of the page before stood: a late second press meets only text.
-import { type MouseEvent, type ReactNode, useLayoutEffect, useRef, useState } from "react";
+import { type MouseEvent, type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { link } from "./here.tsx";
 import { Press } from "./shell.tsx";
 
@@ -62,7 +62,15 @@ export function Pop({ pages, path, told }: { pages: Page[]; path: string[]; told
   const [root] = path;
   const box = useRef<HTMLDialogElement>(null);
   const from = useRef<string[]>([]);
-  const isOpen = !!now;
+  // Its size goes by its letters. Whoever opens its address comes before them, so then it opens with them.
+  const [hasLetters, setHasLetters] = useState(!now);
+  useEffect(() => {
+    const dialog = box.current;
+    if (!dialog || hasLetters) return;
+    const families = new Set([...dialog.querySelectorAll("*")].map((one) => getComputedStyle(one).fontFamily));
+    void Promise.allSettled([...families].map((one) => document.fonts.load(`1em ${one}`, dialog.textContent ?? ""))).then(() => setHasLetters(true));
+  }, [hasLetters]);
+  const isOpen = !!now && hasLetters;
   const at = now?.id;
   const isIn = (page: Page | undefined): boolean => !!page && (page.id === root || isIn(pages.find(({ id }) => id === page.up)));
   const mine = pages.filter(isIn).map(({ id }) => id).join("\n");
@@ -113,14 +121,14 @@ export function Pop({ pages, path, told }: { pages: Page[]; path: string[]; told
     const dialog = box.current;
     const old = from.current;
     from.current = path;
-    if (!dialog || !at) return;
+    if (!dialog || !at || !isOpen) return;
     const page = dialog.querySelector(`:scope > .page[data-page="${CSS.escape(at)}"]`);
     const left = old.length > path.length ? old[path.length] : undefined;
     page?.querySelector(".in")?.scrollTo(0, left ? (tops.current[at] ?? 0) : 0);
     const row = left && page?.querySelector<HTMLElement>(`[data-to="${CSS.escape(left)}"]`);
     (row || page?.querySelector<HTMLElement>("h2"))?.focus({ preventScroll: true });
     // oxlint-disable-next-line react/exhaustive-deps
-  }, [at]);
+  }, [at, isOpen]);
   // Beside it: only when the press began there too, so that marking a text never closes it.
   const began = useRef(false);
   const isBeside = (e: MouseEvent) => {
