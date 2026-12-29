@@ -1481,7 +1481,7 @@
     },
     "id": {
      "type": "string",
-     "description": "On a line of the owner: the ask that it came with. A line from before 28 December 2026 has none. On a line of the agent about a change without a reason: the mark of all that changed"
+     "description": "On a line of the owner: the ask that it came with. A line from before 28 December 2026 has none. On a line of the agent about a change of what the owner approved or wrote: the mark of all that changed"
     },
     "chosen": {
      "const": true,

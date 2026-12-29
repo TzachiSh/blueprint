@@ -31,7 +31,7 @@ class Known(Exception): pass   # the store: this id was done, here is its answer
 class Busy(Exception): pass
 
 # The one place that knows what a plan is, what is open on it, and where it stands. No ask, no store.
-def new_plan(p,me): return {"plan":{"v":VER,"id":p},"rev":0,"state":"writing","has":me,"lines":[],"gone":[],"seen":{},"ready":{},"wrote":{},"stopped":None,"approved":None,"reports":{},"came_back":[],"told":[],"dropped":None,"done":False,"counted":{}}
+def new_plan(p,me): return {"plan":{"v":VER,"id":p},"rev":0,"state":"writing","has":me,"lines":[],"gone":[],"seen":{},"ready":{},"wrote":{},"last":{},"stopped":None,"approved":None,"reports":{},"came_back":[],"told":[],"dropped":None,"done":False,"counted":{}}
 KEYED=[k for k,v in S["properties"].items() if "key" in v.get("items",{}).get("required",[])]
 def flat(pl): return {(k+"/"+x["key"] if k in KEYED else k):x for k,v in pl.items() if k!="extensions" for x in (v if k in KEYED else [v])}|{"extensions/"+k:x for k,x in pl.get("extensions",{}).items()}
 def find(pl,h,k): return next((x for x in pl.get(h,[]) if x["key"]==k),None)
@@ -233,7 +233,7 @@ IN={"guide":shape([]),"list":shape([]),"read":shape([]),"todo":shape([],wait={"t
 def guide(a,who): return {"text":GUIDE().split("<!--")[0].rstrip()+"\n\n## The form\n`write` takes `rev`, 0 for a new plan and else the newest, and `set`: one object with any of these places. A place that you name is written whole, and the others stay. `remove` is a list of places. The id of a new plan and every key are yours to choose, of a-z, 0-9 and `-`. With `?` only when it is needed. `step` and `depends_on` name the key of a step, and `uses` the keys of other things. `settles` names the lines of the contract that say what you decided.\n\n```\n"+form()+"\n```\n"}
 def list_(rs,a,who): return {"result":[{"plan":r["plan"]["id"],"title":r["plan"].get("title"),"stage":stage(r),"has":r["has"],"steps":len(r["plan"].get("steps",[])),"accepted":len(steps(r,"accepted")),"bugs":len(bugs(r))} for r in rs],"can":sorted(who["can"]),"parts":PARTS}
 def without(x,*ks): return {k:v for k,v in x.items() if k not in ks}
-def read(r,p,a,who): return {"result":{**without(r,"state","came_back","counted","done","outdated"),"gone":gone(r),"lines":[{**without(l,"lines","settles","was"),**({"chosen":True} if "lines" in l else {})} for l in r["lines"]],"not_looked_at":unseen(r),"not_ready":unready(r),"next":nexts(r),"wrote":{k:without(x,"told") for k,x in r["wrote"].items()},"approved":r["approved"] and without(r["approved"],"today","known"),"view":view(r,[today(p,r),holds(p,r)]),"marks":marks(r),"stage":stage(r),"changed":changed(r),"bugs":bugs(r),"today":today(p,r),"holds":holds(p,r),**({"outdated":r["outdated"]} if stage(r)=="writing" and r["outdated"] else {})}}
+def read(r,p,a,who): return {"result":{**without(r,"state","came_back","counted","done","outdated","last"),"gone":gone(r),"lines":[{**without(l,"lines","settles","was"),**({"chosen":True} if "lines" in l else {})} for l in r["lines"]],"not_looked_at":unseen(r),"not_ready":unready(r),"next":nexts(r),"approved":r["approved"] and without(r["approved"],"today","known"),"view":view(r,[today(p,r),holds(p,r)]),"marks":marks(r),"stage":stage(r),"changed":changed(r),"bugs":bugs(r),"today":today(p,r),"holds":holds(p,r),**({"outdated":r["outdated"]} if stage(r)=="writing" and r["outdated"] else {})}}
 def bugs(r): t=[x for x in r["told"] if "bug" in x]; return [x["bug"] for i,x in enumerate(t) if "harm" in x["bug"] and not any(y["bug"].get("issue")==x["bug"]["issue"] and "fix" in y["bug"] for y in t[i:])]      # open ones
 def todos(rs,a,who): return {"result":[{"plan":r["plan"]["id"],"what":x} for r in rs if (x:=todo(r,who))],"stages":{r["plan"]["id"]:stage(r) for r in rs}}
 def todo(r,who):
@@ -344,47 +344,54 @@ def send(r,p,a,who):
         if h["n"] not in by: no("handled",f"line {h['n']} isn't open","todo")
         l=by.pop(h["n"])
         if h["did"]=="done" and "lines" in l:
-            d=find(pl,"decisions",l["on"][10:]); own=l["was"]==l["words"]; ks=sorted({*l["settles"],*(d["settles"] if d else [])}); now_=settled(r); owners=[k for k in ks if k in r["wrote"] and not written_over(p,r,k)]
+            d=find(pl,"decisions",l["on"][10:]); own=l["was"]==l["words"]; ks=sorted({*l["settles"],*(d["settles"] if d else [])}); now_=settled(r); owners=[k for k in ks if says_theirs(p,r,k)]
             do=f"make `decided` \"{l['words']}\", word for word, and write its lines for it. What you add goes into `why`. Or say why not"
             if not own and all(now_.get(k)==l["lines"].get(k) for k in ks if k not in owners):          # a sentence that the owner wrote is no change of the agent. Then the decision may be it
                 if not owners or d and d["decided"]==l["was"]: no("handled",f"line {l['n']}: the owner took another way, and {'the decision' if owners else ', '.join(ks)} says the same as before",do)
             if not d or d["decided"]!=l["words"]: no("handled",f"line {l['n']}: `decided` isn't the way that the owner took",do)
         if "rewritten" in l:
-            z=written_over(p,r,l["on"][9:])
-            if z and h["did"]=="done": no("handled",f"line {l['n']}: the owner wrote \"{l['words']}\", and {z}","leave their sentence as it is, or `not` and why")
+            k=l["on"][9:]; z=sentence(differs_from_last(p,r,k))
+            if z and h["did"]=="done": no("handled",f"line {l['n']}: the owner wrote \"{l['words']}\", and now {', and '.join(d[3] for d in z)}","leave their sentence as it is, or `not` and why")
             if not z and h["did"]=="not": no("handled",f"line {l['n']}: the owner's sentence still stands","write what can stand, and then `not` and why. Or `done`")
-            r["wrote"][l["on"][9:]]["told"]=z
         l["closed"]=True; l["did"],l["how"],l["handled_rev"]=h["did"],h["how"],r["rev"]
-        if h["did"]=="not": line(r,"agent",l["on"],f"Not done, your line {l['n']}: {h['how']}",who,**({"rewritten":True} if "rewritten" in l else {}))
+        if h["did"]=="not":
+            n=line(r,"agent",l["on"],f"Not done, your line {l['n']}: {h['how']}",who,**({"rewritten":True} if "rewritten" in l else {}))
+            if "rewritten" in l: r["last"][k]["not"]={"n":n,"was":content(z)}          # why their sentence doesn't stand, for exactly what stands there now
     if by: no("handled","not handled yet: "+", ".join(map(str,by)),"say how, for each")
-    for k,x in sorted(r["wrote"].items()):          # not quietly: the owner takes it, or answers. Once for each other text
-        if (z:=written_over(p,r,k)) and z!=x.get("told"): line(r,"agent","contract/"+k,f"You wrote \"{x['says']}\", and {z}",who,rewritten=True)
-        x["told"]=z
-        if not z and (find(pl,"contract",k) or {}).get("already"): no("contract/"+k,"the owner wrote it, so it isn't so `already`","without `already`")
+    for k in sorted(r["wrote"]):
+        if says_theirs(p,r,k) and (find(pl,"contract",k) or {}).get("already"): no("contract/"+k,"the owner wrote it, so it isn't so `already`","without `already`")
     if stage(r)in("approved","done"): no("plan","it is approved","build, or write a change")
-    no_reason(p,r,who)
+    tell(p,r,who)
     r["state"]="with the owner"; r["stopped"]=None; r["outdated"]=[]; new["stage"]=stage(r); new.update(differs(p,r))
     return new
-def no_reason(p,r,who):          # what the owner approved and is gone or different now, without a reason of the agent: they get a line about it, once for each other content. The line has the mark of that content as its `id`, because the words don't repeat a password
-    if not r["approved"]: return
-    old=r["approved"]["plan"]; since=r["approved"]["rev"]; why=lambda pl: {(x["line"]," ".join(x["why"].split())) for x in pl.get("short",{}).get("was",[])}; given={k for k,_ in why(r["plan"])-why(old)}; news={}
-    for x in old["contract"]:
-        k=x["key"]; on="contract/"+k; theirs=k in r["wrote"]; anew=any(l["by"]=="owner" and l["on"]==on and "rewritten" in l and l["rev"]>since for l in r["lines"])
-        ds=[] if k in given else otherwise(x,find(r["plan"],"contract",k),now(p,k))
-        if theirs: ds=[d for d in ds if d[0]!="says" and (d[0] not in("ends","gone") or x.get("ends") and not anew)]          # when their sentence doesn't stand, `written_over` tells it. That it was to end and stays after all, nobody else tells
-        if ds: news[on]=(mark([d[:3] for d in ds]),f"You approved {'that ' if x.get('ends') else ''}\"{x['says']}\"{' ends' if x.get('ends') else ''}, and now {', and '.join(d[3] for d in ds)}. The agent gave no reason")
+# r["last"] has what the owner said last at each line, from the moment they said it, and a stop takes nothing back: an approval writes it for the whole contract, and a sentence of their own for its line. Everything that stands there now is held against that
+def last_approved(r,pl): r["last"]={x["key"]:{"line":copy.deepcopy(x),"rev":r["rev"],"own":not x.get("ends") and r["wrote"].get(x["key"],{}).get("says")==x["says"]} for x in pl["contract"]}
+def last_written(r,x):          # the rest of the line is as they approved it, or nobody approved it yet
+    was=find((r["approved"] or {"plan":{}})["plan"],"contract",x["key"]); r["last"][x["key"]]={"line":{**without(was or {},"ends"),"key":x["key"],"says":x["says"]},"rev":r["rev"],"own":True,"alone":was is None}
+def sentence(ds): return [d for d in ds if d[0] in("says","ends","gone")]
+def content(ds): return mark([d[:3] for d in ds])
+def differs_from_last(p,r,k):
+    z=r["last"][k]; ds=otherwise(z["line"],find(r["plan"],"contract",k),now(p,k)); return sentence(ds) if z.get("alone") else ds
+def tell(p,r,who):          # what isn't as they said last. One line of the agent for each place, once for each other content. The line has the mark of that content as its `id`, because the words don't repeat a password
+    old=(r["approved"] or {"plan":{}})["plan"]; approved=(r["approved"] or {"rev":0})["rev"]; why=lambda pl: {(x["line"]," ".join(x["why"].split())) for x in pl.get("short",{}).get("was",[])}; given={k for k,_ in why(r["plan"])-why(old)}; news={}
+    def counts(l): return not l["closed"] or "did" not in l and not any(a["by"]=="owner" and a.get("did")=="done" and (a["on"]==f"line/{l['n']}" or a["on"]==l["on"] and a["n"]>l["n"] and "rewritten" not in a) for a in r["lines"])          # open, or taken, or answered. Not when the agent said `done` to that answer, on the line or later on its place, because it is still so
+    for k,z in sorted(r["last"].items()):
+        ds=differs_from_last(p,r,k); s=sentence(ds); n=z.get("not")
+        if s and n and n["was"]==content(s) and counts(r["lines"][n["n"]-1]): ds=[d for d in ds if d not in s]; s=[]
+        own=bool(z["own"] and s)          # a reason doesn't spare them a change of their own sentence
+        if not ds or not own and k in given: continue
+        x=z["line"] if own else find(old,"contract",k); q=f"\"{x['says']}\""; head=f"You wrote {q}" if own else f"You approved that {q} ends" if x.get("ends") else f"You approved {q}"
+        news["contract/"+k]=(content(ds),head+", and now "+", and ".join(d[3] for d in ds)+("" if own else ". The agent gave no reason"),z["rev"] if own else approved,own)
     for l in lines(r,"agent"):
         if "id" in l and news.get(l["on"],("",))[0]!=l["id"]: l["closed"]=True; l["did"]="taken back"
-    def heard(l,on,m):          # open, or taken, or answered. Not when the agent said `done` to that answer, on the line or later on its place, because it is still so
-        if l["by"]!="agent" or l["on"]!=on or l.get("id")!=m or l["rev"]<since or l.get("did"): return False
-        return not l["closed"] or not any(a["by"]=="owner" and a.get("did")=="done" and (a["on"]==f"line/{l['n']}" or a["on"]==on and a["n"]>l["n"] and "rewritten" not in a) for a in r["lines"])
-    for on,(m,w) in sorted(news.items()):
-        if not any(heard(l,on,m) for l in r["lines"]): line(r,"agent",on,w,who,id=m)
-def otherwise(was,x,holds_):          # each thing that differs: which, what it was, what it is, and the words for it. The step, the example and `already` are no part of what was approved, and every other field is
+    for on,(m,w,since,own) in news.items():
+        if not any(l["by"]=="agent" and l["on"]==on and l.get("id")==m and (not l["closed"] or l["rev"]>=since and counts(l)) for l in r["lines"]): line(r,"agent",on,w,who,id=m,**({"rewritten":True} if own else {}))
+FREE=("key","step","check","no_check","already")          # no part of what was approved. Every other field is
+def otherwise(was,x,holds_):          # each thing that differs: which, what it was, what it is, and the words for it
     q=lambda v: f'"{v}"' if isinstance(v,str) else json.dumps(v,ensure_ascii=False,separators=(",",":")); out=[]
     if not x: return [] if holds_ and not was.get("ends") and all(holds_.get(k)==was.get(k) for k in("says","detail","setting")) else [("gone",True,None,"it is taken out")]          # left out, it may hold anyway
     if (e:=bool(x.get("ends")))!=bool(was.get("ends")): out.append(("ends",not e,e,"it ends" if e else "it stays"))
-    a,b=({**{k:v for k,v in y.items() if k not in("key","step","check","no_check","already","ends","setting")},**{"setting/"+k:v for k,v in y.get("setting",{}).items()}} for y in(was,x)); secret=any(y.get("setting",{}).get("secret") is True for y in(was,x))
+    a,b=({**{k:v for k,v in y.items() if k not in(*FREE,"ends","setting")},**{"setting/"+k:v for k,v in y.get("setting",{}).items()}} for y in(was,x)); secret=any(y.get("setting",{}).get("secret") is True for y in(was,x))
     for k in sorted({*a,*b},key=lambda k:(k.startswith("setting/"),k)):
         u,v=a.get(k),b.get(k); n=f"the {k[8:]} of its setting" if k.startswith("setting/") else "its "+k; hide=secret and k.startswith("setting/") and k[8:] not in("name","type","secret")
         if u==v and type(u)==type(v): continue
@@ -393,10 +400,9 @@ def otherwise(was,x,holds_):          # each thing that differs: which, what it 
         else: w=f"{n} is {q(v)}, which wasn't there" if u is None else f"{n} {q(u)} is taken out" if v is None else f"{n} is {q(v)} and was {q(u)}"
         out.append((k,u,v,w))
     return out
-def written_over(p,r,k):          # what stands there now in place of the sentence that the owner wrote
-    x=find(r["plan"],"contract",k)
-    if not x and (now(p,k) or {}).get("says")==r["wrote"][k]["says"]: return ""      # left out, and it holds anyway
-    return "it is taken out" if not x or x.get("ends") else "" if x["says"]==r["wrote"][k]["says"] else f"it says \"{x['says']}\""
+def says_theirs(p,r,k):          # the sentence that the owner wrote stands there, whoever put it there last. Left out, it may hold anyway
+    if k not in r["wrote"]: return False
+    x=find(r["plan"],"contract",k); return (x["says"] if x and not x.get("ends") else None if x else (now(p,k) or {}).get("says"))==r["wrote"][k]["says"]
 def take(r,a,who):
     pl,new=r['plan'],{}
     r["has"]=who["session"]
@@ -438,7 +444,7 @@ def say(r,p,a,who):
         for l in r["lines"]:
             if l["on"]==on and not l["closed"] and "rewritten" in l: l["closed"]=True; l["did"]="taken back"
         x["says"]=a["says"]; x.pop("already",None); x.pop("ends",None); r["rev"]+=1
-        r["wrote"][x["key"]]={"says":a["says"],"by":who["name"],"at":who["at"],"mark":mark(x)}
+        r["wrote"][x["key"]]={"says":a["says"],"by":who["name"],"at":who["at"],"mark":mark(x)}; last_written(r,x)
         new["n"]=line(r,"owner",on,a["says"],who,rewritten=True); new["rev"]=r["rev"]; opens=True
     elif "ready" in a:
         if a["ready"]: r["ready"][on[6:]]={"saw":a["saw"],"by":who["name"],"at":who["at"]}
@@ -471,7 +477,7 @@ def approve(r,p,a,who):
         on="steps/"+x["step"] if (x:=find(pl,"contract",l["on"][9:]) if l["on"].startswith("contract/") else None) else l["on"]
         if l["by"]=="owner" and on in r["reports"] and l["rev"]>=r["approved"]["rev"]: r["reports"][on]="built"
     r["state"]="approved"; r["stopped"]=None; r["rev"]+=1; new["rev"]=r["rev"]
-    r["approved"]={"rev":r["rev"],"by":who["name"],"at":who["at"],"plan":copy.deepcopy(pl),"not_looked_at":unseen(r)}; r["gone"]=[]
+    r["approved"]={"rev":r["rev"],"by":who["name"],"at":who["at"],"plan":copy.deepcopy(pl),"not_looked_at":unseen(r)}; r["gone"]=[]; last_approved(r,pl)
     on_approval(p,r)
     return new
 def drop(r,p,a,who):

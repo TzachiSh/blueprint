@@ -33,7 +33,7 @@ impl Plan {
             let says = format!("not handled yet: {}", left.join(", "));
             wrong.extend(no::<()>("handled", says, "say how, for each").err());
         }
-        wrong.extend(self.tell_what_was_written_over(by));
+        wrong.extend(self.already_theirs());
         wrong
     }
 
@@ -63,7 +63,7 @@ impl Plan {
             return no("handled", format!("line {n}: {says}"), &instead);
         }
         if line.said.rewritten.is_some() {
-            let now = self.written_over(key(on));
+            let now = self.instead_of_theirs(key(on));
             match (&now, one.done) {
                 (Some(_), true) => {
                     return no(
@@ -123,9 +123,8 @@ impl Plan {
         let decision = self.find("decisions", decision);
         let mut lines: BTreeSet<String> = chose.settles.iter().cloned().collect();
         lines.extend(decision.map(settles).unwrap_or_default());
-        let stands =
-            |line: &String| self.wrote.contains_key(line) && self.written_over(line).is_none();
-        let (owners, agents): (Vec<_>, Vec<_>) = lines.into_iter().partition(stands);
+        let (owners, agents): (Vec<_>, Vec<_>) =
+            lines.into_iter().partition(|line| self.says_theirs(line));
         let changed = |line: &String| {
             let now = self.find("contract", line).map(says);
             now.as_ref() != chose.contract.get(line)
@@ -141,38 +140,27 @@ impl Plan {
         same.then(|| "the decision".into())
     }
 
-    /// What stands in place of the sentence that the owner wrote. Nothing when it still stands.
-    fn written_over(&self, line: &str) -> Option<String> {
+    /// The sentence that the owner wrote stands there, whoever put it there last.
+    fn says_theirs(&self, line: &str) -> bool {
         let now = self.find("contract", line).filter(|x| x["ends"] != true);
-        let Some(now) = now.and_then(|now| now["says"].as_str()) else {
-            return Some("it is taken out".into());
-        };
-        let wrote = self.wrote.get(line)?;
-        (now != wrote.sentence.says).then(|| format!("it says \"{now}\""))
+        let wrote = self.wrote.get(line);
+        now.zip(wrote)
+            .is_some_and(|(now, wrote)| now["says"] == wrote.sentence.says)
     }
 
-    /// The owner takes it, or answers. They hear it once for each other text.
-    fn tell_what_was_written_over(&mut self, by: &By) -> Vec<No> {
-        let mut wrong = Vec::new();
-        let all: Vec<String> = self.wrote.keys().cloned().collect();
-        for line in all {
-            let now = self.written_over(&line);
-            let on = format!("contract/{line}");
-            let already = |x: &serde_json::Value| x["already"] == true;
-            if now.is_none() && self.find("contract", &line).is_some_and(already) {
-                let says = "the owner wrote it, so it isn't so `already`";
-                wrong.extend(no::<()>(&on, says, "without `already`").err());
-            }
-            let Some(wrote) = self.wrote.get_mut(&line) else {
-                continue;
-            };
-            let news = now.as_ref().filter(|now| wrote.told.as_ref() != Some(now));
-            let words = news.map(|now| format!("You wrote \"{}\", and {now}", wrote.sentence.says));
-            wrote.told = now;
-            if let Some(words) = words {
-                self.line(SaidBy::Agent, &on, &words, by).said.rewritten = Some(true);
-            }
-        }
-        wrong
+    fn already_theirs(&self) -> Vec<No> {
+        let already = |line: &&String| {
+            let now = self.find("contract", line);
+            self.says_theirs(line) && now.is_some_and(|x| x["already"] == true)
+        };
+        let refuse = |line: &String| {
+            let says = "the owner wrote it, so it isn't so `already`";
+            no::<()>(&format!("contract/{line}"), says, "without `already`").err()
+        };
+        self.wrote
+            .keys()
+            .filter(already)
+            .filter_map(refuse)
+            .collect()
     }
 }

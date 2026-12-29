@@ -266,6 +266,22 @@ def what_was_to_end_and_stays_is_heard():
             if l["by"]=="agent" and not l["closed"]: w.sure(O,"say","b",on=f"line/{l['n']}",taken=True)
     w.plan("b",things_k=thing("changes"),contract_k_x=L("old","s1",ends=True)); a,=now(); assert "it stays" in a; take(); assert now()==[]; b,=now(says="everybody may delete everything",detail="all"); assert "it stays" in b and "\"everybody may delete everything\"" in b and "\"all\"" in b; take(); assert now(ends=True)==[]      # as they approved it
     w.sure(A,"write","b",rev=rev(),remove=["contract/k/x"]); w.sure(A,"send","b",rev=rev()); a,=said(); assert "it is taken out" in a      # left out, it stays as well
+def an_approved_text_takes_the_place_of_their_sentence():          # what they said last there counts, and not a sentence from before
+    w=World(); w.plan("a",things_k=thing("new"),contract_k_x=L("old","s1")); w.build("a"); X="contract/k/x"; n=[0]
+    def start(**k):          # they wrote "mine", and approved the agent's "q" in its place
+        n[0]+=1; pl=f"b{n[0]}"
+        def now(why=None,**k): w.sure(A,"write",pl,rev=w.of(pl)["rev"],set={X:L(**{"step":"s1",**k}),"short":{"was":[{"line":"k/x","why":why}] if why else []}}); w.sure(A,"send",pl,rev=w.of(pl)["rev"]); return asks()
+        lines=lambda: [l for l in w.of(pl)["lines"] if l["by"]=="agent" and not l["closed"]]; asks=lambda: [l["words"] for l in lines()]; take=lambda: [w.sure(O,"say",pl,on=f"line/{l['n']}",taken=True) for l in lines()]
+        w.plan(pl,things_k=thing("changes"),contract_k_x=L("old","s1")); m=w.sure(O,"say",pl,on=X,says="mine",saw=w.of(pl)["marks"][X])["n"]; w.sure(A,"write",pl,rev=w.of(pl)["rev"],set={X:L("q","s1",**k)}); w.sure(A,"send",pl,rev=w.of(pl)["rev"],handled=[{"n":m,"did":"not","how":"the law"}]); assert len(asks())==1 and "Not done" in asks()[0]; take(); w.approves(pl); return pl,now,take
+    pl,now,take=start(); a,=now(says="mine"); assert a.startswith("You approved \"q\", and now it says \"mine\""); take(); w.approves(pl); a,=now(says="r",why="shorter"); assert a=="You wrote \"mine\", and now it says \"r\""      # approved again, so it is theirs again, and a reason doesn't spare them that
+    pl,now,take=start(); a,=now(says="r"); assert a.startswith("You approved \"q\", and now it says \"r\""); take(); assert now(says="q")==[] and now(says="s",why="shorter")==[]
+    pl,now,take=start(ends=True); a,=now(says="q"); assert a.startswith("You approved that \"q\" ends, and now it stays")
+def the_same_sentence_again_is_a_new_one():
+    t=T().approved(); rev=lambda: t.see()["rev"]; s=lambda *h: t.ok(A,"send",rev=rev(),handled=list(h)); w=lambda x: (t.ok(A,"write",rev=rev(),set={P1:L(x)}),s()); own=lambda x: t.ok(O,"say",on=P1,says=x,saw=t.see()["marks"][P1])["n"]; asks=lambda: [x["words"] for x in t.what(O) if "line" in x]; take=lambda: t.ok(O,"say",on=f"line/{t.what(O)[0]['line']}",taken=True)
+    for _ in range(2): n=own("mine"); s({"n":n,"did":"done","how":"-"}); assert asks()==[]; w("q"); assert asks()==["You wrote \"mine\", and now it says \"q\""]; take(); s(); assert asks()==[]
+    n=t.ok(O,"say",on=P1,words="Put it back")["n"]; s({"n":n,"did":"done","how":"it is back"}); assert asks()==["You wrote \"mine\", and now it says \"q\""]      # `done`, and it wasn't
+    w("r"); assert len(asks())==1; w("mine"); assert asks()==[]      # put back before they answered
+    n=own("ours"); t.ok(A,"write",rev=rev(),set={P1:L("q")}); s({"n":n,"did":"not","how":"-"}); assert len(asks())==1 and "Not done" in asks()[0]; take(); w("r"); assert asks()==["You wrote \"ours\", and now it says \"r\""]
 def what_was_taken_out_shows_until_the_approval():
     t=T().start(); t.ok(A,"write",rev=1,remove=["decisions/d",M1],set={"steps/s1":{**step(),"checks":[{"does":"d","gives":"g"}]}}); t.ok(A,"send",rev=2); assert t.see()["gone"]==[{"decision":"d","was":"a"},{"line":"new-one/m","was":"m"}]; t.approve(); assert t.see()["gone"]==[]
 def what_was_put_back_isnt_taken_out():

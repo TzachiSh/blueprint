@@ -1,0 +1,68 @@
+//! What the owner said last doesn't change in silence, on the smallest store.
+
+mod on_file;
+
+use blueprint_checks::last_word::{self, Seen};
+use on_file::new;
+
+#[tokio::test]
+async fn an_approved_text_takes_the_place_of_their_sentence() {
+    last_word::an_approved_text_takes_the_place_of_their_sentence(|part| {
+        new(&format!("approved-{part}"))
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn the_same_sentence_again_is_a_new_one() {
+    last_word::the_same_sentence_again_is_a_new_one(&new("again")).await;
+}
+
+#[tokio::test]
+async fn the_next_change_is_another_one() {
+    last_word::the_next_change_is_another_one(|part| new(&format!("next-{part}"))).await;
+}
+
+/// A short sample. A long one with new seeds: `LIVES=1000-9000 cargo test --test last_word whole_life`
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_lines_whole_life() {
+    let seeds = std::env::var("LIVES").unwrap_or("0-24".into());
+    let (from, to) = seeds.split_once('-').unwrap();
+    let mut all = Seen::default();
+    let seeds: Vec<u64> = (from.parse().unwrap()..to.parse().unwrap()).collect();
+    let mut games = tokio::task::JoinSet::new();
+    for worker in 0..4 {
+        let seeds: Vec<u64> = seeds.iter().skip(worker).step_by(4).copied().collect();
+        let store = format!("life-{from}-{worker}");
+        games.spawn(async move {
+            let mut all = Vec::new();
+            for seed in seeds {
+                all.push(last_word::a_lines_whole_life(&new(&store), seed).await);
+            }
+            all
+        });
+    }
+    for seen in games.join_all().await.into_iter().flatten() {
+        all.approved += seen.approved;
+        all.stopped += seen.stopped;
+        all.heard += seen.heard;
+        all.reasoned += seen.reasoned;
+        all.theirs += seen.theirs;
+        all.older += seen.older;
+        all.ends += seen.ends;
+        all.gone += seen.gone;
+        all.secret += seen.secret;
+    }
+    println!("{all:?}");
+    let each = [
+        all.stopped,
+        all.heard,
+        all.reasoned,
+        all.theirs,
+        all.older,
+        all.ends,
+        all.gone,
+        all.secret,
+    ];
+    assert!(each.iter().all(|n| *n > 0), "{all:?}");
+}

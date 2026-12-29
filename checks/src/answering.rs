@@ -46,7 +46,7 @@ pub(crate) fn settling(mut decision: Value, lines: &[&str]) -> Value {
 }
 
 impl<S: Store> Plan<S> {
-    async fn todo(&self, by: (&'static str, &'static str)) -> Value {
+    pub(crate) async fn todo(&self, by: (&'static str, &'static str)) -> Value {
         let answer = self.ok(by, "todo", json!({})).await;
         answer["result"][0]["what"].clone()
     }
@@ -116,13 +116,13 @@ impl<S: Store> Plan<S> {
         self.ok(OWNER, "approve", json!({ "saw": saw })).await
     }
 
-    async fn cant_approve(&self) {
+    pub(crate) async fn cant_approve(&self) {
         let saw = self.see().await["view"].clone();
         self.no(OWNER, "approve", json!({ "saw": saw })).await;
     }
 
     /// Sent, looked at and approved: `rev` is 2.
-    async fn approved<H: Harness<Store = S>>(h: &H) -> Self {
+    pub(crate) async fn approved<H: Harness<Store = S>>(h: &H) -> Self {
         let plan = Self::sent(h).await;
         plan.look().await;
         plan.approve().await;
@@ -650,7 +650,7 @@ fn because(line: &str, why: &str) -> Value {
 
 impl<S: Store> Plan<S> {
     /// What the agent says to the owner and is open: where, and the words.
-    async fn asked(&self) -> Vec<(String, String)> {
+    pub(crate) async fn asked(&self) -> Vec<(String, String)> {
         let lines = self.see().await["lines"].clone();
         let open = lines.as_array().unwrap().iter();
         let open = open.filter(|line| line["by"] == "agent" && line["closed"] == false);
@@ -660,7 +660,7 @@ impl<S: Store> Plan<S> {
     }
 
     /// Writes and sends it. Gives what is open for the owner then.
-    async fn sends(&self, set: Value) -> Vec<(String, String)> {
+    pub(crate) async fn sends(&self, set: Value) -> Vec<(String, String)> {
         self.write(set).await;
         self.send(&[]).await;
         self.asked().await
@@ -801,7 +801,7 @@ pub async fn each_part_of_a_line_needs_a_reason<H: Harness>(on: impl Fn(&str) ->
 
 impl<S: Store> Plan<S> {
     /// Sends it, and the owner takes the one line that they get about it. Until then they can't approve.
-    async fn hears(&self, set: Value) -> String {
+    pub(crate) async fn hears(&self, set: Value) -> String {
         let asked = self.sends(set.clone()).await;
         assert_eq!(asked.len(), 1, "{set}: {asked:?}");
         self.cant_approve().await;
