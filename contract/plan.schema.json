@@ -120,7 +120,7 @@
       "items": {
        "type": "string"
       },
-      "description": "The lines of the contract that others rely on there"
+      "description": "The lines of the contract that say what was decided, with the one that others rely on"
      }
     },
     "additionalProperties": {}

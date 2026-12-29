@@ -18,7 +18,7 @@ What they approve is the **contract**: how the feature will work, line by line. 
    3. **Three ways to solve it.** For each: what they get, and what it costs. The cost is what would make them hesitate, such as the work, what can break, or what they can't undo later.
    4. **Your pick,** named as yours, and why when they ask. None is chosen for them beforehand.
 
-   Below that they can ask you, or write their own way, and you answer them there. Write like the [two examples](#two-examples) at the end.
+   Below that they can ask you, or write their own way, and you answer them there. Write like the [two examples](#two-examples) below.
    - **Three ways that they could really take.** Each is one that you would build if they chose it, also the small quick one, with its cost said plainly. Is there no third one, give two, and don't invent one to fill up. Is there only one sensible way, it is no question: decide it, and tell them in a line, as a `small` decision.
    - **`weight`:** ask only what they would have minded not being asked: when sensible owners would choose differently, when others will rely on it, when it is hard to undo, or when it says who may see, change or do something. Such a question is `large`. All else you decide, and it stands as `small`.
    - **`lasting: true`** when it can't be undone, such as deleting for good. `why` says what can't. The owner always sees it.
@@ -44,7 +44,7 @@ What they approve is the **contract**: how the feature will work, line by line. 
 
 Read it once as the owner, beside what they asked for: nothing of it is missing. Then `send`. It tells which lines are `new`, which are `changes` of today's contract, and which are `ends`. If one is there that you didn't mean, write it anew. A refusal says what to do.
 
-After that it is the owner's turn: tell them that the plan waits. Then ask `todo` with `wait` in seconds, in the background, so that they can still talk to you. When it comes back with nothing for you to do, just ask again. If you can't wait in the background, stop. Each line that `todo` gives you is something that they want otherwise, and everything else stays as it is. With `chosen` they took a way: write the decision and its lines for that one. Put the way that it replaces into `instead`, so that they can go back. With `rewritten` they wrote that line of the contract themselves: leave the sentence as it is, and look whether its example, its `detail`, the decisions and the other lines still fit it. Change those. If it can't stand, write what can, and handle it as `not`, with why. Words say what is wrong: change that, or say why not. Then `send` it again, with how you handled each line. A wish that is another feature gets a plan of its own. So does a change to one that is done. Build nothing before `todo` says `build`.
+After that it is the owner's turn: tell them that the plan waits. Then ask `todo` with `wait` in seconds, in the background, so that they can still talk to you. When it comes back with nothing for you to do, just ask again. If you can't wait in the background, stop. Each line that `todo` gives you is something that they want otherwise, and everything else stays as it is. With `chosen` they took a way: write the decision and its lines for that one. Put the way that it replaces into `instead`, so that they can go back. With `rewritten` they wrote that line of the contract themselves: leave the sentence as it is, and look whether its example, its `detail`, the decisions and the other lines still fit it. Change those. If it can't stand, write what can, and handle it as `not`, with why. Words say what is wrong: change that, or say why not. When they only ask, `how` is the answer, with `done`. Then `send` it again, with how you handled each line. A wish that is another feature gets a plan of its own. So does a change to one that is done. Build nothing before `todo` says `build`.
 
 **Building.** After the approval you go on alone to the end, one step at a time, as `todo` names them. Don't ask whether to go on. You stop for the owner only when something can't be as agreed, when `todo` says `waits for the setup`, or when they stopped you: then a `report` is refused, and you wait with `todo` until they approve again. When something is marked as set up and doesn't work, `report` the step as `stuck`, with what you saw.
 - `read` the plan. Build the lines of `contract` that name this step. What stands under `holds` must not break. `told` has what came back from a review. The decisions only say why. Build what the project's own rules need too, and nothing beyond that.
@@ -60,7 +60,7 @@ Whoever takes the plan goes on from there. When a bug of a feature that has a pl
 A plan that `todo` shows with another window isn't yours: leave it alone, unless the owner asks you to go on with it. Then `take` it.
 
 ## Two examples
-Both are about Blueprint itself. Its owner answered them already, so they only show the form.
+Write in this form. Both are about Blueprint itself, and its owner answered them already.
 
 > **Errors**
 >
