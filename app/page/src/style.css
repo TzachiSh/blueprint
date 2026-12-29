@@ -16,14 +16,14 @@
   --danger: light-dark(#a3231c, #ffb9b0); /* only danger, and what failed */
   --danger-soft: light-dark(#fde7e4, #4d211d);
   --done: light-dark(#17653a, #83d6a3);
-  /* Letters */
+  /* Letters. The sizes end in font-size, because a check looks for that to make them larger. */
   --letters: "Inter Variable", "Heebo Variable", "Segoe UI", Arial, sans-serif;
   --mono: "IBM Plex Mono", Menlo, Consolas, monospace;
-  --title: 27px;
-  --head: 20px; /* headings and answers */
-  --read: 17px;
-  --small: 16px; /* what is beside it */
-  --mark: 15px; /* marks and the bar */
+  --title-font-size: 27px;
+  --head-font-size: 20px; /* headings and answers */
+  --read-font-size: 17px;
+  --small-font-size: 16px; /* what is beside it */
+  --mark-font-size: 15px; /* marks and the bar */
   /* Spaces */
   --gap-1: 4px;
   --gap-2: 8px;
@@ -44,7 +44,7 @@
 }
 @media (min-width: 820px) {
   :root {
-    --title: 32px;
+    --title-font-size: 32px;
   }
 }
 @media (prefers-reduced-motion: reduce) {
