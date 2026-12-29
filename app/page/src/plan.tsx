@@ -3,9 +3,10 @@ import type { ListGives, Screen } from "blueprint-sdk";
 import { type ReactNode, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { useLook, useSteps } from "./blueprint.ts";
 import { places } from "./compare.ts";
+import { Approval } from "./approval.tsx";
 import { Whole } from "./contract.tsx";
 import { DecisionCard, decisionsOf } from "./decision.tsx";
-import { type Decision, type Here, link, many, planOf, Stays, type Still, told, unsaved, useDraft, useHere, useOut, useSay, Where } from "./here.tsx";
+import { type Decision, type Here, Keeps, link, many, planOf, Stays, type Still, told, unsaved, useDraft, useHere, useOut, useSay, Where } from "./here.tsx";
 import { isText, kept as keptAt, names, version, watch } from "./kept.ts";
 import { arrive, hasChanged, look as looked, newsOf, see } from "./saw.ts";
 import { argsOf, hurry, isInDoubt, isLost, isYes, leave, type Said, textOf, undo, useSaid } from "./said.ts";
@@ -15,12 +16,15 @@ import { Bar, NotLetIn, Press, Problem, State, Top, Waiting } from "./shell.tsx"
 const isBuilt = ({ stage }: Screen) => stage === "approved" || stage === "done";
 const agentHas = (screen: Screen) => screen.lines.filter((line) => line.by === "owner" && !line.closed).length;
 
+/** It waits for the yes of the owner, or for the agent before that. */
+const isForAYes = ({ stage }: Screen) => stage === "with the owner";
+
 /** What somebody typed at a place where the whole plan has no field for it. */
 function typedElsewhere(at: string, { screen, parts, can }: Here["now"], said: Said[]): string[] {
   const all = places(screen.plan);
   const hasField = (name: string) => {
     if (name.startsWith("says ")) return parts.rewrite && name.slice("says ".length) in all;
-    if (name === "plan" || (name in all && !name.startsWith("decisions/"))) return true;
+    if (name === "plan" || (name in all && (isForAYes(screen) || !name.startsWith("decisions/")))) return true;
     if (screen.gone.some((one) => name === ("decision" in one ? `decisions/${one.decision}` : `contract/${one.line}`))) return true;
     return screen.lines.some((line) => line.by === "agent" && !line.closed && name === `line/${line.n}`);
   };
@@ -34,7 +38,8 @@ export function PlanPage({ project, plan, view }: { project: string; plan: strin
   const { got, no, away, began, again } = look;
   const [kept, setKept] = useState<Still & { of: string; turn: number }>();
   const at = `${encodeURIComponent(project)}/${plan}`;
-  const of = view.join("/");
+  // A popup of the whole plan has an address of its own, and stands on the same screen.
+  const of = view[0] === "plan" ? "plan" : view.join("/");
   const known = got?.[1] as unknown as ListGives | undefined;
   const now = useMemo(() => known && { screen: got?.[0]?.result as Screen, parts: known.parts, can: known.can, began }, [got, known, began]);
   const [said, isSettled] = useSaid(at, now);
@@ -58,6 +63,7 @@ export function PlanPage({ project, plan, view }: { project: string; plan: strin
   const [steps, goOn] = useSteps(look, false, !!kept);
   if (now && !still && isSettled && !steps) take();
 
+  const isApproval = !!still && isForAYes(still.screen) && view[0] === "plan";
   const title = kept ? (planOf(kept.screen).title ?? plan) : plan;
   useEffect(() => {
     document.title = `${title} · Blueprint`;
@@ -69,7 +75,7 @@ export function PlanPage({ project, plan, view }: { project: string; plan: strin
   };
   return (
     <>
-      <Top path={[{ name: project, to: "#/" }, { name: title, to: kept && view[0] === "decide" ? link(project, plan, "plan") : undefined }]} />
+      {!isApproval && <Top path={[{ name: project, to: "#/" }, { name: title, to: kept && view[0] === "decide" ? link(project, plan, "plan") : undefined }]} />}
       {now && still ? (
         <Where.Provider value={{ ...still, project, plan, at, now, said, trouble: unsaved(at, said, began) ?? (no && told(no)), show }}>
           <Inside view={view} turn={still.turn} />
@@ -114,7 +120,8 @@ function Inside({ view, turn }: { view: string[]; turn: number }) {
   }, [alone, to]);
   // An address may name a part of the whole plan, such as plan/setup. It leads there once, and then it is the address of the
   // whole plan: a reload and Back don't move the owner again.
-  const part = view[0] === "plan" ? view[1] : undefined;
+  const isApproval = view[0] === "plan" && isForAYes(screen);
+  const part = view[0] === "plan" && !isApproval ? view[1] : undefined;
   useEffect(() => {
     if (!part) return;
     document.getElementById(part)?.scrollIntoView();
@@ -133,6 +140,7 @@ function Inside({ view, turn }: { view: string[]; turn: number }) {
     return () => document.removeEventListener("visibilitychange", mark);
   }, [isSeen, key, screen, at]);
   if (alone) return <Waiting away={false} />;
+  if (isApproval) return <Keeps key={`plan ${turn}`}><Approval path={view.slice(1)} /></Keeps>;
   return (
     <>
       <header className="head">

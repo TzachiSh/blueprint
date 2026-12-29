@@ -126,12 +126,16 @@ export function useSaid(at: string, now: Now | undefined): [Said[], boolean] {
 
 /** So long the owner can take an approval back. */
 const UNDO = 5000;
+/** Longer than anybody reads, and not longer than a timer can wait. */
+const HOLDS = 1e9;
 let last = 0;
 /** No two presses of a page have the same. */
 const tick = () => (last = Math.max(Date.now(), last + 1));
 
 export function say(at: string, ask: Press, more: Pick<Said, "rev" | "about" | "field">): void {
   const one: Said = { id: crypto.randomUUID(), ask, by: ME, turn: tick(), ...more };
+  // What gives the agent something to do takes back a yes: that was for the plan as it is.
+  if (textOf(one) !== undefined || argsOf(one).choose !== undefined) undo(at);
   if (isYes(one)) one.turn += UNDO;
   for (const old of saidOn(at)) {
     if (!old.why || (isLost(old) && !isSame(old, one))) continue;
@@ -145,6 +149,12 @@ export function say(at: string, ask: Press, more: Pick<Said, "rev" | "about" | "
 /** They saw that it isn't saved, and leave it like that. */
 export const leave = (at: string, fits: (one: Said) => boolean) => saidOn(at).filter((one) => one.why && fits(one)).forEach((one) => forget(at, one));
 export const undo = (at: string) => saidOn(at).filter(isWaiting).forEach((one) => forget(at, one));
+/** Something covers the Undo, so the five seconds wait. After that they begin again. A page that closes meanwhile sends the yes. */
+export const holds = (at: string) => saidOn(at).filter(isWaiting).forEach((one) => put(at, { ...one, turn: tick() + HOLDS }));
+export function goesOn(at: string): void {
+  for (const one of saidOn(at).filter(isWaiting)) put(at, { ...one, turn: tick() + UNDO });
+  void run(at);
+}
 /** They leave the screen with the Undo, so the yes takes its turn at once. */
 export function hurry(at: string): void {
   for (const one of saidOn(at).filter(isWaiting)) put(at, { ...one, turn: tick() });
@@ -199,6 +209,11 @@ function end(at: string, one: Said, why: Said["why"]): void {
   if (why && textOf(one) === undefined && saidOn(at).some((later) => later.turn > one.turn && isSame(later, one))) return forget(at, one);
   put(at, { ...one, ended: Date.now(), ...(why && { why }) });
 }
+
+/** Whether a yes of the owner didn't go out, and nobody pressed again since. */
+export const didNotGoOut = (at: string) => saidOn(at).some((one) => isYes(one) && (one.why === "away" || one.why === "past"));
+/** There is a yes that isn't told as sent or not yet. */
+export const hasYes = (at: string) => saidOn(at).some(isYes);
 
 const plans = () => new Set(names("said/").map((name) => name.slice(0, name.lastIndexOf("/"))));
 /** Whatever an earlier page didn't get to send. */

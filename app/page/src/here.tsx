@@ -1,6 +1,6 @@
 // The plan that is on the screen, what the owner presses on it, and the small pieces that every part of it is made of.
 import type { Capability, Parts, Plan, Say, Screen } from "blueprint-sdk";
-import { createContext, type ReactNode, useCallback, useContext, useId, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+import { createContext, type ReactNode, type Ref, useCallback, useContext, useId, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { flushSync } from "react-dom";
 import type { Refusal } from "./blueprint.ts";
 import { fields, type News } from "./compare.ts";
@@ -181,14 +181,17 @@ export function useDraft(name: string): [string, (text: string) => void] {
 
 type Left = { text: string; isSent: boolean };
 const Leaves = createContext<[Record<string, Left>, (change: (all: Record<string, Left>) => Record<string, Left>) => void]>([{}, () => {}]);
-/** What the owner sent or threw away on this screen stays in its place until they go on. */
+/** What stands here gets no shorter: when a fold is closed at the end of the page, the browser would push all of it down. */
 export function Stays({ children }: { children: ReactNode }) {
-  // It gets no shorter either: when a fold is closed at the end of the page, the browser would push all of it down.
   const keeps = (box: HTMLDivElement) => {
     const grows = new ResizeObserver(() => void (box.style.minHeight = `${box.offsetHeight}px`));
     grows.observe(box);
     return () => grows.disconnect();
   };
+  return <Keeps><div className="stays" ref={useCallback(keeps, [])}>{children}</div></Keeps>;
+}
+/** What the owner sent or threw away on this screen stays in its place until they go on. */
+export function Keeps({ children }: { children: ReactNode }) {
   const [all, setAll] = useState<Record<string, Left>>({});
   // Whatever is on its way, also from another screen or tab, stays in its field once it is saved.
   const goes = useHere().said.filter((one) => one.field !== undefined && !one.why);
@@ -197,11 +200,7 @@ export function Stays({ children }: { children: ReactNode }) {
     if (ids) setAll((all) => ({ ...all, ...Object.fromEntries(goes.map((one) => [one.field, { text: textOf(one) ?? "", isSent: true }])) }));
     // oxlint-disable-next-line react/exhaustive-deps
   }, [ids]);
-  return (
-    <Leaves.Provider value={[all, setAll]}>
-      <div className="stays" ref={useCallback(keeps, [])}>{children}</div>
-    </Leaves.Provider>
-  );
+  return <Leaves.Provider value={[all, setAll]}>{children}</Leaves.Provider>;
 }
 /** What stands typed at a place, and what became of it. */
 export function useTyped(name: string) {
@@ -231,50 +230,55 @@ export function Sends({ name, send, args }: { name: string; send: string; args: 
   );
 }
 
-/** Where the owner writes. It opens below its button, and is open when something stands in it already. */
-export function Pen(props: {
+export type Writes = {
   /** The name of what is kept. */
   name: string;
-  open: string;
   label: string;
   send: string;
   /** What stands there at first. */
   first?: string;
   hint?: string;
   args: (text: string) => SayArgs;
-}) {
+};
+/** Where the owner writes, and what becomes of it. */
+export function Field({ field, ...props }: Writes & { field?: Ref<HTMLTextAreaElement> }) {
   const { draft, setDraft, left } = useTyped(props.name);
-  const [isOpen, setOpen] = useState(!!draft);
   /** What stands in the field when nobody wrote anything: only spaces, or what stood there at first. */
   const [blank, setBlank] = useState<string>();
-  const field = useRef<HTMLTextAreaElement>(null);
   const id = useId();
+  return (
+    <div className={draft ? "pen unsent" : "pen"}>
+      <label htmlFor={id}>{props.label}</label>
+      {props.hint && <p className="quiet">{props.hint}</p>}
+      <textarea
+        id={id}
+        ref={field}
+        dir="auto"
+        value={draft || (left?.text ?? blank ?? props.first ?? "")}
+        onChange={(e) => {
+          const { value } = e.target;
+          const isBlank = ["", props.first?.trim()].includes(value.trim());
+          setBlank(isBlank ? value : undefined);
+          setDraft(isBlank ? "" : value);
+        }}
+      />
+      <Sends name={props.name} send={props.send} args={props.args} />
+    </div>
+  );
+}
+/** It opens below its button, and is open when something stands in it already. */
+export function Pen({ open: opens, ...props }: Writes & { open: string }) {
+  const { draft } = useTyped(props.name);
+  const [isOpen, setOpen] = useState(!!draft);
+  const field = useRef<HTMLTextAreaElement>(null);
   const open = () => {
     flushSync(() => setOpen(true));
     field.current?.focus({ preventScroll: true });
   };
   return (
     <>
-      <Press className="link" aria-expanded={isOpen} isOff={isOpen} onClick={open}>{props.open}</Press>
-      {isOpen && (
-        <div className={draft ? "pen unsent" : "pen"}>
-          <label htmlFor={id}>{props.label}</label>
-          {props.hint && <p className="quiet">{props.hint}</p>}
-          <textarea
-            id={id}
-            ref={field}
-            dir="auto"
-            value={draft || (left?.text ?? blank ?? props.first ?? "")}
-            onChange={(e) => {
-              const { value } = e.target;
-              const isBlank = ["", props.first?.trim()].includes(value.trim());
-              setBlank(isBlank ? value : undefined);
-              setDraft(isBlank ? "" : value);
-            }}
-          />
-          <Sends name={props.name} send={props.send} args={props.args} />
-        </div>
-      )}
+      <Press className="link" aria-expanded={isOpen} isOff={isOpen} onClick={open}>{opens}</Press>
+      {isOpen && <Field {...props} field={field} />}
     </>
   );
 }

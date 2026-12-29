@@ -3,9 +3,8 @@ import { useEffect, useRef, useState } from "react";
 import { type Decision, Fold, type Here, link, many, NewsTag, Pen, planOf, Rest, Swap, Talk, Text, useCan, useHere, useNews, useSay, Was } from "./here.tsx";
 import { argsOf, type Said, wayOn } from "./said.ts";
 import { Press } from "./shell.tsx";
+import { ForAndAgainst, SHORT } from "./short.tsx";
 
-/** The short texts of a decision and of a way. They come with a screen of their own. */
-const SHORT = ["name", "good", "bad", "lost", "story"];
 type Known = Pick<Here, "screen" | "parts" | "now" | "said">;
 /** What is said of a way that isn't on this screen. Only the agent writes what was decided, so without a choice of theirs it is its change. */
 export const [TOOK, CHANGED] = ["You took another way", "The agent changed this"];
@@ -93,6 +92,7 @@ export function DecisionCard({ decision }: { decision: Decision }) {
         {decision.lasting && <span className="tag hot">Can’t be undone</span>}
         {isAnew ? <span className="tag new">Written anew since you looked</span> : <NewsTag on={on} />}
       </p>
+      {decision.story && <Text className="quiet">{decision.story}</Text>}
       {decision.today && <Text className="quiet">{decision.today}</Text>}
       {screen.stage === "approved" && can && ways.length > 0 && (
         <p className="quiet">You approved this. Another way opens the plan again, and nobody builds until you approve once more.</p>
@@ -102,6 +102,7 @@ export function DecisionCard({ decision }: { decision: Decision }) {
           <p className="quiet">The agent decided</p>
           <h2 ref={title} tabIndex={-1} dir="auto">{decision.decided}</h2>
           <Text>{decision.why}</Text>
+          <ForAndAgainst of={decision} />
         </section>
         {ways.length > 0 && (
           <section className="ways">
@@ -117,6 +118,7 @@ export function DecisionCard({ decision }: { decision: Decision }) {
               >
                 <b dir="auto">{way.says}</b>
                 <span dir="auto" className="text">{way.means}</span>
+                <ForAndAgainst of={way} />
                 <Rest of={way} but={["says", "means", ...SHORT]} />
               </Press>
             ))}

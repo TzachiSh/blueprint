@@ -1,0 +1,186 @@
+// What opens: one popup in the middle of the screen, with one subject at a time. A press on a row turns to its page, in the same popup.
+// Which page is open stands in the address, so Back goes one step back, and from the first page it closes. Whatever can be pressed on
+// a page stands at its top or its bottom, and never where a row of the page before stood: a late second press meets only text.
+import { type MouseEvent, type ReactNode, useLayoutEffect, useRef, useState } from "react";
+import { link } from "./here.tsx";
+import { Press } from "./shell.tsx";
+
+/** What one can do on a page. With `opens` it opens in the page, at its end. */
+export type Does = { name: ReactNode; is?: string; isOff?: boolean; isPressed?: boolean; onClick?: () => void; opens?: ReactNode };
+export type Page = {
+  id: string;
+  /** The page with the row that leads here. */
+  up?: string;
+  title: ReactNode;
+  body: ReactNode;
+  /** A sentence at the bottom, above what one can do. */
+  note?: ReactNode;
+  does?: Does[];
+};
+
+/** How many of the open pages have a step of their own in the history. An address that somebody opened has none. */
+const steps = (): number => (history.state as { steps?: number } | null)?.steps ?? 0;
+const here = (): string[] => location.hash.replace(/^#\/?/, "").split("/").map(decodeURIComponent);
+/** Opens these pages, one in the other. */
+export function open(...ids: string[]): void {
+  for (const id of ids) {
+    const now = steps();
+    location.hash = link(...here(), id);
+    history.replaceState({ steps: now + 1 }, "");
+  }
+}
+const back = (n: number) => (steps() >= n ? history.go(-n) : location.replace(link(...here().slice(0, -n))));
+
+/** Leads to a page. */
+export function Row({ to, children, className }: { to: string; children: ReactNode; className?: string | undefined }) {
+  return (
+    <Press className={className ? `to-page ${className}` : "to-page"} data-to={to} onClick={() => open(to)}>
+      <span>{children}</span>
+      <Go />
+    </Press>
+  );
+}
+
+export const Icon = ({ d, className = "i" }: { d: string; className?: string }) => (
+  <svg className={className} viewBox="0 0 24 24" aria-hidden="true"><path d={d} /></svg>
+);
+export const Go = () => <Icon className="i on" d="M9 5l7 7-7 7" />;
+
+const titleOf = (id: string) => `title-${id.replace(/\W/g, "-")}`;
+
+/** `path`: the pages that are open, the one on the screen last. All pages are there from the start, so what somebody typed on one stays. */
+export function Pop({ pages, path }: { pages: Page[]; path: string[] }) {
+  const now = pages.find(({ id }) => id === path.at(-1));
+  const [root] = path;
+  const box = useRef<HTMLDialogElement>(null);
+  const from = useRef<string[]>([]);
+  const isOpen = !!now;
+  const at = now?.id;
+  const isIn = (page: Page | undefined): boolean => !!page && (page.id === root || isIn(pages.find(({ id }) => id === page.up)));
+  const mine = pages.filter(isIn).map(({ id }) => id).join("\n");
+
+  useLayoutEffect(() => {
+    const dialog = box.current;
+    if (!dialog || !isOpen) return;
+    dialog.showModal();
+    return () => dialog.close();
+  }, [isOpen]);
+  // As high as its highest page, and the bottom of each as high as the highest one. So nothing jumps between them, and no row
+  // stands where another page has its buttons.
+  useLayoutEffect(() => {
+    const dialog = box.current;
+    if (!dialog || !isOpen) return;
+    const size = () => {
+      const all = [...dialog.querySelectorAll<HTMLElement>(":scope > .page")];
+      const were = all.map((one) => ({ hidden: one.hidden, top: one.querySelector(".in")?.scrollTop ?? 0 }));
+      const of = all.filter((one) => mine.split("\n").includes(one.dataset.page ?? ""));
+      const each = (look: (one: HTMLElement) => number) => of.map((one) => {
+        for (const other of all) other.hidden = other !== one;
+        return look(one);
+      });
+      dialog.classList.remove("tight");
+      dialog.style.height = "";
+      dialog.style.setProperty("--foot", "0px");
+      dialog.style.setProperty("--foot", `${Math.max(...each((one) => one.querySelector<HTMLElement>("footer")?.offsetHeight ?? 0))}px`);
+      dialog.style.height = `${Math.max(...each(() => dialog.offsetHeight))}px`;
+      // With very large letters the heading and the buttons leave no room, so all of it scrolls.
+      const room = Math.min(...each((one) => {
+        const inside = one.querySelector(".in");
+        return inside && inside.scrollHeight > inside.clientHeight + 1 ? inside.clientHeight : Infinity;
+      }));
+      dialog.classList.toggle("tight", room < 130);
+      for (const [n, one] of all.entries()) {
+        one.hidden = were[n]?.hidden ?? true;
+        one.querySelector(".in")?.scrollTo(0, were[n]?.top ?? 0);
+      }
+    };
+    size();
+    addEventListener("resize", size);
+    void document.fonts.ready.then(size);
+    return () => removeEventListener("resize", size);
+  }, [isOpen, mine]);
+  // To the heading of what opened, and back to the row that was pressed.
+  const tops = useRef<Record<string, number>>({});
+  useLayoutEffect(() => {
+    const dialog = box.current;
+    const old = from.current;
+    from.current = path;
+    if (!dialog || !at) return;
+    const page = dialog.querySelector(`:scope > .page[data-page="${CSS.escape(at)}"]`);
+    const left = old.length > path.length ? old[path.length] : undefined;
+    page?.querySelector(".in")?.scrollTo(0, left ? (tops.current[at] ?? 0) : 0);
+    const row = left && page?.querySelector<HTMLElement>(`[data-to="${CSS.escape(left)}"]`);
+    (row || page?.querySelector<HTMLElement>("h2"))?.focus({ preventScroll: true });
+    // oxlint-disable-next-line react/exhaustive-deps
+  }, [at]);
+  // Beside it: only when the press began there too, so that marking a text never closes it.
+  const began = useRef(false);
+  const isBeside = (e: MouseEvent) => {
+    const { left, right, top, bottom } = e.currentTarget.getBoundingClientRect();
+    return e.target === e.currentTarget && (e.clientX < left || e.clientX > right || e.clientY < top || e.clientY > bottom);
+  };
+  const close = () => back(path.length);
+  return (
+    <dialog
+      ref={box}
+      className="pop"
+      aria-labelledby={at && titleOf(at)}
+      onCancel={(e) => {
+        e.preventDefault();
+        close();
+      }}
+      onPointerDown={(e) => void (began.current = isBeside(e))}
+      onClick={(e) => began.current && isBeside(e) && close()}
+    >
+      {pages.map((page) => (
+        <OnePage key={page.id} page={page} isNow={page === now} isTurned={path.length > 1} keeps={(top) => void (tops.current[page.id] = top)} />
+      ))}
+      <Press className="x" aria-label="Close" onClick={close}><Icon d="M6 6l12 12M18 6L6 18" /></Press>
+    </dialog>
+  );
+}
+
+function OnePage({ page: { id, title, body, note, does = [] }, isNow, isTurned, keeps }: { page: Page; isNow: boolean; isTurned: boolean; keeps: (top: number) => void }) {
+  // What opens stands below what is open already, so nothing moves.
+  const [opened, setOpened] = useState<number[]>([]);
+  const inside = useRef<HTMLDivElement>(null);
+  const last = opened.at(-1);
+  useLayoutEffect(() => {
+    if (last === undefined) return;
+    const one = inside.current?.lastElementChild;
+    one?.scrollIntoView({ block: "nearest" });
+    one?.querySelector<HTMLElement>("textarea, button")?.focus({ preventScroll: true });
+  }, [last]);
+  return (
+    <section className="page" data-page={id} hidden={!isNow}>
+      <header className={isTurned ? "turned" : undefined}>
+        <h2 id={titleOf(id)} tabIndex={-1} dir="auto">{title}</h2>
+      </header>
+      <div className="in" ref={inside} onScroll={(e) => isNow && keeps(e.currentTarget.scrollTop)}>
+        {body}
+        {opened.map((n) => <div key={n} className="opened">{does[n]?.opens}</div>)}
+      </div>
+      <footer className={note || does.length > 0 ? undefined : "none"}>
+        {note && <div className="note">{note}</div>}
+        {does.length > 0 && (
+          <div className="does">
+            {does.map((one, n) => (
+              <Press
+                key={n}
+                className={one.is ?? "ghost"}
+                isOff={one.isOff || opened.includes(n)}
+                aria-expanded={one.opens ? opened.includes(n) : undefined}
+                aria-pressed={one.isPressed}
+                onClick={() => (one.opens ? setOpened([...opened, n]) : one.onClick?.())}
+              >
+                {one.name}
+              </Press>
+            ))}
+          </div>
+        )}
+      </footer>
+      {/* After all that can be read, and placed at the top. */}
+      {isTurned && <Press className="up" onClick={() => back(1)}><Icon d="M15 5l-7 7 7 7" />Back</Press>}
+    </section>
+  );
+}

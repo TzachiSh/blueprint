@@ -2,6 +2,7 @@
 import type { Agreed, Gone } from "blueprint-sdk";
 import { useState } from "react";
 import { fields, headField, headOf, kindOf, type News } from "./compare.ts";
+import { Shorts } from "./short.tsx";
 import { type Decision, Fold, type Line, link, many, NewsTag, OneLine, Pen, planOf, Rest, Sends, Talk, Text, type Thing, useCan, useDraft, markOf, useHere, useNews, useSay, Swap, useTyped, Was } from "./here.tsx";
 import { CHANGED, decisionsOf, TOOK } from "./decision.tsx";
 import { argsOf } from "./said.ts";
@@ -13,7 +14,6 @@ export function Whole() {
   const can = useCan();
   const asked = screen.lines.filter((line) => !line.closed && line.by === "agent");
   const answers = screen.lines.filter((line) => line.by === "owner" && line.how);
-  // The short texts come with a screen of their own.
   const known = ["v", "id", "title", "about", "why", "today", "decisions", "things", "contract", "steps", "setup", "assumes", "build", "extensions", "short"];
   return (
     <div className="card whole">
@@ -37,6 +37,7 @@ export function Whole() {
           <Talk on="about" />
         </section>
       )}
+      <InShort />
       <Decided />
       <Contract />
       <Setup />
@@ -81,8 +82,15 @@ export function Whole() {
   );
 }
 
+/** The short texts that they saw first when they approved it. */
+function InShort() {
+  const { short } = planOf(useHere().screen);
+  if (!short) return null;
+  return <Fold title="In short"><Shorts of={short} /></Fold>;
+}
+
 /** Every place that the agent wrote anew or took out. It is said that the rest is as it was: `news` has to be all of it. */
-function Changes() {
+export function Changes() {
   const { news, isAll } = useHere();
   if (news.length === 0) return null;
   return (
@@ -113,7 +121,7 @@ function OneChange({ news }: { news: News }) {
 }
 
 /** What they typed at a place that isn't on this screen, or is gone. */
-function Unsent() {
+export function Unsent() {
   const { typed } = useHere();
   if (typed.length === 0) return null;
   return (
@@ -273,7 +281,7 @@ function Contract() {
 const STATES: Record<Thing["state"], string> = { there: "Stays as it is", changes: "Changes", new: "New here", goes: "Goes away" };
 
 /** What a thing is, what this plan does with it, and what it needs. */
-function OneThing({ thing }: { thing: Thing }) {
+export function OneThing({ thing, isOpen }: { thing: Thing; /** Nothing folds. */ isOpen?: boolean }) {
   const { things = [] } = planOf(useHere().screen);
   const uses = (thing.uses ?? []).map((key) => things.find((one) => one.key === key)?.name ?? key);
   return (
@@ -284,7 +292,7 @@ function OneThing({ thing }: { thing: Thing }) {
       <Text className="quiet">{thing.about}</Text>
       {uses.length > 0 && <p className="quiet text" dir="auto">Uses: {uses.join(", ")}</p>}
       <Rest of={thing} but={["key", "name", "label", "about", "state", "uses"]} />
-      <Before on={`things/${thing.key}`} />
+      {!isOpen && <Before on={`things/${thing.key}`} />}
     </div>
   );
 }
@@ -391,7 +399,7 @@ function Setup() {
                 <NewsTag on={on} />
               </label>
               {one.how && <Text className="quiet how">{one.how}</Text>}
-              <Rest of={one} but={["key", "what", "how", "name"]} />
+              <Rest of={one} but={["key", "what", "how"]} />
               <Before on={on} />
               <Talk on={on} />
               {can && <Pen name={on} open="Say something" label="About this" send="Send it to the agent" args={(words) => ({ on, words })} />}
