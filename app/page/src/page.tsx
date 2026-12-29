@@ -8,7 +8,7 @@ import { same } from "./compare.ts";
 import { link, many, told } from "./here.tsx";
 import { PlanPage } from "./plan.tsx";
 import { resume } from "./said.ts";
-import { Bar, NotIn, Press, Problem, Start, State, Top, Waiting } from "./shell.tsx";
+import { Bar, NotIn, Press, Problem, State, Top, Waiting } from "./shell.tsx";
 
 /** The address: #/<project>/<plan>, and what of it. */
 function useAddress(): string[] {
@@ -90,11 +90,15 @@ function Projects() {
   // As with a plan: what is on the screen stays until the owner wants the new one.
   const [still, setStill] = useState<Drawn[]>([]);
   if (still.length === 0 && now && now.length > 0) setStill(now);
-  let says = <Waiting away={away || health === "away"} />;
+  // Whoever is getting in keeps the steps, also while Blueprint is away.
+  const isAway = away || health === "away";
+  const [isNew, setIsNew] = useState(false);
+  if (!isNew && (isOut(entered, no) || now?.length === 0)) setIsNew(true);
+  let says = <Waiting away={isAway} />;
   if (still.length > 0) {
-    const isStart = still.every(({ plans, unreadable }) => plans.length === 0 && unreadable.length === 0);
-    says = <main>{isStart && <Start hasProject />}<Now projects={still} />{still.map((one) => <OneProject key={one.name} project={one} />)}</main>;
-  } else if (isOut(entered, no) || now) {
+    const projects = <><Now projects={still} />{still.map((one) => <OneProject key={one.name} project={one} />)}</>;
+    says = still.every(({ plans, unreadable }) => plans.length === 0 && unreadable.length === 0) ? <NotIn projects={projects} /> : <main>{projects}</main>;
+  } else if (isOut(entered, no) || now || (isNew && isAway)) {
     says = <NotIn />;
   } else if (no) {
     says = <Problem title="This can’t be shown"><p>{no.says}.</p></Problem>;

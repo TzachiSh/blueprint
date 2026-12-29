@@ -58,7 +58,7 @@ export function Waiting({ away }: { away: boolean }) {
   return (
     <main>
       <div className="card start" role="status">
-        {away ? <><h1>Blueprint is away</h1><p>This page asks again by itself. Start it in a terminal:</p><Command says="blueprint up" /></> : <p className="asking">Asking Blueprint…</p>}
+        {away ? <><h1>Blueprint is away</h1><p>This page asks again by itself. Start it in a terminal:</p><pre>blueprint up</pre></> : <p className="asking">Asking Blueprint…</p>}
       </div>
     </main>
   );
@@ -108,7 +108,7 @@ function Step({ title, isDone, children }: { title: string; isDone?: boolean; ch
 }
 
 /** From nothing to the first plan. It stays until that is there. */
-export function Start({ hasProject }: { hasProject: boolean }) {
+function Start({ hasProject }: { hasProject: boolean }) {
   const { health } = useBlueprint();
   return (
     <section className="card start">
@@ -148,11 +148,15 @@ export function Start({ hasProject }: { hasProject: boolean }) {
   );
 }
 
-/** What to do, for whoever has no key, or a key that no project knows. */
-export function NotIn() {
+/**
+ * What to do, for whoever has no key, or a key that no project knows, and until the first plan is there. `projects`: those that are there
+ * already. The steps are the same ones all the way, so what somebody opened or copied in them stays. Without a key nothing here can be
+ * pressed: another tab may get in, and then something else stands here by itself.
+ */
+export function NotIn({ projects }: { projects?: ReactNode }) {
   const { entered } = useBlueprint();
   const isPlan = /^#\/[^/]+\/./.test(location.hash);
-  if (!hasKey()) {
+  if (!hasKey() && !projects) {
     return (
       <main>
         <section className="card start">
@@ -166,7 +170,7 @@ export function NotIn() {
             </li>
             <li>
               <h2>Start it again</h2>
-              <Command says="blueprint up" />
+              <pre>blueprint up</pre>
             </li>
             <li>
               <h2>Go on in the page that opens</h2>
@@ -180,9 +184,9 @@ export function NotIn() {
   }
   return (
     <main>
-      <Start hasProject={false} />
+      <Start hasProject={!!projects} />
       {isPlan && <p>After that, the plan opens here by itself.</p>}
-      <p className="quiet">You added a project already? Then this key may be an old one. Start Blueprint again, and it opens this page with the new one.</p>
+      {projects ?? <p className="quiet">You added a project already? Then this key may be an old one. Start Blueprint again, and it opens this page with the new one.</p>}
     </main>
   );
 }

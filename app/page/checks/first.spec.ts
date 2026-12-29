@@ -88,6 +88,9 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
       await expect(says("shop")).toBeVisible({ timeout: 15_000 });
       await expect(says("Add your project ✓ Done")).toBeVisible();
       await expect(isIn).toBeHidden();
+      // What they opened and copied stays as it was.
+      await expect(page.getByRole("button", { name: "Copied: claude", exact: true })).toBeVisible();
+      await expect(runs("claude plugin install blueprint@blueprint")).toBeVisible();
       await page.reload();
       await expect(says("shop")).toBeVisible();
       await expect(page.getByText("No plan yet.")).toBeVisible();
