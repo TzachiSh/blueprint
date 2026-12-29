@@ -1170,6 +1170,7 @@ summary::after {
   border-radius: var(--round-card);
 }
 .act .ask {
+  min-width: max-content;
   font-size: min(var(--read-font-size), 6vw);
   padding-inline: 11px;
   font-weight: 500;
@@ -1218,7 +1219,7 @@ summary::after {
   }
   .act .says,
   .act .says.beside-it,
-  .undo {
+  .act .undo {
     grid-area: 1 / 1 / auto / 5;
   }
   .act .undo {
@@ -1558,7 +1559,7 @@ summary::after {
   .act .jump {
     padding-inline: var(--gap-4);
   }
-  .undo {
+  .act .undo {
     justify-self: end;
     min-width: 15rem;
   }
