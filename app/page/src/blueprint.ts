@@ -19,6 +19,8 @@ const quick = new Client("", "", { longest: 9_000 });
 export type State = {
   /** Nothing while it is still asked. */
   health?: Health | "away";
+  /** Goes up whenever Blueprint or its store is found away. What was asked before that may be old. */
+  aways: number;
   /** Nothing while it is still tried. */
   hears?: boolean;
   /** Goes up whenever somebody should look again. */
@@ -26,7 +28,7 @@ export type State = {
   /** `wrong`: the code was wrong, used or too old. */
   entered: "not yet" | "yes" | "wrong";
 };
-let state: State = { news: 0, entered: window.enterWith ? "not yet" : "yes" };
+let state: State = { aways: 0, news: 0, entered: window.enterWith ? "not yet" : "yes" };
 const all = new Set<() => void>();
 function set(more: Partial<State>) {
   state = { ...state, ...more };
@@ -83,8 +85,8 @@ export function begin(): void {
     } catch {
       health = "away";
     }
-    set({ health });
     const up = (health: State["health"]) => health !== undefined && health !== "away" && health.store;
+    set(up(health) ? { health } : { health, aways: state.aways + 1 });
     if (before !== undefined && !up(before) && up(health)) again();
     setTimeout(look, up(health) ? 10_000 : 2_000);
   };
@@ -121,54 +123,78 @@ export type Look = {
   /** When this look began. */
   began: number;
   again: () => void;
+  /** Nobody knows whether `got` is still so: what was found out last was no good answer. */
+  isOld: boolean;
 };
 
+class Refused extends Error {
+  readonly no: Refusal;
+  constructor(no: Refusal) {
+    super(no.says);
+    this.no = no;
+  }
+}
+/** The answers to all of these, or the first thing that went wrong. */
+const answers = (asks: Asked[]): Promise<Answer[]> =>
+  Promise.all(asks.map(async (ask) => {
+    const got = await client.ask(ask);
+    const no = refusal(got);
+    if (no) throw new Refused(no);
+    return got;
+  }));
+
 /**
- * Asks all of these together, and again whenever there is news. While Blueprint is away the last answer stays. News that comes during a look
- * waits for its end: when each one began the look anew, many of them at once would leave the page without any.
+ * Asks all of these together, then what `more` makes of their answers, and again whenever there is news. All that is one look: it is good
+ * when every answer is, and what became of it stays until the next one ends. What a component asks first is what it asks for as long as it is
+ * there, and other asks later are ignored: give it a `key` of what it asks about, as `PlanPage` has. While Blueprint is away the last answer
+ * stays. News that comes during a look waits for its end: when each one began the look anew, many of them at once would leave the page
+ * without any.
  */
-export function useLook(asks: Asked[]): Look {
-  const { news, entered } = useBlueprint();
+export function useLook(asks: Asked[], more?: (got: Answer[]) => Asked[]): Look {
+  const { news, entered, aways } = useBlueprint();
   const [mine, setMine] = useState(0);
-  const [look, setLook] = useState<Omit<Look, "again"> & { of: string }>({ of: "", away: false, began: 0 });
-  const what = JSON.stringify(asks);
+  const [look, setLook] = useState<Omit<Look, "again" | "isOld"> & { aways: number }>({ away: false, began: 0, aways: 0 });
+  const [what] = useState({ asks, more });
   /** The look that is under way, and whether there was news since it began. */
-  const now = useRef<{ of: string; hasNews: boolean }>(undefined);
+  const now = useRef<{ hasNews: boolean }>(undefined);
   const again = useCallback(() => setMine((n) => n + 1), []);
-  useEffect(() => () => void (now.current = undefined), [what]);
+  useEffect(() => () => void (now.current = undefined), []);
   useEffect(() => {
     if (entered === "not yet") return;
-    if (now.current?.of === what) {
+    if (now.current) {
       now.current.hasNews = true;
       return;
     }
     const began = Date.now();
-    const me = { of: what, hasNews: false };
+    const { aways } = state;
+    const me = { hasNews: false };
     now.current = me;
     const end = (isAway: boolean) => {
       now.current = undefined;
       if (isAway) setTimeout(again, 3000);
       else if (me.hasNews) again();
     };
-    Promise.all((JSON.parse(what) as Asked[]).map((ask) => client.ask(ask))).then(
-      (all) => {
+    const whole = async () => {
+      const first = await answers(what.asks);
+      return what.more ? [...first, ...(await answers(what.more(first)))] : first;
+    };
+    whole().then(
+      (got) => {
         if (now.current !== me) return;
-        const no = all.map(refusal).find((one) => one);
-        const busy = no?.field === "store";
-        setLook((old) => {
-          const got = no ? (old.of === what ? old.got : undefined) : all;
-          return busy && got ? { ...old, away: true } : { of: what, got, no, away: busy, began };
-        });
-        end(busy);
+        setLook({ got, away: false, began, aways });
+        end(false);
       },
-      () => {
+      (e: unknown) => {
         if (now.current !== me) return;
-        setLook((old) => ({ of: what, got: old.of === what ? old.got : undefined, away: true, began: old.began }));
-        end(true);
+        const no = e instanceof Refused ? e.no : undefined;
+        const busy = no?.field === "store";
+        setLook((old) => (!no ? { ...old, no, away: true } : busy && old.got ? { ...old, away: true } : { ...old, no, away: busy, began }));
+        end(!no || busy);
       },
     );
   }, [what, news, mine, entered, again]);
-  return look.of === what ? { ...look, again } : { away: false, began: 0, again };
+  const isOld = look.got !== undefined && (look.away || look.no !== undefined || aways !== look.aways);
+  return { ...look, again, isOld };
 }
 
 /** Something that the owner says. It throws when Blueprint is away. */
