@@ -283,7 +283,10 @@ const checks = {
     ]) {
       const before = size();
       const { text } = await http("POST", to, headers, body);
-      assert.equal(JSON.parse(text).ok, false, text);
+      const answer = JSON.parse(text);
+      assert.equal(answer.ok, false, text);
+      const last = JSON.parse(file("telemetry.jsonl").trim().split("\n").at(-1));
+      assert.ok(answer.id && answer.id === last.fields.id, `${text} isn't in ${JSON.stringify(last)}`);
       for (const one of [page, code]) assert.ok(!text.includes(one), `${to} says ${text}`);
       assert.equal(size() - before, 1, text);
     }

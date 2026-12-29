@@ -57,6 +57,23 @@ fn table_place() -> Place {
     }
 }
 
+/// The `id` of an answer. It leads to the lines of the log.
+pub struct Id {
+    pub text: String,
+    /// Only then the same ask can come again with it.
+    pub is_of_ask: bool,
+}
+
+impl Id {
+    /// For an answer to an ask whose own `id` can't be read, is too long, or has a secret in it.
+    pub fn random() -> Self {
+        Self {
+            text: random(8).expect("this computer gave random numbers for the keys"),
+            is_of_ask: false,
+        }
+    }
+}
+
 impl<S: Store, E: Events> Core<S, E> {
     /// At the first start it makes the owner's key and gives it, this once. The store gets only its hash.
     /// It refuses to start when the table of connections is there and can't be read.
@@ -95,11 +112,15 @@ impl<S: Store, E: Events> Core<S, E> {
         self.secrets.add(secrets);
     }
 
-    /// The `id` of an ask, for the answer and for each line of the log. Nothing when it is none, or has a secret in it.
-    pub fn id<'a>(&self, key: &str, ask: &'a Value) -> Option<&'a str> {
-        let id = ask.get("id").and_then(Value::as_str)?;
-        let fits = id.chars().count() <= self.shapes.longest_id;
-        (fits && !self.secrets.is_in(key, id)).then_some(id)
+    /// The `id` for the answer to this ask, and for each line of the log.
+    pub fn id(&self, key: &str, ask: &Value) -> Id {
+        let id = ask.get("id").and_then(Value::as_str).filter(|id| {
+            id.chars().count() <= self.shapes.longest_id && !self.secrets.is_in(key, id)
+        });
+        id.map_or_else(Id::random, |id| Id {
+            text: id.into(),
+            is_of_ask: true,
+        })
     }
 
     /// How many characters the name of a window may have.

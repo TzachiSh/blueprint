@@ -584,11 +584,12 @@ class Core:
             except First: pass
     def handle(s,who,ask):
         i=ask.get("id") if isinstance(ask,dict) else None
-        def refuse(why): return {"id":i if isinstance(i,str) and len(i)<=200 else None,"ok":False,"why":why}
+        of_ask=isinstance(i,str) and len(i)<=200; i=i if of_ask else secrets.token_hex(8)      # a random one belongs to the answer only
+        def refuse(why): return {"id":i,"ok":False,"why":why}
         def fail(code,f): return refuse(error(code,f,most=32))
         try:
             try: json.dumps(ask,ensure_ascii=False,allow_nan=False).encode()
-            except (ValueError,TypeError): i=None; no("not_json","ask")
+            except (ValueError,TypeError): i=secrets.token_hex(8); of_ask=False; no("not_json","ask")
             if len(json.dumps(ask))>1_000_000: no("ask_too_large","ask",most=1)
             fits(ask)
             if isinstance(ask,dict) and ask.get("v")!=VER: no("other_version","v",ours=VER,theirs=theirs(ask.get("v")))
@@ -618,7 +619,7 @@ class Core:
         except No as e: f=str(e.args[0]["field"]).split("/")[0]; s.trace(i,"out",ok=False,code=e.args[0]["code"],field=f if f in WHERE else "?"); return refuse(e.args[0])
         except RecursionError: return fail("ask_too_deep","ask")
         except Busy: return fail("store_busy","store")
-        except Exception as e: s.trace(i,"broke",error=type(e).__name__); return fail("maybe_saved","blueprint")
+        except Exception as e: s.trace(i,"broke",error=type(e).__name__); return fail("maybe_saved" if of_ask else "broke","blueprint")
     def now(s): s.last_at=max(getattr(s,"last_at",0)+1,int(time.time()*1000)); return s.last_at      # in order, also within one moment
     def table(s): n,t=s.s.get("access","",""); return n,t if whole(t) else None
     def load(s,kind,pj,p,who=None):          # one record: the plan, the table, and later the project's own

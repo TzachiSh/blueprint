@@ -172,7 +172,7 @@ fn joined(all: &[String], last: &str) -> String {
 
 /// A refusal as it goes out, with what `texts` gave, or the gateway put together of several.
 pub fn refusal(
-    id: Option<&str>,
+    id: &str,
     code: Code,
     field: &str,
     (says, instead): (String, String),

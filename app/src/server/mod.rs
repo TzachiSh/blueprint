@@ -23,7 +23,7 @@ use blueprint_contract::{
     errors::{self, Code, Details, Reader},
 };
 use blueprint_core::{
-    Core, LARGEST_MB,
+    Core, Id, LARGEST_MB,
     ports::{Events, Store},
 };
 use serde_json::{Value, json};
@@ -112,15 +112,16 @@ where
     Ok(())
 }
 
-/// What the server refuses by itself. `id`: that of the ask, when it could be read.
+/// What the server refuses by itself.
 fn refusal(
     status: StatusCode,
-    id: Option<&str>,
+    id: &Id,
     code: Code,
     field: &str,
     details: Details,
     reader: Reader,
 ) -> Response {
+    let id = id.text.as_str();
     tracing::info!(id, ok = false, code = code.name(), field, "out");
     let says = errors::texts(code, &details, reader);
     let answer = errors::refusal(id, code, field, says, &details);
@@ -158,7 +159,14 @@ async fn ours(State(address): State<Arc<str>>, request: Request, next: Next) -> 
         throw_away(request.into_body()).await;
         let (code, details) = (code!("other_address"), vec![("page", page.into())]);
         let status = StatusCode::FORBIDDEN;
-        refusal(status, None, code, "connection", details, Reader::Owner)
+        refusal(
+            status,
+            &Id::random(),
+            code,
+            "connection",
+            details,
+            Reader::Owner,
+        )
     };
     // Vite puts the hash of a file into its name there, so what a name stands for never changes. Everything else is asked
     // for anew, also a file that isn't there.
@@ -182,7 +190,7 @@ fn too_large() -> Response {
     let most = vec![("most", LARGEST_MB.into())];
     refusal(
         status,
-        None,
+        &Id::random(),
         code!("ask_too_large"),
         "ask",
         most,
@@ -199,7 +207,7 @@ fn body(body: Result<Json<Value>, JsonRejection>) -> Result<Value, Box<Response>
         let code = code!("not_json");
         Box::new(refusal(
             status,
-            None,
+            &Id::random(),
             code,
             "ask",
             Vec::new(),
@@ -226,21 +234,28 @@ async fn ask<S: Store + 'static, E: Events + 'static>(
     // One that isn't there is like one that nobody has: the core refuses both.
     let key = text(AUTHORIZATION).unwrap_or_default();
     let key = key.strip_prefix("Bearer ").unwrap_or_default().to_owned();
-    let id = core.id(&key, &ask).map(ToOwned::to_owned);
+    let id = core.id(&key, &ask);
     let reader = core.reader(&key);
     let Some(window) = text(HeaderName::from_static(WINDOW)) else {
         let most = vec![("most", core.longest_window().into())];
         let (status, code) = (StatusCode::BAD_REQUEST, code!("window_name"));
-        return refusal(status, id.as_deref(), code, "connection", most, reader);
+        return refusal(status, &id, code, "connection", most, reader);
     };
     // Every line that is written while this ask runs carries its id, also in the core, the store and the events.
-    let span = tracing::info_span!("ask", id);
-    let run = async move { core.ask(&key, &window, ask).await };
+    let span = tracing::info_span!("ask", id = id.text);
+    let id = Arc::new(id);
+    let its = id.clone();
+    let run = async move { core.ask_as(&its, &key, &window, ask).await };
     match tokio::spawn(run.instrument(span)).await {
         Ok(answer) => Json(answer).into_response(),
         Err(_) => {
-            let (status, code) = (StatusCode::INTERNAL_SERVER_ERROR, code!("maybe_saved"));
-            refusal(status, id.as_deref(), code, "blueprint", Vec::new(), reader)
+            // Without an `id` of its own it was refused before anything could be saved.
+            let code = match id.is_of_ask {
+                true => code!("maybe_saved"),
+                false => code!("broke"),
+            };
+            let status = StatusCode::INTERNAL_SERVER_ERROR;
+            refusal(status, &id, code, "blueprint", Vec::new(), reader)
         }
     }
 }
@@ -263,7 +278,14 @@ async fn open(State(door): State<Door>, sent: Result<Json<Value>, JsonRejection>
         }
         None => {
             let (status, code) = (StatusCode::FORBIDDEN, code!("code_used"));
-            refusal(status, None, code, "code", Vec::new(), Reader::Owner)
+            refusal(
+                status,
+                &Id::random(),
+                code,
+                "code",
+                Vec::new(),
+                Reader::Owner,
+            )
         }
     }
 }

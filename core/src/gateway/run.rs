@@ -1,7 +1,7 @@
 //! Who asks, may they, is it well formed. Then load what the feature names, hand it over, save, tell.
 //! It knows no ask by name.
 
-use super::{Core, PLANS, plan_place, shape::Shape, table_place};
+use super::{Core, Id, PLANS, plan_place, shape::Shape, table_place};
 use crate::{
     No,
     clock::By,
@@ -68,8 +68,13 @@ impl<S: Store, E: Events> Core<S, E> {
     /// One ask. `key` is the key of the connection and `window` the name of its window, or empty.
     /// It never fails: what can't be done is a refusal that names the field.
     pub async fn ask(&self, key: &str, window: &str, ask: Value) -> Value {
-        let id = self.id(key, &ask);
-        match self.answer(key, window, &ask, id).await {
+        self.ask_as(&self.id(key, &ask), key, window, ask).await
+    }
+
+    /// The same, for who has asked for the `id` of the answer already.
+    pub async fn ask_as(&self, its: &Id, key: &str, window: &str, ask: Value) -> Value {
+        let id = its.text.as_str();
+        match self.answer(key, window, &ask, its).await {
             Ok(answer) => {
                 tracing::info!(id, ok = true, "out");
                 answer
@@ -87,18 +92,13 @@ impl<S: Store, E: Events> Core<S, E> {
         }
     }
 
-    async fn answer(
-        &self,
-        key: &str,
-        window: &str,
-        ask: &Value,
-        id: Option<&str>,
-    ) -> Result<Value, No> {
+    async fn answer(&self, key: &str, window: &str, ask: &Value, id: &Id) -> Result<Value, No> {
         let (fields, name, shape) = self.shapes.outside(ask)?;
         // The `id` stands in every answer and in the log, so one with a key in it does nothing.
-        if id.is_none() {
+        if !id.is_of_ask {
             return no(code!("misfit"), "id", []);
         }
+        let id = id.text.as_str();
         let table = self.table().await.map_err(refused)?.1;
         let who = who_is(table.as_ref(), key, &self.made)?;
         let Some(table) = table else {
@@ -114,7 +114,7 @@ impl<S: Store, E: Events> Core<S, E> {
         tracing::info!(id, who = whose, window = from, ask = name, "in");
         let field = |name: &str| fields.get(name).and_then(Value::as_str);
         let asked = Asked {
-            id: id.unwrap_or_default(),
+            id,
             key,
             window,
             name,

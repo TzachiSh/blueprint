@@ -216,14 +216,19 @@ pub async fn the_other_limits<H: Harness>(h: &H) {
         .ask(owner, "", grant("p", "1", &long(1_000_001)))
         .await;
     assert_eq!(field(answer), Some("ask".into()));
-    // A project name over 100 characters, and an id over 200. Such an id doesn't come back.
+    // A project name over 100 characters, and an id over 200. The answer to such an id has one of its own.
     let answer = world.core.ask(owner, "", grant(&long(101), "2", "")).await;
     assert_eq!(field(answer), Some("project".into()));
-    let answer = world.core.ask(owner, "", grant("p", &long(201), "")).await;
-    assert_eq!(
-        (answer["id"].clone(), field(answer)),
-        (Value::Null, Some("id".into()))
-    );
+    let mut ids = Vec::new();
+    for _ in 0..2 {
+        let answer = world.core.ask(owner, "", grant("p", &long(201), "")).await;
+        let id = answer["id"].as_str().expect("an id").to_string();
+        assert!(!id.is_empty() && id.chars().count() <= 200, "{id}");
+        assert!(!long(201).contains(&id), "a part of what was sent: {id}");
+        assert_eq!(field(answer), Some("id".into()));
+        ids.push(id);
+    }
+    assert_ne!(ids[0], ids[1]);
     // A window name over 200.
     let ask = json!({ "v": VERSION, "id": "3", "do": "connections" });
     let answer = world.core.ask(owner, &long(201), ask.clone()).await;
