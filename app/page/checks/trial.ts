@@ -1,10 +1,11 @@
 // What the checks of the page need: an agent at the CLI, an owner's key that is made up, and a browser that has the page's key.
 // Needs from scripts/up.sh: a Blueprint that runs, its BLUEPRINT_HOME, BLUEPRINT_PORTS, the CLI in BLUEPRINT_BIN, and an empty database `another`.
-import { type ChildProcess, execFile, spawn } from "node:child_process";
+import { type ChildProcess, execFile, execFileSync, spawn } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { expect, type Page } from "@playwright/test";
 
 const given = (name: string): string => {
@@ -34,12 +35,19 @@ export class Trial {
   }
 
   /** Another one beside the first, with keys of its own and the database `another`, so that a check can stop it. */
-  static another(): Trial {
+  static another(port = "5", store = "another"): Trial {
     const home = mkdtempSync(join(main, "another-"));
     const config = readFileSync(join(main, "config.toml"), "utf8");
-    const address = `address = "127.0.0.1:${given("BLUEPRINT_PORTS")}5"`;
-    writeFileSync(join(home, "config.toml"), config.replace(/^address = .+$/m, address).replace(/\/blueprint"$/m, '/another"'));
+    const address = `address = "127.0.0.1:${given("BLUEPRINT_PORTS")}${port}"`;
+    writeFileSync(join(home, "config.toml"), config.replace(/^address = .+$/m, address).replace(/\/blueprint"$/m, `/${store}"`));
     return new Trial(home);
+  }
+  /** One that nobody started before: its store is empty. It has the port of `pnpm dev`, the only other one whose page hears the bell. */
+  static first(): Trial {
+    const store = `first_${randomUUID().slice(0, 8)}`;
+    const sql = `DOLT_CLI_PASSWORD=$DOLT_ROOT_PASSWORD dolt --host 127.0.0.1 --port 3306 --user root --no-tls sql -q 'create database ${store}'`;
+    execFileSync("docker", ["compose", "exec", "-T", "dolt", "sh", "-c", sql], { cwd: fileURLToPath(new URL("../../..", import.meta.url)) });
+    return Trial.another("4", store);
   }
 
   file(name: string): string {
