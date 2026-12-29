@@ -29,7 +29,15 @@ export function open(...ids: string[]): void {
     history.replaceState({ steps: now + 1 }, "");
   }
 }
-const back = (n: number) => (steps() >= n ? history.go(-n) : location.replace(link(...here().slice(0, -n))));
+/** The browser goes back a little later. Until then another press would go a step too far, out of the plan. */
+let goes = false;
+addEventListener("popstate", () => void (goes = false));
+function back(n: number): void {
+  if (goes) return;
+  goes = true;
+  if (steps() >= n) history.go(-n);
+  else location.replace(link(...here().slice(0, -n)));
+}
 
 /** Leads to a page. */
 export function Row({ to, children, className }: { to: string; children: ReactNode; className?: string | undefined }) {

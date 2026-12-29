@@ -861,29 +861,33 @@ summary::after {
   clip-path: inset(50%);
   white-space: nowrap;
 }
-/* It stays in sight, because what is new is told in it. */
-.way-back {
+/* It stays in sight at the top, and its place beside the name of the project is free without it. */
+.newer {
   position: sticky;
-  top: 0;
+  top: var(--gap-1);
   z-index: 2;
+  height: 0;
+  display: flex;
+  justify-content: flex-end;
+}
+.newer button {
+  height: var(--press);
+  padding: 0 var(--gap-3);
+  background: var(--card);
+  font-size: var(--bar-font-size);
+}
+.way-back {
   display: flex;
   align-items: center;
   gap: var(--gap-3);
   height: 3.25rem;
-  background: var(--page);
+  padding-right: 10.5rem;
   font-size: var(--small-font-size);
 }
 .way-back b {
-  flex: 1;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-.way-back button {
-  flex: none;
-  padding: 0 var(--gap-3);
-  background: var(--card);
-  font-size: var(--bar-font-size);
 }
 .way-back a {
   display: inline-flex;
@@ -1042,6 +1046,8 @@ summary::after {
   text-decoration: none;
 }
 .links .beside {
+  flex-basis: 100%;
+  order: 1;
   font-size: var(--small-font-size);
   color: var(--beside);
 }
@@ -1200,6 +1206,31 @@ summary::after {
   font-weight: 500;
 }
 
+/* A small phone, or large letters: what is so now, and Undo, stand above the buttons. */
+@media (max-width: 23em) {
+  .act {
+    grid-template-rows: 2.75rem 3.5rem;
+  }
+  .act .says,
+  .act .says.beside-it,
+  .undo {
+    grid-area: 1 / 1 / auto / 5;
+  }
+  .act .undo {
+    height: 100%;
+  }
+  .act :is(.jump, .yes) {
+    grid-row: 2;
+  }
+  .way-back {
+    padding-right: 7rem;
+  }
+  .newer button {
+    width: 6.5rem;
+    line-height: 1.1;
+  }
+}
+
 /* What opens: one popup in the middle, on every screen. Its heading, its cross and what one can do are always in view. */
 .pop textarea {
   field-sizing: fixed;
@@ -1346,6 +1377,7 @@ summary::after {
 }
 .pop .does button {
   flex: 1;
+  padding-inline: var(--gap-2);
   min-height: 48px;
 }
 .pop .for > span {
@@ -1383,7 +1415,7 @@ summary::after {
 }
 @media (min-width: 51.25em) {
   /* What they approve, what can't be undone and Approve belong together: the bar is as wide as the card and right under it. */
-  #page > .way-back {
+  #page > .newer {
     margin-top: auto;
   }
   .approval {
@@ -1459,6 +1491,10 @@ summary::after {
   .links {
     padding: 8px 0 10px;
     column-gap: 26px;
+  }
+  .links .beside {
+    flex-basis: auto;
+    order: 0;
   }
   .changed,
   .waits,

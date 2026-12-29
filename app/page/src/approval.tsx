@@ -44,10 +44,10 @@ export function Approval({ path }: { path: string[] }) {
   const accepts = setup.length + changes.length + small.length > 0 || !!limit;
   return (
     <>
+      <div className="newer"><NewOne /></div>
       <nav className="way-back" aria-label="Where you are">
         <a href="#/"><Icon d="M15 5l-7 7 7 7" />Plans</a>
         <b dir="auto">{project}</b>
-        <NewOne />
       </nav>
       <main className="approval">
         <Waits changes={changes} />
@@ -129,11 +129,9 @@ function GoneRow({ changes: { length: n } }: { changes: Change[] }) {
 function Chose({ small, isOpen }: { small: Decision[]; isOpen: boolean }) {
   const { standing } = decisionsOf(useHere());
   const taken = () => small.map((d) => standing(d).took);
-  const [took, setTook] = useState(taken);
-  useEffect(() => {
-    if (!isOpen) setTook(taken());
-    // oxlint-disable-next-line react/exhaustive-deps
-  }, [isOpen]);
+  const [shown, setShown] = useState(() => ({ isOpen, took: taken() }));
+  if (shown.isOpen !== isOpen) setShown({ isOpen, took: taken() });
+  const { took } = shown;
   const [one] = small;
   if (one && small.length === 1) {
     const [way] = took;
@@ -558,9 +556,9 @@ function usePages(): Page[] {
       id: `decisions/${d.key}`,
       up: "whole",
       title: d.about,
-      body: <OneDecision decision={d} />,
+      body: <OneDecision decision={d} at={`decisions/${d.key}`} />,
       does: pen([
-        ...(d.instead?.length ? [{ name: "Take another way", opens: <Ways decision={d} /> }] : []),
+        ...(d.instead?.length ? [{ name: "Another way", opens: <Ways decision={d} /> }] : []),
         about(`decisions/${d.key}`, "What do you want otherwise?"),
       ]),
     })),
@@ -572,7 +570,7 @@ function usePages(): Page[] {
         title: line.says,
         body: <OneRequirement line={line} />,
         does: pen([
-          ...(now.parts.rewrite ? [write("Write this line anew", {
+          ...(now.parts.rewrite ? [write("Rewrite it", {
             name: `says ${on}`, label: "How it should be", hint: "Your sentence stands at once. The agent makes the rest fit it.",
             first: line.says, send: "This is how it should be", args: (says) => ({ on, says, saw: markOf(here, on) }),
           })] : []),
@@ -627,9 +625,9 @@ function usePages(): Page[] {
       id: `chose/${d.key}`,
       ...(small.length > 1 && { up: "chose" }),
       title: d.about,
-      body: <OneDecision decision={d} />,
+      body: <OneDecision decision={d} at={`chose/${d.key}`} />,
       does: pen([
-        ...(d.instead?.length ? [{ name: "Take another way", opens: <Ways decision={d} /> }] : []),
+        ...(d.instead?.length ? [{ name: "Another way", opens: <Ways decision={d} /> }] : []),
         about(`decisions/${d.key}`, "What do you want otherwise?"),
       ]),
     })),
@@ -733,7 +731,8 @@ function OneRequirement({ line }: { line: Line }) {
   );
 }
 
-function OneDecision({ decision }: { decision: Decision }) {
+/** `at`: the page that it stands on. */
+function OneDecision({ decision, at }: { decision: Decision; at: string }) {
   const here = useHere();
   const { screen, now } = here;
   const on = `decisions/${decision.key}`;
@@ -741,7 +740,7 @@ function OneDecision({ decision }: { decision: Decision }) {
   const can = useCan();
   const { looked, small } = decisionsOf(here);
   // To open a small one is to look at it. The large ones they go through one by one.
-  const isOpen = location.hash.split("/").slice(-2).map(decodeURIComponent).some((id) => id === on || id === `chose/${decision.key}`);
+  const isOpen = location.hash.split("/").at(-1) === encodeURIComponent(at);
   const sees = isOpen && can && now.screen.stage === "with the owner" && small.includes(decision) && !looked(decision);
   useEffect(() => {
     if (sees) say({ on, seen: true, saw: screen.marks[on] ?? "" });
@@ -751,11 +750,8 @@ function OneDecision({ decision }: { decision: Decision }) {
   const lost = decision.settles?.filter((key) => !lines.some((line) => line.key === key)) ?? [];
   return (
     <>
-      <p className="marks">
-        <span className="tag">{decision.weight === "small" ? "Small" : "Large"}</span>
-        {decision.lasting && <span className="tag hot">Can’t be undone</span>}
-        <NewsTag on={on} />
-      </p>
+      {decision.lasting && <span className="tag hot">Can’t be undone</span>}
+      <NewsTag on={on} />
       {decision.story && <Text>{decision.story}</Text>}
       {decision.today && <Text>{decision.today}</Text>}
       <Part title="The agent chose"><p dir="auto"><b>{decision.decided}</b></p><Text>{decision.why}</Text><ForAndAgainst of={decision} /></Part>

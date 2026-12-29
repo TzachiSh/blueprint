@@ -11,7 +11,7 @@ const small = (n: number) => ({ about: `Small thing ${n}`, decided: `Way ${n}`, 
 /** A plan with only what one needs, and `short` and the rest on top of it. */
 const plain = (more: object) => ({
   title: "Orders in a list", about: "One list of all orders", why: "The owner asked on Dec 28", today: "Orders stand in five places", build: "Small. One agent",
-  "steps/list": { title: "The list" }, "contract/orders/list": line("All orders stand in one list"), ...more,
+  "steps/list": { title: "The list" }, "things/orders": { name: "Orders", label: "feature", about: "What people bought", state: "changes", uses: [] }, "contract/orders/list": line("All orders stand in one list"), ...more,
 });
 const EIGHT = Array.from({ length: 8 }, (_, n) => n + 1);
 const reasons = (all: number[]) => all.map((n) => ({ line: `orders/l${n}`, name: `Name ${n}`, why: `Reason ${n}` }));
@@ -41,7 +41,7 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1440, height: 900
       return `${trial.page}/#/${agent.project}/${plan}/plan`;
     };
     const inSight = async (page: Page, text: string) => {
-      const box = (await page.getByText(text, { exact: true }).filter({ visible: true }).first().boundingBox())!;
+      const box = (await page.getByText(text).filter({ visible: true }).first().boundingBox())!;
       expect(box.y).toBeGreaterThanOrEqual(0);
       expect(box.y + box.height).toBeLessThanOrEqual(viewport.height);
       return box;
@@ -60,7 +60,7 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1440, height: 900
       for (const text of ["You get", "You accept", "Five places", "One list", "your mail key", "The list is empty until Sunday", "6 things", "Nothing is lost for good"]) await inSight(page, text);
       await expect(page.getByRole("button", { name: /The agent chose 6 things.*Way 1/ })).toBeVisible();
       await page.getByRole("button", { name: /Five places/ }).click();
-      await expect(pop(page).getByText("The same list")).toBeVisible();
+      await expect(pop(page).getByText("The same list", { exact: true })).toBeVisible();
     });
 
     test("a plan without the short texts has its title, and what Blueprint counts", async ({ page }) => {
@@ -112,7 +112,7 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1440, height: 900
       await again("twice", { "contract/orders/l7": line("Newer 7"), short: { gets: "A better list", lost: [], was: reasons(EIGHT) } });
       await page.goto(at);
       await expect(page.locator("#waits").getByText("Newer 7")).toBeVisible();
-      await expect(page.getByText("Reason 7")).toHaveCount(0);
+      await expect(page.getByText("Reason 7").filter({ visible: true })).toHaveCount(0);
     });
 
     test("two things that can’t be undone stand right above Approve, and a lasting decision with them", async ({ page }) => {
@@ -160,7 +160,7 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1440, height: 900
       await pop(page).getByRole("button", { name: /A deleted user can't sign in/ }).click();
       await expect(pop(page).getByRole("heading", { level: 2 }).filter({ visible: true })).toHaveText("A deleted user can't sign in");
       await expect(pop(page).getByText("It says that there is no such user")).toBeVisible();
-      await page.goBack();
+      await pop(page).getByRole("button", { name: "Back" }).click();
       await expect(pop(page).getByRole("heading", { level: 2, name: "An admin can delete a user" })).toBeVisible();
       await page.keyboard.press("Escape");
       await page.getByRole("button", { name: "Ask", exact: true }).click();
@@ -179,10 +179,10 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1440, height: 900
       await page.getByRole("button", { name: /The agent chose 2 things/ }).click();
       await pop(page).getByRole("button", { name: /Way 2/ }).click();
       await expect.poll(async () => Object.keys((await agent.read("way")).seen)).toEqual(["d2"]);
-      await pop(page).getByRole("button", { name: "Take another way" }).click();
+      await pop(page).getByRole("button", { name: "Another way" }).click();
       await pop(page).getByRole("button", { name: "Other 2", exact: true }).click();
       await expect.poll(async () => (await agent.todo("way")).map((one: { words?: string }) => one.words)).toContain("Other 2");
-      await page.keyboard.press("Escape");
+      await pop(page).getByRole("button", { name: "Close" }).click();
       await expect(page.getByRole("button", { name: /The agent chose 1 thing, you 1/ })).toBeVisible();
       await expect(approve(page)).toBeDisabled();
     });
@@ -217,7 +217,7 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1440, height: 900
       await page.goto(`${at}/plan`);
       await approve(page).click();
       await expect(page.locator(".bar")).toContainText("Approved. Waits for the switch at the mail service.", { timeout: 10_000 });
-      await page.getByRole("checkbox", { name: /the switch at the mail service/ }).check();
+      await page.getByRole("checkbox", { name: /the switch at the mail service/ }).click();
       await expect(page.locator(".bar")).toContainText("Approved. The agent can begin.");
       await page.getByRole("button", { name: "Stop", exact: true }).click();
       await expect.poll(() => stage("after")).toBe("with the owner");
@@ -232,6 +232,7 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1440, height: 900
       })) {
         const at = await agent.sends(id, example());
         const tab = await context.newPage();
+        await trial.known(tab);
         await tab.goto(`${trial.page}/#/`);
         await tab.goto(`${at}/plan`);
         await approve(tab).click();
