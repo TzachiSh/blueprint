@@ -216,11 +216,11 @@ function end(at: string, one: Said, why: Said["why"]): void {
   put(at, { ...one, ended: Date.now(), ...(why && { why }) });
 }
 
-/** When no yes of this page waits for its turn any more. */
-export const wentOut = () =>
+/** When every yes of this page is over. A look that began before that wouldn’t show what became of it. */
+const yesOver = () =>
   new Promise<void>((done) => {
     const look = () => {
-      if ([...plans()].some((at) => saidOn(at).some(isWaiting))) return;
+      if ([...plans()].some((at) => saidOn(at).some((one) => isYes(one) && one.by === ME && one.ended === undefined))) return;
       stop();
       done();
     };
@@ -232,8 +232,9 @@ export const isBefore = ({ ask }: Said, { view }: Screen) => ask.do === "approve
 const plans = () => new Set(names("said/").map((name) => name.slice(0, name.lastIndexOf("/"))));
 /** What became of a yes that isn't in the plan: it was for another version, or why it didn't go out. */
 export type Fate = "before" | NonNullable<Said["why"]>;
-/** Of each plan that waits for a yes and had one from this browser. The plan itself says it. Nothing as long as one is on its way. */
+/** Of each plan that waits for a yes and had one from this browser. The plan itself says it. Nothing as long as one of a closed page is on its way. */
 export async function fates(): Promise<Record<string, Fate> | undefined> {
+  await yesOver();
   const all: Record<string, Fate> = {};
   const open = new Set((await navigator.locks.query()).held?.map(({ name }) => name));
   for (const at of plans()) {

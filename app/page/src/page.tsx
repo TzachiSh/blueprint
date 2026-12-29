@@ -8,7 +8,7 @@ import { same } from "./compare.ts";
 import { link, many, told } from "./here.tsx";
 import { PlanPage } from "./plan.tsx";
 import { version, watch } from "./kept.ts";
-import { type Fate, fates, resume, wentOut, yesEnded } from "./said.ts";
+import { type Fate, fates, resume, yesEnded } from "./said.ts";
 import { Bar, NotLetIn, Press, Problem, Start, State, Top, Waiting } from "./shell.tsx";
 
 /** The address: #/<project>/<plan>, and what of it. */
@@ -95,20 +95,14 @@ const hasNoPlan = (all?: Drawn[]) => !!all?.every(({ plans, unreadable }) => pla
 
 function Projects() {
   const { health } = useBlueprint();
-  const look = useLook([{ do: "list" }], eachOf, wentOut);
-  const { got, no, away, isOld, began, again } = look;
+  const look = useLook([{ do: "list" }], eachOf, fates);
+  const { got, no, away, isOld, began, again, first: became } = look;
   const news = useSyncExternalStore(watch, version);
-  const [became, setBecame] = useState<Record<string, Fate>>();
-  useEffect(() => {
-    let isOver = false;
-    void fates().then((all) => void (!isOver && all && setBecame((old) => (same(old, all) ? old : all))));
-    return () => void (isOver = true);
-  }, [news, got]);
-  // This look is from before a yes was over.
-  const isBehind = yesEnded() > began;
+  // This look is from before a yes was over, of this page or of one that was closed.
+  const isBehind = !!got && (!became || yesEnded() > began);
   useEffect(() => {
     if (isBehind) again();
-  }, [isBehind, began, again]);
+  }, [isBehind, began, news, again]);
   const now = !got || !became || isBehind ? undefined : namesOf(got).map((name, n) => drawn(name, got[2 * n + 1] as unknown as ListGives, got[2 * n + 2] as unknown as TodoGives, became));
   // As with a plan: what is on the screen stays until the owner wants the new one.
   const [still, setStill] = useState<Drawn[]>([]);
