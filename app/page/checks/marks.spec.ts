@@ -337,10 +337,12 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
           const sizes = () => Promise.all([button(page, OWN), next(page)].map((one) => one.evaluate((it) => parseFloat(getComputedStyle(it).fontSize))));
           const [read, bar] = await sizes();
           if (font !== 100) {
+            // It is set while no page is open: what is open takes it at once, and all of it moves.
+            await page.goto("about:blank");
             const browser = await page.context().newCDPSession(page);
             await browser.send("Page.enable");
             await browser.send("Page.setFontSizes", { fontSizes: { standard: (16 * font) / 100 } });
-            await page.reload();
+            await page.goto(`${at}/decide/sort`);
             await status(page, OWN, STAYS);
             // Not the whole of it: in the same window larger letters have less room, so the page takes the scale of a narrower one.
             const [readNow, barNow] = await sizes();
