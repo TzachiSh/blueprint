@@ -5,7 +5,7 @@ import { flushSync } from "react-dom";
 import type { Refusal } from "./blueprint.ts";
 import { fields, type News } from "./compare.ts";
 import { isText, keep, kept, names, version, watch } from "./kept.ts";
-import { argsOf, isBefore, isInDoubt, isYes, leave as leaveUnsaved, type Press as Pressed, type Said, say, textOf } from "./said.ts";
+import { argsOf, isBefore, isInDoubt, isYes, leave as leaveUnsaved, type Press as Pressed, type Said, say, textOf, undo } from "./said.ts";
 import { isTheirs } from "./saw.ts";
 import { Press } from "./shell.tsx";
 
@@ -178,8 +178,16 @@ export function Rest({ of, but }: { of: Record<string, unknown>; but: string[] }
 /** What somebody typed stays in the browser with each letter, until it is sent or they throw it away. */
 export function useDraft(name: string): [string, (text: string) => void] {
   useSyncExternalStore(watch, version);
-  const key = `draft/${useHere().at}/${name}`;
-  return [kept(key, isText) ?? "", (text) => keep(key, text || undefined)];
+  const { at } = useHere();
+  const key = `draft/${at}/${name}`;
+  return [
+    kept(key, isText) ?? "",
+    (text) => {
+      // It is for the agent, so a yes that still has its Undo waits for it, as it does for everything that isn't sent.
+      if (text) undo(at);
+      keep(key, text || undefined);
+    },
+  ];
 }
 
 type Left = { text: string; isSent: boolean };

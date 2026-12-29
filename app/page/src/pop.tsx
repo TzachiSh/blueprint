@@ -57,7 +57,7 @@ export const Go = () => <Icon className="i on" d="M9 5l7 7-7 7" />;
 const titleOf = (id: string) => `title-${id.replace(/\W/g, "-")}`;
 
 /** `path`: the pages that are open, the one on the screen last. All pages are there from the start, so what somebody typed on one stays. */
-export function Pop({ pages, path }: { pages: Page[]; path: string[] }) {
+export function Pop({ pages, path, told }: { pages: Page[]; path: string[]; told?: string | undefined }) {
   const now = pages.find(({ id }) => id === path.at(-1));
   const [root] = path;
   const box = useRef<HTMLDialogElement>(null);
@@ -142,14 +142,14 @@ export function Pop({ pages, path }: { pages: Page[]; path: string[] }) {
       onClick={(e) => began.current && isBeside(e) && close()}
     >
       {pages.map((page) => (
-        <OnePage key={page.id} page={page} isNow={page === now} isTurned={path.length > 1} keeps={(top) => void (tops.current[page.id] = top)} />
+        <OnePage key={page.id} page={page} told={page === now ? told : undefined} isNow={page === now} isTurned={path.length > 1} keeps={(top) => void (tops.current[page.id] = top)} />
       ))}
       <Press className="x" aria-label="Close" onClick={close}><Icon d="M6 6l12 12M18 6L6 18" /></Press>
     </dialog>
   );
 }
 
-function OnePage({ page: { id, title, body, note, does = [] }, isNow, isTurned, keeps }: { page: Page; isNow: boolean; isTurned: boolean; keeps: (top: number) => void }) {
+function OnePage({ page: { id, title, body, note, does = [] }, told, isNow, isTurned, keeps }: { page: Page; /** What went wrong with a press. */ told: string | undefined; isNow: boolean; isTurned: boolean; keeps: (top: number) => void }) {
   // What opens stands below what is open already, so nothing moves.
   const [opened, setOpened] = useState<number[]>(() => does.flatMap(({ isOpen }, n) => (isOpen ? [n] : [])));
   // What is open from the start needs no button for that.
@@ -174,7 +174,12 @@ function OnePage({ page: { id, title, body, note, does = [] }, isNow, isTurned, 
         {opened.map((n) => <div key={n} className="opened">{does[n]?.opens}</div>)}
       </div>
       <footer className={note || does.length > 0 ? undefined : "none"}>
-        {note && <div className="note">{note}</div>}
+        {(note || does.length > 0) && (
+          <div className="note">
+            {note && <div style={told ? { visibility: "hidden" } : undefined}>{note}</div>}
+            {told && <p role="alert" className="trouble" tabIndex={0}>{told}</p>}
+          </div>
+        )}
         {does.length > 0 && (
           <div className="does">
             {does.map((one, n) => (

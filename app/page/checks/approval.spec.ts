@@ -384,7 +384,9 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1440, height: 900
       // They never opened the second version, and the third says nothing about what became weaker in it.
       await again("seen", { build: "Middle. One agent" }, { remove: ["contract/orders/export", "decisions/sort"] });
       await page.reload();
-      for (const text of ["The list can be exported", "Small thing 1: the newest first"]) await expect(gone(page).filter({ hasText: text })).toContainText("It is gone");
+      for (const text of ["The list can be exported", "Small thing 1: the newest first"]) await expect(gone(page).filter({ hasText: text })).toContainText("Taken out");
+      // Those two stand on the screen. Only the third one doesn't.
+      await expect(page.getByText("2 more places new since you saw it")).toBeVisible();
       await expect(page.getByText(/you approved (is|are) gone or different/)).toHaveCount(0);
       await whole();
       await expect(pop(page).locator(".changes")).toContainText("Most orders are there");
@@ -453,6 +455,15 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1440, height: 900
       await page.getByRole("link", { name: "Plans" }).click();
       await expect(card(page, "anew")).toContainText("Your yes didn’t count");
       expect(await stage("anew")).toBe("with the owner");
+      // The same, and they close the tab.
+      const other = await context.newPage();
+      await trial.known(other);
+      await presses(other, "shut");
+      await again("shut", { about: "Another one" });
+      await other.close({ runBeforeUnload: true });
+      await page.goto(`${trial.page}/#/`);
+      await page.reload();
+      await expect(card(page, "shut")).toContainText("Your yes didn’t count");
       // Once they opened that one, it waits like any other.
       await page.goto(`${trial.page}/#/${agent.project}/anew/plan`);
       await expect(page.locator(".bar")).toContainText("nothing is approved");
@@ -510,6 +521,81 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1440, height: 900
       await expect(page.locator("#now")).toBeVisible();
       expect(asks).toContain("todo");
       expect(asks[0]).toBe("approve");
+    });
+
+    test("the button for a newer plan comes where nothing else can be pressed, wherever the page is scrolled to", async ({ page }) => {
+      const at = await changed("newer");
+      await page.goto(at);
+      await expect(gone(page)).toHaveCount(8);
+      const button = page.getByRole("button", { name: "Show the new one" });
+      const place = await page.locator(".newer button").evaluate((one) => {
+        const { left, top, width, height } = one.getBoundingClientRect();
+        return { left, top, width, height };
+      });
+      for (let to = 0; to < 1500; to += 40) {
+        const under = await page.evaluate(([{ left, top, width, height }, to]) => {
+          scrollTo(0, to);
+          return [0.1, 0.5, 0.9].flatMap((x) => [0.1, 0.5, 0.9].map((y) => document.elementFromPoint(left + x * width, top + y * height)?.closest("a, button, input, label")?.textContent)).filter(Boolean);
+        }, [place, to] as const);
+        expect(under, `scrolled by ${to}`).toEqual([]);
+      }
+      await again("newer", { about: "Another one" });
+      await expect(button).toBeInViewport({ ratio: 1 });
+      expect(await button.boundingBox()).toEqual({ x: place.left, y: place.top, width: place.width, height: place.height });
+    });
+
+    test("a press that fails in a popup is told in the popup", async ({ page }) => {
+      await page.goto(`${await agent.sends("fails", example())}/plan/drop`);
+      const button = pop(page).getByRole("button", { name: "Drop it for good" });
+      const before = await button.boundingBox();
+      await page.route("**/ask", (route) => (route.request().postDataJSON().do === "drop" ? route.abort() : route.continue()));
+      await button.click();
+      const told = pop(page).getByRole("alert").filter({ visible: true });
+      await expect(told).toContainText("Not saved: that you drop the plan.");
+      await expect(told).toBeInViewport({ ratio: 1 });
+      expect(await button.boundingBox()).toEqual(before);
+    });
+
+    test("however long what can’t be undone is, Approve and Undo stay in view, and the rest is counted", async ({ page }) => {
+      const long = (n: number) => `${n} ${"All of the orders and invoices of every customer from the years before are deleted from each of the places where they stand today. ".repeat(3)}`;
+      for (const n of [1, 4, 7]) {
+        const lost = Array.from({ length: n }, (_, k) => ({ what: long(k + 1) }));
+        await page.goto(`${await agent.sends(`long${n}`, plain({ short: { gets: "A list", lost } }))}/plan`);
+        // Nobody comes from one plan to the next without a press.
+        await page.reload();
+        const strip = page.locator(".strip");
+        for (const height of [500, 640, viewport.height]) {
+          await page.setViewportSize({ width: viewport.width, height });
+          await expect(approve(page)).toBeInViewport({ ratio: 1 });
+          await expect.poll(async () => {
+            const shown = await strip.locator(".ln").filter({ visible: true }).count();
+            const more = Number(/(?:and )?(\d+) (?:more|things?)$/m.exec(await strip.innerText())?.[1] ?? 0);
+            return shown + more;
+          }).toBe(n);
+          await expect(strip).toBeInViewport({ ratio: 1 });
+        }
+        await approve(page).click();
+        await expect(page.locator(".bar .undo")).toBeInViewport({ ratio: 1 });
+        await page.locator(".bar .undo").click();
+        await strip.click();
+        await expect(pop(page).getByRole("heading", { level: 3 }).filter({ visible: true })).toHaveCount(n);
+      }
+    });
+
+    test("what they type within the five seconds takes the yes back, until it is sent or thrown away", async ({ page }) => {
+      await page.goto(`${await agent.sends("asks", example())}/plan`);
+      await approve(page).click();
+      await page.getByRole("button", { name: "Ask", exact: true }).click();
+      await pop(page).getByRole("textbox", { name: "About the whole plan" }).fill("What about the bills?");
+      await pop(page).getByRole("button", { name: "Close" }).click();
+      await expect(page.locator(".bar")).toContainText("You didn’t send what you wrote.");
+      await expect(approve(page)).toBeDisabled();
+      await page.waitForTimeout(6000);
+      expect(await stage("asks")).toBe("with the owner");
+      await page.getByRole("button", { name: "Show it" }).click();
+      await pop(page).getByRole("button", { name: "Throw it away" }).filter({ visible: true }).click();
+      await pop(page).getByRole("button", { name: "Close" }).click();
+      await expect(approve(page)).toBeEnabled();
     });
 
     test("a page that was hidden within the five seconds says Approved, and offers Stop", async ({ page }) => {
@@ -599,3 +685,45 @@ test("with letters of twice the size the bar is whole in a window of 320, with U
   await inside();
   await browser.close();
 });
+
+for (const [width, height, letters] of [[844, 390, 16], [1280, 460, 16], [1440, 900, 32], [390, 844, 32], [320, 640, 32]] as const) {
+  test(`in a window of ${width} by ${height} with letters of ${letters} the bar keeps its place, and a slow second press on Approve does nothing`, async () => {
+    const browser = await chromium.launch({ args: [`--blink-settings=defaultFontSize=${letters}`] });
+    const agent = await trial.project(`low-${width}-${letters}`);
+    const page = await (await browser.newContext({ viewport: { width, height } })).newPage();
+    await trial.known(page);
+    const said: string[] = [];
+    page.on("request", (one) => {
+      const ask = one.url().endsWith("/ask") ? one.postDataJSON() : undefined;
+      if (ask && !["read", "list", "todo"].includes(ask.do)) said.push(ask.do);
+    });
+    const lost = ["The names of buyers", "All orders from before 2020", "The old numbers of the bills", "Every address that was typed by hand"].map((what) => ({ what }));
+    await page.goto(`${await agent.sends("low", { ...example(), short: { gets: "A list", lost } })}/plan`);
+    const place = async () => {
+      const { x, y, width, height } = (await page.locator(".act .yes").boundingBox())!;
+      return [x, y, width, height].map(Math.round);
+    };
+    await expect(approve(page)).toBeInViewport({ ratio: 1 });
+    await expect(page.locator(".strip")).toBeInViewport({ ratio: 1 });
+    const at = await place();
+    for (const part of [0.4, 1, 0]) {
+      await page.evaluate((part) => scrollTo(0, part * document.documentElement.scrollHeight), part);
+      expect(await place(), `scrolled to ${part}`).toEqual(at);
+    }
+    // Something of the plan is left to read.
+    const [top, bottom] = [(await page.locator(".way-back").boundingBox())!, (await page.locator(".bar .box").boundingBox())!];
+    expect(bottom.y - top.y - top.height).toBeGreaterThan(height * 0.2);
+    const [x, y] = [at[0]! + at[2]! / 2, at[1]! + at[3]! / 2];
+    await page.mouse.click(x, y);
+    await expect(page.locator(".bar .undo")).toBeInViewport({ ratio: 1 });
+    for (const wait of [700, 1500, 5000]) {
+      await page.waitForTimeout(wait);
+      expect(await place()).toEqual(at);
+      await page.mouse.click(x, y);
+    }
+    await expect.poll(async () => (await agent.read("low")).stage).toBe("approved");
+    expect(said).toEqual(["approve"]);
+    expect(page.url()).toContain("/low/plan");
+    await browser.close();
+  });
+}

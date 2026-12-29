@@ -783,13 +783,6 @@ summary::after {
     flex: 0 0 min(32rem, 54%);
   }
 }
-/* A low window, or very large letters: it would take half of what is seen, so it stands at the end of the page. */
-@media (max-height: 30em) {
-  .bar {
-    position: static;
-  }
-}
-
 /* Getting in */
 .begin {
   padding-inline-start: var(--gap-5);
@@ -876,7 +869,12 @@ summary::after {
   background: var(--card);
   font-size: var(--bar-font-size);
 }
+/* What scrolls goes below it, so nothing can be pressed where the button for a newer plan comes. */
 .way-back {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--page);
   display: flex;
   align-items: center;
   gap: var(--gap-3);
@@ -1090,11 +1088,20 @@ summary::after {
   color: var(--danger);
 }
 
-/* Its lower edge can lie within a pixel, where the page would shine through. So it lies below the window. */
 .yes-bar {
   background: none;
   border: 0;
-  bottom: -4px;
+}
+/* Its lower edge can lie within a pixel, where the page would shine through. This lies across that edge, and adds nothing to the page. */
+.yes-bar::after {
+  content: "";
+  position: absolute;
+  inset: auto 0 -4px;
+  height: 8px;
+  background: var(--card);
+}
+#page:has(> .yes-bar) {
+  overflow-y: clip;
 }
 .yes-bar > div {
   display: block;
@@ -1104,7 +1111,7 @@ summary::after {
 .yes-bar .box {
   background: var(--card);
   border-top: 1px solid var(--line);
-  padding-bottom: calc(4px + env(safe-area-inset-bottom, 0px));
+  padding-bottom: env(safe-area-inset-bottom, 0px);
 }
 .strip {
   display: grid;
@@ -1126,6 +1133,16 @@ summary::after {
 }
 .strip .what {
   display: grid;
+}
+.strip .what > [hidden] {
+  display: none;
+}
+.strip .ln .v,
+.strip .n {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
 }
 .strip .ln {
   display: grid;
@@ -1374,6 +1391,25 @@ summary::after {
   line-height: 1.45;
   color: var(--beside);
 }
+/* What went wrong stands in the place of the note, and its room is there from the start. */
+.pop .note {
+  display: grid;
+  align-items: end;
+  min-height: 2.9em;
+}
+.pop .note > * {
+  grid-area: 1 / 1;
+}
+.pop .note {
+  position: relative;
+}
+.pop .note .trouble {
+  position: absolute;
+  inset: auto 0 0;
+  max-height: 7em;
+  overflow: auto;
+  background: var(--card);
+}
 .pop .note + .does {
   margin-top: var(--gap-2);
 }
@@ -1519,8 +1555,11 @@ summary::after {
     flex-direction: column;
     width: min(var(--page-width), 100% - 2 * var(--gap-3));
     margin: 0 auto;
-    padding-bottom: calc(11vh + 4px);
+    padding-bottom: 11vh;
     background: linear-gradient(transparent 20px, var(--page) 20px);
+  }
+  .yes-bar::after {
+    background: var(--page);
   }
   .yes-bar .box {
     border: 1px solid var(--line);

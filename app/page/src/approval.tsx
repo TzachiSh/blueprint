@@ -1,7 +1,8 @@
 // A plan that waits for a yes. First in a few words: what the owner gets, what they accept for it, and right above Approve what can't be
 // undone. The rest opens in a popup, one subject at a time. What the agent changed of what they had approved stands in the open.
 import type { Screen } from "blueprint-sdk";
-import { Fragment, type ReactNode, useEffect, useState, useSyncExternalStore } from "react";
+import { Fragment, type ReactNode, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+import { flushSync } from "react-dom";
 import { fields, places } from "./compare.ts";
 import { useBlueprint } from "./blueprint.ts";
 import { Changes, OneThing, Unsent } from "./contract.tsx";
@@ -64,6 +65,8 @@ export function Approval({ path }: { path: string[] }) {
   // They opened this version, and the bar tells of a yes for the one before.
   useEffect(() => () => leave(at, (one) => isYes(one) && isBefore(one, screen)), [at, screen]);
   const [show] = shows;
+  // What stands in the open by itself needs no number.
+  const elsewhere = news.filter(({ on }) => !shownOn(screen, undefined)?.includes(on) && !goneAt(screen, on));
   const replaces = screen.approved && (changes.length > 0 || news.length > 0);
   const accepts = setup.length + changes.length + chose.length > 0 || !!limit;
   return (
@@ -102,13 +105,13 @@ export function Approval({ path }: { path: string[] }) {
         <div className="links">
           <Press className="lk" onClick={() => open("whole")}>Whole plan<Go /></Press>
           {replaces && screen.approved && <span className="beside">Replaces your {day(new Date(screen.approved.at).toISOString())} plan</span>}
-          {!replaces && isAll && news.length > 0 && <span className="beside">{many(news.length, "place")} new since you saw it</span>}
+          {!replaces && isAll && elsewhere.length > 0 && <span className="beside">{many(elsewhere.length, elsewhere.length < news.length ? "more place" : "place")} new since you saw it</span>}
           <Stop />
         </div>
         <Changed changes={changes} />
       </main>
       <ApprovalBar />
-      <Pop pages={pages} path={isThere ? path : []} />
+      <Pop pages={pages} path={isThere ? path : []} told={useTrouble()} />
     </>
   );
 }
@@ -332,14 +335,20 @@ function Changed({ changes }: { changes: Change[] }) {
         <article className="change" key={onOf(one)} id={`was-${onOf(one)}`}>
           <h3>Taken out</h3>
           <div className="lines">
-            <span className="was" dir="auto"><span className="out">It said: </span>{goneName(here, one)}</span>
-            <span className="then"><Arrow /><span>It is gone</span></span>
+            <span className="was" dir="auto">{goneName(here, one)}</span>
           </div>
+          {"line" in one && <Why line={one.line} />}
           <PutBack to={onOf(one)} />
         </article>
       ))}
     </section>
   );
+}
+
+/** The agent's reason for what they had never approved. */
+function Why({ line }: { line: string }) {
+  const reason = shortOf(useHere().screen).was?.findLast((one) => one.line === line);
+  return reason ? <p className="why" dir="auto">{reason.why}</p> : null;
 }
 
 /** Where they typed something that isn't sent. */
@@ -383,7 +392,7 @@ function useNow(): Now & { mayApprove: boolean; mayUndo: boolean; label: string 
   const is = (says: string, more: Partial<ReturnType<typeof useNow>> = {}) => ({ says, mayApprove: false, mayUndo, label: "Approve", ...more });
   if (stage === "dropped") return is("You dropped this plan. Nobody goes on with it.");
   if (stage === "writing") return is("The agent is writing.");
-  if (stage === "approved") return is(approved, { label: "Approved" });
+  if (stage === "approved") return is(unsent === undefined ? approved : "Approved. You didn’t send what you wrote.", { label: "Approved", ...(unsent !== undefined && { jump: () => toUnsent(unsent) }) });
   if (stage === "done") return is("This is done.", { label: "Approved" });
   if (hasChanged(screen, now.screen)) return is("There is a newer plan.");
   if (mayUndo) return is("", { label: "Approving" });
@@ -413,16 +422,25 @@ function NewOne() {
 }
 
 /** What can't be undone, right above Approve. The places in it never change hands: Ask, Undo or what is so now, Show it, Approve. */
+function useAway(): string | undefined {
+  const { health } = useBlueprint();
+  return health === "away" ? "Blueprint is away. What you see is from before, and what you type stays here."
+    : health !== undefined && !health.store ? "The store is away, so nothing can be saved right now. What you type stays here." : undefined;
+}
+/** The bar is behind a popup, so that says it too. */
+function useTrouble(): string | undefined {
+  const { trouble } = useHere();
+  return useAway() ?? trouble;
+}
+
 function ApprovalBar() {
   const { trouble, at } = useHere();
-  const { health } = useBlueprint();
   const say = useSay();
   const can = useCan();
   const { says, jump, mayApprove, mayUndo, label } = useNow();
   // Whoever goes elsewhere has no Undo there.
   useEffect(() => () => hurry(at), [at]);
-  const away = health === "away" ? "Blueprint is away. What you see is from before, and what you type stays here."
-    : health !== undefined && !health.store ? "The store is away, so nothing can be saved right now. What you type stays here." : undefined;
+  const away = useAway();
   return (
     <footer className="bar yes-bar">
       <div className="box">
@@ -444,29 +462,65 @@ function ApprovalBar() {
 }
 
 const MOST = 5;
+/** How many of the rows have room above Approve. Each of them is there to be measured. When none has, their number stands there. */
+function useFits(n: number) {
+  const box = useRef<HTMLSpanElement>(null);
+  const most = n > MOST ? MOST - 1 : n;
+  const [fits, setFits] = useState(most);
+  useLayoutEffect(() => {
+    const look = () => {
+      const strip = box.current;
+      if (!strip) return;
+      const rows = [...strip.children] as HTMLElement[];
+      const were = rows.map((one) => one.hidden);
+      for (const one of rows) one.hidden = false;
+      const more = rows[most]?.offsetHeight ?? 0;
+      const bar = strip.closest<HTMLElement>(".box");
+      const others = (bar?.offsetHeight ?? 0) - strip.offsetHeight;
+      const nav = document.querySelector<HTMLElement>(".way-back")?.offsetHeight ?? 0;
+      // A quarter of the window is left to read, and the bar never has more than two thirds of it.
+      let room = Math.min(innerHeight * 0.65, innerHeight * 0.75 - nav) - others;
+      let count = 0;
+      for (const one of rows.slice(0, most)) {
+        room -= one.offsetHeight;
+        if (room < (count + 1 < n ? more : 0)) break;
+        count++;
+      }
+      for (const [k, one] of rows.entries()) one.hidden = were[k] ?? false;
+      setFits(count);
+    };
+    look();
+    void document.fonts.ready.then(look);
+    // In the same frame as the window.
+    const resize = () => flushSync(look);
+    addEventListener("resize", resize);
+    return () => removeEventListener("resize", resize);
+  }, [n, most]);
+  return { box, most, fits };
+}
 function Hard() {
   const { screen } = useHere();
   const all = hardOf(screen);
+  const { box, most, fits } = useFits(all?.length ?? 0);
   if (!all) return <p className="calm">The agent didn’t say if something can’t be undone</p>;
   if (all.length === 0) return <p className="calm">Nothing is lost for good</p>;
   const when = whenOf(all);
   const isLater = all.every(({ later }) => later);
-  const shown = all.length > MOST ? all.slice(0, MOST - 1) : all;
   const [only] = all.length === 1 ? all : [];
   return (
     <Press className="strip" onClick={() => open("hard")}>
       <span className="t">
         <span className="k"><b>{isLater ? "Can’t change later" : "Can’t be undone"}</b>{when && <span dir="auto">, {when}</span>}</span>
-        <span className="what">
-          {shown.map((one, n) => (
-            <span className="ln" key={n}>
+        <span className="what" ref={box}>
+          {all.slice(0, most).map((one, n) => (
+            <span className="ln" key={n} hidden={n >= fits}>
               <Icon d={NO_UNDO} />
               <span className="v" dir="auto">{one.what}{!when && one.when && <small>, {one.when}</small>}{!isLater && one.later && <small>, can’t change later</small>}</span>
             </span>
           ))}
-          {shown.length < all.length && <span className="v">and {all.length - shown.length} more</span>}
-          {only?.more && <span className="n" dir="auto">{only.more}</span>}
+          <span className="v" hidden={fits >= all.length}>{fits > 0 ? `and ${all.length - fits} more` : many(all.length, "thing")}</span>
         </span>
+        {only?.more && <span className="n" dir="auto">{only.more}</span>}
       </span>
       <Go />
     </Press>

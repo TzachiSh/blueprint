@@ -126,7 +126,7 @@ function Projects() {
   const show = now && !same(still, now) ? take : undefined;
   return (
     <>
-      <Top path={[]} />
+      <Top isAsking path={[]} />
       <header className="head"><h1>Projects</h1></header>
       {says}
       <Bar show={show} trouble={trouble}>
