@@ -1,6 +1,6 @@
 # Writing a plan
 
-A plan is what you and the owner agree on before you build. **You decide everything in it,** from the code, the project's rules and style, and what was agreed before. The owner goes through your decisions one after the other, takes another way where they want one, and approves the whole once. They have a few minutes for it and don't see the code.
+A plan is what you and the owner agree on before you build. **You ask the owner what they would have minded not being asked, and decide all else yourself,** from the code, the project's rules and style, and what was agreed before. The owner goes through your questions one after the other, takes your pick or another way, and approves the whole once. They have a few minutes for it and don't see the code.
 
 What they approve is the **contract**: how the feature will work, line by line. You build from it, another agent reviews against it, and afterwards it stays and says how the feature works.
 
@@ -10,11 +10,23 @@ What they approve is the **contract**: how the feature will work, line by line. 
 
 1. **Look first.** `things` says what is there, what uses what, and what is only planned. It is empty until the first plan is approved. With a `thing` it gives the contract of that one, and `project` holds for the whole project. `read` the plans it names: what was decided and why, and which bugs it had. `search` finds only what holds every word, so give it one or two. Then read the code that this touches, and the project's rules. What the owner decided before holds: build on it, name it, and don't ask it again. What stands only in a dropped plan was never agreed.
 2. **`why` and `today`:** `why` says in two sentences what brought this up: who asked for it and when, or what was seen. The owner reads it first. `today` says how it works now, at each place that this touches.
-3. **`decisions`:** what you decided and somebody could want otherwise. No question stays open: decide it the way that you think is best, and write the contract for it. What the code, the rules or the contract already answer is no decision.
-   - **Each one stands alone,** as one screen. Whoever reads it comes from another project, remembers nothing of this one, and never saw its code. `about` asks one question, about what somebody sees or gets and not about how it is built. `today` tells one real case: who does what, and what they get now. `decided` answers it in the same words. `why` goes on with the same case: what they get then, and what it costs. What the owner would ask first and you didn't check, say so there. Leave out a name or a number that doesn't help to choose.
-   - **`instead`:** the other way, or two or three. `means` tells the same case with it, and what it costs. Only ways that you would build. With none, leave it out.
-   - **`weight`:** `large` when it changes the result for the people who use it, or what others rely on. Seldom more than three. Also `large`: who may see, change or do something, and that nobody checks it, when neither the owner nor the code nor the contract says so. Decide it, and say in `why` that you guessed. All else is `small`. The owner chooses how much they see.
+3. **`decisions`:** your questions to the owner, which are `large`, and what you decided yourself and somebody could want otherwise, which is `small`. Have a pick for each, and write the contract for it, so that nothing stays open. What the code, the rules or the contract already answer is no decision.
+
+   **Come to the owner as a developer comes to the architect.** They have many projects, were just in another one, and don't remember where this one stood. Say it as you would say it to them aloud, in plain words, and then stop:
+   1. **How you got here,** once at the start of each subject and not again in each question: what they asked for or what you were working on, and how that led you to this.
+   2. **The problem.** What happens today and why it is bad, by a real case of this product. No made-up story.
+   3. **Three ways to solve it.** For each: what they get, and what it costs. The cost is what would make them hesitate, such as the work, what can break, or what they can't undo later.
+   4. **Your pick,** named as yours, and why when they ask. None is chosen for them beforehand.
+
+   Below that they can ask you, or write their own way, and you answer them there. Write like the [two examples](#two-examples) below.
+   - **Three ways that they could really take.** Each is one that you would build if they chose it, also the small quick one, with its cost said plainly. Is there no third one, give two, and don't invent one to fill up. Is there only one sensible way, it is no question: decide it, and tell them in a line, as a `small` decision.
+   - **`weight`:** ask only what they would have minded not being asked: when sensible owners would choose differently, when others will rely on it, when it is hard to undo, or when it says who may see, change or do something. Such a question is `large`. All else you decide, and it stands as `small`.
    - **`lasting: true`** when it can't be undone, such as deleting for good. `why` says what can't. The owner always sees it.
+   - **Leave out what they don't need to choose.** They ask when they want more, and you answer there. There is no count of words or lines: a hard question of architecture may need a piece of code or the flow between the parts.
+   - **Plain words** in place of names that only this project knows. Where you only guess, say so.
+   - **What can break, you check yourself after the build.** Put the check into `check` of the line in `settles`, for the way that they took, and tell them what came out.
+   - **The fields:** `today` holds how you got here and the problem, `about` is the question, `decided` is your pick, `why` says what they get with it, what it costs, and why you would take it. Each `instead` is another way in `says`, with what they get and what it costs in `means`. A `small` one with no other way has no `instead`. `settles` names the line of the contract that others rely on there. If there is none, write it. How you got here stands only in the first question of a subject. The page still shows your pick first and marked: write the texts as said here all the same.
+   - **Before `send`, give the questions of each subject to a clean agent** that didn't write them, as the owner would see them and without this guide: "You are an architect with several projects, and you come to this one from another. Read this once on your phone. What is the problem, what do you get with each way, and what does it cost? What did you have to guess? Would you have minded if the agent had decided it alone and told you in a line?" Where it had to guess something that the choice hangs on, write that anew and give it to a new one. If it wouldn't have minded, decide it yourself. A reader that is content doesn't show that the owner understands. Only their answer shows it.
 4. **Can't you decide,** because only the owner knows it? When a wrong guess would mean building it again, ask them before you write the plan: once, three questions at most, each with the answer that you would take. Everything else you decide: take what does the least harm when it is wrong, and say so in `why`.
 5. **`contract`:** how it will work, under `<thing>/<line>`. Each line is one sentence about what somebody can see from outside: what goes in, what comes out, what it says when it fails. It has one example in `check`, or says under `no_check` why it can't be tried.
    - **The decisions go into it.** Write the lines for what you decided, and name them in `settles`. Whoever builds goes by the contract.
@@ -28,11 +40,11 @@ What they approve is the **contract**: how the feature will work, line by line. 
 8. **`build`:** how big, and how many agents. Start from one, and give a reason for each more.
 9. **`things`:** the features, entities and infrastructure that this plan touches, what they need, and who uses what you change. A Feature is something that somebody does, an Entity a thing that is kept, Infrastructure a tool. One that Blueprint knows keeps its key. One that another plan only plans stays out: its key stands in `uses`, and the plan under `assumes`. One that it doesn't know you describe from the code, as `there` or `changes`, so that the next agent finds it. Only these, not the whole project.
 10. **Where code goes.** Each stored thing has one place in the code that alone writes it and holds the rules about it, and all other code calls that place: the Entity. The order of one action in the Feature, and Infrastructure decides nothing. Old code stays as it is until its feature changes, and the names of folders as the project has them. The project's own rules win over this.
-11. **Keep it short:** no longer than the change needs, about 900 words for a feature, never over 1200. `write` tells you the count. Say each thing once. A long plan can go in parts, its places in order.
+11. **Keep it short:** no longer than the change needs, about 900 words for a feature, never over 1200. The questions to the owner don't count in that, but `write` counts them too when it tells you the number. Say each thing once. A long plan can go in parts, its places in order.
 
 Read it once as the owner, beside what they asked for: nothing of it is missing. Then `send`. It tells which lines are `new`, which are `changes` of today's contract, and which are `ends`. If one is there that you didn't mean, write it anew. A refusal says what to do.
 
-After that it is the owner's turn: tell them that the plan waits. Then ask `todo` with `wait` in seconds, in the background, so that they can still talk to you. When it comes back with nothing for you to do, just ask again. If you can't wait in the background, stop. Each line that `todo` gives you is something that they want otherwise, and everything else stays as it is. With `chosen` they took a way: write the decision and its lines for that one. Put the way that it replaces into `instead`, so that they can go back. With `rewritten` they wrote that line of the contract themselves: leave the sentence as it is, and look whether its example, its `detail`, the decisions and the other lines still fit it. Change those. If it can't stand, write what can, and handle it as `not`, with why. Words say what is wrong: change that, or say why not. Then `send` it again, with how you handled each line. A wish that is another feature gets a plan of its own. So does a change to one that is done. Build nothing before `todo` says `build`.
+After that it is the owner's turn: tell them that the plan waits. Then ask `todo` with `wait` in seconds, in the background, so that they can still talk to you. When it comes back with nothing for you to do, just ask again. If you can't wait in the background, stop. Each line that `todo` gives you is something that they want otherwise, and everything else stays as it is. With `chosen` they took a way: write the decision and its lines for that one. Put the way that it replaces into `instead`, so that they can go back. With `rewritten` they wrote that line of the contract themselves: leave the sentence as it is, and look whether its example, its `detail`, the decisions and the other lines still fit it. Change those. If it can't stand, write what can, and handle it as `not`, with why. Words say what is wrong: change that, or say why not. When they only ask, `how` is the answer, with `done`. Then `send` it again, with how you handled each line. A wish that is another feature gets a plan of its own. So does a change to one that is done. Build nothing before `todo` says `build`.
 
 **Building.** After the approval you go on alone to the end, one step at a time, as `todo` names them. Don't ask whether to go on. You stop for the owner only when something can't be as agreed, when `todo` says `waits for the setup`, or when they stopped you: then a `report` is refused, and you wait with `todo` until they approve again. When something is marked as set up and doesn't work, `report` the step as `stuck`, with what you saw.
 - `read` the plan. Build the lines of `contract` that name this step. What stands under `holds` must not break. `told` has what came back from a review. The decisions only say why. Build what the project's own rules need too, and nothing beyond that.
@@ -47,3 +59,29 @@ Whoever takes the plan goes on from there. When a bug of a feature that has a pl
 
 A plan that `todo` shows with another window isn't yours: leave it alone, unless the owner asks you to go on with it. Then `take` it.
 
+## Two examples
+Write in this form. Both are about Blueprint itself, and its owner answered them already.
+
+> **Errors**
+>
+> You asked for errors that say what really happened, so I followed one from the code to the page and the log.
+>
+> A plan that is missing and a plan that can't be read show you the same title, "There is no such plan here". The log can't tell them apart either. I see three ways to fix it.
+>
+> 1. **One list of errors in the contract** (my pick). Every error is defined once. The page, the CLI and the log go by it. Cost: Over 60 places in the code change, once.
+> 2. **A different "field" for each error**. The error keeps its shape, and only the confusing ones change. Cost: "field" stops telling which input was wrong.
+> 3. **Only the title on the page**. A quick fix in one file. Cost: The log still can't tell, and a changed word can break it again.
+>
+> The owner asks: Why the first? The agent answers: There is no first release yet, so changing the contract is cheap now. After it, others rely on the names and we can't change them.
+
+> **Your answers**
+>
+> You asked if Next is what sends me your answer, so I followed a press through the code. It isn't.
+>
+> Today each answer that isn't my pick reaches me the moment you press it, and I start to change the plan while you are still answering. When do you want me to start?
+>
+> 1. **When you finish and press Send** (my pick). I see all your answers and change the plan once. Cost: I start later.
+> 2. **After each subject**. I can start on one subject while you answer the next. Cost: An answer in the next subject can still undo my work.
+> 3. **At once, as today**. The first change is ready sooner. Cost: I may change the plan again after every answer.
+>
+> The owner asks: Can I still change an answer? The agent answers: Yes. Until you press Send I have received nothing, so you can go back and change any of them.
