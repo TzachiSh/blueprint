@@ -188,6 +188,61 @@ test("a Stop that nobody knows of outlives a mark, and is told until nobody buil
   await expect.poll(async () => !!(await agent.read("stop")).stopped).toBe(true);
 });
 
+// The screen is from before the press then, so it tells nothing of it.
+for (const [by, why] of Object.entries({ store: STORE, blueprint: { ...BROKE, says: "it broke here" } })) {
+  for (const [became, does] of Object.entries({ saved: answerLost, "not saved": never })) {
+    test(`a look that is refused by ${by} settles nothing: ${became}`, async ({ page }) => {
+      const id = `refused-look-${by}-${became.replace(" ", "-")}`;
+      await opens(page, id, "plan");
+      const { is, back } = await network(page);
+      is.look = refuses(why);
+      is.press = does;
+      await mark(page).click();
+      await expect(alert(page)).toContainText("Maybe this isn’t sent: your mark on", { timeout: 15_000 });
+      // It looks again by itself, and each time it is refused.
+      let looks = 0;
+      is.look = async (route, ask) => {
+        looks++;
+        await refuses(why)(route, ask);
+      };
+      await expect.poll(() => looks, { timeout: 20_000 }).toBeGreaterThan(3);
+      await expect(alert(page)).toContainText("Maybe this isn’t sent: your mark on");
+      expect(await heard(page)).not.toContain("Not saved");
+      back();
+      if (became === "saved") {
+        await expect(alert(page)).toHaveCount(0, { timeout: 15_000 });
+        await expect(mark(page)).toBeChecked();
+      } else await expect(alert(page)).toContainText("Not saved: your mark on", { timeout: 15_000 });
+    });
+  }
+}
+
+// Going back to the agent's own way gives the agent something to do only when somebody wrote for the other one.
+for (const hasWritten of [false, true]) {
+  for (const [became, does] of Object.entries({ saved: answerLost, "not saved": never })) {
+    test(`a way back that nobody knows of, ${hasWritten ? "after" : "before"} the agent wrote for the other one: ${became}`, async ({ page }) => {
+      const id = `goes-back-${hasWritten}-${became.replace(" ", "-")}`;
+      const at = await agent.sends(id, plan());
+      await own(id, "decisions/orders", { choose: WAY });
+      if (hasWritten) await agent.run({ do: "write", plan: id, args: { rev: (await agent.read(id)).rev, set: { build: "Another way" } } });
+      await page.goto(`${at}/decide/orders`);
+      await expect(way(page)).toHaveAttribute("aria-pressed", "true");
+      const { away, back, is } = await network(page);
+      away();
+      is.press = does;
+      await page.getByRole("button", { name: "They stay, without the name" }).click();
+      await expect(alert(page)).toContainText("Maybe this isn’t sent: “They stay, without the name”", { timeout: 15_000 });
+      await expect(card(page)).toContainText("Nobody knows yet whether your last press here is saved.", { useInnerText: true });
+      back();
+      if (became === "saved") await expect(alert(page)).toHaveCount(0, { timeout: 15_000 });
+      else await expect(alert(page)).toContainText("It isn’t so now. Press again.", { timeout: 15_000 });
+      await expect(way(page)).toHaveAttribute("aria-pressed", `${became !== "saved"}`);
+      const { lines } = await agent.read(id);
+      expect(lines.some((line: Got) => line.chosen && !line.closed && line.words !== WAY)).toBe(became === "saved" && hasWritten);
+    });
+  }
+}
+
 test("a yes that nobody knows of outlives a mark", async ({ page }) => {
   await opens(page, "yes-mark", "plan");
   const { away, back } = await network(page);
@@ -345,17 +400,19 @@ test("a yes that never went out isn't told as one that nobody knows of", async (
 test("what is saved is told as saved, also before a look has it", async ({ page }) => {
   await opens(page, "saved", "plan");
   const net = await network(page);
-  net.holdsLooks();
+  const looks = net.holdsLooks();
   await mark(page).click();
   await expect(bar(page)).toHaveText("What you said is saved.");
   await expect(approve(page)).toBeDisabled();
+  looks();
 });
 
 test("a yes that is saved is told as saved, also before a look has it", async ({ page }) => {
   await opens(page, "saved-2", "plan");
-  (await network(page)).holdsLooks();
+  const looks = (await network(page)).holdsLooks();
   await approve(page).click();
   await expect(bar(page)).toHaveText("Your yes is saved.", { timeout: 15_000 });
+  looks();
 });
 
 test("a mark that arrived and was taken back elsewhere isn't told as one that didn't arrive", async ({ page }) => {

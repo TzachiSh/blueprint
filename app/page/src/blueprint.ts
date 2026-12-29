@@ -118,7 +118,7 @@ export type Look = {
   got?: Answer[];
   no?: Refusal;
   away: boolean;
-  /** When this look began. */
+  /** When the look that gave `got` began. One that was refused shows nothing of what is so since. */
   began: number;
   again: () => void;
 };
@@ -156,10 +156,12 @@ export function useLook(asks: Asked[]): Look {
         const no = all.map(refusal).find((one) => one);
         const busy = no?.field === "store";
         setLook((old) => {
-          const got = no ? (old.of === what ? old.got : undefined) : all;
-          return busy && got ? { ...old, away: true } : { of: what, got, no, away: busy, began };
+          if (!no) return { of: what, got: all, away: false, began };
+          const before = old.of === what ? old : { of: what, began: 0 };
+          return busy && old.of === what && old.got ? { ...old, away: true } : { ...before, no, away: busy };
         });
-        end(busy);
+        // What broke may be whole the next time.
+        end(busy || no?.field === "blueprint");
       },
       () => {
         if (now.current !== me) return;
