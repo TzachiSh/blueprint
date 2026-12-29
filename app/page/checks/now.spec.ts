@@ -111,14 +111,9 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
       await expect(page).toHaveURL(new RegExp(`#/${b.project}/second/plan$`));
       await expect(page.locator("#setup").getByRole("heading").first()).toBeInViewport({ ratio: 1 });
       await expect(page.locator("#setup").getByRole("checkbox").first()).toBeInViewport({ ratio: 1 });
-      // It leads there once. Whoever scrolled since is left where they are, over news, a reload and Back.
+      // It leads there once. Whoever scrolled since is left where they are, over a reload, Back and news.
       const top = () => page.evaluate(() => scrollY);
       await page.evaluate(() => scrollTo(0, 40));
-      const news = hears(page, b, "read", (got) => got.result.lines.some((one: { words: string }) => one.words === "One more thing"));
-      await owner(b, "second", { on: "plan", words: "One more thing" });
-      await news;
-      await draws(page);
-      expect(await top()).toBe(40);
       await page.reload();
       await expect(page.locator("#setup")).toBeAttached();
       await draws(page);
@@ -129,6 +124,12 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
       await expect(page.locator("#setup")).toBeAttached();
       await draws(page);
       expect(await top()).toBeLessThanOrEqual(40);
+      await page.evaluate(() => scrollTo(0, 40));
+      const news = hears(page, b, "read", (got) => got.result.lines.some((one: { words: string }) => one.words === "One more thing"));
+      await owner(b, "second", { on: "plan", words: "One more thing" });
+      await news;
+      await draws(page);
+      expect(await top()).toBe(40);
       const opened = await b.read("second");
       const asked = opened.lines.find((one: { by: string; closed: boolean }) => one.by === "owner" && !one.closed).n;
       await b.run({ do: "send", plan: "second", args: { rev: opened.rev, handled: [{ n: asked, did: "done", how: "It is there" }] } });

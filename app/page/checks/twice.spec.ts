@@ -1,7 +1,7 @@
 // Fast fingers: a press that comes right after another, and what is left of a press.
 import { expect, type Page } from "@playwright/test";
 import { test } from "./still.ts";
-import { type Agent, approve, card, letters, next, plan, Trial } from "./trial.ts";
+import { type Agent, approve, approved, card, letters, next, plan, Trial } from "./trial.ts";
 
 const trial = new Trial();
 
@@ -77,12 +77,13 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
           expect([got.stage, seen(got)]).toEqual(["with the owner", []]);
           await expect(approve(page)).toBeEnabled();
         } },
-        { name: "Decisions", at: "/plan", isLink: true, after: async (page, got) => {
-          expect(seen(got)).toEqual([]);
-          await expect(card(page)).toBeVisible();
+        // The second press meets what is beside the popup, which closes it when it is one of its own.
+        { name: "Ask", at: "/plan", isNext: true, after: async (page, got) => {
+          expect([got.stage, got.lines]).toEqual(["with the owner", []]);
+          await expect(page.getByRole("dialog").getByRole("textbox")).toBeVisible();
         } },
         { name: "Approve", at: "/plan", after: async (page) => {
-          await expect(page.getByText("You approved this")).toBeVisible({ timeout: 20_000 });
+          await expect(approved(page)).toBeVisible({ timeout: 20_000 });
         } },
       ];
       const context = await browser.newContext({ viewport, hasTouch: true });
@@ -135,7 +136,7 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
       await agent.run({ do: "write", plan: "stays", args: { rev, set: { build: "Another way" } } });
       await agent.run({ do: "send", plan: "stays", args: { rev: rev + 1, handled: said.map(({ n }: { n: number }) => ({ n, did: "not", how: "It can't be so" })) } });
       await page.goto(`${at}/plan`);
-      const lines = page.locator("#waits .talk");
+      const lines = page.locator("#waits .change");
       await lines.first().getByRole("button", { name: "All right" }).click();
       await expect(lines.first().getByRole("button", { name: "All right" })).toHaveAttribute("aria-pressed", "true");
       await lines.last().getByRole("button", { name: "Answer it" }).click();
@@ -146,8 +147,10 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
       expect((await agent.read("stays")).lines.filter((line: { by: string; closed: boolean }) => line.by === "agent" && !line.closed)).toEqual([]);
 
       // A draft that they threw away can come back, and isn't there any more once they went on.
-      const line = page.locator('[id="contract/delete-user/ask"]');
+      const line = page.locator(".pop > .page").filter({ visible: true });
       const field = line.getByRole("textbox", { name: "About this line" });
+      const place = `${at}/plan/whole/${encodeURIComponent("contract/delete-user/ask")}`;
+      await page.goto(place);
       await line.getByRole("button", { name: "Say something" }).click();
       await field.fill("First");
       const typed = () => page.evaluate((start) => Object.keys(localStorage).filter((one) => one.startsWith(start)).length, `blueprint/draft/${agent.project}/stays/`);
@@ -157,19 +160,25 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
       expect(await typed()).toBe(1);
       await page.goto(`${at}/decide/orders`);
       await expect(card(page)).toBeVisible();
-      await page.goto(`${at}/plan`);
+      await page.goto(place);
       await expect(field).toHaveValue("First");
       await expect(page.locator("#waits")).toHaveCount(0);
       await line.getByRole("button", { name: "Throw it away" }).click();
       await page.reload();
       await expect(line).toBeVisible();
       await expect(field).toHaveCount(0);
-      // What they typed on a decision has no field here, and is listed.
+      // What they typed on a decision keeps them from approving, and the bar leads to it once the agent has nothing to do.
+      const { rev: last, lines: all } = await agent.read("stays");
+      const open = all.filter((line: { by: string; closed: boolean }) => line.by === "owner" && !line.closed);
+      await agent.run({ do: "send", plan: "stays", args: { rev: last, handled: open.map(({ n }: { n: number }) => ({ n, did: "done", how: "It stays" })) } });
       await page.goto(`${at}/decide/orders`);
+      await page.reload();
       await page.getByRole("button", { name: /None of these/ }).click();
       await page.getByRole("textbox").fill("On the decision");
       await page.goto(`${at}/plan`);
-      await expect(page.locator(".unsent")).toHaveText(/On the decision/);
+      await expect(approve(page)).toBeDisabled();
+      await page.getByRole("button", { name: "Show it" }).click();
+      await expect(line.getByRole("textbox")).toHaveValue("On the decision");
     });
 
     test("a choice stays, whenever Next is pressed after it, and the agent's own way takes it back", async ({ page }) => {

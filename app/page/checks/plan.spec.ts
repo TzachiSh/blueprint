@@ -52,7 +52,7 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
       await expect(card(page)).toHaveCount(1);
       await expect(page.getByText("1 of 2")).toBeVisible();
       await expect(card(page).getByRole("heading", { level: 2 })).toHaveText("They stay, without the name");
-      await expect(card(page).getByText("Can’t be undone")).toBeVisible();
+      await expect(card(page).getByText("Can’t be undone", { exact: true })).toBeVisible();
       await expect(next(page)).toBeInViewport({ ratio: 1 });
       // The bell of the owner's own press may bring its change before the answer. That is nothing new of the agent.
       const looked = Promise.withResolvers<void>();
@@ -83,6 +83,9 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
       // Then the whole. While the agent has something to do there is no yes.
       await expect(whole(page)).toBeVisible();
       await expect(page.locator(".approval .val").filter({ hasText: "The agent chose" })).toHaveCount(1);
+      // What they open they have seen, so a change of it is one.
+      await opensWhole(page);
+      await closes(page);
       await expect(approve(page)).toBeDisabled();
       // Next waits for nothing, so what it says may come a moment later.
       await expect.poll(async () => Object.keys((await agent.read("story")).seen)).toEqual(["orders", "who"]);
@@ -115,7 +118,7 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
 
       // Five seconds to take it back, and then it counts.
       await approve(page).click();
-      await page.getByRole("button", { name: "Undo" }).click();
+      await page.getByRole("button", { name: /^Undo/ }).click();
       await page.waitForTimeout(5500);
       screen = await agent.read("story");
       expect(screen.stage).toBe("with the owner");
@@ -244,7 +247,7 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
       for (const one of ["Large", "Goes away", "entity", "So today", "Can’t be undone"]) expect(shown).toContain(one);
       // What a thing uses and what a step waits for, by name.
       expect(shown).toMatch(/Uses: Zothername/);
-      expect(shown).toMatch(/After: Zotherstep/);
+      expect(shown).toMatch(/After\s+Zotherstep/);
     });
 
     test("a long word doesn't push the page over the edge", async ({ page }) => {
@@ -537,8 +540,8 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
         });
         await approve(page).click();
         if (arrives) await expect(approved(page)).toBeVisible({ timeout: 15_000 });
-        else await expect(page.getByRole("alert").filter({ hasText: "it isn’t approved" })).toBeVisible({ timeout: 9000 });
-        await expect(page.getByText(/isn’t approved|nothing is approved/)).toHaveCount(arrives ? 0 : 1);
+        else await expect(page.getByRole("alert").filter({ hasText: "Your yes didn’t go out. Press again." })).toBeVisible({ timeout: 9000 });
+        await expect(page.getByText(/isn’t approved|nothing is approved|didn’t go out/)).toHaveCount(arrives ? 0 : 1);
         expect((await agent.read(id)).stage).toBe(arrives ? "approved" : "with the owner");
         await page.unrouteAll({ behavior: "wait" });
       }
@@ -828,9 +831,11 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
       await page.getByRole("button", { name: "Show the new one" }).click({ timeout: 15_000 });
       await expect(card(page).getByText("Written anew since you looked")).toBeVisible();
       await expect(card(page).getByRole("status")).toContainText("You take “They are deleted too”.");
-      await page.goto(`${at}/plan/whole`);
-      await expect(yours).toBeVisible();
-      await expect(orders).toContainText("They are deleted too", { useInnerText: true });
+      // The agent still writes, so the whole plan stands on the screen itself.
+      await page.goto(`${at}/plan`);
+      const writing = page.locator(".go", { hasText: "The orders of a deleted user" });
+      await expect(writing.getByText("Your way", { exact: true })).toBeVisible();
+      await expect(writing).toContainText("They are deleted too", { useInnerText: true });
 
       // Once the agent handled it, what it wrote stands, and that is their way.
       const { rev: last, lines } = await agent.read("way");
@@ -839,7 +844,8 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
       const theirs = { ...example()["decisions/orders"], decided: "They are deleted too", instead: [own, other] };
       const { rev: now } = await agent.run({ do: "write", plan: "way", args: { rev: last, set: { "decisions/orders": theirs, "contract/delete-user/orders": settled } } });
       await agent.run({ do: "send", plan: "way", args: { rev: now, handled: lines.map(({ n }: { n: number }) => ({ n, did: "done", how: "They go too" })) } });
-      await showsNew(page);
+      await showSent(page);
+      await opensWhole(page);
       await expect(yours).toBeHidden();
       await expect(orders).toContainText("They are deleted too", { useInnerText: true });
     });
@@ -957,7 +963,13 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
           await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
           await expect(page.getByText("Asking Blueprint…")).toHaveCount(0);
           await openAll(page);
-          const { violations, incomplete } = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"]).analyze();
+          const { violations, incomplete } = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"]).disableRules(["target-size"]).analyze();
+          // The bar lies over a part of whatever is scrolled to its edge, so sizes are measured in a window that is high enough for all.
+          await page.setViewportSize({ ...viewport, height: 3000 });
+          const sizes = await new AxeBuilder({ page }).withRules(["target-size"]).analyze();
+          await page.setViewportSize(viewport);
+          violations.push(...sizes.violations);
+          incomplete.push(...sizes.incomplete);
           expect(violations.map((one) => `${colorScheme} ${screen} ${one.id}: ${one.nodes.map((node) => node.target)}`)).toEqual([]);
           expect(incomplete.filter((one) => one.id !== "color-contrast")).toEqual([]);
           const wider = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);

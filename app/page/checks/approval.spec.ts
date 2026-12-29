@@ -813,3 +813,35 @@ for (const [width, height, letters] of [[844, 390, 16], [1280, 460, 16], [1440, 
     await browser.close();
   });
 }
+
+test("whoever presses Next or To the end once more, late, finds nothing to press there, in any window", async () => {
+  test.setTimeout(120_000);
+  const agent = await trial.project("late");
+  const lost = [{ what: "The names of buyers" }, { what: "All orders from before 2020" }];
+  const BUTTONS = "a, button, input, label";
+  for (const letters of [16, 32]) {
+    const browser = await chromium.launch({ args: [`--blink-settings=defaultFontSize=${letters}`] });
+    for (const [width, height] of [[320, 640], [360, 740], [390, 844], [463, 900], [464, 900], [600, 900], [819, 1100], [820, 1100], [844, 390], [1024, 768], [1199, 700], [1280, 720], [1280, 460], [1440, 900], [1920, 1080]] as const) {
+      const page = await (await browser.newContext({ viewport: { width, height } })).newPage();
+      await trial.known(page);
+      const id = `late-${width}-${height}-${letters}`;
+      const at = await agent.sends(id, { ...example(), short: { gets: "A list", lost } });
+      // Something that they typed, so that "Show it" stands there too.
+      await page.goto(`${at}/plan/ask`);
+      await pop(page).getByRole("textbox").fill("What about the bills?");
+      await page.goto(`${at}/decide/orders`);
+      const places = [];
+      for (const one of [page.getByRole("button", { name: "Next", exact: true }), page.getByRole("link", { name: "To the end" })]) places.push((await one.boundingBox())!);
+      await page.getByRole("button", { name: "Next", exact: true }).click();
+      await expect(page.locator(".act .jump")).toBeVisible();
+      const met = await page.evaluate(([places, BUTTONS]) => places.flatMap((a) => [...document.querySelectorAll<HTMLElement>(BUTTONS)].filter((one) => {
+        const b = one.getBoundingClientRect();
+        const isThere = getComputedStyle(one).visibility === "visible" && !!one.closest(".bar") && b.width > 0;
+        return isThere && Math.min(a.x + a.width, b.right) - Math.max(a.x, b.left) > 1 && Math.min(a.y + a.height, b.bottom) - Math.max(a.y, b.top) > 1;
+      }).map((one) => one.textContent)), [places, BUTTONS] as const);
+      expect(met, `${width} by ${height}, letters of ${letters}`).toEqual([]);
+      await page.close();
+    }
+    await browser.close();
+  }
+});

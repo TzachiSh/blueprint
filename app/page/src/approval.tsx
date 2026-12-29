@@ -371,7 +371,8 @@ function useNow(): Now & { mayApprove: boolean; mayUndo: boolean; label: string 
   useSyncExternalStore(watch, version);
   const { stage, lines, not_ready, stopped } = now.screen;
   const { setup = [] } = planOf(now.screen);
-  const goes = said.some((one) => !one.why && !isYes(one) && !argsOf(one).stop && !("seen" in argsOf(one)));
+  // Once a Stop is saved they may approve again, also when that hasn't come back yet.
+  const goes = said.some((one) => !one.why && !isYes(one) && (stage === "approved" || !argsOf(one).stop) && !("seen" in argsOf(one)));
   const lost = said.findLast(isLost);
   const yes = said.findLast((one) => isYes(one) && (!one.why || isInDoubt(one, now.began)));
   const open_ = lines.find((line) => line.by === "agent" && !line.closed);
@@ -399,6 +400,7 @@ function useNow(): Now & { mayApprove: boolean; mayUndo: boolean; label: string 
   const is = (says: string, more: Partial<ReturnType<typeof useNow>> = {}) => ({ says, mayApprove: false, mayUndo, label: "Approve", ...more });
   if (stage === "dropped") return is("You dropped this plan. Nobody goes on with it.");
   if (stage === "writing") return is("The agent is writing.");
+  if (stage === "approved" && goes) return is("On its way to the agent.", { label: "Approved" });
   if (stage === "approved") return is(unsent === undefined ? approved : "Approved. You didn’t send what you wrote.", { label: "Approved", ...(unsent !== undefined && { jump: () => toUnsent(unsent) }) });
   if (stage === "done") return is("This is done.", { label: "Approved" });
   if (hasChanged(screen, now.screen)) return is("There is a newer plan.");
