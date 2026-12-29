@@ -179,7 +179,6 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
       expect(pressed.length).toBeGreaterThan(70);
       for (const way of ["It asks once", "The admin types the name"]) expect(pressed.filter((one) => one.includes(way)), way).not.toEqual([]);
       test.info().annotations.push({ type: "pressed", description: `${pressed.length}` });
-      console.log(`pressed ${test.info().title}: ${pressed.length}`);
     };
 
     test("whatever the owner presses, and whatever the agent writes meanwhile", async ({ page }) => {
