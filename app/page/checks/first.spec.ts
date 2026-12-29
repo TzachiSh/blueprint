@@ -18,8 +18,8 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
       const says = (title: string) => page.getByRole("heading", { name: title, exact: true });
       const runs = (command: string) => page.getByText(command, { exact: true });
       await page.goto(trial.page);
-      await expect(says("This page has no key yet")).toBeVisible();
-      await expect(page.getByText("each browser needs that once")).toBeVisible();
+      await expect(says("Let this browser in")).toBeVisible();
+      await expect(page.getByText("Each browser needs this once")).toBeVisible();
       await expect(runs("blueprint up")).toBeVisible();
       await expect(runs("blueprint add")).toHaveCount(0);
 
@@ -28,34 +28,34 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
       // The key alone shows nothing yet, so the page says what comes next, also when it is loaded again.
       for (const again of [false, true]) {
         if (again) await page.reload();
-        await expect(says("No project yet")).toBeVisible();
+        await expect(says("Get started")).toBeVisible();
         await expect(page.getByText("In the folder of your project, in a terminal of your own:")).toBeVisible();
         await expect(runs("blueprint add")).toBeInViewport({ ratio: 1 });
-        await expect(page.getByText("no key yet")).toHaveCount(0);
+        await expect(says("Let this browser in")).toHaveCount(0);
       }
 
       // Another tab is in too, and so is one that opens the used code again: it doesn't replace the key that is there.
       for (const at of [trial.page, door]) {
         const other = await context.newPage();
         await other.goto(at);
-        await expect(other.getByRole("heading", { name: "No project yet", exact: true })).toBeVisible();
+        await expect(other.getByRole("heading", { name: "Get started", exact: true })).toBeVisible();
         await other.reload();
-        await expect(other.getByRole("heading", { name: "No project yet", exact: true })).toBeVisible();
+        await expect(other.getByRole("heading", { name: "Get started", exact: true })).toBeVisible();
         await other.close();
       }
       await page.reload();
-      await expect(says("No project yet")).toBeVisible();
+      await expect(says("Get started")).toBeVisible();
 
       // Blueprint stops and starts again. The page that stayed open needs no new code, and hears of the project after it.
       await trial.stop();
       await expect(page.getByText("Server: away")).toBeVisible({ timeout: 15_000 });
       await trial.start();
       await expect(page.getByText("Server: up")).toBeVisible({ timeout: 15_000 });
-      await expect(says("No project yet")).toBeVisible();
+      await expect(says("Get started")).toBeVisible();
 
       const agent = await trial.project("shop");
       await expect(says("shop")).toBeVisible({ timeout: 15_000 });
-      await expect(says("No project yet")).toHaveCount(0);
+      await expect(says("Get started")).toHaveCount(0);
       await page.reload();
       await expect(says("shop")).toBeVisible();
       await expect(page.getByText("No plan yet.")).toBeVisible();

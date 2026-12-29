@@ -8,7 +8,7 @@ import { same } from "./compare.ts";
 import { link, many, told } from "./here.tsx";
 import { PlanPage } from "./plan.tsx";
 import { resume } from "./said.ts";
-import { Bar, NotIn, Press, Problem, State, Top, Waiting } from "./shell.tsx";
+import { Bar, NotIn, Press, Problem, Start, State, Top, Waiting } from "./shell.tsx";
 
 /** The address: #/<project>/<plan>, and what of it. */
 function useAddress(): string[] {
@@ -92,9 +92,10 @@ function Projects() {
   if (still.length === 0 && now && now.length > 0) setStill(now);
   let says = <Waiting away={away || health === "away"} />;
   if (still.length > 0) {
-    says = <main><Now projects={still} />{still.map((one) => <OneProject key={one.name} project={one} />)}</main>;
+    const isStart = still.every(({ plans, unreadable }) => plans.length === 0 && unreadable.length === 0);
+    says = <main>{isStart && <Start hasProject />}<Now projects={still} />{still.map((one) => <OneProject key={one.name} project={one} />)}</main>;
   } else if (isOut(entered, no) || now) {
-    says = <NotIn />;
+    says = <main><NotIn /></main>;
   } else if (no) {
     says = <Problem title="This can’t be shown"><p>{no.says}.</p></Problem>;
   }

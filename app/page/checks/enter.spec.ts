@@ -38,7 +38,7 @@ test("a browser gets in with the code, once, and the page says what to run", asy
 test("the address of a plan opens it, also in a browser that has no key yet", async ({ page, context }) => {
   const agent = await trial.project("address");
   await page.goto(await agent.sends("first", example()));
-  await expect(page.getByText("This page has no key yet")).toBeVisible();
+  await expect(page.getByText("Let this browser in")).toBeVisible();
   await expect(page.getByText("blueprint up", { exact: true })).toBeVisible();
   // The owner does it, and Blueprint opens another tab.
   await trial.stop();

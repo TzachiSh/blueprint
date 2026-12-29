@@ -1,5 +1,5 @@
 // What stands around every screen: where somebody is, whether the parts are there, and what to say when something isn't.
-import type { ComponentProps, ReactNode } from "react";
+import { type ComponentProps, type ReactNode, useRef, useState } from "react";
 import { hasKey, useBlueprint } from "./blueprint.ts";
 
 export function Top({ path }: { path: { name: string; to?: string | undefined }[] }) {
@@ -58,7 +58,7 @@ export function Waiting({ away }: { away: boolean }) {
   return (
     <main>
       <div className="card start" role="status">
-        {away ? <><h1>Blueprint is away</h1><p>This page asks again by itself. Start it in a terminal:</p><pre>blueprint up</pre></> : <p className="asking">Asking Blueprint…</p>}
+        {away ? <><h1>Blueprint is away</h1><p>This page asks again by itself. Start it in a terminal:</p><Command says="blueprint up" /></> : <p className="asking">Asking Blueprint…</p>}
       </div>
     </main>
   );
@@ -73,30 +73,109 @@ export function Problem({ title, children }: { title: string; children: ReactNod
   );
 }
 
-/** What to run, for whoever has no key, or a key that no project knows. */
+const CAN = ["Copy", "Copied", "Marked"] as const;
+/** Something to run or to say, with a button that copies it. Where the browser doesn't let the page do that, it is marked instead. */
+function Command({ says }: { says: string }) {
+  const [now, setNow] = useState<(typeof CAN)[number]>("Copy");
+  const text = useRef<HTMLPreElement>(null);
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(says);
+      setNow("Copied");
+    } catch {
+      if (text.current) getSelection()?.selectAllChildren(text.current);
+      setNow("Marked");
+    }
+  };
+  return (
+    <div className="row">
+      <pre ref={text} className="text">{says}</pre>
+      <Press className="ghost" aria-label={`${now}: ${says}`} onClick={() => void copy()}>
+        <span className="swap">{CAN.map((one) => <span key={one} style={one === now ? undefined : { visibility: "hidden" }}>{one}</span>)}</span>
+      </Press>
+    </div>
+  );
+}
+
+/** `isDone`: what the page can see. Without it, it can't know. Nothing in a step moves when it is done. */
+function Step({ title, isDone, children }: { title: string; isDone?: boolean; children: ReactNode }) {
+  return (
+    <li>
+      <h3>{title} <small className={isDone ? "ok" : undefined}>{isDone === undefined ? "This page can’t see it" : isDone ? "✓ Done" : "Not yet"}</small></h3>
+      {children}
+    </li>
+  );
+}
+
+/** From nothing to the first plan. It stays until that is there. */
+export function Start({ hasProject }: { hasProject: boolean }) {
+  const { health } = useBlueprint();
+  return (
+    <section className="card start">
+      <h2>Get started</h2>
+      <ol className="steps">
+        <Step title="Start Blueprint" isDone={health !== undefined && health !== "away"}>
+          <p>In a terminal. Leave it open:</p>
+          <Command says="blueprint up" />
+        </Step>
+        <Step title="Connect Claude Code">
+          <details>
+            <summary>Once for this computer</summary>
+            <p>In a second terminal, in the folder that Blueprint came in:</p>
+            <Command says="cargo install --path app --locked" />
+            <Command says={'claude plugin marketplace add "$PWD"'} />
+            <Command says="claude plugin install blueprint@blueprint" />
+          </details>
+        </Step>
+        <Step title="Add your project" isDone={hasProject}>
+          <p>In the folder of your project, in a terminal of your own:</p>
+          <Command says="blueprint add" />
+          <p>It asks for a name, and whether all is right. Answer that yourself, and not through an agent.</p>
+        </Step>
+        <Step title="Ask for your first plan" isDone={false}>
+          <p>In the same folder, start a new session of Claude Code:</p>
+          <Command says="claude" />
+          <p>Then say this to it:</p>
+          <Command says="Run blueprint guide. Then ask me what I want, and write a plan for it." />
+          <p>When the plan is there, “Show the new one” stands at the bottom of this page. Press it.</p>
+        </Step>
+      </ol>
+    </section>
+  );
+}
+
+/** What to do, for whoever has no key, or a key that no project knows. */
 export function NotIn() {
   const { entered } = useBlueprint();
   const plan = /^#\/[^/]+\/./.test(location.hash) && <p>After that, the plan opens here by itself.</p>;
   if (!hasKey()) {
     return (
-      <Problem title="This page has no key yet">
-        {entered === "wrong" ? (
-          <p>The code that opened it was used already, or is older than a minute. Start Blueprint again in a terminal, and it opens this page with a new one:</p>
-        ) : (
-          <p>Blueprint opens this page with a code when it starts, and each browser needs that once. Stop it where it runs, with Ctrl-C, and start it again:</p>
-        )}
-        <pre>blueprint up</pre>
+      <Problem title="Let this browser in">
+        {entered === "wrong" ? <p>The code that opened this page was used already, or is older than a minute.</p> : <p>Each browser needs this once.</p>}
+        <ol className="steps">
+          <li>
+            <h3>Stop Blueprint</h3>
+            <p>Press Ctrl-C in the terminal where it runs. Go on when it doesn’t run.</p>
+          </li>
+          <li>
+            <h3>Start it again</h3>
+            <Command says="blueprint up" />
+          </li>
+          <li>
+            <h3>Go on in the page that opens</h3>
+            <p>It opens in the browser that your computer takes by itself, and only that one is let in.</p>
+          </li>
+        </ol>
         {plan}
       </Problem>
     );
   }
   return (
-    <Problem title="No project yet">
-      <p>In the folder of your project, in a terminal of your own:</p>
-      <pre>blueprint add</pre>
+    <>
+      <Start hasProject={false} />
       {plan}
-      <p className="quiet">You did that already? Then the key of this page is an old one. Start Blueprint again, and it opens this page with the new one.</p>
-    </Problem>
+      <p className="quiet">You added a project already? Then the key of this page is an old one. Start Blueprint again, and it opens this page with the new one.</p>
+    </>
   );
 }
 
