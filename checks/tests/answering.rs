@@ -85,6 +85,18 @@ async fn what_was_approved_doesnt_go_without_a_reason() {
 }
 
 #[tokio::test]
+async fn a_second_change_is_heard_too() {
+    let part = |part: &str| new(&format!("a_second_change-{part}"));
+    answering::a_second_change_is_heard_too(part).await;
+}
+
+#[tokio::test]
+async fn what_was_heard_doesnt_count_for_ever() {
+    let part = |part: &str| new(&format!("heard-{part}"));
+    answering::what_was_heard_doesnt_count_for_ever(part).await;
+}
+
+#[tokio::test]
 async fn each_part_of_a_line_needs_a_reason() {
     answering::each_part_of_a_line_needs_a_reason(new).await;
 }

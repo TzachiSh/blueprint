@@ -238,10 +238,34 @@ def what_was_approved_doesnt_go_without_a_reason():
     w({P1:L("PP")}); s(); assert "\"PP\"" in open_()[0]; n=t.ok(O,"say",on="line/3",words="put it back")["n"]; s({"n":n,"did":"done","how":"it is back"}); assert "\"PP\"" in open_()[0]; n=t.ok(O,"say",on="line/5",words="back!")["n"]; s({"n":n,"did":"not","how":"it can't be"}); assert [x[:8] for x in open_()]==["Not done"]      # `done`, and it wasn't
     t.ok(O,"say",on="line/7",taken=True); w({P1:L("p"),**why("new-one/p","for later")}); s(); t.approve(); w({P1:L("other")}); s(); assert len(open_())==1; w({**why("new-one/p","a new one")}); s(); assert open_()==[]; t.approve()      # an old reason isn't one for something new
     has=lambda x,*ks: (w({M1:x}),s()) and len(open_())==1 and all(k in open_()[0] for k in ks)
-    assert has({**q(),"detail":"204"},"its detail is \"204\", which wasn't there") and has(q("DAYS","n","7"),"its setting is another one"); w({M1:{**q("DAYS","n","7"),"detail":"a"}}); s(); t.ok(O,"say",on=f"line/{t.what(O)[0]['line']}",taken=True); t.approve()
-    assert has({**q("DAYS","n","9"),"detail":"b"},"its detail is \"b\" and was \"a\", and its default is \"9\" and was \"7\"") and has(q("DAYS","n","7"),"its detail \"a\" is taken out") and has({**L("m",step="s1"),"detail":"a","setting":{"name":"DAYS","type":"n","secret":True}},"its setting is another one") and "7" not in open_()[0]
+    assert has({**q(),"detail":"204"},"its detail is \"204\", which wasn't there") and has(q("DAYS","n","7"),"the default of its setting is \"7\", which wasn't there","\"DAYS\""); w({M1:{**q("DAYS","n","7"),"detail":"a"}}); s(); t.ok(O,"say",on=f"line/{t.what(O)[0]['line']}",taken=True); t.approve()
+    assert has({**q("DAYS","n","9"),"detail":"b"},"its detail is \"b\" and was \"a\", and the default of its setting is \"9\" and was \"7\"") and has(q("DAYS","n","7"),"its detail \"a\" is taken out") and has({**L("m",step="s1"),"detail":"a","setting":{"name":"DAYS","type":"n","secret":True}},"the default of its setting is taken out") and "7" not in open_()[0]
     w({M1:{**q("DAYS","n","7"),"detail":"a","step":"s2","check":{"does":"other","gives":"g"}},"steps/s1":{**step(),"checks":[{"does":"d","gives":"g"}]}}); s(); assert open_()==[]; w(remove=[M1]); s(); assert open_()==["You approved \"m\", and now it is taken out. The agent gave no reason"]      # its example and its step are no change
     t=T().approved(); n=t.ok(O,"say",on=P1,says="mine",saw=t.see()["marks"][P1])["n"]; r=t.see()["rev"]; t.ok(A,"send",rev=r,handled=[{"n":n,"did":"done","how":"-"}]); t.approve(); t.ok(A,"write",rev=r+1,set={P1:{**L("mine"),"detail":"x"}}); t.ok(A,"send",rev=r+2); assert [l["words"] for l in t.see()["lines"] if l["by"]=="agent"]==["You approved \"mine\", and now its detail is \"x\", which wasn't there. The agent gave no reason"]      # their sentence is theirs, and not what the agent writes around it
+def a_second_change_is_heard_too():          # it goes by all that changed, and not by the words of the line
+    def g(was,*nows,first=None):          # each of them is told, also when the owner took the one before
+        t=T().start(); rev=lambda: t.see()["rev"]; w=lambda x: (t.ok(A,"write",rev=rev(),set={M1:{**L("m",step="s1"),**x}}),t.ok(A,"send",rev=rev())); w(was); t.approve(); out=[]
+        for x in nows:
+            w(x); o=t.what(O); assert "line" in o[0],(was,x); out.append(o[0]["words"]); t.ok(O,"say",on=f"line/{o[0]['line']}",taken=True); t.ok(A,"send",rev=rev()); assert "approve" in t.what(O)[0]
+        return out
+    s=lambda n="DAYS",**k: {"setting":{"name":n,"type":"n",**k}}
+    a,b=g({},s(default="7"),s(default="9000")); assert "\"7\"" in a and "\"9000\"" in b
+    a,b=g(s("A_KEY",secret=True),s("B_KEY",secret=True),s("C_KEY",secret=True)); assert "B_KEY" in a and "C_KEY" in b
+    a,b=g(s("A_KEY",secret=True),s("A_KEY",secret=False,default="hush"),s("A_KEY",secret=False,default="hush2")); assert "hush" not in a+b and "the default of its setting is there" in a
+    a,=g(s(default="hush"),s(secret=True)); assert "hush" not in a and "the default of its setting is taken out" in a
+    for x in({"says":"m2"},{"detail":"d"},{"later":"a field that nobody knows yet"}): y={k:v+"!" for k,v in x.items()}; a,b=g({},x,y); assert [*x.values()][0] in a and [*y.values()][0] in b
+    t=T().start(); rev=lambda: t.see()["rev"]; w=lambda x,why_=None,h=(): (t.ok(A,"write",rev=rev(),set={M1:{**L("m",step="s1"),**x},"short":why(C[9:]+"m",why_)["short"] if why_ else {}}),t.ok(A,"send",rev=rev(),handled=list(h))); take=lambda: t.ok(O,"say",on=f"line/{t.what(O)[0]['line']}",taken=True); asks=lambda: "line" in t.what(O)[0]
+    t.approve(); w({"says":"q"}); assert asks(); take(); t.approve(); w({},"back"); assert not asks(); t.approve(); w({"says":"q"}); assert asks()      # what they heard before the last approval was about another one
+    w({"says":"q"}," back "); assert asks(); w({"says":"q"},"back\n"); assert asks(); w({"says":"q"},"for good"); assert not asks()      # the old reason with a space is the old reason
+    w({"says":"q"}); take(); n=t.ok(O,"say",on=M1,words="Put it back")["n"]; t.ok(A,"send",rev=rev(),handled=[{"n":n,"did":"done","how":"it is back"}]); assert asks() and "\"q\"" in t.what(O)[0]["words"]; take(); assert not asks()      # they took it first, and then wanted it back
+def what_was_to_end_and_stays_is_heard():
+    w=World(); w.plan("a",things_k=thing("new"),contract_k_x=L("old","s1"),contract_k_y=L("y","s1")); w.build("a"); said=lambda: [l["words"] for l in w.of("b")["lines"] if l["by"]=="agent" and not l["closed"]]; rev=lambda: w.of("b")["rev"]
+    def now(**k): w.sure(A,"write","b",rev=rev(),set={"contract/k/x":L(**{"says":"old","step":"s1",**k})}); w.sure(A,"send","b",rev=rev()); return said()
+    def take():
+        for l in w.of("b")["lines"]:
+            if l["by"]=="agent" and not l["closed"]: w.sure(O,"say","b",on=f"line/{l['n']}",taken=True)
+    w.plan("b",things_k=thing("changes"),contract_k_x=L("old","s1",ends=True)); a,=now(); assert "it stays" in a; take(); assert now()==[]; b,=now(says="everybody may delete everything",detail="all"); assert "it stays" in b and "\"everybody may delete everything\"" in b and "\"all\"" in b; take(); assert now(ends=True)==[]      # as they approved it
+    w.sure(A,"write","b",rev=rev(),remove=["contract/k/x"]); w.sure(A,"send","b",rev=rev()); a,=said(); assert "it is taken out" in a      # left out, it stays as well
 def what_was_taken_out_shows_until_the_approval():
     t=T().start(); t.ok(A,"write",rev=1,remove=["decisions/d",M1],set={"steps/s1":{**step(),"checks":[{"does":"d","gives":"g"}]}}); t.ok(A,"send",rev=2); assert t.see()["gone"]==[{"decision":"d","was":"a"},{"line":"new-one/m","was":"m"}]; t.approve(); assert t.see()["gone"]==[]
 def what_was_put_back_isnt_taken_out():

@@ -758,14 +758,22 @@ pub async fn each_part_of_a_line_needs_a_reason<H: Harness>(on: impl Fn(&str) ->
         ),
         (
             with(Some("204"), days("9")),
-            Some("its default is \"9\" and was \"7\""),
+            Some("the default of its setting is \"9\" and was \"7\""),
         ),
         // Nothing of it is repeated, once it is a secret.
         (
             with(Some("204"), secret),
-            Some("its setting is another one"),
+            Some(
+                "the default of its setting is taken out, and the secret of its setting is true, which wasn't there",
+            ),
         ),
-        (with(Some("204"), None), Some("its setting is another one")),
+        (
+            with(Some("204"), None),
+            Some(
+                "the default of its setting \"7\" is taken out, and the name of its setting \"DAYS\" is taken out, \
+                 and the type of its setting \"n\" is taken out",
+            ),
+        ),
         (ends, Some("it ends")),
     ] {
         let want = what.map(|what| no_reason(M, &format!("You approved \"m\", and now {what}")));
@@ -789,6 +797,183 @@ pub async fn each_part_of_a_line_needs_a_reason<H: Harness>(on: impl Fn(&str) ->
     let words = "You approved \"p\", and now its detail is \"x\", which wasn't there";
     let asked = plan.sends(json!({ P: around })).await;
     assert_eq!(asked, no_reason(P, words));
+}
+
+impl<S: Store> Plan<S> {
+    /// Sends it, and the owner takes the one line that they get about it. Until then they can't approve.
+    async fn hears(&self, set: Value) -> String {
+        let asked = self.sends(set.clone()).await;
+        assert_eq!(asked.len(), 1, "{set}: {asked:?}");
+        self.cant_approve().await;
+        let n = self.todo(OWNER).await[0]["line"].clone();
+        self.take(&n).await;
+        self.send(&[]).await;
+        assert_eq!(self.asked().await, [], "once");
+        asked[0].1.clone()
+    }
+}
+
+/// The fields of a line of the contract in the schema, each with its form. Those of a setting are `setting/<field>`.
+fn fields() -> Vec<(String, Value)> {
+    let schema: Value = serde_json::from_str(blueprint_contract::PLAN).unwrap();
+    let line = &schema["properties"]["contract"]["items"]["properties"];
+    let of = |all: &Value, before: &str| -> Vec<(String, Value)> {
+        let all = all.as_object().unwrap().iter();
+        all.map(|(name, form)| (format!("{before}{name}"), form.clone()))
+            .collect()
+    };
+    let mut all = of(line, "");
+    all.retain(|(name, _)| name != "setting");
+    all.extend(of(&line["setting"]["properties"], "setting/"));
+    all
+}
+
+/// What the owner heard goes by all that changed, and not by the words about it. So a second change of the same line is
+/// told too, after they took the first.
+pub async fn a_second_change_is_heard_too<H: Harness>(on: impl Fn(&str) -> H) {
+    // Every field that the schema has, or gets one day, but these: they aren't what was approved.
+    let free = ["key", "step", "check", "no_check", "already"];
+    let all = fields();
+    assert!(all.len() > free.len() + 6, "{all:?}");
+    for (field, form) in all {
+        if free.contains(&field.as_str()) {
+            continue;
+        }
+        let plan = Plan::sent(&on(&field.replace('/', "-"))).await;
+        let mut base = line("m", "s1");
+        if field.starts_with("setting/") {
+            base["setting"] = json!({ "name": "DAYS", "type": "n" });
+        }
+        plan.sends(json!({ M: base })).await;
+        plan.approve().await;
+        let at = format!("/{field}");
+        let with = |value: Value| {
+            let (parent, name) = at.rsplit_once('/').unwrap();
+            let mut line = base.clone();
+            line.pointer_mut(parent).unwrap()[name] = value;
+            line
+        };
+        let (first, second) = match form["type"].as_str() {
+            Some("string") => (with(json!("one")), with(json!("two"))),
+            // It has only one other value, so something else changes beside it.
+            Some("boolean") => {
+                let mut second = with(json!(true));
+                second["detail"] = json!("two");
+                (with(json!(true)), second)
+            }
+            other => panic!("{field}: say here how a field of the type {other:?} changes twice"),
+        };
+        let heard = plan.hears(json!({ M: first })).await;
+        let again = plan.hears(json!({ M: second })).await;
+        assert!(again.contains("\"two\""), "{field}: {again}");
+        if form["type"] == "string" {
+            assert!(heard.contains("\"one\""), "{field}: {heard}");
+        }
+    }
+
+    // One that nobody knows yet is no other matter. Nor is a setting that is new.
+    let with = |field: &str, value: Value| {
+        let mut line = line("m", "s1");
+        line[field] = value;
+        json!({ M: line })
+    };
+    let plan = Plan::approved(&on("unknown")).await;
+    assert!(
+        plan.hears(with("later", json!("one")))
+            .await
+            .contains("\"one\"")
+    );
+    assert!(
+        plan.hears(with("later", json!("two")))
+            .await
+            .contains("\"two\"")
+    );
+    let days = |days: &str| json!({ "name": "DAYS", "type": "n", "default": days });
+    let new = plan.hears(with("setting", days("7"))).await;
+    assert!(new.contains("\"DAYS\"") && new.contains("\"7\""), "{new}");
+    let other = plan.hears(with("setting", days("9000"))).await;
+    assert!(other.contains("\"9000\""), "{other}");
+
+    // The value beside a secret is in no line, and yet each change of it is told.
+    let plan = Plan::approved(&on("secret")).await;
+    let secret = json!({ "name": "A_KEY", "type": "n", "secret": true });
+    let short = json!({ "was": [{ "line": "new-one/m", "why": "it is one" }] });
+    let mut set = with("setting", secret);
+    set["short"] = short;
+    assert_eq!(plan.sends(set).await, []);
+    plan.approve().await;
+    let open =
+        |value: &str| json!({ "name": "A_KEY", "type": "n", "secret": false, "default": value });
+    for value in ["hush", "hush2"] {
+        let words = plan.hears(with("setting", open(value))).await;
+        let what = "the default of its setting is there, which wasn't";
+        assert!(words.contains(what) && !words.contains("hush"), "{words}");
+    }
+
+    // It was to end and stays, and the rest changed with it.
+    for theirs in [false, true] {
+        let plan = Plan::approved(&on(&format!("stays-{theirs}"))).await;
+        let says = if theirs { "mine" } else { "p" };
+        if theirs {
+            let n = plan.rewrite(says).await;
+            plan.send(&[done(&n, "it fits")]).await;
+            plan.approve().await;
+        }
+        let mut ends = line(says, "s2");
+        ends["ends"] = json!(true);
+        plan.hears(json!({ P: ends })).await;
+        plan.approve().await;
+        let words = plan.hears(json!({ P: line(says, "s2") })).await;
+        let stays = format!("You approved that \"{says}\" ends, and now it stays");
+        assert!(words.contains(&stays), "{words}");
+        let mut more = line(says, "s2");
+        more["detail"] = json!("deletes all");
+        let words = plan.hears(json!({ P: more })).await;
+        assert!(
+            words.contains(&stays) && words.contains("\"deletes all\""),
+            "{words}"
+        );
+    }
+    // They wrote it anew themselves, so that it stays is what they want.
+    let plan = Plan::sent(&on("anew")).await;
+    let mut ends = line("p", "s2");
+    ends["ends"] = json!(true);
+    plan.sends(json!({ P: ends })).await;
+    plan.approve().await;
+    let n = plan.rewrite("mine").await;
+    plan.send(&[done(&n, "it fits")]).await;
+    assert_eq!(plan.asked().await, []);
+}
+
+/// What they heard counts until the next approval, and not when the agent says `done` and it is still so.
+pub async fn what_was_heard_doesnt_count_for_ever<H: Harness>(on: impl Fn(&str) -> H) {
+    let says = |new: &str| no_reason(P, &format!("You approved \"p\", and now it says \"{new}\""));
+    let (as_it_was, other) = (json!({ P: line("p", "s2") }), json!({ P: line("q", "s2") }));
+    let because = |why: &str| json!({ "short": because("new-one/p", why) });
+
+    // The same change again, after they approved both that one and the way back.
+    let plan = Plan::approved(&on("approved")).await;
+    plan.hears(other.clone()).await;
+    plan.approve().await;
+    plan.write(because("back")).await;
+    assert_eq!(plan.sends(as_it_was).await, []);
+    plan.approve().await;
+    assert_eq!(plan.sends(other.clone()).await, says("q"));
+    // The reason that they approved is the same one with another space.
+    for old in [" back ", "back\n"] {
+        assert_eq!(plan.sends(because(old)).await, says("q"));
+    }
+    assert_eq!(plan.sends(because("back again")).await, []);
+
+    // They took it first, and then want it back: with words on the line, or on its place.
+    for place in ["line/1", P] {
+        let plan = Plan::approved(&on(&place.replace('/', "-"))).await;
+        plan.hears(other.clone()).await;
+        let n = plan.words(place, "Put it back").await;
+        plan.send(&[done(&n, "it is back")]).await;
+        assert_eq!(plan.asked().await, says("q"), "{place}");
+        plan.cant_approve().await;
+    }
 }
 
 pub async fn what_was_taken_out_shows_until_the_approval<H: Harness>(h: &H) {

@@ -6,6 +6,10 @@ from owner import Core,Sql,VER
 from core import OUTSIDE
 O={"name":"page","can":{"p":["read","search","answer","approve"]}}; A={x:{"name":"cli","can":{"p":["read","search","write"]},"session":x} for x in("w1","w2")}
 CANT=set()          # the asks that are left out, set by both.py. Nobody asks them
+def around(R,l):          # what an agent writes around a sentence: a setting, a secret one, or that it ends
+    x=R.choice(["ends","setting","setting","secret"]); return {**l,"ends":True} if x=="ends" else {**l,"setting":{"name":R.choice(["DAYS","HOURS"]),"type":"n",**({"secret":True} if x=="secret" else {"default":R.choice(["d-1","d-2","d-3"])})}}
+def find(pl,on):          # the line as it stands in the plan, without its key and what `around` writes
+    return next(({k:v for k,v in x.items() if k not in("key","setting","ends")} for x in pl["contract"] if "contract/"+x["key"]==on),None)
 def play(seed,turns=60,often=False):
     R=random.Random(seed); b=Core(Sql(tempfile.mkdtemp()+"/x.db")); i=[0]; log=[]; cnt={}
     said={}; ways={}; saw={}; wrote={}; t_step={}; t_kept=[-1]; approved=[None]; was=[None]; since=[0]; said_at={}; clock=[0]; named=set(); own={}; there=[False]; came=set(); lines_of=[{}]; mk=[None]; ever=[False]; written={}          # did anybody write anything since they began to choose there
@@ -88,10 +92,13 @@ def play(seed,turns=60,often=False):
             if b_:=before["approved"]:          # what they approved is gone or different: they got a reason, or a line about it
                 why=lambda pl: {(x["line"],x["why"]) for x in pl.get("short",{}).get("was",[])}; new={k for k,_ in why(ap)-why(b_["plan"])}; at={x["key"]:x for x in ap["contract"]}
                 for x in b_["plan"]["contract"]:
-                    y=at.get(x["key"],{}); is_=[y.get(k) for k in("says","detail","setting")]+[bool(y.get("ends"))]; was_=[x.get(k) for k in("says","detail","setting")]+[bool(x.get("ends"))]
-                    if is_!=was_ and x["key"] not in new and x["key"] not in now["wrote"] and not (not y and now["holds"].get(x["key"],{}).get("says")==x["says"]):
+                    y=at.get(x["key"],{}); is_,was_=[[z.get(k) for k in("says","detail","setting")]+[bool(z.get("ends"))] for z in(y,x)]; secret=any(z.get("setting",{}).get("secret") for z in(y,x))
+                    if is_!=was_ and x["key"] not in new and x["key"] not in now["wrote"] and not (not y and not x.get("ends") and now["holds"].get(x["key"],{}).get("says")==x["says"]):
                         cnt["no reason"]=cnt.get("no reason",0)+1
-                        if not any(l["by"]=="agent" and l["closed"] and "did" not in l and l["on"]=="contract/"+x["key"] and x["says"] in l["words"] and l["rev"]>=b_["rev"] for l in now["lines"]): bad("something that they approved changed without a reason, and they didn't hear it")
+                        new_=["taken out"] if not y else [str(v) for v in(y["says"]!=x["says"] and f'"{y["says"]}"',y.get("detail")!=x.get("detail") and y.get("detail"),bool(y.get("ends"))!=bool(x.get("ends")) and("it ends" if y.get("ends") else "it stays")) if v]+[f'"{v}"' for k,v in y.get("setting",{}).items() if v!=x.get("setting",{}).get(k) and isinstance(v,str) and not(secret and k=="default")]
+                        its=[l for l in now["lines"] if l["by"]=="agent" and l["closed"] and "did" not in l and l["on"]=="contract/"+x["key"] and x["says"] in l["words"] and l["rev"]>=b_["rev"]]; cnt["no reason, "+("setting" if y and is_[2]!=was_[2] else "ends" if y and is_[3]!=was_[3] else "other")]=cnt.get("no reason, "+("setting" if y and is_[2]!=was_[2] else "ends" if y and is_[3]!=was_[3] else "other"),0)+1
+                        if not any(all(v in l["words"] for v in new_) for l in its): bad(f"something that they approved changed without a reason, and they didn't hear all of it: {new_}")
+                        if secret and any(str(z.get("setting",{}).get("default")) in l["words"] for l in its for z in(y,x) if z.get("setting",{}).get("default")): bad("the value of a secret is in the words")
             approved[0]=now["rev"]; t_kept[0]=-1; text={x["key"]:(x,[l for l in ap["contract"] if l["step"]==x["key"]]) for x in ap["steps"]}
             for k in list(t_step):
                 if t_step[k][0] not in("built","accepted") or text.get(k)!=was[0].get(k): del t_step[k]
@@ -120,7 +127,7 @@ def play(seed,turns=60,often=False):
         if p=="done" and now["plan"].get("setup") and do=="report" and not there[0]: bad("done, and something isn't set up")
         if p=="done":
             k=raw(O,"things",thing="n")["result"]["contract"]
-            if any(k.get(x["key"][2:],{}).get("says")!=x["says"] for x in now["approved"]["plan"]["contract"]): bad("done, and the contract says something else")
+            if any((x["key"][2:] in k) if x.get("ends") else k.get(x["key"][2:],{}).get("says")!=x["says"] for x in now["approved"]["plan"]["contract"]): bad("done, and the contract says something else")
             if any(t_step.get(k,("",0))[0]!="accepted" for k in("s1","s2")) or t_kept[0]!={x["key"]:"kept" for x in now["plan"]["contract"]}: bad("done without all accepted and then compared")
             if any(l["on"]=="contract/n/p1" and not l["closed"] or not l["closed"] for l in now["lines"]): bad("done with an open line")
         return r
@@ -176,7 +183,7 @@ def play(seed,turns=60,often=False):
                 r=look(); who=A[r["has"]]; w=raw(who,"todo")["result"]; w=w[0]["what"] if w else []
                 if R.random()<.15:          # an agent that doesn't go by the guide
                     if R.random()<.5: go(who,"report",rev=r["rev"],step="s2",state=R.choice(["built","accepted"]),text="early")
-                    else: go(who,"write",rev=r["rev"],set={"contract/n/p1":line("other %d"%t)}); go(who,"send",rev=look()["rev"],handled=[{"n":x["line"],"did":"done","how":"h"} for x in w if "line" in x])
+                    else: go(who,"write",rev=r["rev"],set={"contract/n/p1":line("other %d"%t)} if R.random()<.4 else {k:{x:y for x,y in around(R,(find(r["plan"],k) or line("m"))).items() if x!="ends" or r["today"].get(k[9:]) or r["holds"].get(k[9:])} for k in[R.choice(["contract/n/p1","contract/n/m"])]}); go(who,"send",rev=look()["rev"],handled=[{"n":x["line"],"did":"done","how":"h"} for x in w if "line" in x])
                     continue
                 sw={}
                 for x in w:
@@ -191,7 +198,7 @@ def play(seed,turns=60,often=False):
         else:
             act=R.choice(["write","write","words","words","take","old","choose","drop","send","again","rewrite","rewrite","stop","unready"]+(["choose"]*12+["rewrite"]*4+["write"]*4+["refused"]*4+["any answer"]*5)*often); r=look(); who=A[R.choice(["w1","w2"])]
             if act=="write":
-                k,v=R.choice([("decisions/d1",dec()),("decisions/d1",None),("decisions/d2",dec()),("steps/s1",step([])),("contract/n/m",line(str(R.random()))),("contract/n/m",None),("contract/n/m",{**line("m"),"detail":R.choice("xy")}),("short",{"was":[{"line":R.choice(["n/m","n/p1"]),"why":str(R.randint(0,3))}]}),("why",str(R.random())),("why","z")]); go(who,"write",rev=r["rev"],**({"remove":[k]} if v is None else {"set":{k:v}}))
+                k,v=R.choice([("decisions/d1",dec()),("decisions/d1",None),("decisions/d2",dec()),("steps/s1",step([])),("contract/n/m",line(str(R.random()))),("contract/n/m",None),("contract/n/m",{**line("m"),"detail":R.choice("xy")}),*[("contract/n/m",around(R,line(R.choice(["m","m2"]))))]*3,("short",{"was":[{"line":R.choice(["n/m","n/p1"]),"why":str(R.randint(0,3))}]}),("why",str(R.random())),("why","z")]); v={x:y for x,y in v.items() if x!="ends" or r["today"].get(k[9:]) or r["holds"].get(k[9:])} if isinstance(v,dict) else v; go(who,"write",rev=r["rev"],**({"remove":[k]} if v is None else {"set":{k:v}}))
             elif act=="words": go(O,"say",must=r["stage"]!="dropped",on=R.choice(["plan","steps/s1","steps/gone","decisions/d2","contract/n/m"]),words="w%d"%t)
             elif act=="rewrite": k=R.choice(["n/p1","n/m"]); go(O,"say",on="contract/"+k,says="mine %d"%t,saw=shown["marks"].get("contract/"+k) or "old")
             elif act=="stop": go(O,"say",on="plan",stop=True)

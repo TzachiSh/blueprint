@@ -39,6 +39,7 @@ class Other:
     def place(s,path):
         if path in(("mark",),("result","view")): return path[-1]
         if path[:2]==("result","marks"): return path[2]
+        if len(path)==4 and path[1]=="lines" and path[3]=="id": return "a line"          # of the agent it is a mark, and of the owner the same on both sides
         if len(path)==4 and path[1]=="wrote" and path[3]=="mark": return "contract/"+path[2]
         if len(path)==4 and path[1] in("seen","ready") and path[3]=="saw": return {"seen":"decisions/","ready":"setup/"}[path[1]]+path[2]
 key_of,alone=core.Core.owner_key,core.Core.handle
