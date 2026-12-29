@@ -155,11 +155,12 @@ export function NotIn() {
   if (!hasKey()) {
     return (
       <Problem title="This browser isn’t let in yet">
-        {entered === "wrong" ? <p>The code that opened this page was used already, or is older than a minute.</p> : <p>Each browser needs this once.</p>}
+        {entered === "wrong" && <p>The code that opened this page was used already, or is older than a minute.</p>}
+        <p>Blueprint lets a browser in when it starts: the one that it opens on its own computer. A phone or another computer can’t get in by itself yet.</p>
         <ol className="begin">
           <li>
             <h3>Stop Blueprint</h3>
-            <p>Press Ctrl-C in the terminal where it runs. Go on when it doesn’t run.</p>
+            <p>On its computer, press Ctrl-C in the terminal where it runs. What is saved stays. If it doesn’t run, go on.</p>
           </li>
           <li>
             <h3>Start it again</h3>
@@ -167,7 +168,7 @@ export function NotIn() {
           </li>
           <li>
             <h3>Go on in the page that opens</h3>
-            <p>It opens in the browser that your computer takes by itself, and only that one is let in.</p>
+            <p>Only the browser that it opens in is let in.</p>
           </li>
         </ol>
         {plan}

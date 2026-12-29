@@ -23,7 +23,7 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
       const isIn = page.getByText("This browser has a key. Now add your first project", { exact: true });
       await expect(isOut).toBeVisible();
       await expect(isIn).toHaveCount(0);
-      await expect(page.getByText("Each browser needs this once")).toBeVisible();
+      await expect(page.getByText("A phone or another computer can’t get in by itself yet.")).toBeVisible();
       await expect(runs("blueprint up")).toBeVisible();
       await expect(runs("blueprint add")).toHaveCount(0);
 
