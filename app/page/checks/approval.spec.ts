@@ -862,13 +862,20 @@ test("whoever presses Show it once more, late, finds nothing to press there, in 
         if (percent !== 100) await letters(page, percent);
         await page.goto(`${at}/plan/whole/${encodeURIComponent(on)}`);
         await pop(page).getByRole("button", { name: opens }).click();
-        await pop(page).getByRole("textbox").fill("More");
+        await pop(page).getByRole("textbox").fill("Ask me twice");
         await page.goto(`${at}/plan`);
         const jump = page.locator(".act .jump");
         const a = (await jump.boundingBox())!;
         await jump.click();
         await expect(pop(page).getByRole("button", { name: opens })).toBeVisible();
         await expect(pop(page).getByText("You didn’t send what you wrote.").filter({ visible: true })).toHaveCount(1);
+        // The words themselves are in view, as text, and above the buttons. The field comes with its button.
+        const words = pop(page).getByText("Ask me twice", { exact: true }).filter({ visible: true });
+        // The browser scrolls to whole pixels, so a part of one may be missing.
+        await expect(words).toBeInViewport({ ratio: 0.95 });
+        const isCovered = await words.evaluate((one) => one.getBoundingClientRect().bottom > one.closest(".page")!.querySelector("footer")!.getBoundingClientRect().top + 1);
+        expect(isCovered, `${on}, ${width} by ${height}, ${percent} %`).toBe(false);
+        await expect(pop(page).getByRole("textbox")).toHaveCount(0);
         const met = [];
         for (const one of await page.locator(".pop").locator("button, textarea").filter({ visible: true }).all()) {
           const b = (await one.boundingBox())!;
@@ -876,7 +883,7 @@ test("whoever presses Show it once more, late, finds nothing to press there, in 
         }
         expect(met, `${on}, ${width} by ${height}, ${percent} %`).toEqual([]);
         await pop(page).getByRole("button", { name: opens }).click();
-        await expect(pop(page).getByRole("textbox")).toHaveValue("More");
+        await expect(pop(page).getByRole("textbox")).toHaveValue("Ask me twice");
         await page.context().close();
       }
     }

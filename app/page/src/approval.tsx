@@ -590,7 +590,7 @@ function Typed({ name, children }: { name: string; children: string }) {
   const [draft] = useDraft(name);
   return <span className={draft ? "typed" : undefined}>{children}</span>;
 }
-const writes = (at: string) => (open: string, field: Writes): Does => ({ isTyped: kept(`draft/${at}/${field.name}`, isText) !== undefined, name: <Typed name={field.name}>{open}</Typed>, opens: <Field {...field} /> });
+const writes = (at: string) => (open: string, field: Writes): Does => ({ typed: kept(`draft/${at}/${field.name}`, isText), name: <Typed name={field.name}>{open}</Typed>, opens: <Field {...field} /> });
 const abouts = (at: string) => (on: string, label: string) => writes(at)("Say something", { name: on, label, send: "Send it to the agent", args: (words) => ({ on, words }) });
 
 function usePages(chose: Decision[]): Page[] {

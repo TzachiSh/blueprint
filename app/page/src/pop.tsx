@@ -6,7 +6,7 @@ import { link } from "./here.tsx";
 import { Press } from "./shell.tsx";
 
 /** What one can do on a page. With `opens` it opens in the page, at its end, until they leave the page. */
-export type Does = { name: ReactNode; is?: string; isOff?: boolean; isPressed?: boolean; onClick?: () => void; opens?: ReactNode; /** They typed something there, and it isn't sent. */ isTyped?: boolean };
+export type Does = { name: ReactNode; is?: string; isOff?: boolean; isPressed?: boolean; onClick?: () => void; opens?: ReactNode; /** What they typed there and didn't send. */ typed?: string | undefined };
 export type Page = {
   id: string;
   /** The page with the row that leads here. */
@@ -126,6 +126,7 @@ export function Pop({ pages, path, told }: { pages: Page[]; path: string[]; told
     const left = old.length > path.length ? old[path.length] : undefined;
     page?.querySelector(".in")?.scrollTo(0, left ? (tops.current[at] ?? 0) : 0);
     const row = left && page?.querySelector<HTMLElement>(`[data-to="${CSS.escape(left)}"]`);
+    if (!left) page?.querySelector(".unsent")?.scrollIntoView({ block: "end" });
     (row || page?.querySelector<HTMLElement>("h2"))?.focus({ preventScroll: true });
     // oxlint-disable-next-line react/exhaustive-deps
   }, [at, isOpen]);
@@ -160,20 +161,22 @@ function OnePage({ page: { id, title, body, note, does = [] }, told, isNow, isTu
   // What opens stands below what is open already, so nothing moves.
   const [opened, setOpened] = useState<number[]>([]);
   // What wasn't sent when they came is the one thing to do here, in the left half: "Show it" in the bar lies under the right one.
-  const [unsent, setUnsent] = useState(-1);
+  const typed = does.findIndex((one) => one.typed);
+  const [came, setCame] = useState({ isNow, unsent: typed });
   // Whoever comes back finds the page as it was at first. Otherwise a field, and what sends it, stood where they pressed the row.
-  useLayoutEffect(() => {
-    setUnsent(isNow ? does.findIndex(({ isTyped }) => isTyped) : -1);
+  if (came.isNow !== isNow) {
+    setCame({ isNow, unsent: typed });
     if (!isNow) setOpened([]);
-    // oxlint-disable-next-line react/exhaustive-deps
-  }, [isNow]);
-  const says = does.some(({ isTyped }, n) => isTyped && !opened.includes(n)) ? "You didn’t send what you wrote." : note;
+  }
+  const unsent = isNow ? came.unsent : typed;
+  const words = does.find(({ typed }, n) => typed && !opened.includes(n))?.typed;
   const inside = useRef<HTMLDivElement>(null);
   const last = opened.at(-1);
   const before = useRef(last);
   useLayoutEffect(() => {
     if (last === before.current) return;
     before.current = last;
+    if (last === undefined) return;
     const one = inside.current?.lastElementChild;
     one?.scrollIntoView({ block: "nearest" });
     one?.querySelector<HTMLElement>("textarea, button")?.focus({ preventScroll: true });
@@ -185,12 +188,14 @@ function OnePage({ page: { id, title, body, note, does = [] }, told, isNow, isTu
       </header>
       <div className="in" ref={inside} onScroll={(e) => isNow && keeps(e.currentTarget.scrollTop)}>
         {body}
+        {/* Only to read, and at the place where the field opens. */}
+        {words && <div className="part unsent"><h3>You didn’t send what you wrote.</h3><p dir="auto" className="text">{words}</p></div>}
         {opened.map((n) => <div key={n} className="opened">{does[n]?.opens}</div>)}
       </div>
       <footer className={note || does.length > 0 ? undefined : "none"}>
         {(note || does.length > 0) && (
           <div className="note">
-            {says && <div style={told ? { visibility: "hidden" } : undefined}>{says}</div>}
+            {note && <div style={told ? { visibility: "hidden" } : undefined}>{note}</div>}
             {told && <p role="alert" className="trouble" tabIndex={0}>{told}</p>}
           </div>
         )}

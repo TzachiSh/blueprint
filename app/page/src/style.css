@@ -1375,6 +1375,7 @@ summary::after {
   min-height: 0;
   overflow: auto;
   overscroll-behavior: contain;
+  overflow-anchor: none; /* pop.tsx puts it where it was. The browser would move it once more after the pages were measured. */
   padding: 0 20px 28px;
 }
 .pop .in > * + .part {
@@ -1479,6 +1480,8 @@ summary::after {
 .tight .page {
   display: block;
   overflow: auto;
+  overflow-anchor: none;
+  scroll-padding-bottom: var(--foot);
 }
 .tight .in {
   overflow: visible;

@@ -48,7 +48,7 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
       await expect(row(page)).toBeVisible();
     };
     /** They close it, and ask for the new plan. */
-    const opensNew = async (page: Page, at: string) => {
+    const opensNew = async (page: Page) => {
       await page.getByRole("button", { name: "Close" }).click();
       await showSent(page);
       await whole(page).click();
@@ -97,7 +97,7 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
         // The agent wrote their way into the plan. Its old one doesn't come back.
         await writes(id, decision(DATE, [SIZE], { weight }), true);
         await keeps(page, "The agent changed this", NOT_SAVED_ROW);
-        await opensNew(page, at);
+        await opensNew(page);
         await expect(row(page)).toContainText(DATE, { useInnerText: true });
       });
     }
