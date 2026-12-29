@@ -18,6 +18,8 @@ export type Said = {
   turn: number;
   /** The page where they pressed. */
   by: string;
+  /** Of a yes: when the plan was approved before it. An approval from another time is one that came after the press. */
+  was?: number | undefined;
   /** What the decision, or the thing to set up, is about. */
   about?: string | undefined;
   /** The name of the field that the words stand in. */
@@ -61,7 +63,7 @@ const kindOf = (one: Said) => (Object.keys(KINDS) as Kind[]).find((kind) => kind
 function stands(screen: Screen, one: Said): boolean {
   const kind = kindOf(one);
   if (kind) return KINDS[kind](argsOf(one), screen, argsOf(one).on?.replace(/^[^/]*\//, "") ?? "");
-  return isYes(one) && (screen.stage === "approved" || screen.stage === "done" || (screen.approved?.rev ?? 0) > one.rev);
+  return isYes(one) && (screen.stage === "approved" || screen.stage === "done" || (!!screen.approved && screen.approved.at !== one.was));
 }
 const isSame = (a: Said, b: Said) => a.ask.do === b.ask.do && kindOf(a) === kindOf(b) && argsOf(a).on === argsOf(b).on;
 /** It isn't saved, and stands in the way of a yes until they press there again or leave it. The others are over with the next press. */
@@ -132,7 +134,7 @@ let last = 0;
 /** No two presses of a page have the same. */
 const tick = () => (last = Math.max(Date.now(), last + 1));
 
-export function say(at: string, ask: Press, more: Pick<Said, "rev" | "about" | "field">): void {
+export function say(at: string, ask: Press, more: Pick<Said, "rev" | "was" | "about" | "field">): void {
   const one: Said = { id: crypto.randomUUID(), ask, by: ME, turn: tick(), ...more };
   // What gives the agent something to do takes back a yes: that was for the plan as it is.
   if (textOf(one) !== undefined || argsOf(one).choose !== undefined) undo(at);
@@ -198,7 +200,11 @@ const run = (at: string): Promise<void> =>
     }
   });
 
+let answered = 0;
+/** When the last yes of this page was over. A look that began before doesn't show what became of it. */
+export const yesEnded = () => answered;
 function end(at: string, one: Said, why: Said["why"]): void {
+  if (isYes(one)) answered = Date.now();
   // A look may have ended it before its answer came.
   if (!saidOn(at).some(({ id, ended }) => id === one.id && ended === undefined)) return;
   // What isn't saved stands in its field.
@@ -210,9 +216,48 @@ function end(at: string, one: Said, why: Said["why"]): void {
   put(at, { ...one, ended: Date.now(), ...(why && { why }) });
 }
 
-/** Whether a yes of the owner didn't go out, and nobody pressed again since. */
-export const didNotGoOut = (at: string) => saidOn(at).some((one) => isYes(one) && (one.why === "away" || one.why === "past"));
+/** When no yes of this page waits for its turn any more. */
+export const wentOut = () =>
+  new Promise<void>((done) => {
+    const look = () => {
+      if ([...plans()].some((at) => saidOn(at).some(isWaiting))) return;
+      stop();
+      done();
+    };
+    const stop = watch(look);
+    look();
+  });
+/** It was for another version than this one. */
+export const isBefore = ({ ask }: Said, { view }: Screen) => ask.do === "approve" && ask.args.saw !== view;
 const plans = () => new Set(names("said/").map((name) => name.slice(0, name.lastIndexOf("/"))));
+/** What became of a yes that isn't in the plan: it was for another version, or why it didn't go out. */
+export type Fate = "before" | NonNullable<Said["why"]>;
+/** Of each plan that waits for a yes and had one from this browser. The plan itself says it. Nothing as long as one is on its way. */
+export async function fates(): Promise<Record<string, Fate> | undefined> {
+  const all: Record<string, Fate> = {};
+  const open = new Set((await navigator.locks.query()).held?.map(({ name }) => name));
+  for (const at of plans()) {
+    const mine = saidOn(at).filter(isYes);
+    // One that still has its Undo in another tab is told there.
+    if (mine.some((one) => one.ended === undefined && (one.by === ME || !open.has(one.by)))) return undefined;
+    const [first] = mine.filter((one) => one.ended !== undefined);
+    if (!first) continue;
+    const { project, plan } = first.ask;
+    const began = Date.now();
+    const got = await send({ do: "read", project, plan }).catch(() => undefined);
+    const no = got && refusal(got);
+    if (!got || no) {
+      // It is gone, and the yes with it.
+      if (no && (no.field === "plan" || no.field === "project")) for (const one of mine) forget(at, one);
+      continue;
+    }
+    const now = { screen: got.result as Screen, began };
+    for (const one of mine) if (isOver(at, one, now)) settle(at, one, now);
+    const last = saidOn(at).findLast((one) => isYes(one) && one.why);
+    if (last?.why && now.screen.stage === "with the owner") all[at] = isBefore(last, now.screen) ? "before" : last.why;
+  }
+  return all;
+}
 /** Whatever an earlier page didn't get to send. */
 export const resume = () => plans().forEach((at) => void run(at));
 // Another app, or the screen turned off: nobody sees the Undo, and a phone may end the browser before the five seconds are over.

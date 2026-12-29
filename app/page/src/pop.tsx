@@ -152,6 +152,8 @@ export function Pop({ pages, path }: { pages: Page[]; path: string[] }) {
 function OnePage({ page: { id, title, body, note, does = [] }, isNow, isTurned, keeps }: { page: Page; isNow: boolean; isTurned: boolean; keeps: (top: number) => void }) {
   // What opens stands below what is open already, so nothing moves.
   const [opened, setOpened] = useState<number[]>(() => does.flatMap(({ isOpen }, n) => (isOpen ? [n] : [])));
+  // What is open from the start needs no button for that.
+  const [first] = useState(opened);
   const inside = useRef<HTMLDivElement>(null);
   const last = opened.at(-1);
   const before = useRef(last);
@@ -179,6 +181,7 @@ function OnePage({ page: { id, title, body, note, does = [] }, isNow, isTurned, 
               <Press
                 key={n}
                 className={one.is ?? "ghost"}
+                isAway={first.includes(n)}
                 isOff={one.isOff || opened.includes(n)}
                 aria-expanded={one.opens ? opened.includes(n) : undefined}
                 aria-pressed={one.isPressed}

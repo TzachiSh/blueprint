@@ -5,7 +5,7 @@ import { flushSync } from "react-dom";
 import type { Refusal } from "./blueprint.ts";
 import { fields, type News } from "./compare.ts";
 import { isText, keep, kept, names, version, watch } from "./kept.ts";
-import { argsOf, isInDoubt, isYes, leave as leaveUnsaved, type Press as Pressed, type Said, say, textOf } from "./said.ts";
+import { argsOf, isBefore, isInDoubt, isYes, leave as leaveUnsaved, type Press as Pressed, type Said, say, textOf } from "./said.ts";
 import { isTheirs } from "./saw.ts";
 import { Press } from "./shell.tsx";
 
@@ -71,8 +71,9 @@ function named(one: Said): string | undefined {
   if (ready !== undefined) return `${ready ? "your mark" : "that you took your mark away"} on “${one.about}”`;
   return textOf(one) && `“${textOf(one)}”`;
 }
+const OLD_YES = "The plan changed since you looked, so nothing is approved. Look at the new one.";
 /** What isn't saved, in one text. All of it is named, because it may be on another screen by then. */
-export function unsaved(at: string, said: Said[], began: number): string | undefined {
+export function unsaved(at: string, said: Said[], { screen, began }: Here["now"]): string | undefined {
   const says: string[] = [];
   const all = said.filter((one) => one.why && !isYes(one));
   const last = all.findLast((one) => argsOf(one).choose) ?? all.at(-1);
@@ -83,10 +84,12 @@ export function unsaved(at: string, said: Said[], began: number): string | undef
     if (typeof last.why === "object" && last.why.field === "saw" && !argsOf(last).choose) says.push("So this didn’t count.");
     if (names(`draft/${at}/`).some((name) => name.replace(/^says /, "") === argsOf(last).on)) says.push("What you typed is still here.");
   }
-  const no = said.findLast((one) => isYes(one) && !isInDoubt(one, began))?.why;
-  if (no === "past") says.push("Something that you said isn’t saved, so nothing is approved.");
+  const yes = said.findLast((one) => isYes(one) && one.why && !isInDoubt(one, began));
+  const no = yes?.why;
+  if (yes && isBefore(yes, screen)) says.push(OLD_YES);
+  else if (no === "past") says.push("Something that you said isn’t saved, so nothing is approved.");
   else if (no === "away") says.push("Your yes didn’t go out. Press again.");
-  else if (typeof no === "object") says.push(no.field === "saw" ? "The plan changed since you looked, so nothing is approved. Look at the new one." : told(no));
+  else if (typeof no === "object") says.push(no.field === "saw" ? OLD_YES : told(no));
   return says.length > 0 ? says.join(" ") : undefined;
 }
 
@@ -107,7 +110,7 @@ export function useSay(): (args: SayArgs | "approve" | "drop", field?: string) =
     const on = typeof args === "object" ? args.on : "";
     const { decisions, setup } = planOf(screen);
     const about = decisions?.find((one) => on === `decisions/${one.key}`)?.about ?? setup?.find((one) => on === `setup/${one.key}`)?.what;
-    say(at, ask, { rev: now.screen.rev, about, field });
+    say(at, ask, { rev: now.screen.rev, ...(args === "approve" && { was: now.screen.approved?.at }), about, field });
   };
 }
 /** Whether something like this is on its way. */

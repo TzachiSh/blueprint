@@ -57,19 +57,41 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
       await page.goto(`${at}/${screen}`);
       await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
     };
-    /** Every screen that a link leads to from another one. */
+    /** Every screen that a link leads to from another one. The plan alone leads to its first question, and nothing else does before a yes. */
     const screensOf = async (page: Page, at: string) => {
       const mine = `#/${agent.project}/${at.split("/").at(-1)}/`;
-      const screens = ["plan"];
+      await page.goto(at);
+      await expect(page).toHaveURL(/\/decide\//);
+      const screens = ["plan", page.url().slice(at.length + 1)];
       for (const screen of screens) {
         await go(page, at, screen);
         for (const to of await page.locator(`a[href^="${mine}"]`).evaluateAll((all) => all.map((one) => one.getAttribute("href") ?? ""))) {
           if (!screens.includes(to.slice(mine.length))) screens.push(to.slice(mine.length));
         }
       }
-      expect([...screens].sort()).toEqual(["decide/ask", "decide/orders", "decide/who", "plan"]);
+      // Before a yes the small decision opens in a popup of the plan, and `walk` looks that it was there.
+      const isBuilt = screens.includes("decide/ask");
+      expect([...screens].sort()).toEqual([...(isBuilt ? ["decide/ask"] : []), "decide/orders", "decide/who", "plan"]);
       return screens;
     };
+    /** Goes over the screens, and over each popup that a press opened there: it has an address of its own. The one that drops the plan is the last. */
+    async function* each(page: Page, at: string, screens: string[]) {
+      const todo = [...screens];
+      const known = new Set(screens);
+      const found = () => {
+        const screen = page.url().slice(at.length + 1);
+        if (!page.url().startsWith(`${at}/plan/`) || known.has(screen)) return;
+        known.add(screen);
+        todo.push(screen);
+      };
+      while (todo.length > 0) {
+        const next = todo.findIndex((screen) => !screen.endsWith("/drop"));
+        const [screen] = todo.splice(Math.max(next, 0), 1);
+        yield { screen: screen!, found };
+        // What a dropped plan shows can be pressed too.
+        if (screen!.endsWith("/drop")) yield { screen: "plan", found };
+      }
+    }
 
     /** The page has drawn what is so now, and still.ts has looked at it. */
     const draws = (page: Page) => page.evaluate(() => new Promise((drawn) => requestAnimationFrame(() => requestAnimationFrame(drawn))));
@@ -78,7 +100,11 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
       for (;;) {
         const found = await page.evaluate(({ CAN, pressed }) => {
           const all = [...document.querySelectorAll<HTMLElement>(CAN)];
+          const popup = document.querySelector("dialog[open]");
+          // Nobody can press what lies behind it.
+          if (popup && !popup.matches(":modal")) throw new Error(`${location.hash}: what is behind the popup can be pressed`);
           for (const [nth, one] of all.entries()) {
+            if (popup && !popup.contains(one)) continue;
             if (!one.checkVisibility({ visibilityProperty: true }) || one.matches(":disabled, [aria-disabled=true]")) continue;
             const around = one.closest("li, .talk, .gone, section, article, nav")?.textContent?.slice(0, 40);
             const name = `${location.hash} ${one.tagName} ${one.getAttribute("aria-label") ?? (one as HTMLInputElement).labels?.[0]?.textContent ?? one.textContent} in ${around}`;
@@ -125,7 +151,7 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
       const pressed: string[] = [];
       let due = 10;
       // The whole plan is the last, because there it is dropped.
-      for (const screen of screens.reverse()) {
+      for await (const { screen, found } of each(page, at, screens.reverse())) {
         const here = `${at}/${screen}`;
         await go(page, at, screen);
         for (;;) {
@@ -138,11 +164,15 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
             await between();
             await settles();
           }
+          found();
           if (page.url() !== here) await page.goto(here);
           else await one.stood();
         }
       }
       expect(pressed.length).toBeGreaterThan(70);
+      for (const way of ["It asks once", "The admin types the name"]) expect(pressed.filter((one) => one.includes(way)), way).not.toEqual([]);
+      test.info().annotations.push({ type: "pressed", description: `${pressed.length}` });
+      console.log(`pressed ${test.info().title}: ${pressed.length}`);
     };
 
     test("whatever the owner presses, and whatever the agent writes meanwhile", async ({ page }) => {
@@ -195,7 +225,6 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
           AbortSignal.timeout = (ms) => (ms === 30_000 ? new AbortController().signal : real(ms));
         });
         const at = await full(page, id);
-        const here = `${at}/${screen}`;
         const { promise, resolve } = Promise.withResolvers<void>();
         const answers: { ask: { id: string; do: string; args?: { words?: string } }; ok: boolean }[] = [];
         let out = 0;
@@ -214,13 +243,17 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
         await page.locator(first).first().click();
         await expect.poll(() => out).toBe(1);
         const pressed: string[] = [];
-        for (;;) {
-          await draws(page);
-          const one = await presses(page, pressed);
-          if (!one) break;
-          await draws(page);
-          if (page.url() === here) await one.stood();
-          else await go(page, at, screen);
+        for await (const { screen: on, found } of each(page, at, [screen])) {
+          if (on !== screen) await go(page, at, on);
+          for (;;) {
+            await draws(page);
+            const one = await presses(page, pressed);
+            if (!one) break;
+            await draws(page);
+            found();
+            if (page.url() === `${at}/${on}`) await one.stood();
+            else await go(page, at, on);
+          }
         }
         // All of that was while the first one had no answer.
         expect(out).toBe(1);

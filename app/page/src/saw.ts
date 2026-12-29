@@ -71,7 +71,7 @@ export function arrive(at: string, screen: Screen): Saw {
   if (isOver(screen)) return { rev: screen.rev, seen: now, all: true, content: now, base: now, baseAll: true };
   let saw: Saw = load(at) ?? { rev: 0, seen: {}, all: false, content: now, base: {}, baseAll: false };
   const { approved } = screen;
-  if (approved && approved.rev > saw.rev) {
+  if (approved && approved.rev >= saw.rev) {
     const seen = places(approved.plan);
     saw = { rev: approved.rev, seen, all: true, content: seen, base: seen, baseAll: true };
   }

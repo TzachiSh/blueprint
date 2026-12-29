@@ -1,7 +1,7 @@
 // The screen where the owner approves: what stands on it, what opens, and what becomes of a yes.
-import { expect, type Page } from "@playwright/test";
+import { chromium, expect, type Page } from "@playwright/test";
 import { test } from "./still.ts";
-import { type Agent, approve, example, Trial } from "./trial.ts";
+import { type Agent, approve, example, plan, Trial } from "./trial.ts";
 
 const trial = new Trial();
 test.describe.configure({ mode: "parallel" });
@@ -336,6 +336,201 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1440, height: 900
       await page.close();
     });
 
+    test("what they wrote on a line that is taken out stays, and Show it leads there", async ({ page }) => {
+      const at = `${await agent.sends("typed", plain({ "contract/orders/export": line("The list can be exported") }))}/plan`;
+      await page.goto(`${at}/whole/${encodeURIComponent("contract/orders/export")}`);
+      await pop(page).getByRole("button", { name: "Say something" }).click();
+      await pop(page).getByRole("textbox", { name: "About this line" }).fill("As a table, please");
+      await again("typed", {}, { remove: ["contract/orders/export"] });
+      await page.goto(at);
+      await page.reload();
+      await expect(approve(page)).toBeDisabled();
+      await page.getByRole("button", { name: "Show it" }).click();
+      const field = pop(page).getByRole("textbox", { name: "About what was taken out" });
+      await expect(field).toHaveValue("As a table, please");
+      await expect(pop(page).getByText("The list can be exported").filter({ visible: true }).first()).toBeVisible();
+      await pop(page).getByRole("button", { name: "Send it to the agent" }).filter({ visible: true }).click();
+      await expect.poll(async () => (await agent.read("typed")).lines.map(({ on, words }: { on: string; words: string }) => [on, words])).toEqual([["contract/orders/export", "As a table, please"]]);
+    });
+
+    test("a Put it back that isn’t saved leads to its button, also on a line that is gone", async ({ page }) => {
+      const at = await changed("lost");
+      await page.route("**/ask", (route) => (route.request().postDataJSON().do === "say" ? route.abort() : route.continue()));
+      await page.goto(at);
+      const card = gone(page).filter({ hasText: "Old 2" });
+      await card.getByRole("button", { name: "Put it back" }).click();
+      await expect(page.locator(".bar")).toContainText("Something isn’t saved.");
+      await page.evaluate(() => scrollTo(0, 0));
+      await page.unroute("**/ask");
+      await page.getByRole("button", { name: "Show it" }).click();
+      await expect(card.getByRole("button", { name: "Put it back" })).toBeInViewport({ ratio: 1 });
+      await card.getByRole("button", { name: "Put it back" }).click();
+      await expect.poll(async () => (await agent.read("lost")).lines.map(({ on, words }: { on: string; words: string }) => [on, words])).toEqual([["contract/orders/l2", "Put it back"]]);
+    });
+
+    test("only what was shown counts as seen, and what is taken out has its place", async ({ page }) => {
+      const wrote = { "contract/orders/strong": line("Every order is there"), "contract/orders/export": line("The list can be exported"), "decisions/sort": { ...small(1), decided: "The newest first", name: "The newest first", settles: ["orders/list"] } };
+      const at = `${await agent.sends("seen", plain(wrote))}/plan`;
+      const whole = async () => {
+        await page.getByRole("button", { name: "Whole plan" }).click();
+        await expect(pop(page).getByText("This is what you approve.")).toBeVisible();
+      };
+      await page.goto(at);
+      await whole();
+      await again("seen", { "contract/orders/strong": line("Most orders are there") });
+      await page.goto(at);
+      await page.reload();
+      await expect(page.getByRole("button", { name: "Whole plan" })).toBeVisible();
+      // They never opened the second version, and the third says nothing about what became weaker in it.
+      await again("seen", { build: "Middle. One agent" }, { remove: ["contract/orders/export", "decisions/sort"] });
+      await page.reload();
+      for (const text of ["The list can be exported", "Small thing 1: the newest first"]) await expect(gone(page).filter({ hasText: text })).toContainText("It is gone");
+      await expect(page.getByText(/you approved (is|are) gone or different/)).toHaveCount(0);
+      await whole();
+      await expect(pop(page).locator(".changes")).toContainText("Most orders are there");
+      for (const text of ["The list can be exported", "the newest first"]) {
+        await pop(page).locator(".to-page").filter({ hasText: text }).filter({ hasText: "Taken out" }).click();
+        await expect(pop(page).getByRole("heading", { level: 2 }).filter({ visible: true })).toContainText(text);
+        await expect(pop(page).getByRole("button", { name: "Put it back" }).filter({ visible: true })).toBeVisible();
+        // Below the finger another row may lie by now, so the plan is opened anew.
+        await page.goto(at);
+        await whole();
+      }
+    });
+
+    test("a large decision that they didn’t look at stands under what the agent chose", async ({ page }) => {
+      const at = `${await agent.sends("large", plan())}/plan`;
+      await trial.ask("page", { do: "say", project: agent.project, plan: "large", args: { on: "decisions/who", seen: true, saw: (await trial.ask("page", { do: "read", project: agent.project, plan: "large" })).result.marks["decisions/who"] } });
+      await page.goto(at);
+      const row = page.getByRole("button", { name: /^The agent chose/ });
+      await expect(row).toContainText("2 things");
+      await expect(row).toContainText("The orders of a deleted user stay, without the name");
+      await row.click();
+      await pop(page).getByRole("button", { name: /The orders of a deleted user/ }).click();
+      await expect(pop(page).getByText("They are deleted too").filter({ visible: true }).first()).toBeVisible();
+      await expect.poll(async () => Object.keys((await agent.read("large")).seen).sort()).toEqual(["orders", "who"]);
+      // The list doesn't get shorter while they read it.
+      await page.goBack();
+      await expect(pop(page).getByRole("button", { name: /The orders of a deleted user/ })).toBeVisible();
+    });
+
+    test("the list says of a yes what became of it, for the version that waits", async ({ page, context }) => {
+      test.setTimeout(60_000);
+      const card = (tab: Page, plan: string) => tab.locator(`a[href="#/${agent.project}/${plan}"]`);
+      const presses = async (tab: Page, plan: string) => {
+        await tab.goto(`${await agent.sends(plan, example())}/plan`);
+        await approve(tab).click();
+        await tab.waitForTimeout(1000);
+      };
+      // It arrived while the page closed. The next version waits for a yes like any other.
+      const tab = await context.newPage();
+      await trial.known(tab);
+      await presses(tab, "closed");
+      await tab.close({ runBeforeUnload: true });
+      await expect.poll(() => stage("closed")).toBe("approved");
+      await again("closed", { about: "Another one" });
+      await page.goto(`${trial.page}/#/`);
+      await expect(card(page, "closed")).toContainText("Waits for your yes");
+      const marks = () => page.evaluate((start) => Object.keys(localStorage).filter((one) => one.startsWith(start)), `blueprint/said/${agent.project}/closed/`);
+      await expect.poll(marks).toEqual([]);
+      await page.reload();
+      await expect(card(page, "closed")).toContainText("Waits for your yes");
+
+      // Blueprint can't save it.
+      await page.route("**/ask", async (route) => {
+        const ask = route.request().postDataJSON();
+        if (ask.do !== "approve") return route.continue();
+        await route.fulfill({ json: { id: ask.id, ok: false, why: { field: "store", says: "it is away", instead: "again" } } });
+      });
+      await presses(page, "store");
+      await page.getByRole("link", { name: "Plans" }).click();
+      await expect(card(page, "store")).toContainText("Your yes didn’t go out");
+      await page.unroute("**/ask");
+
+      // The agent sent another plan before the yes went out.
+      await presses(page, "anew");
+      await again("anew", { about: "Another one" });
+      await page.getByRole("link", { name: "Plans" }).click();
+      await expect(card(page, "anew")).toContainText("Your yes didn’t count");
+      expect(await stage("anew")).toBe("with the owner");
+      // Once they opened that one, it waits like any other.
+      await page.goto(`${trial.page}/#/${agent.project}/anew/plan`);
+      await expect(page.locator(".bar")).toContainText("nothing is approved");
+      await page.getByRole("link", { name: "Plans" }).click();
+      await expect(card(page, "anew")).toContainText("Waits for your yes");
+    });
+
+    test("a yes that got lost leaves no mark when it was given elsewhere, or the plan is dropped", async ({ page, browser }) => {
+      const context = await browser.newContext({ viewport });
+      const other = await context.newPage();
+      await trial.known(other);
+      const card = (plan: string) => page.locator(`a[href="#/${agent.project}/${plan}"]`);
+      for (const [plan, does] of [["given", async (at: string) => { await other.goto(`${at}/plan`); await approve(other).click(); }], ["dropped", () => trial.ask("page", { do: "drop", project: agent.project, plan: "dropped" })]] as const) {
+        const at = await agent.sends(plan, example());
+        await page.route("**/ask", (route) => (route.request().postDataJSON().do === "approve" ? route.abort() : route.continue()));
+        await page.goto(`${at}/plan`);
+        await approve(page).click();
+        await page.getByRole("link", { name: "Plans" }).click();
+        await expect(card(plan)).toContainText("Your yes didn’t go out");
+        await page.unroute("**/ask");
+        await does(at);
+        await expect.poll(() => stage(plan), { timeout: 9000 }).toBe(plan === "given" ? "approved" : "dropped");
+        if (plan === "given") await again(plan, { about: "Another one" });
+        await page.reload();
+        await expect(card(plan)).toContainText(plan === "given" ? "Waits for your yes" : "Dropped");
+        const kept = () => page.evaluate((start) => Object.keys(localStorage).filter((one) => one.startsWith(start)), `blueprint/said/${agent.project}/${plan}/`);
+        await expect.poll(kept).toEqual([]);
+      }
+      await context.close();
+    });
+
+    test("each lasting decision stands above Approve, unless the agent wrote the very same there", async ({ page }) => {
+      const lasting = (n: number, lost: string) => ({ ...small(n), lasting: true, lost });
+      const lost = [{ what: "Orders stay, the names are deleted" }];
+      const texts = ["Orders are deleted", "It is so", "Two", "Three", "Four"];
+      const at = await agent.sends("hard", plain({ ...Object.fromEntries([...texts, "Orders stay, the names are deleted"].map((text, n) => [`decisions/d${n}`, lasting(n, text)])), short: { gets: "A list", lost } }));
+      await page.goto(`${at}/plan`);
+      const strip = page.locator(".strip");
+      for (const text of ["Orders stay, the names are deleted", "Orders are deleted", "It is so", "Two", "and 2 more"]) await expect(strip.getByText(text, { exact: true })).toHaveCount(1);
+      await strip.click();
+      for (const text of ["Orders stay, the names are deleted", ...texts]) await expect(pop(page).getByRole("heading", { level: 3, name: text, exact: true })).toHaveCount(1);
+    });
+
+    test("a yes goes out before the list asks for anything", async ({ page }) => {
+      for (const n of [1, 2, 3, 4]) await agent.sends(`more${n}`, example());
+      await page.goto(`${await agent.sends("first", example())}/plan`);
+      await approve(page).click();
+      // Of the plan, a look may still be under way. Only the list asks for all projects, and for what waits.
+      const asks: string[] = [];
+      page.on("request", (one) => {
+        const ask = one.url().endsWith("/ask") ? one.postDataJSON() : undefined;
+        if (ask?.do === "approve" || ask?.do === "todo" || (ask?.do === "list" && !ask.project)) asks.push(ask.do);
+      });
+      await page.getByRole("link", { name: "Plans" }).click();
+      await expect(page.locator("#now")).toBeVisible();
+      expect(asks).toContain("todo");
+      expect(asks[0]).toBe("approve");
+    });
+
+    test("a page that was hidden within the five seconds says Approved, and offers Stop", async ({ page }) => {
+      await page.goto(`${await agent.sends("shown", example())}/plan`);
+      const bar = page.locator(".bar");
+      await approve(page).click();
+      await expect(bar.getByRole("button", { name: /Undo/ })).toBeVisible();
+      const turns = (state: string) => page.evaluate((state) => {
+        Object.defineProperty(document, "visibilityState", { value: state, configurable: true });
+        document.dispatchEvent(new Event("visibilitychange"));
+      }, state);
+      await turns("hidden");
+      await turns("visible");
+      // The five seconds aren't over yet.
+      await expect(bar.getByRole("button", { name: /Undo/ })).toHaveCount(0, { timeout: 2500 });
+      await expect(bar).toContainText("Approved. Waits for the switch at the mail service.", { timeout: 2500 });
+      expect(await stage("shown")).toBe("approved");
+      await page.getByRole("button", { name: "Stop", exact: true }).click();
+      await expect.poll(() => stage("shown")).toBe("with the owner");
+    });
+
     test("what the agent answered stands on top, and what it didn’t do waits for a word", async ({ page }) => {
       const at = await agent.sends("answer", example());
       for (const [on, words] of [["plan", "Shorter, please"], ["contract/delete-user/undo", "Without this"]]) await trial.ask("page", { do: "say", project: agent.project, plan: "answer", args: { on, words } });
@@ -379,4 +574,28 @@ test("a yes that couldn’t go out is told in the list and on the plan", async (
   } finally {
     await other.stop();
   }
+});
+
+test("with letters of twice the size the bar is whole in a window of 320, with Undo and without", async () => {
+  const browser = await chromium.launch({ args: ["--blink-settings=defaultFontSize=32"] });
+  const agent = await trial.project("letters");
+  const page = await (await browser.newContext({ viewport: { width: 320, height: 640 } })).newPage();
+  await trial.known(page);
+  await page.goto(`${await agent.sends("bar", example())}/plan`);
+  const inside = async () => {
+    for (const one of await page.locator(".bar button").filter({ visible: true }).all()) {
+      const cut = await one.evaluate((one) => {
+        const { left, right } = one.getBoundingClientRect();
+        return left < 0 || right > document.documentElement.clientWidth || one.scrollWidth > one.clientWidth + 1;
+      });
+      expect(cut, (await one.textContent()) ?? "").toBe(false);
+    }
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBe(0);
+  };
+  await expect(approve(page)).toBeVisible();
+  await inside();
+  await approve(page).click();
+  await expect(page.locator(".bar .undo")).toBeVisible();
+  await inside();
+  await browser.close();
 });

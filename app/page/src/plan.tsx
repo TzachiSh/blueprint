@@ -3,7 +3,7 @@ import type { ListGives, Screen } from "blueprint-sdk";
 import { type ReactNode, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { useLook, useSteps } from "./blueprint.ts";
 import { places } from "./compare.ts";
-import { Approval } from "./approval.tsx";
+import { Approval, shownOn } from "./approval.tsx";
 import { Whole } from "./contract.tsx";
 import { DecisionCard, decisionsOf } from "./decision.tsx";
 import { type Decision, type Here, Keeps, link, many, planOf, Stays, type Still, told, unsaved, useDraft, useHere, useOut, useSay, Where } from "./here.tsx";
@@ -77,7 +77,7 @@ export function PlanPage({ project, plan, view }: { project: string; plan: strin
     <>
       {!isApproval && <Top isAsking={!still && !steps && !no} path={[{ name: project, to: "#/" }, { name: title, to: kept && view[0] === "decide" ? link(project, plan, "plan") : undefined }]} />}
       {now && still ? (
-        <Where.Provider value={{ ...still, project, plan, at, now, said, trouble: unsaved(at, said, began) ?? (no && told(no)), show }}>
+        <Where.Provider value={{ ...still, project, plan, at, now, said, trouble: unsaved(at, said, now) ?? (no && told(no)), show }}>
           <Inside view={view} turn={still.turn} />
         </Where.Provider>
       ) : steps ? (
@@ -130,15 +130,17 @@ function Inside({ view, turn }: { view: string[]; turn: number }) {
   const deciding = view[0] === "decide";
   const decision = deciding ? planOf(screen).decisions?.find((d) => d.key === view[1]) : undefined;
   const key = decision?.key;
+  // The screen where they approve shows little by itself. The rest counts when it is opened.
+  const shown = isApproval ? shownOn(screen, view.at(-1))?.join("\n") : undefined;
   // What the agent is still writing isn't something that the owner saw.
   const isSeen = !alone && (!deciding || !!key) && now.screen.stage !== "writing" && !hasChanged(screen, now.screen);
   useEffect(() => {
     if (!isSeen) return;
-    const mark = () => document.visibilityState === "visible" && see(at, screen, key ? [`decisions/${key}`, "title"] : undefined);
+    const mark = () => document.visibilityState === "visible" && see(at, screen, key ? [`decisions/${key}`, "title"] : shown?.split("\n"));
     mark();
     document.addEventListener("visibilitychange", mark);
     return () => document.removeEventListener("visibilitychange", mark);
-  }, [isSeen, key, screen, at]);
+  }, [isSeen, key, shown, screen, at]);
   if (alone) return <Waiting away={false} />;
   if (isApproval) return <Keeps key={`plan ${turn}`}><Approval path={view.slice(1)} /></Keeps>;
   return (

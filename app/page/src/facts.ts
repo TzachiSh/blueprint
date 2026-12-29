@@ -7,7 +7,7 @@ import { type Line, planOf } from "./here.tsx";
 export type Short = NonNullable<Plan["short"]>;
 export const shortOf = (screen: Screen): Short => planOf(screen).short ?? {};
 /** Words that begin small after a colon. Any other first word may be a name. */
-const SMALL = /^(They|It|The|An?|Only|Each|Every|No|Nobody|One|All|This|There|In|On|With|Without|What|When|Whoever|As)\b/;
+const SMALL = /^(They|It|The|An?|Only|Each|Every|No|Nobody|One|All|This|There|In|On|At|With|Without|What|When|Whoever|As)\b/;
 export const afterColon = (text: string) => text.replace(SMALL, (word) => word.toLowerCase());
 /** What was chosen, so that it makes sense by itself. An older plan has no name for it: then what it is about goes first. */
 export const nameOf = (one: { name?: string | undefined; about?: string; decided?: string }) => one.name ?? `${one.about}: ${afterColon(one.decided ?? "")}`;
@@ -58,15 +58,13 @@ export function changesOf(screen: Screen): Change[] {
 }
 
 export type Hard = { what: string; when?: string | undefined; more?: string | undefined; later?: boolean | undefined };
-const words = (text: string): string[] => text.toLowerCase().match(/[\p{L}\p{N}]{3,}/gu) ?? [];
-/** What can't be undone, or nothing when the agent didn't say. A lasting decision stands there too, unless one of the others says it. */
+/** What can't be undone, or nothing when the agent didn't say. A lasting decision stands there too, unless the very same text does: rather once too often than left out. */
 export function hardOf(screen: Screen): Hard[] | undefined {
   const { lost } = shortOf(screen);
   const all: Hard[] = [...(lost ?? [])];
-  const says = (text: string) => all.some(({ what, more = "" }) => words(text).every((word) => words(`${what} ${more}`).includes(word)));
   for (const d of (planOf(screen).decisions ?? []).filter((one) => one.lasting)) {
     const what = d.lost ?? nameOf(d);
-    if (!says(what)) all.push({ what });
+    if (!all.some((one) => one.what === what)) all.push({ what });
   }
   return all.length > 0 || lost ? all : undefined;
 }

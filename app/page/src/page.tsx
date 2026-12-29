@@ -8,7 +8,7 @@ import { same } from "./compare.ts";
 import { link, many, told } from "./here.tsx";
 import { PlanPage } from "./plan.tsx";
 import { version, watch } from "./kept.ts";
-import { didNotGoOut, resume } from "./said.ts";
+import { type Fate, fates, resume, wentOut, yesEnded } from "./said.ts";
 import { Bar, NotLetIn, Press, Problem, Start, State, Top, Waiting } from "./shell.tsx";
 
 /** The address: #/<project>/<plan>, and what of it. */
@@ -54,7 +54,7 @@ export function Page() {
 
 type Waits = { says: string; why: string; words?: string; more?: string; does: string; to: string[]; turn: number };
 /** What a plan waits for, when that is the owner. What holds up an agent has the first turn. `why` says only what `todo` tells. */
-function waitsFor(what: Item[], isLost: boolean): Waits | undefined {
+function waitsFor(what: Item[], fate: Fate | undefined): Waits | undefined {
   const words = what.flatMap((one) => ("line" in one ? [one.words] : []));
   const missing = what.flatMap((one) => ("set up" in one ? one["set up"] : []));
   const sent = what.find((one) => "approve" in one);
@@ -64,8 +64,12 @@ function waitsFor(what: Item[], isLost: boolean): Waits | undefined {
   if (missing.length > 0) {
     return { says: "Waits for your setup", why: `You approved it. The building waits for ${many(missing.length, "thing")} that only you can set up.`, does: "Set it up", to: ["plan", "setup"], turn: 1 };
   }
-  if (sent && isLost) {
-    return { says: "Your yes didn’t go out", why: "You pressed Approve, and Blueprint was away. It isn’t approved.", does: "Approve it again", to: ["plan"], turn: -1 };
+  if (sent && (fate === "before" || (typeof fate === "object" && fate.field === "saw"))) {
+    return { says: "Your yes didn’t count", why: "There is a newer version, and your yes was for the one before. It isn’t approved.", does: "Open the new one", to: ["plan"], turn: -1 };
+  }
+  if (sent && fate) {
+    const why = fate === "past" ? "something that you said before isn’t saved" : typeof fate === "object" ? "Blueprint couldn’t save it" : "Blueprint was away";
+    return { says: "Your yes didn’t go out", why: `You pressed Approve, and ${why}. It isn’t approved.`, does: "Approve it again", to: ["plan"], turn: -1 };
   }
   if (sent) {
     return { says: "Waits for your yes", why: `${sent.handled.length > 0 ? "The agent worked on what you said. " : ""}Nobody builds it before your yes.`, does: "Go through it", to: [], turn: 2 };
@@ -74,8 +78,8 @@ function waitsFor(what: Item[], isLost: boolean): Waits | undefined {
 }
 
 /** What stands there of one project. Those that wait for the owner come first. */
-function drawn(name: string, list: ListGives, todo: TodoGives) {
-  const waits = new Map(todo.result.map((one) => [one.plan, waitsFor(one.what, didNotGoOut(`${encodeURIComponent(name)}/${one.plan}`))]));
+function drawn(name: string, list: ListGives, todo: TodoGives, became: Record<string, Fate>) {
+  const waits = new Map(todo.result.map((one) => [one.plan, waitsFor(one.what, became[`${encodeURIComponent(name)}/${one.plan}`])]));
   const plans = list.result.map(({ plan, title, stage }) => ({ plan, title: title ?? plan, stage, waits: waits.get(plan) }));
   const unreadable = list.unreadable ?? [];
   // Whoever may not approve isn't told what waits for a yes, and nobody knows what a plan waits for that can't be read.
@@ -91,10 +95,21 @@ const hasNoPlan = (all?: Drawn[]) => !!all?.every(({ plans, unreadable }) => pla
 
 function Projects() {
   const { health } = useBlueprint();
-  const look = useLook([{ do: "list" }], eachOf);
-  const { got, no, away, isOld } = look;
-  useSyncExternalStore(watch, version);
-  const now = got && namesOf(got).map((name, n) => drawn(name, got[2 * n + 1] as unknown as ListGives, got[2 * n + 2] as unknown as TodoGives));
+  const look = useLook([{ do: "list" }], eachOf, wentOut);
+  const { got, no, away, isOld, began, again } = look;
+  const news = useSyncExternalStore(watch, version);
+  const [became, setBecame] = useState<Record<string, Fate>>();
+  useEffect(() => {
+    let isOver = false;
+    void fates().then((all) => void (!isOver && all && setBecame((old) => (same(old, all) ? old : all))));
+    return () => void (isOver = true);
+  }, [news, got]);
+  // This look is from before a yes was over.
+  const isBehind = yesEnded() > began;
+  useEffect(() => {
+    if (isBehind) again();
+  }, [isBehind, began, again]);
+  const now = !got || !became || isBehind ? undefined : namesOf(got).map((name, n) => drawn(name, got[2 * n + 1] as unknown as ListGives, got[2 * n + 2] as unknown as TodoGives, became));
   // As with a plan: what is on the screen stays until the owner wants the new one.
   const [still, setStill] = useState<Drawn[]>([]);
   const [steps, goOn] = useSteps(look, hasNoPlan(still.length > 0 ? still : now), still.length > 0);

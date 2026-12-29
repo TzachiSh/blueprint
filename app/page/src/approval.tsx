@@ -1,14 +1,15 @@
 // A plan that waits for a yes. First in a few words: what the owner gets, what they accept for it, and right above Approve what can't be
 // undone. The rest opens in a popup, one subject at a time. What the agent changed of what they had approved stands in the open.
+import type { Screen } from "blueprint-sdk";
 import { Fragment, type ReactNode, useEffect, useState, useSyncExternalStore } from "react";
 import { fields, places } from "./compare.ts";
 import { useBlueprint } from "./blueprint.ts";
 import { Changes, OneThing, Unsent } from "./contract.tsx";
 import { decisionsOf, TOOK, CHANGED } from "./decision.tsx";
 import { afterColon, type Change, changesOf, choseOf, day, hardOf, nameOf, namesOf, shortOf, whenOf } from "./facts.ts";
-import { type Decision, Field, type Line, link, many, markOf, NewsTag, OneLine, Pen, planOf, Rest, Swap, Text, useCan, useDraft, useHere, useNews, useOut, useSay, type Writes } from "./here.tsx";
+import { type Decision, Field, type Here, type Line, link, many, markOf, NewsTag, OneLine, Pen, planOf, Rest, Swap, Text, useCan, useDraft, useHere, useNews, useOut, useSay, type Writes } from "./here.tsx";
 import { isText, kept, names, version, watch } from "./kept.ts";
-import { argsOf, goesOn, holds, hurry, isInDoubt, isLost, isYes, leave, type Said, undo } from "./said.ts";
+import { argsOf, goesOn, holds, hurry, isBefore, isInDoubt, isLost, isYes, leave, type Said, undo } from "./said.ts";
 import { hasChanged } from "./saw.ts";
 import { type Does, Go, Icon, open, type Page, Pop, Row } from "./pop.tsx";
 import { Press } from "./shell.tsx";
@@ -19,14 +20,35 @@ const Arrow = () => <svg className="i" viewBox="0 0 24 24" role="img" aria-label
 /** The agent says this of a line of theirs that it didn't do. Nothing else ties the two together. */
 const NOT_DONE = /^Not done, your line (\d+): /;
 
+type Gone = Screen["gone"][number];
+const onOf = (one: Gone) => ("decision" in one ? `decisions/${one.decision}` : `contract/${one.line}`);
+const goneAt = ({ gone }: Screen, on: string) => gone.find((one) => onOf(one) === on);
+/** What stood there, when they saw or approved it. Blueprint itself keeps only one sentence of what is gone. */
+const oldOf = ({ news, screen }: Here, on: string) => (news.find((one) => one.on === on)?.was ?? places(screen.approved?.plan ?? {})[on]) as unknown;
+/** Of a decision also what it was about: what was decided says little by itself. */
+function goneName(here: Here, one: Gone): string {
+  const old = "decision" in one ? (oldOf(here, onOf(one)) as Decision | undefined) : undefined;
+  return old ? `${old.about}: ${afterColon(old.decided)}` : one.was;
+}
+/** Every place whose text is on the screen, with this page open. Nothing: all of them, because the whole plan names whatever is new. */
+export function shownOn(screen: Screen, page: string | undefined): string[] | undefined {
+  if (page === "whole") return undefined;
+  const open = page?.replace(/^chose\//, "decisions/");
+  return ["title", "short", ...changesOf(screen).map(({ on }) => on), ...(open && open in places(screen.plan) ? [open] : [])];
+}
+
 export function Approval({ path }: { path: string[] }) {
   const here = useHere();
   const { screen, project, plan, at, isAll, news } = here;
   const { title, setup = [] } = planOf(screen);
   const { gets, shows = [], limit } = shortOf(screen);
-  const { small } = decisionsOf(here);
   const changes = changesOf(screen);
-  const pages = usePages();
+  // What they didn't answer as it is written now stands as the agent chose it. It stays there while they look at it.
+  const [chose] = useState(() => {
+    const { led, looked, small } = decisionsOf(here);
+    return [...led.filter((d) => !looked(d)), ...small];
+  });
+  const pages = usePages(chose);
   // An address may name a page that this plan doesn't have any more.
   const isThere = path.every((id) => pages.some((page) => page.id === id));
   useEffect(() => {
@@ -39,9 +61,11 @@ export function Approval({ path }: { path: string[] }) {
     holds(at);
     return () => goesOn(at);
   }, [isOpen, at]);
+  // They opened this version, and the bar tells of a yes for the one before.
+  useEffect(() => () => leave(at, (one) => isYes(one) && isBefore(one, screen)), [at, screen]);
   const [show] = shows;
   const replaces = screen.approved && (changes.length > 0 || news.length > 0);
-  const accepts = setup.length + changes.length + small.length > 0 || !!limit;
+  const accepts = setup.length + changes.length + chose.length > 0 || !!limit;
   return (
     <>
       <div className="newer"><NewOne /></div>
@@ -70,7 +94,7 @@ export function Approval({ path }: { path: string[] }) {
                 {setup.map((one) => <YourPart key={one.key} id={one.key} />)}
                 {changes.length > 0 && <GoneRow changes={changes} />}
                 {limit && <p className="val still"><span className="s" dir="auto">{limit}</span></p>}
-                {small.length > 0 && <Chose small={small} isOpen={isOpen} />}
+                {chose.length > 0 && <Chose all={chose} isOpen={isOpen} />}
               </section>
             </>
           )}
@@ -126,14 +150,14 @@ function GoneRow({ changes: { length: n } }: { changes: Change[] }) {
 }
 
 /** What the agent chose without leading them through it. Its row is behind the popup where they choose, and shows that when they come back. */
-function Chose({ small, isOpen }: { small: Decision[]; isOpen: boolean }) {
+function Chose({ all, isOpen }: { all: Decision[]; isOpen: boolean }) {
   const { standing } = decisionsOf(useHere());
-  const taken = () => small.map((d) => standing(d).took);
+  const taken = () => all.map((d) => standing(d).took);
   const [shown, setShown] = useState(() => ({ isOpen, took: taken() }));
   if (shown.isOpen !== isOpen) setShown({ isOpen, took: taken() });
   const { took } = shown;
-  const [one] = small;
-  if (one && small.length === 1) {
+  const [one] = all;
+  if (one && all.length === 1) {
     const [way] = took;
     const name = way === undefined ? (one.name ?? one.decided) : (one.instead?.find(({ says }) => says === way)?.name ?? way);
     return (
@@ -145,8 +169,8 @@ function Chose({ small, isOpen }: { small: Decision[]; isOpen: boolean }) {
       </Press>
     );
   }
-  const [before, count, after] = choseOf(small.length, took.filter((way) => way !== undefined).length);
-  const names = small.map(nameOf);
+  const [before, count, after] = choseOf(all.length, took.filter((way) => way !== undefined).length);
+  const names = all.map(nameOf);
   return (
     <Press className="val" onClick={() => open("chose")}>
       <span className="s">{before}<b>{count}</b>{after}</span>
@@ -173,17 +197,22 @@ function Differs({ change: { differs, isGone } }: { change: Change }) {
 }
 const PUT_BACK = "Put it back";
 const [PUTS, HAS] = ["Sending", "Sent"];
-/** The button that asks for what they had approved. `to` is where the words go. */
+/** Whether they asked for what stood at `to`, and whether that is on its way. */
+function asksBack({ now, said }: Here, to: string) {
+  const isMine = ({ on, words }: { on?: string | undefined; words?: string | undefined }) => on === to && words === PUT_BACK;
+  return { has: now.screen.lines.some((line) => line.by === "owner" && !line.closed && isMine(line)), goes: said.some((one) => !one.why && isMine(argsOf(one))) };
+}
+const Asked = ({ has, goes }: ReturnType<typeof asksBack>) => <Swap all={[PUT_BACK, PUTS, HAS]} is={has ? HAS : goes ? PUTS : PUT_BACK} />;
+/** The button that asks for what stood there. `to` is where the words go. */
 function PutBack({ to, isOff }: { to: string; isOff?: boolean }) {
-  const { now, screen } = useHere();
+  const here = useHere();
   const say = useSay();
-  const isMine = (one: { on: string; words: string }) => one.on === to && one.words === PUT_BACK;
-  const has = now.screen.lines.some((line) => line.by === "owner" && !line.closed && isMine(line));
-  const goes = useOut((one) => argsOf(one).on === to && argsOf(one).words === PUT_BACK);
+  const { has, goes } = asksBack(here, to);
+  const { screen } = here;
   if (!useCan() || screen.stage !== "with the owner") return null;
   return (
     <Press className="ghost" aria-pressed={has || goes} isOff={(isOff ?? false) || has || goes} onClick={() => say({ on: to, words: PUT_BACK })}>
-      <Swap all={[PUT_BACK, PUTS, HAS]} is={has ? HAS : goes ? PUTS : PUT_BACK} />
+      <Asked has={has} goes={goes} />
     </Press>
   );
 }
@@ -279,9 +308,16 @@ function NotDone({ n, asked, how }: { n: number; asked: string; how: string }) {
 
 /** Each change to what they had approved, in the open, with the agent's reason. One that waits for them stands on top instead. */
 function Changed({ changes }: { changes: Change[] }) {
-  const { screen } = useHere();
+  const here = useHere();
+  const { screen, news, at } = here;
   const shown = changes.filter((change) => !askedAt(screen.lines, change));
-  if (shown.length === 0) return null;
+  // What they never approved, and saw or wrote on before the agent took it out.
+  const [seen] = useState(() => screen.gone.filter((one) => {
+    const on = onOf(one);
+    if (changes.some((change) => change.on === on)) return false;
+    return news.some((other) => other.on === on) || screen.lines.some((line) => line.by === "owner" && line.on === on) || kept(`draft/${at}/${on}`, isText) !== undefined;
+  }));
+  if (shown.length + seen.length === 0) return null;
   return (
     <section className="changed" aria-label="Gone or different">
       {shown.map((change) => (
@@ -290,6 +326,16 @@ function Changed({ changes }: { changes: Change[] }) {
           <Differs change={change} />
           <p className="why" dir="auto">{change.why ?? "The agent gave no reason. You left it like this."}</p>
           <PutBack to={change.on} />
+        </article>
+      ))}
+      {seen.map((one) => (
+        <article className="change" key={onOf(one)} id={`was-${onOf(one)}`}>
+          <h3>Taken out</h3>
+          <div className="lines">
+            <span className="was" dir="auto"><span className="out">It said: </span>{goneName(here, one)}</span>
+            <span className="then"><Arrow /><span>It is gone</span></span>
+          </div>
+          <PutBack to={onOf(one)} />
         </article>
       ))}
     </section>
@@ -319,15 +365,17 @@ function useNow(): Now & { mayApprove: boolean; mayUndo: boolean; label: string 
   const to = (id: string) => document.getElementById(id)?.scrollIntoView({ block: "center" });
   const toLost = (one: Said) => {
     const { on = "" } = argsOf(one);
-    const decision = on.startsWith("decisions/") && on.slice("decisions/".length);
+    const decision = !goneAt(screen, on) && on.startsWith("decisions/") && on.slice("decisions/".length);
     // They see there that it isn't so, and press again if they want it.
     if (one.field === undefined && !decision) leave(at, ({ id }) => id === one.id);
     if (decision && !planOf(screen).decisions?.some((d) => d.key === decision && one.field !== undefined)) return void (location.hash = link(project, plan, "decide", decision));
-    toUnsent(one.field ?? on);
+    const card = one.field === undefined && document.getElementById(`was-${on}`);
+    if (card) card.scrollIntoView({ block: "center" });
+    else toUnsent(one.field ?? on);
   };
   const toUnsent = (name: string) => {
     const place = placeOf(name);
-    if (place && (place[0] === "ask" || places(screen.plan)[place[1] ?? ""]) && !document.querySelector(`[data-typed="${CSS.escape(name)}"]`)) return open(...place);
+    if (place && (place[0] === "ask" || places(screen.plan)[place[1] ?? ""] || goneAt(screen, place[1] ?? "")) && !document.querySelector(`[data-typed="${CSS.escape(name)}"]`)) return open(...place);
     document.querySelector(".approval .unsent, .waits")?.scrollIntoView({ block: "center" });
   };
   const missing = setup.filter(({ key }) => not_ready.includes(key));
@@ -467,7 +515,7 @@ function Typed({ name, children }: { name: string; children: string }) {
 const writes = (at: string) => (open: string, field: Writes): Does => ({ isOpen: kept(`draft/${at}/${field.name}`, isText) !== undefined, name: <Typed name={field.name}>{open}</Typed>, opens: <Field {...field} /> });
 const abouts = (at: string) => (on: string, label: string) => writes(at)("Say something", { name: on, label, send: "Send it to the agent", args: (words) => ({ on, words }) });
 
-function usePages(): Page[] {
+function usePages(chose: Decision[]): Page[] {
   const here = useHere();
   const { screen, can, now } = here;
   const say = useSay();
@@ -476,7 +524,6 @@ function usePages(): Page[] {
   const plan = planOf(screen);
   const { decisions = [], contract = [], things = [], setup = [], steps = [] } = plan;
   const short = shortOf(screen);
-  const { small } = decisionsOf(here);
   const pen = (does: Does[]) => (mayWrite ? does : []);
   const hard = hardOf(screen) ?? [];
   const holdsHere = Object.entries(screen.holds);
@@ -487,6 +534,9 @@ function usePages(): Page[] {
   const keys = [...new Set(contract.map(({ key }) => thingOf(key)))];
   const name = (key: string) => (key === "project" ? "The whole project" : (things.find((one) => one.key === key)?.name ?? key));
 
+  const goneHere = (kind: "line" | "decision") => screen.gone.filter((one) => kind in one).map((one) => (
+    <Row key={onOf(one)} to={onOf(one)}><s dir="auto">{goneName(here, one)}</s> <span><span className="tag hot">Taken out</span></span></Row>
+  ));
   const whole: Page = {
     id: "whole",
     title: plan.title ?? "The whole plan",
@@ -501,14 +551,15 @@ function usePages(): Page[] {
             <NewsTag on="today" /><Text>{plan.today}</Text><Before on="today" />
           </Part>
         )}
-        {decisions.length > 0 && (
+        {decisions.length + goneHere("decision").length > 0 && (
           <Part title="What was decided">
             {decisions.map((d) => (
               <DecisionRow key={d.key} to={`decisions/${d.key}`} decision={d} />
             ))}
+            {goneHere("decision")}
           </Part>
         )}
-        {contract.length > 0 && (
+        {contract.length + goneHere("line").length > 0 && (
           <Part title={many(contract.length, "requirement")}>
             {keys.map((key) => (
               <Fragment key={key}>
@@ -516,6 +567,7 @@ function usePages(): Page[] {
                 {contract.filter((line) => thingOf(line.key) === key).map((line) => <LineRow key={line.key} line={line} />)}
               </Fragment>
             ))}
+            {goneHere("line")}
           </Part>
         )}
         {setup.length > 0 && (
@@ -578,6 +630,27 @@ function usePages(): Page[] {
         ]),
       };
     }),
+    ...screen.gone.map((one): Page => {
+      const on = onOf(one);
+      const { has, goes } = asksBack(here, on);
+      const old = oldOf(here, on);
+      return {
+        id: on,
+        up: "whole",
+        title: goneName(here, one),
+        body: (
+          <>
+            <span className="tag hot">Taken out</span>
+            {old !== undefined && ("line" in one ? <Requirement line={old as Line} /> : <Decided decision={old as Decision} />)}
+            <Words on={on} />
+          </>
+        ),
+        does: pen([
+          { name: <Asked has={has} goes={goes} />, isOff: has || goes, isPressed: has || goes, onClick: () => say({ on, words: PUT_BACK }) },
+          write("Say something", { name: on, label: "About what was taken out", send: "Send it to the agent", args: (words) => ({ on, words }) }),
+        ]),
+      };
+    }),
     ...setup.map((one): Page => ({
       id: `setup/${one.key}`,
       up: "whole",
@@ -617,13 +690,13 @@ function usePages(): Page[] {
     },
     {
       id: "chose",
-      title: `The agent chose ${many(small.length, "thing")}`,
+      title: `The agent chose ${many(chose.length, "thing")}`,
       note: "Press one to see why.",
-      body: small.map((d) => <DecisionRow key={d.key} to={`chose/${d.key}`} decision={d} />),
+      body: chose.map((d) => <DecisionRow key={d.key} to={`chose/${d.key}`} decision={d} />),
     },
-    ...small.map((d): Page => ({
+    ...chose.map((d): Page => ({
       id: `chose/${d.key}`,
-      ...(small.length > 1 && { up: "chose" }),
+      ...(chose.length > 1 && { up: "chose" }),
       title: d.about,
       body: <OneDecision decision={d} at={`chose/${d.key}`} />,
       does: pen([
@@ -710,8 +783,11 @@ function LineRow({ line }: { line: Line }) {
 }
 
 function OneRequirement({ line }: { line: Line }) {
-  const { steps } = planOf(useHere().screen);
   const on = `contract/${line.key}`;
+  return <><Requirement line={line} /><Before on={on} /><Words on={on} /></>;
+}
+function Requirement({ line }: { line: Line }) {
+  const { steps } = planOf(useHere().screen);
   return (
     <>
       {line.check && (
@@ -726,32 +802,15 @@ function OneRequirement({ line }: { line: Line }) {
       {line.setting && <Rest of={line.setting} but={["name", "type", "default", "secret"]} />}
       {line.step && <Part title={line.already ? "The step that could break it" : "The step that does it"}><Text>{steps?.find((one) => one.key === line.step)?.title ?? line.step}</Text></Part>}
       <Rest of={line} but={["key", "says", "detail", "already", "ends", "step", "check", "no_check", "setting"]} />
-      <Before on={on} /><Words on={on} />
     </>
   );
 }
 
-/** `at`: the page that it stands on. */
-function OneDecision({ decision, at }: { decision: Decision; at: string }) {
-  const here = useHere();
-  const { screen, now } = here;
-  const on = `decisions/${decision.key}`;
-  const say = useSay();
-  const can = useCan();
-  const { looked, small } = decisionsOf(here);
-  // To open a small one is to look at it. The large ones they go through one by one.
-  const isOpen = location.hash.split("/").at(-1) === encodeURIComponent(at);
-  const sees = isOpen && can && now.screen.stage === "with the owner" && small.includes(decision) && !looked(decision);
-  useEffect(() => {
-    if (sees) say({ on, seen: true, saw: screen.marks[on] ?? "" });
-    // oxlint-disable-next-line react/exhaustive-deps
-  }, [sees]);
-  const lines = (planOf(screen).contract ?? []).filter((line) => decision.settles?.includes(line.key));
-  const lost = decision.settles?.filter((key) => !lines.some((line) => line.key === key)) ?? [];
+/** What the agent chose, and against what. */
+function Decided({ decision }: { decision: Decision }) {
   return (
     <>
       {decision.lasting && <span className="tag hot">Can’t be undone</span>}
-      <NewsTag on={on} />
       {decision.story && <Text>{decision.story}</Text>}
       {decision.today && <Text>{decision.today}</Text>}
       <Part title="The agent chose"><p dir="auto"><b>{decision.decided}</b></p><Text>{decision.why}</Text><ForAndAgainst of={decision} /></Part>
@@ -761,10 +820,34 @@ function OneDecision({ decision, at }: { decision: Decision; at: string }) {
           <Rest of={way} but={["says", "means", ...SHORT]} />
         </Part>
       ))}
+      <Rest of={decision} but={["key", "about", "decided", "why", "today", "instead", "weight", "lasting", "settles", ...SHORT]} />
+    </>
+  );
+}
+/** `at`: the page that it stands on. */
+function OneDecision({ decision, at }: { decision: Decision; at: string }) {
+  const here = useHere();
+  const { screen, now } = here;
+  const on = `decisions/${decision.key}`;
+  const say = useSay();
+  const can = useCan();
+  const { looked } = decisionsOf(here);
+  // To open it is to look at it.
+  const isOpen = location.hash.split("/").at(-1) === encodeURIComponent(at);
+  const sees = isOpen && can && now.screen.stage === "with the owner" && !looked(decision);
+  useEffect(() => {
+    if (sees) say({ on, seen: true, saw: screen.marks[on] ?? "" });
+    // oxlint-disable-next-line react/exhaustive-deps
+  }, [sees]);
+  const lines = (planOf(screen).contract ?? []).filter((line) => decision.settles?.includes(line.key));
+  const lost = decision.settles?.filter((key) => !lines.some((line) => line.key === key)) ?? [];
+  return (
+    <>
+      <NewsTag on={on} />
+      <Decided decision={decision} />
       {(lines.length > 0 || lost.length > 0) && (
         <Part title="In the plan">{lines.map((line) => <Text key={line.key}>{line.says}</Text>)}{lost.map((key) => <p key={key}><code>{key}</code> isn’t in the contract</p>)}</Part>
       )}
-      <Rest of={decision} but={["key", "about", "decided", "why", "today", "instead", "weight", "lasting", "settles", ...SHORT]} />
       <Before on={on} /><Words on={on} />
     </>
   );

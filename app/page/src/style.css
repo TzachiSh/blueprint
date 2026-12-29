@@ -1159,7 +1159,7 @@ summary::after {
 /* Each has a place of its own. What is so now has the place of Undo, and that of Show it while there is nothing to show. */
 .act {
   display: grid;
-  grid-template: 3.875rem / auto 1fr auto minmax(7.25rem, auto);
+  grid-template: 3.875rem / auto 1fr auto minmax(min(7.25rem, 45vw), auto);
   gap: 6px;
   align-items: center;
   padding: 8px 12px 10px;
@@ -1177,6 +1177,7 @@ summary::after {
 }
 .act .yes {
   grid-area: 1 / 4;
+  font-size: min(var(--read-font-size), 8vw);
   padding-inline: 12px;
 }
 :is(.act .yes, .change .ghost) .swap > * {
@@ -1208,7 +1209,7 @@ summary::after {
 .act .jump {
   grid-area: 1 / 3;
   padding-inline: 6px;
-  font-size: var(--bar-font-size);
+  font-size: min(var(--bar-font-size), 5vw);
   font-weight: 500;
 }
 
@@ -1390,8 +1391,11 @@ summary::after {
   display: block;
   margin-top: var(--gap-1);
 }
+/* It has no room of its own, so the words beside it stay on their line. */
 .pop .typed::after {
-  content: " •";
+  content: "•";
+  position: absolute;
+  margin-inline-start: 2px;
 }
 /* With very large letters all of it scrolls, and only the cross stays. */
 .tight .page {

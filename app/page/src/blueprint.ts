@@ -142,17 +142,17 @@ const answers = (asks: Asked[]): Promise<Answer[]> =>
   }));
 
 /**
- * Asks all of these together, then what `more` makes of their answers, and again whenever there is news. All that is one look: it is good
+ * Asks all of these together, once `before` is over, then what `more` makes of their answers, and again whenever there is news. All that is one look: it is good
  * when every answer is, and what became of it stays until the next one ends. What a component asks first is what it asks for as long as it is
  * there, and other asks later are ignored: give it a `key` of what it asks about, as `PlanPage` has. While Blueprint is away the last answer
  * stays. News that comes during a look waits for its end: when each one began the look anew, many of them at once would leave the page
  * without any.
  */
-export function useLook(asks: Asked[], more?: (got: Answer[]) => Asked[]): Look {
+export function useLook(asks: Asked[], more?: (got: Answer[]) => Asked[], before?: () => Promise<void>): Look {
   const { news, entered, aways } = useBlueprint();
   const [mine, setMine] = useState(0);
   const [look, setLook] = useState<Omit<Look, "again" | "isOld"> & { aways: number }>({ hadKey: hasKey(), away: false, began: 0, aways: 0 });
-  const [what] = useState({ asks, more });
+  const [what] = useState({ asks, more, before });
   /** The look that is under way, and whether there was news since it began. */
   const now = useRef<{ hasNews: boolean }>(undefined);
   const again = useCallback(() => setMine((n) => n + 1), []);
@@ -174,6 +174,7 @@ export function useLook(asks: Asked[], more?: (got: Answer[]) => Asked[]): Look 
       else if (me.hasNews) again();
     };
     const whole = async () => {
+      await what.before?.();
       const first = await answers(what.asks);
       return what.more ? [...first, ...(await answers(what.more(first)))] : first;
     };
