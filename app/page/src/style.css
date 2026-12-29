@@ -216,6 +216,13 @@ button:is(:disabled, [aria-disabled]) {
   font-size: 20px;
   margin-bottom: 8px;
 }
+/* The words of an agent can be long. All of them stand in the plan. */
+#now .words {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 4;
+  overflow: hidden;
+}
 .go {
   display: flex;
   flex-wrap: wrap;
