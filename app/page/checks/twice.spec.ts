@@ -246,6 +246,9 @@ for (const [width, height, percent] of [[844, 390, 100], [1280, 460, 100], [1440
         await expect(page.locator(".one > .about")).toContainText(`Question ${name}`);
       }
       await expect(question).toHaveText("The own way of four");
+      // What a slow computer still saves counts too, also a line that nobody wanted.
+      const waits = () => page.evaluate((start) => Object.keys(localStorage).filter((one) => one.startsWith(start) && JSON.parse(localStorage.getItem(one)!).ended === undefined), `blueprint/said/${agent.project}/low/`);
+      await expect.poll(waits, { timeout: 20_000 }).toEqual([]);
       const { seen, lines } = await agent.read("low");
       expect(lines).toEqual([]);
       expect(Object.keys(seen).sort()).toEqual(["one", "three", "two"]);

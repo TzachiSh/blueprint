@@ -75,7 +75,7 @@ export function PlanPage({ project, plan, view }: { project: string; plan: strin
   };
   return (
     <>
-      {!isApproval && <Top isAsking={!still && !steps && !no} path={[{ name: project, to: "#/" }, { name: title, to: kept && view[0] === "decide" ? link(project, plan, "plan") : undefined }]} />}
+      {!isApproval && <Top isAsking={!still && !steps && !no} isShort={view[0] === "decide"} path={[{ name: project, to: "#/" }, { name: title, to: kept && view[0] === "decide" ? link(project, plan, "plan") : undefined }]} />}
       {now && still ? (
         <Where.Provider value={{ ...still, project, plan, at, now, said, trouble: unsaved(at, said, now) ?? (no && told(no)), show }}>
           <Inside view={view} turn={still.turn} />

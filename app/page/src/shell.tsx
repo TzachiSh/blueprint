@@ -2,11 +2,15 @@
 import { type ComponentProps, type ReactNode, useRef, useState } from "react";
 import { useBlueprint } from "./blueprint.ts";
 
-/** `isAsking`: nobody knows yet which screen comes, and it may have something else where a link would stand. */
-export function Top({ path, isAsking }: { path: { name: string; to?: string | undefined }[]; isAsking?: boolean }) {
-  if (isAsking) return <nav className="top" aria-label="Where you are"><span>Blueprint</span>{path.map(({ name }, n) => <span key={n} dir="auto">{name}</span>)}</nav>;
+/**
+ * `isAsking`: nobody knows yet which screen comes, and it may have something else where a link would stand.
+ * `isShort`: on a phone it takes one line, from the start.
+ */
+export function Top({ path, isAsking, isShort }: { path: { name: string; to?: string | undefined }[]; isAsking?: boolean; isShort?: boolean }) {
+  const line = isShort ? "top short" : "top";
+  if (isAsking) return <nav className={line} aria-label="Where you are"><span>Blueprint</span>{path.map(({ name }, n) => <span key={n} dir="auto">{name}</span>)}</nav>;
   return (
-    <nav className="top" aria-label="Where you are">
+    <nav className={line} aria-label="Where you are">
       <a href="#/">Blueprint</a>
       {path.map((one, n) => (one.to ? <a key={n} href={one.to} dir="auto">{one.name}</a> : <b key={n} aria-current="page" dir="auto">{one.name}</b>))}
     </nav>

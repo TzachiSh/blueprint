@@ -294,6 +294,25 @@ button:is(:disabled, [aria-disabled]) {
   display: inline-block;
   padding-inline-end: var(--gap-2);
 }
+/* Above a question on a phone the way back takes one line, so that the first way is in view. The name of the plan may end in "…",
+   because the whole of it stands right below. It comes late, so the width of what stands before it doesn't depend on it.
+   With very large letters no name would be left, and it takes more lines as elsewhere. */
+@media (min-width: 20em) and (max-width: 51.24em) {
+  .top.short {
+    flex-wrap: nowrap;
+  }
+  .top.short > * {
+    flex: none;
+    max-width: calc(100% - 11em); /* leaves room for the first link and six letters of the last name */
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .top.short > :last-child {
+    flex: 0 1 auto;
+    max-width: none;
+  }
+}
 .head {
   padding: var(--gap-1) var(--gap-1) var(--gap-3);
 }
@@ -462,6 +481,11 @@ button:is(:disabled, [aria-disabled]) {
   display: grid;
   gap: var(--gap-3);
   margin-top: 1.25rem;
+}
+@media (max-width: 51.24em) {
+  .two {
+    margin-top: var(--gap-3);
+  }
 }
 .decided {
   background: var(--second);

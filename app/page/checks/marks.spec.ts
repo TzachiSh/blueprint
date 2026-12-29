@@ -437,3 +437,20 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
     }
   });
 }
+
+// They see what they choose between without moving the page. The way back is cut there, and only for the eye.
+test("on a phone the first way of a short question is wholly in view", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const agent = await trial.project("marks-first-way");
+  await trial.known(page);
+  await page.goto(`${await agent.sends("short", plan())}/decide/orders`);
+  await expect(card(page)).toBeVisible();
+  await page.evaluate(() => document.fonts.ready);
+  const first = (await page.locator(".way").first().boundingBox())!;
+  const bar = (await page.locator(".bar").boundingBox())!;
+  expect(first.y + first.height).toBeLessThanOrEqual(bar.y);
+  const back = page.getByRole("navigation", { name: "Where you are" }).getByRole("link");
+  await expect(back).toHaveCount(3);
+  await expect(back.last()).toHaveAccessibleName(new RegExp(`${plan().title}$`));
+  for (const one of await back.all()) expect((await one.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+});

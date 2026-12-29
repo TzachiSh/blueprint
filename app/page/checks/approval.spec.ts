@@ -49,6 +49,8 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1440, height: 900
     const stage = async (plan: string) => (await agent.read(plan)).stage;
 
     test("what they get and accept stands first, and the small decisions are counted", async ({ page }) => {
+      // The contract calls it "then".
+      // oxlint-disable-next-line unicorn/no-thenable
       const shows = [{ now: "Five places", then: "One list" }, { of: "On the phone", now: "Nothing", then: "The same list" }];
       const at = await agent.sends("first", plain({
         ...Object.fromEntries([1, 2, 3, 4, 5, 6].map((n) => [`decisions/d${n}`, small(n)])),
@@ -572,10 +574,17 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1440, height: 900
         if (what === "yes") await expect(page.locator("#now")).not.toContainText(`Hangs ${testId}`);
         // News of the others still comes.
         await other.sends("more", { ...example(), title: "One more" });
-        await page.getByRole("button", { name: "Show the new one" }).click({ timeout: 12_000 });
+        // Playwright scrolls a long list before it presses there, though the bar is in view, and the rows pass where Plans stood.
+        const showsNew = async () => {
+          const button = page.getByRole("button", { name: "Show the new one" });
+          await expect(button).toBeInViewport({ ratio: 1, timeout: 12_000 });
+          const { x, y, width, height } = (await button.boundingBox())!;
+          await page.mouse.click(x + width / 2, y + height / 2);
+        };
+        await showsNew();
         await expect(card(other.project, "more")).toBeVisible();
         goOn();
-        if (what === "yes") await page.getByRole("button", { name: "Show the new one" }).click();
+        if (what === "yes") await showsNew();
         await expect(card(agent.project, "hangs")).toContainText("Waits for your setup");
       });
     }
