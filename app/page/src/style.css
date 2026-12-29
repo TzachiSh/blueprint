@@ -1090,9 +1090,11 @@ summary::after {
   color: var(--danger);
 }
 
+/* Its lower edge can lie within a pixel, where the page would shine through. So it lies below the window. */
 .yes-bar {
   background: none;
   border: 0;
+  bottom: -4px;
 }
 .yes-bar > div {
   display: block;
@@ -1102,7 +1104,7 @@ summary::after {
 .yes-bar .box {
   background: var(--card);
   border-top: 1px solid var(--line);
-  padding-bottom: env(safe-area-inset-bottom, 0px);
+  padding-bottom: calc(4px + env(safe-area-inset-bottom, 0px));
 }
 .strip {
   display: grid;
@@ -1509,13 +1511,14 @@ summary::after {
     flex-direction: column;
     width: min(var(--page-width), 100% - 2 * var(--gap-3));
     margin: 0 auto;
-    padding-bottom: 11vh;
+    padding-bottom: calc(11vh + 4px);
     background: linear-gradient(transparent 20px, var(--page) 20px);
   }
   .yes-bar .box {
     border: 1px solid var(--line);
     border-radius: 20px;
     overflow: hidden;
+    padding-bottom: 0;
   }
   .strip {
     padding: 12px 20px;

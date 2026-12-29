@@ -173,6 +173,92 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1440, height: 900
       await expect.poll(async () => (await agent.todo("opens")).map((one: { words?: string }) => one.words)).toContain("Why not today?");
     });
 
+    test("a double press on the cross presses nothing that lies behind it", async ({ browser }) => {
+      const context = await browser.newContext({ viewport, hasTouch: name === "phone", isMobile: name === "phone" });
+      const page = await context.newPage();
+      await trial.known(page);
+      const at = await changed("cross");
+      const cross = pop(page).getByRole("button", { name: "Close" });
+      const back = gone(page).nth(6).getByRole("button", { name: "Put it back" });
+      const press = async (x: number, y: number) => {
+        if (name === "phone") return page.touchscreen.tap(x, y);
+        await page.mouse.move(x, y);
+        for (const clickCount of [1, 2]) {
+          await page.mouse.down({ clickCount });
+          await page.mouse.up({ clickCount });
+          await page.waitForTimeout(120);
+        }
+      };
+      await page.goto(`${at}/ask`);
+      const { x, y, width, height } = (await cross.boundingBox())!;
+      const [X, Y] = [x + width / 2, y + height / 2];
+      await cross.click();
+      // The page is scrolled so that a button lies right there. Its place in a line is put right too: any text may be that long.
+      await expect(pop(page)).toHaveCount(0);
+      await back.evaluate((one, [x, y]) => {
+        const to = () => one.getBoundingClientRect();
+        scrollBy(0, to().y + to().height / 2 - y!);
+        one.style.translate = `${x! - to().x - to().width + 24}px ${y! - to().y - to().height / 2}px`;
+      }, [X, Y]);
+      const isThere = () => back.evaluate((one, [x, y]) => one.contains(document.elementFromPoint(x!, y!)), [X, Y]);
+      expect(await isThere()).toBe(true);
+      await page.evaluate(() => void (location.hash += "/ask"));
+      await expect(cross).toBeVisible();
+      await press(X, Y);
+      if (name === "phone") {
+        await page.waitForTimeout(120);
+        await press(X, Y);
+      }
+      await expect(pop(page)).toHaveCount(0);
+      expect(await isThere()).toBe(true);
+      await page.waitForTimeout(1000);
+      expect((await agent.read("cross")).lines).toEqual([]);
+      // By itself that button does work.
+      await back.click();
+      await expect.poll(async () => (await agent.read("cross")).lines.length).toBe(1);
+      await context.close();
+    });
+
+    test("nothing shows below the bar, at any height and zoom", async ({ browser }) => {
+      test.setTimeout(90_000);
+      const at = await changed("edge", [4]);
+      for (const deviceScaleFactor of [1, 1.1, 1.25]) {
+        const context = await browser.newContext({ viewport, deviceScaleFactor });
+        const page = await context.newPage();
+        await trial.known(page);
+        await page.goto(at);
+        await expect(gone(page)).toHaveCount(7);
+        for (const height of [500, 617, 733, 900, 901, 1200]) {
+          await page.setViewportSize({ width: viewport.width, height });
+          for (const part of [0, 0.37, 1]) {
+            const bottom = await page.evaluate((part) => {
+              scrollTo(0, part * document.documentElement.scrollHeight);
+              return document.querySelector(".bar .box")!.getBoundingClientRect().bottom;
+            }, part);
+            const picture = (await page.screenshot()).toString("base64");
+            // Every line of the picture below the bar has one color.
+            const lines = await page.evaluate(async ([picture, from]) => {
+              const image = new Image();
+              image.src = `data:image/png;base64,${picture}`;
+              await image.decode();
+              const canvas = new OffscreenCanvas(image.width, image.height);
+              const context = canvas.getContext("2d")!;
+              context.drawImage(image, 0, 0);
+              const wrong: number[] = [];
+              for (let y = from as number; y < image.height; y++) {
+                const { data } = context.getImageData(0, y, image.width, 1);
+                // One step of 255 is only how the browser rounds.
+                if (data.some((value, n) => Math.abs(value - data[n % 4]!) > 1)) wrong.push(y - image.height);
+              }
+              return wrong;
+            }, [picture, Math.ceil((bottom + 2) * deviceScaleFactor)] as const);
+            expect(lines, `${height} high, zoom ${deviceScaleFactor}, at ${part}`).toEqual([]);
+          }
+        }
+        await context.close();
+      }
+    });
+
     test("another way for a small decision reaches the agent at once", async ({ page }) => {
       const at = await agent.sends("way", plain({ "decisions/d1": small(1), "decisions/d2": small(2), short: { gets: "A list", lost: [] } }));
       await page.goto(`${at}/plan`);

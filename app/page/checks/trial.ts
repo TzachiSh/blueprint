@@ -177,7 +177,10 @@ export const plan = () => ({
 export const card = (page: Page) => page.getByRole("article");
 export const next = (page: Page) => page.getByRole("button", { name: "Next", exact: true });
 export const approve = (page: Page) => page.getByRole("button", { name: "Approve", exact: true });
-export const whole = (page: Page) => page.getByRole("heading", { name: "This is what you approve" });
+/** The screen with all of the plan: the one where they approve, or the one of a plan that is built. */
+export const whole = (page: Page) => page.getByRole("button", { name: "Whole plan" }).or(page.getByRole("heading", { name: "This is what you approve" }));
+/** What the page says of a yes that arrived. */
+export const approved = (page: Page) => page.locator(".bar").getByText(/^(Approved\.|You approved this\.)/);
 /** While Blueprint is away the page asks too, and gives up. Only then the same ask goes out anew, with another id. */
 export async function givesUp(page: Page): Promise<void> {
   const asks = (not?: Got) =>

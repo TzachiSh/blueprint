@@ -1,7 +1,7 @@
 // All connections of the page fall silent: none ends, and none answers any more.
 import { type AddressInfo, connect, createServer, type Server, type Socket } from "node:net";
 import { chromium, expect, test } from "@playwright/test";
-import { plan, Trial } from "./trial.ts";
+import { plan, Trial, whole } from "./trial.ts";
 
 /** Stands between the browser and a port. While it is silent it takes every connection. None of those ever answers, also not later. */
 class Between {
@@ -65,7 +65,7 @@ test("the page hears again by itself after all its connections were silent for f
       }
     };
     await page.goto(`${at}/plan`);
-    await expect(page.getByRole("heading", { name: "This is what you approve" })).toBeVisible();
+    await expect(whole(page)).toBeVisible();
 
     between.silence();
     const away = page.getByText("Blueprint is away. What you see is from before");

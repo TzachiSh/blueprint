@@ -15,7 +15,7 @@ function look(CAN: string) {
   let last = { top: 0, height: 0 };
   let fonts = 0;
   /** What was pressed last in the bar, where the window had it, and whether it led to another screen. */
-  let left: { name: string; box: DOMRect; isGone: boolean } | undefined;
+  let left: { name: string; box: DOMRect; isGone: boolean; by: Element } | undefined;
   const nameOf = (one: Element) => (one.textContent ?? "").trim();
   /** Next after Next is the only one that takes the place of the pressed one. page.tsx ignores the second click of a double one. */
   const isSame = (a: string, b: string) => a === b || (/next$/i.test(a) && /next$/i.test(b));
@@ -83,6 +83,9 @@ function look(CAN: string) {
         }
       }
     }
+    // The cross of a popup lies over whatever the page has there, wherever that was scrolled to. page.tsx ignores the second
+    // press of a double one, and approval.spec.ts presses twice with a button under it.
+    if (left?.isGone && left.by.closest("dialog:not([open])")) left = undefined;
     if (left?.isGone) {
       for (const one of now.keys()) {
         const [a, b] = [left.box, one.getBoundingClientRect()];
@@ -110,7 +113,7 @@ function look(CAN: string) {
   addEventListener("click", ({ target }) => {
     const by = (target as Element).closest("button, summary");
     const one = (target as Element).closest(CAN);
-    left = one && layerOf(one) ? { name: nameOf(one), box: one.getBoundingClientRect(), isGone: false } : undefined;
+    left = one && layerOf(one) ? { name: nameOf(one), box: one.getBoundingClientRect(), isGone: false, by: one } : undefined;
     // The owner goes on: they ask for another plan than the one that they see.
     if (by?.textContent === "Show the new one") return forget();
     if (by?.matches("summary, [aria-expanded]")) {
