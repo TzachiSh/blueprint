@@ -930,7 +930,7 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
       expect(await page.locator("img").count()).toBe(0);
       expect(new Set(asked)).toEqual(new Set([trial.page]));
       const fonts = () => page.evaluate(() => [...document.fonts].filter((one) => one.status === "loaded").map((one) => one.family));
-      await expect.poll(async () => (await fonts()).join()).toContain("Rubik Variable");
+      await expect.poll(async () => (await fonts()).join()).toContain("Inter Variable");
     });
 
     test("it works with the keyboard and a screen reader, in light and dark", async ({ page }) => {

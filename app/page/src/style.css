@@ -52,17 +52,6 @@
     --slide: 0px;
   }
 }
-/* The old names, until the rest of this file uses the new ones. */
-:root {
-  --ink: light-dark(#0e1b26, #eef4f8);
-  --sub: light-dark(#4a5b68, #a9bac8);
-  --soft: light-dark(#edf3f6, #20334d);
-  --sea: light-dark(#14405b, #07121f);
-  --hot: light-dark(#a92c0b, #ff9470);
-  --ok: light-dark(#0f6846, #6fd3a6);
-  --mine: light-dark(#53389e, #cdbeff);
-  --new: light-dark(#14507a, #9ccbef);
-}
 * {
   box-sizing: border-box;
   min-width: 0;
@@ -72,11 +61,10 @@ html {
   scroll-padding: 16px 0 210px;
 }
 body {
-  color: var(--ink);
+  color: var(--text);
   overflow-wrap: anywhere;
-  font: 400 16px/1.5 "Rubik Variable", "Segoe UI", Arial, sans-serif;
-  background: linear-gradient(light-dark(#8cc6ef, #0a1729), light-dark(#cbe5f3, #24344f) 420px, light-dark(#fbe3d3, #3a3446) 900px)
-    no-repeat light-dark(#fbe3d3, #3a3446);
+  font: 400 var(--read-font-size)/1.5 var(--letters);
+  background: var(--page);
 }
 #page {
   min-height: 100dvh;
@@ -84,55 +72,59 @@ body {
   flex-direction: column;
 }
 #page > :not(.bar) {
-  width: min(980px, 100% - 28px);
+  width: min(980px, 100% - 2 * var(--gap-3));
   margin-inline: auto;
 }
 h1,
 h2,
 h3,
 h4 {
-  font-weight: 500;
+  font-weight: 600;
   line-height: 1.3;
   text-wrap: balance;
 }
 h1 {
-  font-size: 26px;
+  font-size: var(--title-font-size);
+  letter-spacing: -0.018em;
+}
+h2 {
+  font-size: var(--head-font-size);
 }
 h3 {
-  font-size: 17px;
+  font-size: var(--read-font-size);
 }
 h4 {
-  font-size: 14px;
-  color: var(--sub);
+  font-size: var(--small-font-size);
+  color: var(--beside);
 }
 b {
   font-weight: 500;
 }
 small,
 .quiet {
-  font-size: 14px;
-  color: var(--sub);
+  font-size: var(--small-font-size);
+  color: var(--beside);
 }
 .text {
   overflow-wrap: anywhere;
   white-space: pre-line;
 }
 .hot {
-  color: var(--hot);
+  color: var(--danger);
 }
 .ok {
-  color: var(--ok);
+  color: var(--done);
 }
 code,
 pre {
-  font: 400 14px/1.5 var(--mono);
+  font: 400 var(--mark-font-size)/1.5 var(--mono);
   overflow-wrap: anywhere;
 }
 pre {
-  background: var(--soft);
-  border-radius: 12px;
-  padding: 12px 16px;
-  margin: 12px 0;
+  background: var(--second);
+  border-radius: var(--round);
+  padding: var(--gap-3) var(--gap-4);
+  margin: var(--gap-3) 0;
 }
 a {
   color: inherit;
@@ -151,10 +143,10 @@ ol {
   border-top: 1px solid var(--line);
 }
 .plain > li {
-  padding: 8px 0;
+  padding: var(--gap-2) 0;
 }
 :focus-visible {
-  outline: 3px solid var(--ink);
+  outline: 3px solid var(--text);
   outline-offset: 2px;
 }
 h2:focus {
@@ -174,30 +166,31 @@ summary,
 button {
   border: 0;
   background: none;
-  min-height: 44px;
+  min-height: var(--press);
 }
 button:is(:disabled, [aria-disabled]) {
   cursor: default;
 }
 .link {
+  color: var(--act);
   text-decoration: underline;
   text-underline-offset: 4px;
   padding: 0;
 }
 .main,
 .ghost {
-  border-radius: 14px;
-  padding: 8px 18px;
+  border-radius: var(--round);
+  padding: var(--gap-2) var(--gap-4);
   font-weight: 500;
   text-align: center;
 }
 .main {
-  background: var(--ink);
-  color: var(--card);
+  background: var(--act);
+  color: var(--on-act);
 }
 .main:is(:disabled, [aria-disabled]) {
-  background: var(--line);
-  color: var(--sub);
+  background: var(--second);
+  color: var(--beside);
 }
 .ghost {
   border: 1.5px solid var(--edge);
@@ -205,10 +198,10 @@ button:is(:disabled, [aria-disabled]) {
 .row {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px 16px;
+  gap: var(--gap-2) var(--gap-4);
   align-items: center;
-  min-height: 44px;
-  margin-top: 8px;
+  min-height: var(--press);
+  margin-top: var(--gap-2);
 }
 /* What opens stands below the buttons, and none of them goes to another line. */
 .row > .pen {
@@ -226,22 +219,22 @@ button:is(:disabled, [aria-disabled]) {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 0 8px;
-  padding-top: 6px;
-  font-size: 14px;
+  gap: 0 var(--gap-2);
+  padding-top: var(--gap-2);
+  font-size: var(--small-font-size);
 }
 .top > * {
   max-width: 100%;
-  padding: 11px 0;
+  padding: var(--gap-3) 0;
   overflow-wrap: anywhere;
 }
 .top > * + *::before {
   content: "›";
   display: inline-block;
-  padding-inline-end: 8px;
+  padding-inline-end: var(--gap-2);
 }
 .head {
-  padding: 4px 2px 12px;
+  padding: var(--gap-1) var(--gap-1) var(--gap-3);
 }
 .head h1 {
   overflow-wrap: anywhere;
@@ -253,17 +246,16 @@ button:is(:disabled, [aria-disabled]) {
 
 .card {
   background: var(--card);
-  border: 1px solid light-dark(#0000, #2b405c);
-  border-radius: 20px;
-  box-shadow: 0 24px 60px -18px #06203566, 0 2px 6px #0620351a;
-  padding: 16px;
-  margin-bottom: 16px;
+  border: 1px solid var(--line);
+  border-radius: var(--round-card);
+  padding: var(--gap-4);
+  margin-bottom: var(--gap-4);
 }
 .start h1,
 .start h2,
 .project h2 {
-  font-size: 20px;
-  margin-bottom: 8px;
+  font-size: var(--head-font-size);
+  margin-bottom: var(--gap-2);
 }
 /* The words of an agent can be long. All of them stand in the plan. */
 #now .words {
@@ -277,8 +269,8 @@ button:is(:disabled, [aria-disabled]) {
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 2px 14px;
-  min-height: 44px;
+  gap: var(--gap-1) var(--gap-3);
+  min-height: var(--press);
   text-decoration: none;
   overflow-wrap: anywhere;
 }
@@ -296,27 +288,31 @@ button:is(:disabled, [aria-disabled]) {
   grid-area: 1 / 1;
   justify-self: start;
 }
+/* A plain fact is grey text. A fill is a state that matters, and red only danger and what failed. */
 .tag {
   display: inline-block;
-  font-size: 13px;
+  font-size: var(--mark-font-size);
   font-weight: 500;
-  color: var(--sub);
-  border: 1px solid var(--edge);
-  border-radius: 7px;
-  padding: 0 7px;
-  margin-inline-end: 6px;
+  color: var(--beside);
+  margin-inline-end: var(--gap-3);
+}
+.tag:is(.hot, .new, .mine) {
+  border-radius: var(--round-full);
+  padding: 0 var(--gap-2);
+  margin-inline-end: var(--gap-1);
 }
 .tag.hot {
-  color: var(--hot);
-  border-color: var(--hot);
+  color: var(--danger);
+  background: var(--danger-soft);
 }
-.tag.new {
-  color: var(--new);
-  border-color: var(--new);
+.tag:is(.new, .mine),
+.project .tag.hot {
+  color: var(--act);
+  background: var(--chosen);
 }
-.tag.mine {
-  color: var(--mine);
-  border-color: var(--mine);
+/* It waits for the owner, and nothing is wrong. */
+.whole h3.hot {
+  color: var(--act);
 }
 
 /* With the margins of what stands in it, so that its height is all of it. */
@@ -328,37 +324,38 @@ button:is(:disabled, [aria-disabled]) {
 .way-bar {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: var(--gap-3);
 }
 .way-bar ol {
   display: flex;
   flex: 1;
-  gap: 4px;
+  gap: var(--gap-1);
 }
 .way-bar li {
   flex: 1;
   max-width: 90px;
 }
 .way-bar a {
-  display: block;
-  padding: 19px 0;
+  display: grid;
+  align-items: center;
+  height: var(--press);
 }
 .way-bar i {
   display: block;
   height: 6px;
-  border-radius: 3px;
-  background: light-dark(#0e1b2640, #ffffff48);
+  border: 1.5px solid var(--edge);
+  border-radius: var(--round-full);
 }
-.way-bar .seen i {
-  background: light-dark(#0e1b2699, #ffffffa0);
+.way-bar .seen i,
+.way-bar [aria-current] i {
+  border-color: var(--act);
+  background: var(--act);
 }
 .way-bar [aria-current] i {
-  background: var(--ink);
-  height: 8px;
-  margin-block: -1px;
+  height: 10px;
 }
 .count {
-  font-size: 14px;
+  font-size: var(--small-font-size);
   font-weight: 500;
   white-space: nowrap;
 }
@@ -366,7 +363,7 @@ button:is(:disabled, [aria-disabled]) {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 2px 8px;
+  gap: var(--gap-1) var(--gap-2);
   font-weight: 500;
 }
 .about .tag {
@@ -374,56 +371,60 @@ button:is(:disabled, [aria-disabled]) {
 }
 .two {
   display: grid;
-  gap: 14px;
+  gap: var(--gap-3);
 }
 .decided {
-  background: var(--soft);
-  border-radius: 16px;
-  padding: 12px 14px 14px;
-  margin-top: 12px;
+  background: var(--second);
+  border-radius: var(--round-card);
+  padding: var(--gap-3) var(--gap-3) var(--gap-3);
+  margin-top: var(--gap-3);
 }
 .decided h2 {
-  font-size: 20px;
-  margin: 2px 0 8px;
+  font-size: var(--head-font-size);
+  margin: var(--gap-1) 0 var(--gap-2);
   overflow-wrap: anywhere;
 }
 .ways h3 {
-  font-size: 14px;
+  font-size: var(--small-font-size);
   font-weight: 400;
-  color: var(--sub);
+  color: var(--beside);
 }
 .way {
   display: block;
   width: 100%;
   border: 1.5px solid var(--edge);
-  border-radius: 16px;
-  padding: 10px 14px 12px;
-  margin-top: 8px;
+  border-radius: var(--round-card);
+  padding: var(--gap-3) var(--gap-3) var(--gap-3);
+  margin-top: var(--gap-2);
 }
 .way > * {
   display: block;
   overflow-wrap: anywhere;
 }
 .way span {
-  color: var(--sub);
-  font-size: 15px;
+  color: var(--beside);
+  font-size: var(--small-font-size);
 }
 .way[aria-pressed="true"] {
-  border-color: var(--mine);
-  box-shadow: 0 0 0 2px var(--mine);
+  background: var(--chosen);
+  border-color: var(--act);
+  box-shadow: 0 0 0 1px var(--act);
+}
+.way[aria-pressed="true"] span {
+  color: inherit;
 }
 .way[data-going] {
   border-style: dashed;
 }
 .way:hover:not(:disabled, [aria-disabled]) {
-  border-color: var(--ink);
+  border-color: var(--text);
 }
 
 .pen {
-  border: 2px solid var(--ink);
-  border-radius: 16px;
-  padding: 12px 14px;
-  margin: 10px 0;
+  border: 2px solid var(--act);
+  border-radius: var(--round-card);
+  padding: var(--gap-3) var(--gap-3);
+  margin: var(--gap-3) 0;
 }
 .pen label {
   font-weight: 500;
@@ -436,44 +437,41 @@ button:is(:disabled, [aria-disabled]) {
   field-sizing: content;
   resize: vertical;
   font: inherit;
-  color: var(--ink);
-  background: var(--soft);
+  color: var(--text);
+  background: var(--card);
   border: 1px solid var(--edge);
-  border-radius: 10px;
-  padding: 8px 10px;
-  margin: 8px 0;
+  border-radius: var(--round);
+  padding: var(--gap-2) var(--gap-3);
+  margin: var(--gap-2) 0;
 }
 .took {
-  margin-top: 8px;
+  margin-top: var(--gap-2);
 }
 .talk,
 .changes {
-  background: var(--soft);
-  border-radius: 16px;
-  border: 2px solid #0000;
-  padding: 10px 14px;
-  margin: 10px 0;
+  background: var(--second);
+  border-radius: var(--round-card);
+  border: 2px solid transparent;
+  padding: var(--gap-3) var(--gap-3);
+  margin: var(--gap-3) 0;
 }
 .talk.hot {
   color: inherit;
-  border-color: var(--hot);
+  border-color: var(--act);
 }
 
 /* The whole plan */
-.whole > h2 {
-  font-size: 22px;
-}
 .whole > section {
-  margin-top: 22px;
+  margin-top: var(--gap-5);
 }
 .thing {
-  margin-top: 14px;
+  margin-top: var(--gap-3);
 }
 summary {
   list-style: none;
-  min-height: 44px;
+  min-height: var(--press);
   position: relative;
-  padding: 10px 26px 10px 0;
+  padding: calc((var(--press) - 1lh) / 2) var(--gap-5) calc((var(--press) - 1lh) / 2) 0;
 }
 summary::-webkit-details-marker {
   display: none;
@@ -485,7 +483,7 @@ summary::after {
   top: 17px;
   width: 8px;
   height: 8px;
-  border: solid var(--sub);
+  border: solid var(--beside);
   border-width: 0 2px 2px 0;
   rotate: 45deg;
 }
@@ -495,13 +493,13 @@ summary::after {
 }
 .fold {
   border-top: 1px solid var(--line);
-  margin-top: 12px;
+  margin-top: var(--gap-3);
 }
 .fold > div {
-  padding-bottom: 10px;
+  padding-bottom: var(--gap-3);
 }
 .fold > div > .text + .text {
-  margin-top: 8px;
+  margin-top: var(--gap-2);
 }
 .plain > li:has(> .line),
 .steps > li {
@@ -511,36 +509,36 @@ summary::after {
   display: block;
 }
 .line > div {
-  background: var(--soft);
-  border-radius: 14px;
-  padding: 10px 14px;
-  margin-bottom: 10px;
+  background: var(--second);
+  border-radius: var(--round);
+  padding: var(--gap-3) var(--gap-3);
+  margin-bottom: var(--gap-3);
 }
 .line .quiet.text,
 .setting {
-  font-size: 14px;
+  font-size: var(--small-font-size);
 }
 .ends,
 .gone s {
-  color: var(--sub);
+  color: var(--beside);
   text-decoration: line-through;
 }
 .gone {
   border-top: 1px solid var(--line);
-  padding: 10px 0;
+  padding: var(--gap-3) 0;
 }
 .facts > div {
-  margin-bottom: 6px;
+  margin-bottom: var(--gap-2);
 }
 .facts dt {
-  font-size: 14px;
-  color: var(--sub);
+  font-size: var(--small-font-size);
+  color: var(--beside);
 }
 .facts dd {
   margin: 0;
 }
 .steps {
-  padding-inline-start: 22px;
+  padding-inline-start: var(--gap-5);
 }
 .steps > li + li {
   border-top: 1px solid var(--line);
@@ -554,27 +552,27 @@ summary::after {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 4px 12px;
-  min-height: 44px;
+  gap: var(--gap-1) var(--gap-3);
+  min-height: var(--press);
   cursor: pointer;
 }
 .need input {
   width: 24px;
   height: 24px;
   flex: none;
-  accent-color: var(--ok);
+  accent-color: var(--done);
 }
 .need .text {
   flex: 1;
 }
 .how {
-  padding-inline-start: 36px;
+  padding-inline-start: var(--gap-5);
 }
 
 .state ul {
   display: flex;
   flex-wrap: wrap;
-  gap: 2px 18px;
+  gap: var(--gap-1) var(--gap-4);
 }
 .state .ok {
   color: inherit;
@@ -583,7 +581,7 @@ summary::after {
   content: "✓ ";
 }
 .state .hot {
-  color: #ffc2ae;
+  color: var(--danger);
   font-weight: 500;
 }
 .state .hot::before {
@@ -595,17 +593,17 @@ summary::after {
   position: sticky;
   bottom: 0;
   margin-top: auto;
-  background: var(--sea);
-  color: #ffffff;
+  background: var(--card);
+  border-top: 1px solid var(--line);
   z-index: 3;
 }
 .bar > div {
-  width: min(980px, 100% - 28px);
+  width: min(980px, 100% - 2 * var(--gap-3));
   margin-inline: auto;
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  padding-block: 10px calc(10px + env(safe-area-inset-bottom, 0px));
+  gap: var(--gap-2);
+  padding-block: var(--gap-3) calc(var(--gap-3) + env(safe-area-inset-bottom, 0px));
 }
 .now {
   display: flex;
@@ -616,30 +614,31 @@ summary::after {
 .says {
   flex: 1;
   overflow: auto;
-  font-size: 15px;
+  font-size: var(--mark-font-size);
 }
 .more {
   display: flex;
-  gap: 6px;
+  gap: var(--gap-2);
 }
 .more[hidden] {
   display: none;
 }
+/* All of them have their places at once, so on a narrow screen their words go on two lines. */
 .more button {
-  flex: none;
-  color: #0e1b26;
-  background: #ffffff;
-  border-radius: 14px;
-  padding: 8px 10px;
-  font-size: 15px;
+  background: var(--second);
+  border-radius: var(--round);
+  padding: var(--gap-1) var(--gap-2);
+  font-size: var(--mark-font-size);
+  line-height: 1.2;
   font-weight: 500;
+  text-align: center;
 }
 .bar small {
   display: block;
-  color: #d3e2ec;
+  font-size: inherit;
 }
 .trouble {
-  color: #ffc2ae;
+  color: var(--danger);
   font-weight: 500;
 }
 /* Each has a place of its own, also on another screen. So a late second press meets nothing. */
@@ -648,7 +647,7 @@ summary::after {
   grid-template-areas: "decide end next yes";
   grid-template-columns: repeat(4, minmax(0, 1fr));
   grid-template-rows: 54px;
-  gap: 6px;
+  gap: var(--gap-2);
 }
 .to-decide {
   grid-area: decide;
@@ -663,9 +662,9 @@ summary::after {
   grid-area: yes;
 }
 .do > * {
-  border-radius: 16px;
-  padding: 0 4px;
-  font-size: 16px;
+  border-radius: var(--round-card);
+  padding: 0 var(--gap-1);
+  font-size: var(--small-font-size);
   line-height: 1.25;
   font-weight: 500;
   display: grid;
@@ -673,42 +672,23 @@ summary::after {
   text-align: center;
 }
 .do .alt {
-  background: #ffffff26;
-  color: #ffffff;
+  background: var(--second);
   text-decoration: none;
 }
-.do .main {
-  background: #ffffff;
-  color: #0e1b26;
-}
-.do .main:is(:disabled, [aria-disabled]) {
-  background: #ffffff40;
-  color: #ffffff;
-}
-.bar :focus-visible {
-  outline-color: #ff9470;
-}
 @media (min-width: 820px) {
-  h1 {
-    font-size: 30px;
-  }
   .head p {
     min-height: 1lh;
   }
   .card {
-    padding: 24px 28px;
-    border-radius: 24px;
+    padding: var(--gap-5);
   }
   .two {
     grid-template-columns: 1.15fr 1fr;
-    gap: 26px;
+    gap: var(--gap-5);
     align-items: start;
   }
   .ways {
-    margin-top: 12px;
-  }
-  .decided h2 {
-    font-size: 22px;
+    margin-top: var(--gap-3);
   }
   .bar > div {
     flex-direction: row;

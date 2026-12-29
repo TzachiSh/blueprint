@@ -76,7 +76,7 @@ A small, clear fix needs no plan. [The guide](../contract/guide.md) says when th
 | Steady under load | Many agents and answers at once, on a real Dolt |
 
 ## The page
-[ui/index.html](ui/index.html) is the design: the look, the texts and the behaviour, with a made-up shop. Open it in a browser, because the file is large and mostly code for the example. The page is written in React, and the code of the design isn't copied. Its fonts come with the page, so that nothing is loaded from elsewhere.
+[ui/index.html](ui/index.html) shows what the page has on it and how it behaves, with a made-up shop. Open it in a browser, because the file is large and mostly code for the example. The owner chose another look since: it is in [style.css](../app/page/src/style.css), with its colors, letters and sizes in one place at the top. The page is written in React, and the code of the design isn't copied. Its fonts come with the page, so that nothing is loaded from elsewhere.
 
 **The first version shows:**
 - **A plan,** fast to go through: one decision on a screen, with what the agent decided, why, and the other way. **Next** leaves it and goes on. After the last one the whole contract, and one **Approve**. The owner can also approve at once. How many decisions they are led through is a setting, and one that can't be undone is always among them. The others stand by name before Approve, and not only as a number.
