@@ -193,6 +193,6 @@ export async function givesUp(page: Page): Promise<void> {
 export async function showSent(page: Page): Promise<void> {
   const shows = page.getByRole("button", { name: "Show the new one" });
   await expect(shows).toBeVisible({ timeout: 15_000 });
-  await expect(page.getByText("The agent is writing it")).toHaveCount(0, { timeout: 15_000 });
+  await expect(page.getByText(/^The agent is writing( it|\.)$/)).toHaveCount(0, { timeout: 15_000 });
   await shows.click();
 }

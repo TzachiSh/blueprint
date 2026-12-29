@@ -800,20 +800,23 @@ function OneThingOpen({ on }: { on: string }) {
   return thing ? <OneThing thing={thing} isOpen /> : null;
 }
 
-/** What stands, and what the owner did with it. */
+const [YOURS, GOES, FAILED] = ["Your way", "Last press on its way", "Last press not saved"];
+/** What stands, whose it is, and apart from that what became of the last press. All that may come has its room from the start. */
 function DecisionRow({ decision, to }: { decision: Decision; to: string }) {
   const { standing, sends, fails } = decisionsOf(useHere());
-  const { took, stands, isTheirs } = standing(decision);
-  const says = fails(decision) !== undefined ? "Not saved" : sends(decision).length > 0 ? "On its way"
-    : took !== undefined ? "Your way" : isTheirs && stands === undefined ? CHANGED : undefined;
+  const { known, took, stands, isTheirs } = standing(decision);
+  // What the agent does with its own way is told in the bar, and the text that they read here stays.
+  const text = isTheirs ? (stands ?? (took === undefined ? CHANGED : TOOK)) : decision.decided;
+  const press = sends(decision).length > 0 ? GOES : fails(decision) !== undefined ? FAILED : undefined;
   return (
     <Row to={to}>
       <small dir="auto">{decision.about}</small>
-      <b dir="auto">{stands ?? took ?? decision.decided}</b>
+      <b><Swap all={[...known, TOOK, CHANGED]} is={text} /></b>
       <span>
         {decision.lasting && <span className="tag hot">Can’t be undone</span>}
         <NewsTag on={`decisions/${decision.key}`} />
-        {says && <span className="tag">{says}</span>}
+        <Swap className="tag mine" all={[YOURS]} is={took !== undefined && text === took ? YOURS : undefined} />
+        <Swap className="tag" all={[GOES, FAILED]} is={press} />
       </span>
     </Row>
   );

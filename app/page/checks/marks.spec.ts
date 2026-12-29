@@ -30,7 +30,8 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
       if (open.length > 0 && !closes) return;
       await agent.run({ do: "send", plan: id, args: { rev: now, handled: open.map(({ n }: { n: number }) => ({ n, did: "not", how: "It is written otherwise" })) } });
     };
-    const row = (page: Page) => page.locator(".go", { hasText: ABOUT });
+    /** While the agent writes there is no yes, and the whole plan stands on the screen itself. */
+    const row = (page: Page) => page.locator('.pop .to-page[data-to="decisions/sort"]').filter({ visible: true }).or(page.locator(".go", { hasText: ABOUT }));
     /** All that somebody sees in the row, and nothing else. */
     const says = (page: Page, ...all: string[]) => expect(row(page)).toHaveText([ABOUT, ...all].join(" "), { useInnerText: true, timeout: 15_000 });
     /** It stays like that: whatever else comes changes nothing in it. */
@@ -39,17 +40,21 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
       await page.waitForTimeout(700);
       await says(page, ...all);
     };
-    /** The small decisions stand in a fold. */
-    const unfolds = async (page: Page) => {
-      await expect(row(page)).toBeAttached();
-      const fold = page.locator("details:not([open]) > summary", { hasText: "small decision" });
-      if (await fold.count()) await fold.click();
-      await expect(row(page)).toBeVisible();
-    };
+    /** The whole plan opens over the screen where they approve. */
     const opens = async (page: Page, at: string) => {
       await page.goto(`${at}/plan`);
-      await unfolds(page);
+      await expect(whole(page)).toBeVisible();
+      if (await page.getByRole("button", { name: "Whole plan" }).count()) await whole(page).click();
+      await expect(row(page)).toBeVisible();
     };
+    /** They close it, and ask for the new plan. */
+    const opensNew = async (page: Page, at: string) => {
+      await page.getByRole("button", { name: "Close" }).click();
+      await showSent(page);
+      await whole(page).click();
+      await expect(row(page)).toBeVisible();
+    };
+    const [NOT_SAVED_ROW, GOES_ROW] = ["Last press not saved", "Last press on its way"];
     /** Another tab of the same browser, on the decision as it is now. */
     const tab = async (page: Page, at: string) => {
       const other = await page.context().newPage();
@@ -67,35 +72,32 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
       await way(page, says).click();
       await expect(page.getByRole("alert")).toContainText(`Not saved: “${says}”`);
     };
-    /** The bar of the whole plan names what isn't saved, whatever the row has room for. */
-    const names = (page: Page, says: string) => expect(page.getByRole("alert")).toContainText(`Not saved: “${says}” for “${ABOUT}”`);
+    /** The row says only that a press isn't saved. The popup says which one. */
+    const names = (page: Page, says: string) => expect(page.locator(".pop").getByRole("alert")).toContainText(`Not saved: “${says}” for “${ABOUT}”`);
 
     for (const weight of ["small", "large"]) {
       test(`they take a way that a ${weight} decision didn't have on this screen`, async ({ page }) => {
         const id = `new-${weight}`;
         const at = await agent.sends(id, { ...plan(), ...decision(OWN, [], { weight }) });
         await opens(page, at);
-        await says(page, OWN, "Not looked at");
-        // The text and the mark stand on one line, so the plan is short.
+        await says(page, OWN);
         const { height } = (await row(page).boundingBox())!;
-        expect(height).toBeLessThan(48);
         await writes(id, decision(OWN, [DATE], { weight }));
         await expect(page.getByRole("button", { name: "Show the new one" })).toBeVisible({ timeout: 15_000 });
-        await says(page, OWN, "Not looked at");
+        await says(page, OWN);
         const other = await tab(page, at);
         await takes(other, DATE);
         await keeps(page, "You took another way");
         // They press once more there, on a text that the agent wrote anew meanwhile.
         await writes(id, decision(OWN, [DATE, SIZE], { weight }));
         await isRefused(other, OWN);
-        await keeps(page, "You took another way", "Not saved");
+        await keeps(page, "You took another way", NOT_SAVED_ROW);
         await names(page, OWN);
         expect((await row(page).boundingBox())!.height).toBe(height);
         // The agent wrote their way into the plan. Its old one doesn't come back.
         await writes(id, decision(DATE, [SIZE], { weight }), true);
-        await keeps(page, "The agent changed this", "Not saved");
-        await showSent(page);
-        await unfolds(page);
+        await keeps(page, "The agent changed this", NOT_SAVED_ROW);
+        await opensNew(page, at);
         await expect(row(page)).toContainText(DATE, { useInnerText: true });
       });
     }
@@ -117,9 +119,9 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
       // In the tab with the old plan they press the agent's own way, and then the one that is gone.
       for (const says of [OWN, DATE]) {
         await isRefused(old, says);
-        await expect(row(page).getByText(`Not saved: ${says}`, { exact: true })).toBeVisible({ timeout: 15_000 });
+        await expect(row(page)).toContainText("Not saved", { useInnerText: true, timeout: 15_000 });
         await expect(row(page)).toContainText("You took another way", { useInnerText: true });
-        await names(page, says);
+        await expect(page.locator(".bar").getByRole("alert")).toContainText(`Not saved: “${says}” for “${ABOUT}”`);
       }
     });
 
@@ -132,7 +134,7 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
       await takes(other, "By the week");
       await keeps(page, "You took another way");
       await isRefused(old, SIZE);
-      await keeps(page, "You took another way", `Not saved: ${SIZE}`);
+      await keeps(page, "You took another way", NOT_SAVED_ROW);
       await names(page, SIZE);
       // They go back to the agent's new way. That isn't the one that stands here.
       await takes(other, "By the day");
@@ -144,59 +146,60 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
       const old = await tab(page, at);
       await writes("out", decision(OWN, [SIZE]));
       await opens(page, at);
-      await says(page, OWN, "Written anew", "Not looked at");
+      await says(page, OWN, "Written anew");
       await isRefused(old, DATE);
-      await keeps(page, OWN, "Written anew", "Not looked at", "Not saved");
+      await keeps(page, OWN, "Written anew", NOT_SAVED_ROW);
       await names(page, DATE);
     });
 
-    test("whether they looked at it doesn't come back", async ({ page }) => {
+    test("what they didn't look at stands as the agent's choice, until they looked at that text", async ({ page }) => {
       const at = await agent.sends("looked", { ...plan(), ...decision(OWN, [DATE]) });
-      await opens(page, at);
+      const chose = page.locator(".approval .val").filter({ hasText: "The agent chose" });
+      /** Whether the screen where they approve names it, each time that they come there. */
+      const isNamed = async (is: boolean) => {
+        await page.goto("about:blank");
+        await page.goto(`${at}/plan/chose`);
+        await expect(whole(page)).toBeAttached();
+        await expect(chose).toHaveCount(1);
+        await expect(page.locator('.pop .to-page[data-to="chose/sort"]')).toHaveCount(is ? 1 : 0);
+      };
       const other = await tab(page, at);
       const looks = async () => {
         const { marks } = await agent.read("looked");
         await next(other).click();
         await expect.poll(async () => (await agent.read("looked")).seen.sort?.saw).toBe(marks["decisions/sort"]);
       };
-      await says(page, OWN, "Not looked at");
+      await isNamed(true);
       await looks();
-      await keeps(page, OWN);
+      await isNamed(false);
       await writes("looked", decision(OWN, [DATE, SIZE]));
-      await keeps(page, OWN);
+      await isNamed(true);
       await other.goto("about:blank");
       await other.goto(`${at}/decide/sort`);
       await looks();
-      await keeps(page, OWN);
+      await isNamed(false);
       // The same when they take a way there, and the agent writes it into the plan.
-      await opens(page, at);
       await writes("looked", decision(OWN, [DATE, SIZE], { why: "Everybody knows it" }));
-      await showSent(page);
-      await expect(row(page).getByText("Not looked at")).toBeVisible();
+      await isNamed(true);
       await other.goto("about:blank");
       await other.goto(`${at}/decide/sort`);
       await takes(other, SIZE);
-      await expect(row(page).getByText("Your way", { exact: true })).toBeVisible({ timeout: 15_000 });
-      await expect(row(page).getByText("Not looked at")).toBeHidden();
-      await writes("looked", decision(SIZE, [DATE]), true);
-      await expect(row(page).getByText("Your way", { exact: true })).toBeHidden({ timeout: 15_000 });
-      await expect(row(page)).toContainText(SIZE, { useInnerText: true });
-      await expect(row(page)).not.toContainText(OWN, { useInnerText: true });
-      await expect(row(page).getByText("Not looked at")).toBeHidden();
+      await isNamed(false);
+      await opens(page, at);
+      await says(page, SIZE, "Written anew", "Your way");
     });
 
-    test("a look that is refused was one at this text all the same", async ({ page }) => {
+    test("a look that is refused is no press that failed", async ({ page }) => {
       const at = await agent.sends("refused", { ...plan(), ...decision(OWN, [DATE]) });
       await opens(page, at);
       const other = await tab(page, at);
       await writes("refused", decision("By the day", [DATE]));
-      await says(page, OWN, "Not looked at");
-      await next(other).click();
       await says(page, OWN);
+      await next(other).click();
       await expect(card(other).getByRole("heading", { level: 2 })).not.toHaveText(OWN);
-      // The next press ends what the page knew of it.
       await next(other).click();
       await keeps(page, OWN);
+      await expect(page.locator(".pop").getByRole("alert")).toHaveCount(0);
     });
 
     for (const sends of TURNS) test(`a very long way has its room from the start, when ${sends} sends`, async ({ page, context }) => {
@@ -229,10 +232,10 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
       });
       for (const isSaved of [false, true]) {
         await way(other, LONG).click();
-        await says(page, OWN, `On its way: ${LONG}`);
+        await says(page, OWN, GOES_ROW);
         expect(await height()).toBe(first);
         answer.resolve(isSaved);
-        await keeps(page, ...(isSaved ? [LONG, "Your way"] : [OWN, `Not saved: ${LONG}`]));
+        await keeps(page, ...(isSaved ? [LONG, "Your way"] : [OWN, NOT_SAVED_ROW]));
         expect(await height()).toBe(first);
         answer = Promise.withResolvers();
       }
@@ -263,14 +266,14 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
           await way(page, takes).click();
           if (ends === "saved") await expect(way(page, takes)).toHaveAttribute("aria-pressed", "true");
           await page.getByRole("link", { name: "To the end" }).click();
-          await expect(whole(page)).toBeVisible();
-          if (ends !== "saved") await says(page, ...stands, `On its way: ${takes}`);
+          await whole(page).click();
+          if (ends !== "saved") await says(page, ...stands, GOES_ROW);
           answer.resolve();
           if (ends !== "refused") stands = takes === OWN ? [OWN] : [takes, "Your way"];
-          await keeps(page, ...stands, ...(ends === "refused" ? [`Not saved: ${takes}`] : []));
+          await keeps(page, ...stands, ...(ends === "refused" ? [NOT_SAVED_ROW] : []));
           await page.unrouteAll({ behavior: "wait" });
           await page.reload();
-          await keeps(page, ...stands, ...(ends === "refused" ? [`Not saved: ${takes}`] : []));
+          await keeps(page, ...stands, ...(ends === "refused" ? [NOT_SAVED_ROW] : []));
         }
       }
     });
@@ -414,7 +417,7 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
       await says(row, OWN, "Your way");
       await isRefused(page, SIZE);
       await status(page, OWN, THIS, NOT_SAVED);
-      await says(row, OWN, "Your way", `Not saved: ${SIZE}`);
+      await says(row, OWN, "Your way", NOT_SAVED_ROW);
     });
 
     for (const [id, when, isTaken, isOut] of [
