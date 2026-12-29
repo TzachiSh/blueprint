@@ -188,6 +188,20 @@ test("a Stop that nobody knows of outlives a mark, and is told until nobody buil
   await expect.poll(async () => !!(await agent.read("stop")).stopped).toBe(true);
 });
 
+test("a yes that nobody knows of outlives a mark", async ({ page }) => {
+  await opens(page, "yes-mark", "plan");
+  const { away, back } = await network(page);
+  away();
+  await approve(page).click();
+  await expect(bar(page)).toContainText(DOUBTS, { timeout: 20_000 });
+  await mark(page).click();
+  await expect(alert(page)).toContainText("Maybe this isn’t sent: your mark on", { timeout: 15_000 });
+  await expect(bar(page)).toContainText(DOUBTS);
+  back();
+  await expect(bar(page)).toContainText("Your yes didn’t arrive: it isn’t approved. Press again.", { timeout: 15_000 });
+  expect((await agent.read("yes-mark")).stage).toBe("with the owner");
+});
+
 test("a Stop that was refused because nobody builds says no more than that", async ({ page }) => {
   const at = await agent.sends("nobody", plan());
   await yes("nobody");
