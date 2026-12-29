@@ -67,7 +67,7 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
       await shows.click();
       await expect(plan).toContainText("The agent writes");
       await agent.run({ do: "send", plan: "first", args: { rev } });
-      const waits = plan.filter({ hasText: "Waits for you" });
+      const waits = plan.filter({ hasText: "Waits for your yes" });
       while (!(await waits.isVisible())) await shows.click();
       await waits.click();
       await expect(card(page)).toContainText("They stay, without the name");
