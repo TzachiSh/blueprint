@@ -106,7 +106,7 @@ async function texts(project, window) {
 
 /**
  * A plan with all that contract/plan.schema.json has, and a field that nobody knows in each place. Each text is one of
- * its own. `words` has them, by their place in the schema.
+ * its own. `words` has them, by their place in the schema. A list whose items take one of some fields has an item for each.
  */
 function everything() {
   const { properties } = JSON.parse(readFileSync(new URL("../contract/plan.schema.json", import.meta.url), "utf8"));
@@ -121,7 +121,15 @@ function everything() {
     if (path in fixed) return fixed[path];
     if (of.type === "boolean") return true;
     if (of.type === "string") return word(path);
-    if (of.type === "array") return [fill(of.items, path)];
+    if (of.type === "array") {
+      const { oneOf, ...item } = of.items;
+      if (!oneOf) return [fill(item, path)];
+      const either = oneOf.flatMap((way) => way.required);
+      return oneOf.map(({ required }) => {
+        const has = Object.entries(item.properties).filter(([name]) => required.includes(name) || !either.includes(name));
+        return fill({ ...item, properties: Object.fromEntries(has) }, `${path}.${required.join()}`);
+      });
+    }
     const all = Object.entries(of.properties).filter(([name]) => name !== "key" || path.includes("."));
     return { ...Object.fromEntries(all.map(([name, one]) => [name, fill(one, `${path}.${name}`)])), odd: word(`${path}.odd`) };
   };
