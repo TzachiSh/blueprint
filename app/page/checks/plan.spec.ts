@@ -973,28 +973,42 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
       await expect.poll(async () => (await fonts()).join()).toContain("Inter Variable");
     });
 
-    test("it works with the keyboard and a screen reader, in light and dark", async ({ page }) => {
-      const at = await agent.sends("keys", plan());
-      for (const colorScheme of ["light", "dark"] as const) {
-        await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
-        for (const screen of [`${at}/decide/orders`, `${at}/plan`, `${at}/plan/whole`, `${trial.page}/#/`]) {
-          await page.goto(screen);
-          await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
-          await expect(page.getByText("Asking Blueprint…")).toHaveCount(0);
-          await openAll(page);
-          const { violations, incomplete } = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"]).disableRules(["target-size"]).analyze();
-          // The bar lies over a part of whatever is scrolled to its edge, so sizes are measured in a window that is high enough for all.
-          await page.setViewportSize({ ...viewport, height: 3000 });
-          const sizes = await new AxeBuilder({ page }).withRules(["target-size"]).analyze();
-          await page.setViewportSize(viewport);
-          violations.push(...sizes.violations);
-          incomplete.push(...sizes.incomplete);
-          expect(violations.map((one) => `${colorScheme} ${screen} ${one.id}: ${one.nodes.map((node) => node.target)}`)).toEqual([]);
-          expect(incomplete.filter((one) => one.id !== "color-contrast")).toEqual([]);
-          const wider = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
-          expect(wider, `${screen} goes over the edge`).toBeLessThanOrEqual(0);
+    for (const colorScheme of ["light", "dark"] as const) test(`it works with a screen reader, and all can be pressed, in ${colorScheme}`, async ({ page }) => {
+      const at = await agent.sends(`reader-${colorScheme}`, plan());
+      await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
+      const sizes = async () => (await new AxeBuilder({ page }).withRules(["target-size"]).analyze());
+      for (const screen of [`${at}/decide/orders`, `${at}/plan`, `${at}/plan/whole`, `${trial.page}/#/`]) {
+        await page.goto(screen);
+        await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+        await expect(page.getByText("Asking Blueprint…")).toHaveCount(0);
+        await openAll(page);
+        const { violations, incomplete } = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"]).disableRules(["target-size"]).analyze();
+        // In their window, but for what the bar covers in part: whoever scrolls a little sees all of that. So the same once more in a
+        // window that is high enough for everything.
+        const real = await sizes();
+        const bars = await page.evaluate(() => [...document.querySelectorAll(".bar, dialog[open] footer, dialog[open] .goes-on > *")].filter((one) => one.checkVisibility({ visibilityProperty: true })).map((one) => one.getBoundingClientRect().top));
+        for (const one of real.violations) {
+          const nodes = [];
+          for (const node of one.nodes) {
+            const box = await page.locator(String(node.target[0])).first().boundingBox();
+            if (!box || !bars.some((top) => box.y < top && box.y + box.height > top)) nodes.push(node);
+          }
+          if (nodes.length > 0) violations.push({ ...one, nodes });
         }
+        await page.setViewportSize({ ...viewport, height: 3000 });
+        const high = await sizes();
+        await page.setViewportSize(viewport);
+        violations.push(...high.violations);
+        incomplete.push(...high.incomplete);
+        expect(violations.map((one) => `${colorScheme} ${screen} ${one.id}: ${one.nodes.map((node) => node.target)}`)).toEqual([]);
+        expect(incomplete.filter((one) => one.id !== "color-contrast")).toEqual([]);
+        const wider = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+        expect(wider, `${screen} goes over the edge`).toBeLessThanOrEqual(0);
       }
+    });
+
+    test("it works with the keyboard", async ({ page }) => {
+      const at = await agent.sends("keys", plan());
       // From the first decision to the end without a mouse.
       await page.goto(`${at}/decide/orders`);
       await next(page).focus();

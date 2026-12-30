@@ -188,6 +188,32 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
       await says(page, "Replaced", SIZE, "Your choice");
     });
 
+    test("on a page that stays open, the mark of what they looked at doesn't come back, and their choice is the plan's once the agent wrote it", async ({ page }) => {
+      const at = await agent.sends("open", { ...plan(), ...decision(OWN, [DATE]) });
+      const mark = page.locator('.approval .to-page[data-to="chose/sort"]').getByText("Not reviewed", { exact: true });
+      await page.goto(`${at}/plan`);
+      await expect(mark).toBeVisible();
+      const other = await tab(page, at);
+      const { marks } = await agent.read("open");
+      await next(other).click();
+      await expect.poll(async () => (await agent.read("open")).seen.sort?.saw).toBe(marks["decisions/sort"]);
+      await expect(mark).toBeHidden({ timeout: 15_000 });
+      await writes("open", decision(OWN, [DATE, SIZE]));
+      await expect(page.getByRole("button", { name: "Show the new one" }).filter({ visible: true })).toBeVisible({ timeout: 15_000 });
+      await page.waitForTimeout(700);
+      await expect(mark).toBeHidden();
+      await page.goto("about:blank");
+      await opens(page, at);
+      await other.goto("about:blank");
+      await other.goto(`${at}/decide/sort`);
+      await takes(other, SIZE);
+      await expect(row(page).getByText("Your choice", { exact: true })).toBeVisible({ timeout: 15_000 });
+      await writes("open", decision(SIZE, [DATE]), true);
+      await expect(row(page).getByText("Your choice", { exact: true })).toBeHidden({ timeout: 15_000 });
+      await expect(row(page)).toContainText(SIZE, { useInnerText: true });
+      await expect(row(page)).not.toContainText(OWN, { useInnerText: true });
+    });
+
     test("a look that is refused is no press that failed", async ({ page }) => {
       const at = await agent.sends("refused", { ...plan(), ...decision(OWN, [DATE]) });
       await opens(page, at);

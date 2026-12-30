@@ -268,6 +268,7 @@ function Summary({ shows }: { shows: NonNullable<ReturnType<typeof shortOf>["sho
   const { screen } = useHere();
   const { decisions = [] } = planOf(screen);
   const alone = (shortOf(screen).lost ?? []).filter(({ what }) => !decisions.some((d) => lostWith(d).includes(what)));
+  const known = lostBefore(screen);
   const [show] = shows;
   if (!show && alone.length === 0) return null;
   return (
@@ -275,7 +276,7 @@ function Summary({ shows }: { shows: NonNullable<ReturnType<typeof shortOf>["sho
       <Heading label="summary" />
       {show && <Shown {...show} />}
       {shows.length > 1 && <Row to="examples">{t("examples", { n: shows.length })}</Row>}
-      {alone.length > 0 && <ul className="alone">{alone.map((one, n) => <li key={n}><span dir="auto">{one.what}</span> <Danger /></li>)}</ul>}
+      {alone.length > 0 && <ul className="alone">{alone.map((one, n) => <li key={n}><span dir="auto">{one.what}</span> <Danger />{known && !known.has(one.what) && <> <NewLoss /></>}</li>)}</ul>}
     </section>
   );
 }
@@ -293,10 +294,16 @@ function Setup() {
     </section>
   );
 }
+/** What they have to do now is new since their yes, or not what it was. */
+function SetupMark({ on }: { on: string }) {
+  const news = useNews(on);
+  return useHere().screen.approved && news?.now !== undefined ? <Mark is={news.was === undefined ? "new" : "replaced"} /> : null;
+}
 export function SetupRows() {
   const { screen, now } = useHere();
   const can = useCan();
   const say = useSay();
+  const isGiven = useNow().label !== t("approve");
   return planOf(screen).setup?.map((one) => {
     const on = `setup/${one.key}`;
     const saw = screen.marks[on] ?? "";
@@ -305,7 +312,8 @@ export function SetupRows() {
     return (
       <div className="part-of" key={one.key} id={on}>
         <label><input type="checkbox" aria-label={t("setupDone", { name })} checked={isReady} disabled={!can || !now.parts.setup} onChange={() => say({ on, ready: !isReady, saw })} /></label>
-        <Row to={on}><span dir="auto">{name}</span></Row>
+        {/* What is new to them, until their yes covers it. */}
+        <Row to={on}>{!isGiven && <SetupMark on={on} />}<span dir="auto">{name}</span></Row>
       </div>
     );
   });
@@ -547,8 +555,8 @@ function OneChange({ change }: { change: Change }) {
   const { screen, now } = useHere();
   const can = useCan();
   const say = useSay();
-  const { on, isGone, isNew, isExample, isStep } = change;
-  const mayGoBack = !isNew && !isExample && !isStep;
+  const { on, isGone, isNew, isExample, isStep, isFree } = change;
+  const mayGoBack = !isNew && !isExample && !isFree;
   const line = askedAt(screen.lines, change);
   const to = line ? `line/${line.n}` : backAt(screen, change);
   const isAnswered = !!line && now.screen.lines.some((one) => one.on === to);
@@ -558,7 +566,7 @@ function OneChange({ change }: { change: Change }) {
   return (
     // All of the card opens the details. Its button reaches to the edges, and the two others lie above it.
     <div className={line ? "one asks" : "one"} id={`was-${on}`}>
-      <Press className="cover" data-to={on} onClick={() => open(on)}><span className="marks"><Mark is={isMarked(change)} />{change.isMine && <span className="mark mine">{t("yourWords")}</span>}</span><Go /></Press>
+      <Press className="cover" data-to={on} onClick={() => open(on)}><span className="marks"><Mark is={isMarked(change)} />{change.isAlready && <span className="mark">{t("already")}</span>}{change.isMine && <span className="mark mine">{t("yourWords")}</span>}</span><Go /></Press>
       {inVain && <Missed isGone={isGone} />}
       {isStep && <p className="quiet">{t("step")}</p>}
       <Differs change={change} />
@@ -575,10 +583,10 @@ function OneChange({ change }: { change: Change }) {
 const Missed = ({ isGone }: { isGone: boolean }) => <p className="missed"><Icon d={WARNS} />{t(isGone ? "notRestored" : "notReverted")}</p>;
 function Whys({ change, isOpen = false }: { change: Change; isOpen?: boolean }) {
   const { screen } = useHere();
-  // Nobody asks why a step went, so there it only says who did it.
+  // Of a step, and of what is so today, nobody asks why. So there it only says who did it.
   const said = whysOf(screen, change, isOpen);
-  const all = change.isStep ? said.filter(([, says]) => says !== t("noReason")) : said;
-  const who = change.isStep && !change.isNew && all.length === 0 && t(change.isGone ? "removedByAgent" : "changedByAgent");
+  const all = change.isFree ? said.filter(([, says]) => says !== t("noReason")) : said;
+  const who = change.isFree && !change.isNew && all.length === 0 && t(change.isGone ? "removedByAgent" : "changedByAgent");
   return (
     <>
       {who && <p className="quiet">{who}</p>}
@@ -737,13 +745,23 @@ function ApprovalBar() {
 }
 
 /** What is lost for good with the ways that stand now, also one that they just pressed. The window of Approve and each mark have it from here. */
-function useHard(): { all: Hard[]; isStated: boolean } {
+function useHard(): { all: (Hard & { isNew: boolean })[]; isStated: boolean } {
   const here = useHere();
   const { sends, standing } = decisionsOf(here);
-  return hardOf(here.screen, (d) => sends(d).at(-1) ?? standing(d).stands);
+  const { all, isStated } = hardOf(here.screen, (d) => sends(d).at(-1) ?? standing(d).stands);
+  const known = lostBefore(here.screen);
+  return { all: all.map((one) => ({ ...one, isNew: !!known && !known.has(one.what) })), isStated };
 }
+/** What they approved to lose, with the ways that stood then. */
+function lostBefore(screen: Screen): Set<string> | undefined {
+  const { approved, lines } = screen;
+  if (!approved) return undefined;
+  const took = ({ key }: Decision) => lines.findLast((line) => line.on === `decisions/${key}` && line.chosen && line.at <= approved.at)?.words;
+  return new Set(hardOf({ ...screen, plan: approved.plan }, (d) => took(d) ?? d.decided).all.map(({ what }) => what));
+}
+const NewLoss = () => <Mark is="new" />;
 /** All of what is lost for good, by when it happens. The first few stand there at once. */
-function Lost({ all, isStated }: { all: Hard[]; isStated: boolean }) {
+function Lost({ all, isStated }: ReturnType<typeof useHard>) {
   const { decisions = [] } = planOf(useHere().screen);
   const unknown = !isStated && <h3 className="warns"><Icon d={WARNS} />{t("lostUnknown")}</h3>;
   if (unknown && all.length === 0) return unknown;
@@ -759,18 +777,19 @@ function Lost({ all, isStated }: { all: Hard[]; isStated: boolean }) {
         {head !== last && when && <h4 dir="auto">{when}</h4>}
         {head !== last && <p className="quiet">{t(isLater ? "fixed" : "lost")}</p>}
         <ul className="losses">
-          {some.filter((one) => one.head === head).map(({ one: { what, more, by = [] } }) => {
+          {some.filter((one) => one.head === head).map(({ one: { what, more, by = [], isNew } }) => {
             const its = decisions.filter((d) => by.includes(d.key));
+            const head = <span>{isNew && <NewLoss />}<span dir="auto">{what}</span></span>;
             return (
               <li key={`${what} ${more}`}>
                 {more || its.length > 0 ? (
-                  <Unfold head={<span dir="auto">{what}</span>}>
+                  <Unfold head={head}>
                     <div className="opened-in">
                       {more && <p dir="auto">{more}</p>}
                       {its.map((d) => <p key={d.key} className="quiet" dir="auto">{t("decided")}: {nameOf(d)}</p>)}
                     </div>
                   </Unfold>
-                ) : <span className="unfold" dir="auto">{what}</span>}
+                ) : <span className="unfold">{head}</span>}
               </li>
             );
           })}
@@ -798,7 +817,8 @@ function BeforeYes({ changes, others }: { /** With a card on the screen. */ chan
   const { contract = [] } = planOf(screen);
   const waits = (planOf(screen).setup ?? []).filter(({ key }) => now.screen.not_ready.includes(key));
   const unseen = all.filter((d) => !reviewed(d) && standing(d).took === undefined);
-  const part = (label: Label, n: number, inside: ReactNode) => n > 0 && <section><Unfold head={<><b>{t(label)}</b> <span className="n">{n}</span></>}>{inside}</Unfold></section>;
+  const isNews = ({ key }: { key: string }) => here.news.some(({ on }) => on === `setup/${key}`);
+  const part = (label: Label, n: number, inside: ReactNode, mark?: ReactNode) => n > 0 && <section><Unfold head={<><b>{t(label)}</b> <span className="n">{n}</span>{mark}</>}>{inside}</Unfold></section>;
   return (
     <div className="before-yes">
       <Lost {...hard} />
@@ -809,12 +829,12 @@ function BeforeYes({ changes, others }: { /** With a card on the screen. */ chan
             <li key={some[0]?.on}>
               {some.map((one) => (
                 <Fragment key={one.on}>
-                  <Mark is={isMarked(one)} />
+                  <span className="marks"><Mark is={isMarked(one)} />{one.isAlready && <span className="mark">{t("already")}</span>}</span>
                   {one.isStep && <span className="quiet">{t("step")}</span>}
                   {one.differs.map(({ of, was, now }, n) => (
                     <Fragment key={n}>{of && <span dir="auto">{of}</span>}{was !== undefined && <s dir="auto">{was}</s>}{now !== undefined && <span dir="auto">{now}</span>}</Fragment>
                   ))}
-                  {one.isStep && one.why && <span className="quiet" dir="auto">{one.why}</span>}
+                  {one.isFree && one.why && <span className="quiet" dir="auto">{one.why}</span>}
                 </Fragment>
               ))}
             </li>
@@ -829,9 +849,9 @@ function BeforeYes({ changes, others }: { /** With a card on the screen. */ chan
       {part("setup", waits.length, (
         <>
           <p className="quiet">{t("setupBlocks")}</p>
-          <ul className="read">{waits.map((one) => <li key={one.key} dir="auto">{one.name ?? one.what}</li>)}</ul>
+          <ul className="read">{waits.map((one) => <li key={one.key}><SetupMark on={`setup/${one.key}`} /><span dir="auto">{one.name ?? one.what}</span></li>)}</ul>
         </>
-      ))}
+      ), waits.slice().sort((a, b) => Number(isNews(b)) - Number(isNews(a))).slice(0, 1).map(({ key }) => <SetupMark key={key} on={`setup/${key}`} />))}
     </div>
   );
 }
@@ -916,7 +936,7 @@ function usePages(chose: Decision[], { changes, cards, others, all }: Changes, p
     <Row key={onOf(one)} to={onOf(one)}>{all.has(onOf(one)) && <Mark is="removed" on={besides(here).has(onOf(one)) ? undefined : onOf(one)} />}<s dir="auto">{goneName(here, one)}</s></Row>
   ));
   const backOf = (on: string) => {
-    const change = changes.find((one) => one.on === on && !one.isNew && !one.isExample);
+    const change = changes.find((one) => one.on === on && !one.isNew && !one.isExample && !one.isFree);
     return change && isWaiting ? { change, does: <PutBack to={askedAt(screen.lines, change) ? `line/${askedAt(screen.lines, change)?.n}` : backAt(screen, change)} isGone={change.isGone} isNarrow /> } : undefined;
   };
   const whole: Page = {
@@ -1161,8 +1181,11 @@ function DecisionRow({ decision, to, isShort }: { decision: Decision; to: string
   // Their yes covers it from then on.
   const isAsking = useNow().label === t("approve");
   const whose = mine ?? (reviewed(decision) || !isAsking ? undefined : t("notReviewed"));
-  const loses = useHard().all.some(({ by }) => by?.includes(decision.key));
+  const lost = useHard().all.filter(({ by }) => by?.includes(decision.key));
+  const loses = lost.length > 0;
   const mayLose = ways.some(({ says }) => lostWith(decision, says).length > 0);
+  const before = lostBefore(useHere().screen);
+  const mayBeNew = !!before && ways.some(({ says }) => lostWith(decision, says).some((what) => !before.has(what)));
   const press = sends(decision).length > 0 ? t("sending") : fails(decision) !== undefined ? t("notSaved") : undefined;
   const names = [...new Set([...known, t("tookElse"), t("changedHere")].map(named))];
   const marks = isShort ? [t("yourChoice"), t("notReviewed"), t("sending"), t("notSaved")] : [t("yourChoice"), t("sending"), t("notSaved")];
@@ -1176,6 +1199,7 @@ function DecisionRow({ decision, to, isShort }: { decision: Decision; to: string
           <b><Swap all={names} is={named(text)} /></b>
           <span className="marks">
             {mayLose && <span style={loses ? undefined : { visibility: "hidden" }}><Danger /></span>}
+            {mayBeNew && <span style={lost.some(({ isNew }) => isNew) ? undefined : { visibility: "hidden" }}><NewLoss /></span>}
             {isShort ? <Swap className="mark" all={marks} is={press ?? whose} /> : (
               <>
                 <Swap className="mark" all={[t("yourChoice")]} is={mine} />
@@ -1190,6 +1214,7 @@ function DecisionRow({ decision, to, isShort }: { decision: Decision; to: string
           <b className="swap">{names.map((name) => <span key={name} data-says={name} />)}</b>
           <span className="marks">
             {mayLose && <span><span className="mark danger"><Icon d={WARNS} /><span data-says={t("danger")} /></span></span>}
+            {mayBeNew && <span><span className="mark new"><Icon d={MARKS.new} /><span data-says={t("new")} /></span></span>}
             {(isShort ? [marks] : [marks.slice(0, 1), marks.slice(1)]).map((some) => <span key={some[0]} className="mark"><span className="swap">{some.map((one) => <span key={one} data-says={one} />)}</span></span>)}
           </span>
         </span>

@@ -1922,6 +1922,87 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1440, height: 900
       await expect(approve(page)).toBeDisabled();
       isAway = false;
       await expect(approve(page)).toBeEnabled({ timeout: 40_000 });
+      // The same in the window, when it is open already.
+      await approve(page).click();
+      await expect(sure(page)).toBeEnabled();
+      isAway = true;
+      await expect(sure(page)).toBeDisabled({ timeout: 40_000 });
+      await expect(pop(page)).toContainText("Can’t save. The store doesn’t answer.");
+      isAway = false;
+      await expect(sure(page)).toBeEnabled({ timeout: 40_000 });
+      expect(await stage("nosave")).toBe("with the owner");
+    });
+
+    test("the bar says Approving for as long as the yes is on its way", async ({ page }) => {
+      const at = await agent.sends("under-way", example());
+      const goes = Promise.withResolvers<void>();
+      await page.route("**/ask", async (route) => {
+        if (route.request().postDataJSON().do === "approve") await goes.promise;
+        await route.continue();
+      });
+      await page.goto(`${at}/plan`);
+      await approves(page);
+      const says = (text: string) => expect(page.locator(".act .yes")).toHaveText(text, { useInnerText: true });
+      await says("Approving");
+      await expect(undo(page)).toBeHidden({ timeout: 9000 });
+      await page.waitForTimeout(1500);
+      await says("Approving");
+      expect(await stage("under-way")).toBe("with the owner");
+      goes.resolve();
+      await expect(approved(page)).toBeVisible({ timeout: 15_000 });
+      await says("Approved");
+    });
+
+    test("the first time the window of Approve has all requirements", async ({ page }) => {
+      await page.goto(`${await agent.sends("first-yes", plain({ "contract/orders/more": line("Each order has its day"), short: { gets: "A list", lost: [] } }))}/plan`);
+      await approve(page).click();
+      await expect(pop(page).getByRole("button", { name: /^Changes/ })).toHaveCount(0);
+      await pop(page).getByRole("button", { name: /^Requirements 2$/ }).click();
+      await expect(pop(page).locator(".before-yes .read li")).toHaveText(["All orders stand in one list", "Each order has its day"]);
+    });
+
+    test("another setting, a line that ends, and one that is so today are changes", async ({ page }) => {
+      const set = (value: string) => ({ ...line("The list has so many orders"), setting: { name: "ROWS", type: "A number", default: value } });
+      const at = await agent.sends("kinds-of", plain({ "contract/orders/many": set("20"), "contract/orders/ends": line("Old orders stand there too"), "contract/orders/today": line("Each order has its day"), short: { gets: "A list", lost: [] } }));
+      await yes("kinds-of");
+      const was = [["many", "Twenty were too few"], ["ends", "Nobody read them"]].map(([key, why]) => ({ line: `orders/${key}`, name: key, why }));
+      await again("kinds-of", { "contract/orders/many": set("50"), "contract/orders/ends": { ...line("Old orders stand there too"), ends: true }, "contract/orders/today": { ...line("Each order has its day"), already: true }, short: { gets: "A list", lost: [], was } });
+      await page.goto(`${at}/plan`);
+      await expect(changes(page)).toHaveCount(3);
+      await expect(page.getByRole("button", { name: /other changes?$/ })).toHaveCount(0);
+      const card = (text: string) => changes(page).filter({ hasText: text });
+      for (const text of ["20", "50", "Twenty were too few"]) await expect(card("The list has so many orders")).toContainText(text);
+      for (const text of ["Removed", "Nobody read them"]) await expect(card("Old orders stand there too")).toContainText(text);
+      await expect(card("Each order has its day").getByText("So today", { exact: true })).toBeVisible();
+      await expect(card("Each order has its day")).not.toContainText("No reason given");
+      await expect(card("Each order has its day").getByRole("button", { name: /Accept|Restore|Revert/ })).toHaveCount(0);
+      await expect(approve(page)).toBeEnabled();
+      await approve(page).click();
+      await pop(page).getByRole("button", { name: /^Changes 3$/ }).click();
+      await expect(pop(page).locator(".both .read > li").filter({ hasText: "Each order has its day" })).toContainText("So today");
+    });
+
+    test("a setup and a loss that are new since the approval say so, on the screen and in the window", async ({ page }) => {
+      const step = (what: string) => ({ what, how: "In its settings", name: what });
+      const lost = [{ what: "The old list" }];
+      const at = await agent.sends("news", plain({ "decisions/d1": small(1), "setup/same": step("Make a key"), "setup/other": step("Switch it on"), short: { gets: "A list", lost } }));
+      await yes("news");
+      await again("news", { "decisions/d1": { ...small(1), lost: "The notes on each order" }, "setup/other": step("Switch both on"), "setup/more": step("Pay for it"), short: { gets: "A list", lost: [...lost, { what: "The day of each order" }] } });
+      await page.goto(`${at}/plan`);
+      const row = (on: string) => page.locator(`.approval [id="${on}"]`);
+      await expect(row("setup/same")).toHaveText("Make a key");
+      await expect(row("setup/other")).toHaveText("ReplacedSwitch both on");
+      await expect(row("setup/more")).toHaveText("NewPay for it");
+      await expect(page.locator(".alone li").filter({ hasText: "The old list" })).toHaveText("The old list Danger");
+      await expect(page.locator(".alone li").filter({ hasText: "The day of each order" })).toHaveText("The day of each order Danger New");
+      await expect(page.locator('.approval .to-page[data-to="chose/d1"]').getByText("New", { exact: true }).filter({ visible: true })).toHaveCount(1);
+      await approve(page).click();
+      const losses = pop(page).locator(".losses > li");
+      await expect(losses).toHaveText(["The old list", "NewThe day of each order", "NewThe notes on each order"]);
+      const setup = pop(page).getByRole("button", { name: /^Your setup 3/ });
+      await expect(setup).toContainText(/New|Replaced/);
+      await setup.click();
+      for (const text of ["Make a key", "ReplacedSwitch both on", "NewPay for it"]) await expect(pop(page).locator(".before-yes .read li").getByText(text.replace(/^(New|Replaced)/, ""), { exact: true }).locator("..")).toHaveText(text);
     });
 
     test("what they type within the five seconds takes the yes back, until it is sent or thrown away", async ({ page }) => {

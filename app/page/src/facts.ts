@@ -29,6 +29,10 @@ export type Change = {
   isExample?: boolean;
   /** It is a step. What they agree on are the requirements, so it asks for nothing: no reason, and no answer. */
   isStep?: boolean;
+  /** It is said to be so today, and wasn't when they approved it. So nobody builds it. */
+  isAlready?: boolean;
+  /** Nothing is asked of them, so it has no reason that is missing and no way back. */
+  isFree?: boolean;
   /** The last sentence there is one that they wrote. */
   isMine?: boolean;
   differs: Differs[];
@@ -88,10 +92,11 @@ function differ(old: Line[], contract: Line[], more: (was: Line) => { isTheirs: 
       ];
       for (const [of, old, is] of tries) if (old !== is) differs.push({ of, was: old, now: is });
     }
-    if (differs.length === 0) return [];
+    const isAlready = !was.already && !!now.already;
+    if (differs.length === 0) return isAlready ? [{ ...one, isGone: false, isAlready, isFree: true, differs: [{ of: now.says }] }] : [];
     // Which line it is, when its sentence is as it was.
     if (differs[0]?.of) differs.unshift({ of: now.says });
-    return [{ ...one, isGone: false, ...(isExample && { isExample }), differs }];
+    return [{ ...one, isGone: false, ...(isExample && { isExample }), ...(isAlready && { isAlready }), differs }];
   });
 }
 
@@ -104,7 +109,7 @@ function stepsOf(screen: Screen, news: News[]): Change[] {
   return news.filter(({ on }) => on.startsWith("steps/")).flatMap(({ on, was, now }): Change[] => {
     const [old, is] = [stepAt(was), stepAt(now)];
     const why = reasons.findLast((one) => placeOf(one) === on)?.why;
-    const one = { key: on.slice("steps/".length), on, isStep: true, isGone: !is, why, ...(!screen.approved && { isSeen: true }) };
+    const one = { key: on.slice("steps/".length), on, isStep: true, isFree: true, isGone: !is, why, ...(!screen.approved && { isSeen: true }) };
     if (!old || !is) return [{ ...one, ...(!old && { isNew: true }), differs: [{ was: old?.title, now: is?.title }] }];
     if (readsSame(old, is)) return [];
     const differs: Differs[] = old.title === is.title ? [{ of: is.title }] : [{ was: old.title, now: is.title }];
