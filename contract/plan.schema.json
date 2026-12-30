@@ -520,6 +520,11 @@
         "required": [
          "decision"
         ]
+       },
+       {
+        "required": [
+         "step"
+        ]
        }
       ],
       "properties": {
@@ -532,6 +537,11 @@
         "type": "string",
         "pattern": "\\S",
         "description": "In place of `line`: the key of the decision"
+       },
+       "step": {
+        "type": "string",
+        "pattern": "\\S",
+        "description": "In place of `line`: the key of a step that they approved. Nothing waits for this one"
        },
        "name": {
         "type": "string",
@@ -546,7 +556,7 @@
       },
       "additionalProperties": {}
      },
-     "description": "For each line of the contract that the owner approved, and each decision where they took a way, that is gone or different now: the reason. One without it asks the owner before they can approve"
+     "description": "For each line of the contract that the owner approved, and each decision where they took a way, that is gone or different now: the reason. One without it asks the owner before they can approve. For a step that they approved and that is taken out, a reason too, and nothing waits for it"
     }
    },
    "additionalProperties": {}

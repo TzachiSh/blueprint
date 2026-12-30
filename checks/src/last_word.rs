@@ -278,14 +278,49 @@ pub async fn a_way_that_they_took_and_the_agent_turns_back<H: Harness>(on: impl 
     plan.approve().await;
     assert_eq!(plan.sends(json!({ D: way("c") })).await, []);
 
+    // They ask for it again before they heard that the agent turned.
+    let plan = took("again", true).await;
+    plan.write(json!({ D: way("a") })).await;
+    let n = plan.choose("b").await;
+    let not = json!({ "n": n, "did": "not", "how": "h" });
+    plan.send(&[not]).await;
+    plan.told(&["Not done, your line 2: h", is_a]).await;
+
     // With both of them in one entry, or none, nobody knows what the reason is for.
     let plan = took("form", true).await;
     for entry in [
         json!({ "why": "x" }),
         json!({ "why": "x", "line": "p", "decision": "d" }),
+        json!({ "why": "x", "line": "p", "step": "s1" }),
     ] {
         let set = json!({ "rev": plan.see().await["rev"], "set": { "short": { "was": [entry] } } });
         plan.no(AGENT, "write", set).await;
+    }
+}
+
+/// What was agreed on is the contract. So a step can go, and the reason is there when the agent gave one.
+pub async fn a_step_goes_without_a_reason<H: Harness>(on: impl Fn(&str) -> H) {
+    let because = json!([{ "step": "s3", "why": "s1 does it too" }]);
+    for (name, was) in [("silent", json!([])), ("reason", because)] {
+        let plan = Plan::that_can_lose(&on(name)).await;
+        plan.write(json!({ "steps/s3": { "title": "t", "depends_on": ["s1"], "checks": [{ "does": "d", "gives": "g" }] } })).await;
+        plan.send(&[]).await;
+        plan.approve().await;
+        let was = json!({ "was": was });
+        plan.write(json!({ "short": was })).await;
+        plan.remove(&["steps/s3"]).await;
+        plan.send(&[]).await;
+        plan.told(&[]).await;
+        let changed = plan.see().await["changed"].clone();
+        assert!(
+            changed.as_array().unwrap().contains(&json!("steps/s3")),
+            "{changed}"
+        );
+        plan.approve().await;
+        assert_eq!(plan.see().await["plan"]["short"], was);
+        let back = json!({ "on": "steps/s3", "words": "w", "back": true });
+        let why = plan.no(OWNER, "say", back).await;
+        assert_eq!(why["code"], "nothing_to_want_back");
     }
 }
 
