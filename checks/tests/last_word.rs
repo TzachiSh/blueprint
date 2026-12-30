@@ -33,6 +33,21 @@ async fn a_way_that_they_took_and_the_agent_turns_back() {
 }
 
 #[tokio::test]
+async fn what_holds_doesnt_end_without_a_word() {
+    last_word::what_holds_doesnt_end_without_a_word(|part| new(&format!("ends-{part}"))).await;
+}
+
+#[tokio::test]
+async fn back_to_the_way_that_they_took() {
+    last_word::back_to_the_way_that_they_took(|part| new(&format!("way-{part}"))).await;
+}
+
+#[tokio::test]
+async fn a_reason_from_before_the_way() {
+    last_word::a_reason_from_before_the_way(|part| new(&format!("overruled-{part}"))).await;
+}
+
+#[tokio::test]
 async fn a_step_goes_without_a_reason() {
     last_word::a_step_goes_without_a_reason(|part| new(&format!("step-{part}"))).await;
 }
@@ -48,6 +63,17 @@ async fn taken_out_before_an_approval_and_wanted_back() {
 #[tokio::test]
 async fn a_wish_is_for_one_place() {
     last_word::a_wish_is_for_one_place(|part| new(&format!("one-{part}"))).await;
+}
+
+#[tokio::test]
+async fn what_was_said_before_counts_only_for_that() {
+    last_word::what_was_said_before_counts_only_for_that(|part| new(&format!("before-{part}")))
+        .await;
+}
+
+#[tokio::test]
+async fn another_place_was_taken_out() {
+    last_word::another_place_was_taken_out(&new("another_place_was_taken_out")).await;
 }
 
 #[tokio::test]
@@ -110,6 +136,7 @@ async fn a_lines_whole_life() {
         all.secret += seen.secret;
         all.wanted += seen.wanted;
         all.in_vain += seen.in_vain;
+        all.unsaid += seen.unsaid;
     }
     println!("{all:?}");
     let each = [
@@ -123,6 +150,7 @@ async fn a_lines_whole_life() {
         all.secret,
         all.wanted - all.in_vain,
         all.in_vain,
+        all.unsaid,
     ];
     assert!(each.iter().all(|n| *n > 0), "{all:?}");
 }

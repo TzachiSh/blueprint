@@ -80,6 +80,10 @@ impl Plan {
                 wrote.told = now;
             }
         }
+        let overruled = self.overruled_at(on);
+        if let Some(chose) = self.lines[at].chose.as_mut().filter(|_| one.done) {
+            chose.overruled = overruled;
+        }
         let said = &mut self.lines[at].said;
         said.closed = true;
         said.did = Some(if one.done {

@@ -1,7 +1,7 @@
 //! What the owner said last at a place, and what stands there now. Where the two differ they hear it, before they can
 //! approve: in one line for each place, and once for each other content.
 
-use super::{Plan, answers::key};
+use super::{Line, Overruled, Plan, answers::key};
 use crate::{clock::By, mark::mark};
 use blueprint_contract::asks::{Gone, Said, SaidBy, SaidDid};
 use serde_json::{Map, Value, json};
@@ -18,17 +18,23 @@ struct LastWord {
     /// The version from which on they heard of it.
     since: u64,
     said: Spoke,
-    /// As they approved it, when they did.
+    /// As they approved it, when they did. Not when they want back a way that they took over it.
     approved: Option<Value>,
 }
 
-/// How they said it. What they approved and a way that they took may change with a reason in the plan.
+/// How they said it. What they approved, a way that they took and what holds may change with a reason in the plan.
 #[derive(Clone, Copy, PartialEq)]
 enum Spoke {
     Back,
+    /// They want back the way that they took.
+    BackToWay,
+    /// They want a line to stay that the plan ends, and that they never approved in this plan.
+    Stay,
     Sentence,
     Way,
     Approval,
+    /// Nothing, and the plan ends it. So it holds until then, and they had it.
+    Nothing,
 }
 
 /// One thing that is otherwise.
@@ -94,10 +100,11 @@ impl Plan {
     /// The newest of three counts: what they approved, a sentence of their own, and what they want back. A sentence is one
     /// only when it is newer than the approval, and a wish ends with whatever they say after it.
     /// At a decision the way that they took last stands for the first two, and where they took none nothing counts but a
-    /// wish.
+    /// wish. What they want back there is that way too: `was` says it.
+    /// Where they said nothing and the plan ends a line, what holds counts: `ending` says it.
     /// A stop takes nothing back: it ends the building, and what they approved last still counts.
     fn last_word(&self, on: &str) -> Option<LastWord> {
-        let approved = self.as_approved(on);
+        let mut approved = self.as_approved(on);
         let since = self.approved_at();
         // Around their text all is as they approved it. Where they approved nothing yet, only the text counts.
         let with = |says: &str| {
@@ -108,14 +115,30 @@ impl Plan {
             line.shift_remove("ends");
             json!(line)
         };
-        let (line, since, said) = if let Some(wish) = self.wants.get(on) {
+        let (line, since, said) = if let Some(wish) = self.wants.get(on)
+            && on.starts_with("decisions/")
+        {
+            let way = self.way(on).map(|line| &line.said.words);
+            approved = approved.filter(|one| one["says"] == wish.says);
+            let said = match approved.is_none() && way == Some(&wish.says) {
+                true => Spoke::BackToWay,
+                false => Spoke::Back,
+            };
+            (json!({ "says": wish.says }), since, said)
+        } else if let Some(wish) = self.wants.get(on) {
             let line = approved.clone().unwrap_or_else(|| with(&wish.says));
-            (line, since, Spoke::Back)
+            let said = match wish.stays {
+                true => Spoke::Stay,
+                false => Spoke::Back,
+            };
+            (line, since, said)
         } else if on.starts_with("decisions/") {
-            let way = self.way(on, approved.as_ref())?;
+            let way = &self.way(on)?.said.words;
             (json!({ "says": way }), since, Spoke::Way)
         } else if let Some(sentence) = self.sentence_since(on, since) {
             (with(&sentence.words), sentence.rev, Spoke::Sentence)
+        } else if let Some(says) = self.ending(on) {
+            (with(says), since, Spoke::Nothing)
         } else {
             let one = approved.clone()?;
             let wrote = self.wrote.get(key(on));
@@ -142,16 +165,17 @@ impl Plan {
     }
 
     /// The way that they took last and that the agent did. Once they approved another one there, that one counts.
-    fn way(&self, on: &str, approved: Option<&Value>) -> Option<&str> {
+    fn way(&self, on: &str) -> Option<&Line> {
         let lines = self.lines.iter().filter(|x| x.said.on == on);
         let mut ways = lines.filter(|x| {
             let is_theirs = x.chose.as_ref().is_some_and(|chose| !chose.is_over);
             is_theirs && x.said.did == Some(SaidDid::Done)
         });
-        let last = &ways.next_back()?.said;
-        let is_new = last.handled_rev >= Some(self.approved_at());
-        let stands = is_new || approved.is_some_and(|one| one["says"] == last.words);
-        stands.then_some(&last.words)
+        let last = ways.next_back()?;
+        let is_new = last.said.handled_rev >= Some(self.approved_at());
+        let approved = self.as_approved(on);
+        let stands = is_new || approved.is_some_and(|one| one["says"] == last.said.words);
+        stands.then_some(last)
     }
 
     fn approved_at(&self) -> u64 {
@@ -162,10 +186,26 @@ impl Plan {
         at(&self.approved.as_ref()?.plan, on)
     }
 
-    /// The text that they can want back at this place: what they approved there, and else what was taken out last.
-    pub(super) fn was(&self, on: &str) -> Option<String> {
+    /// What a line said that this plan ends, when they approved nothing there. The project's contract would know it, and
+    /// that comes with #11. Until then it is what the plan says of it.
+    fn ending(&self, on: &str) -> Option<&str> {
+        let line = self.find("contract", on.strip_prefix("contract/")?)?;
+        let is_new = line["ends"] == true && self.as_approved(on).is_none();
+        is_new.then(|| line["says"].as_str())?
+    }
+
+    /// The text that they can want back at this place: at a decision the way that they took last, then what they approved
+    /// there, a line that the plan ends, and else what was taken out last. And whether it is there to stay: then it is
+    /// back also when the plan leaves it out.
+    pub(super) fn was(&self, on: &str) -> Option<(String, bool)> {
+        if let Some(way) = self.way(on) {
+            return Some((way.said.words.clone(), false));
+        }
         if let Some(approved) = self.as_approved(on) {
-            return approved["says"].as_str().map(str::to_string);
+            return approved["says"].as_str().map(|says| (says.into(), false));
+        }
+        if let Some(says) = self.ending(on) {
+            return Some((says.into(), true));
         }
         let mut gone = self.gone.iter().rev();
         gone.find_map(|gone| {
@@ -173,7 +213,7 @@ impl Plan {
                 Gone::Decision(one) => (format!("decisions/{}", one.decision), &one.was),
                 Gone::Line(one) => (format!("contract/{}", one.line), &one.was),
             };
-            (place == on).then(|| was.clone())
+            (place == on).then(|| (was.clone(), false))
         })
     }
 
@@ -182,7 +222,11 @@ impl Plan {
         // A reason that they approved already was for another change.
         let old = self.approved.as_ref().map(|x| reasons(&x.plan));
         let (old, new) = (old.unwrap_or_default(), reasons(&self.plan));
-        let has_reason = |on: &str| new.difference(&old).any(|(of, _)| of == on);
+        let has_reason = |on: &str| {
+            let overruled = self.overruled(on).map_or(&[][..], |x| &x.reasons);
+            let mut new = new.difference(&old).filter(|(of, _)| of == on);
+            new.any(|(_, why)| !overruled.contains(why))
+        };
         let approved_at = self.approved_at();
         let approved = self.approved.iter();
         let approved = approved.filter_map(|x| x.plan.get("contract")?.as_array());
@@ -191,10 +235,22 @@ impl Plan {
         let places = lines.map(|line| format!("contract/{line}"));
         let ways = self.lines.iter().filter(|line| line.chose.is_some());
         let places = places.chain(ways.map(|line| line.said.on.clone()));
+        let ends = self
+            .entries("contract")
+            .filter(|(_, line)| line["ends"] == true);
+        let places = places.chain(ends.map(|(key, _)| format!("contract/{key}")));
         let places: BTreeSet<String> = places.chain(self.wants.keys().cloned()).collect();
         let news = places.into_iter().filter_map(|on| {
             let last = self.last_word(&on)?;
-            let mut all = changes(&last.line, at(&self.plan, &on).as_ref());
+            let now = at(&self.plan, &on);
+            if last.said == Spoke::Stay && now.is_none() {
+                return None;
+            }
+            let mut all = changes(&last.line, now.as_ref());
+            // What a line says while it ends is no other text.
+            if last.said == Spoke::Stay && all.iter().any(|one| one.of == "ends") {
+                all.retain(|one| one.of == "ends");
+            }
             let is_sentence = last.said == Spoke::Sentence;
             if is_sentence && self.said_why_not(&on, last.since, &all) {
                 all.retain(|one| !one.is_of_the_sentence());
@@ -204,7 +260,7 @@ impl Plan {
                 Spoke::Sentence if !all.iter().any(Change::is_of_the_sentence) => Spoke::Approval,
                 said => said,
             };
-            let may_change = matches!(said, Spoke::Approval | Spoke::Way);
+            let may_change = matches!(said, Spoke::Approval | Spoke::Way | Spoke::Nothing);
             if all.is_empty() || may_change && has_reason(&on) {
                 return None;
             }
@@ -216,6 +272,22 @@ impl Plan {
             Some((on, last.news(&all, said, since)))
         });
         news.collect()
+    }
+
+    /// What stands at this decision now and what they heard there. Once they take a way, it counts for nothing.
+    pub(super) fn overruled_at(&self, on: &str) -> Option<Overruled> {
+        let all = reasons(&self.plan).into_iter();
+        let reasons: Vec<_> = all.filter(|(of, _)| of == on).map(|(_, why)| why).collect();
+        let told = self.said_by(SaidBy::Agent, on);
+        let heard = told
+            .filter(|x| x.change.is_some())
+            .last()
+            .map_or(0, |x| x.n);
+        (heard > 0 || !reasons.is_empty()).then_some(Overruled { heard, reasons })
+    }
+
+    fn overruled(&self, on: &str) -> Option<&Overruled> {
+        self.way(on)?.chose.as_ref()?.overruled.as_ref()
     }
 
     fn said_by(&self, side: SaidBy, on: &str) -> impl Iterator<Item = &Said> {
@@ -237,7 +309,8 @@ impl Plan {
         let mut same = self
             .said_by(SaidBy::Agent, on)
             .filter(|x| x.change.as_ref() == Some(&news.mark));
-        same.any(|x| !x.closed || x.rev >= news.since && self.counts(x))
+        let overruled = self.overruled(on).map_or(0, |x| x.heard);
+        same.any(|x| !x.closed || x.n > overruled && x.rev >= news.since && self.counts(x))
     }
 
     /// They have this line of the agent open, took it, or got an answer about it. Whatever they say about that place once
@@ -268,19 +341,28 @@ impl LastWord {
             Spoke::Sentence => format!("You wrote {says}"),
             Spoke::Way => format!("You took {says}"),
             Spoke::Approval => format!("You approved {that}"),
+            Spoke::BackToWay => format!("You took {says} and want it back"),
             Spoke::Back if approved.is_some() => format!("You approved {that} and want it back"),
             Spoke::Back => format!("You wanted {says} back"),
+            Spoke::Stay => format!("You wanted {says} to stay"),
+            Spoke::Nothing => format!("The plan ends {says}"),
         };
         let why = match said {
-            Spoke::Approval | Spoke::Way => ". The agent gave no reason",
+            Spoke::Approval | Spoke::Way | Spoke::Nothing => ". The agent gave no reason",
             _ => "",
         };
         let what: Vec<String> = all.iter().map(in_words).collect();
-        let what = what.join(", and ");
+        let what = match said {
+            Spoke::Nothing => String::new(),
+            _ => format!(", and now {}", what.join(", and ")),
+        };
         let content = all.iter().map(|one| json!([one.of, one.was, one.now]));
+        // Another text that ends is another change.
+        let ends = (said == Spoke::Nothing).then(|| says.into());
+        let content = content.chain(ends);
         News {
             mark: mark(&content.collect()),
-            words: format!("{last}, and now {what}{why}"),
+            words: format!("{last}{what}{why}"),
             since,
             is_about_their_sentence: said == Spoke::Sentence,
         }

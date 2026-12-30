@@ -953,7 +953,8 @@ pub async fn a_second_change_is_heard_too<H: Harness>(on: impl Fn(&str) -> H) {
     let plan = Plan::sent(&on("anew")).await;
     let mut ends = line("p", "s2");
     ends["ends"] = json!(true);
-    plan.sends(json!({ P: ends })).await;
+    let short = because("new-one/p", "nobody needs it");
+    plan.sends(json!({ P: ends, "short": short })).await;
     plan.approve().await;
     let n = plan.rewrite("mine").await;
     plan.send(&[done(&n, "it fits")]).await;

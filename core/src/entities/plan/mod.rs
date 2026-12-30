@@ -96,6 +96,18 @@ struct Chose {
     /// more. An older Blueprint can't open a plan that has it.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     is_over: bool,
+    /// What was there before they took this way last. An older Blueprint can't open a plan that has it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    overruled: Option<Overruled>,
+}
+
+/// What counts for nothing at a decision, because they took their way after it.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Overruled {
+    /// The last line about a change that they had by then.
+    heard: u64,
+    reasons: Vec<String>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -113,6 +125,9 @@ struct Wish {
     n: u64,
     /// The text that they want back, as it was when they said so.
     says: String,
+    /// The plan ended it. So it is back also when the plan leaves it out: then it holds as before.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    stays: bool,
 }
 
 impl Plan {

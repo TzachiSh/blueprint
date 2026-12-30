@@ -56,10 +56,13 @@ impl Plan {
                 }
                 self.rev += 1;
             }
-            let before = self.lines.iter_mut().filter(|line| line.said.on == on);
-            let before = before.filter(|line| line.said.words != way);
-            for chose in before.filter_map(|line| line.chose.as_mut()) {
-                chose.is_over = true;
+            let overruled = self.overruled_at(on);
+            for line in self.lines.iter_mut().filter(|line| line.said.on == on) {
+                match line.chose.as_mut() {
+                    Some(chose) if line.said.words == way => chose.overruled = overruled.clone(),
+                    Some(chose) => chose.is_over = true,
+                    None => {}
+                }
             }
             return Ok(None);
         }
@@ -69,6 +72,7 @@ impl Plan {
             settles: settles(&decision),
             contract: contract.map(|(key, x)| (key.into(), says(x))).collect(),
             is_over: false,
+            overruled: None,
         };
         let line = self.line(SaidBy::Owner, on, way, by);
         line.chose = Some(chose);
@@ -88,12 +92,12 @@ impl Plan {
         n
     }
 
-    /// Words that want back what they approved there, or what was taken out. It takes the place of a sentence and of a
+    /// Words that want back the way that they took, what they approved there, or what was taken out. It takes the place of a sentence and of a
     /// way that the agent didn't handle yet, and an open line about a change is for what they said before.
     pub fn want_back(&mut self, on: &str, words: &str, by: &By) -> Result<u64, No> {
         let place = self.place(on).map(str::to_string);
         let wanted = place.and_then(|place| Some((self.was(&place)?, place)));
-        let Some((says, place)) = wanted else {
+        let Some(((says, stays), place)) = wanted else {
             return no(code!("nothing_to_want_back"), "back", []);
         };
         let n = self.words(on, words, by);
@@ -103,7 +107,7 @@ impl Plan {
             is_sentence || line.chose.is_some() || line.said.change.is_some()
         }));
         self.lines[n as usize - 1].said.back = Some(true);
-        self.wants.insert(place, Wish { n, says });
+        self.wants.insert(place, Wish { n, says, stays });
         Ok(n)
     }
 
