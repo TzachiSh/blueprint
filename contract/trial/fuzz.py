@@ -9,10 +9,10 @@ CANT=set()          # the asks that are left out, set by both.py. Nobody asks th
 def around(R,l):          # what an agent writes around a sentence: a setting, a secret one, or that it ends
     x=R.choice(["ends","setting","setting","secret"]); return {**l,"ends":True} if x=="ends" else {**l,"setting":{"name":R.choice(["DAYS","HOURS"]),"type":"n",**({"secret":True} if x=="secret" else {"default":R.choice(["d-1","d-2","d-3"])})}}
 def find(pl,on):          # the line as it stands in the plan, without its key and what `around` writes
-    return next(({k:v for k,v in x.items() if k not in("key","setting","ends")} for x in pl["contract"] if "contract/"+x["key"]==on),None)
+    return next(({k:v for k,v in x.items() if k not in("key","setting","ends","already")} for x in pl["contract"] if "contract/"+x["key"]==on),None)
 def play(seed,turns=60,often=False):
     R=random.Random(seed); b=Core(Sql(tempfile.mkdtemp()+"/x.db")); i=[0]; log=[]; cnt={}
-    said={}; ways={}; saw={}; wrote={}; t_step={}; t_kept=[-1]; approved=[None]; was=[None]; since=[0]; said_at={}; clock=[0]; named=set(); own={}; there=[False]; came=set(); lines_of=[{}]; mk=[None]; ever=[False]; written={}          # did anybody write anything since they began to choose there
+    said={}; ways={}; saw={}; wrote={}; t_step={}; t_kept=[-1]; approved=[None]; was=[None]; since=[0]; said_at={}; clock=[0]; named=set(); own={}; there=[False]; came=set(); texts={"n/p1":["p"],"n/m":["m"]}; lines_of=[{}]; mk=[None]; ever=[False]; written={}          # did anybody write anything since they began to choose there
     def bad(w): raise AssertionError(f"seed {seed}: {w}\n"+"\n".join(map(str,log[-9:])))
     def raw(who,do,**a): i[0]+=1; return b.handle(who,{"v":VER,"id":str(i[0]),"do":do,"project":"p",**({"plan":"x"} if "plan" in OUTSIDE[do] else {}),"args":a})
     def go(who,do,must=False,**a):
@@ -44,6 +44,7 @@ def play(seed,turns=60,often=False):
             # their sentence stands at once, and takes the place of an earlier one that nobody handled
             for n in [n for n in own.values() if n in said and n not in named and said[n][0]==a["on"]]: said.pop(n)
             said[r["n"]]=(a["on"],a["says"]); said_at[r["n"]]=clock[0]; own[(a["on"][9:],a["says"])]=r["n"]
+            texts[a["on"][9:]].append(a["says"])
             if a["says"]!=next((x["says"] for x in now["plan"]["contract"] if x["key"]==a["on"][9:]),None): bad("the owner wrote a line, and it isn't there")
             for q in [q for q in own if q[0]==a["on"][9:] and q[1]!=a["says"]]: del own[q]
         if do=="say" and a.get("stop") and (now["stage"]!="with the owner" or not now["stopped"]): bad("stopped, and it goes on")
@@ -84,19 +85,25 @@ def play(seed,turns=60,often=False):
             if set(said)-named-set(): bad("approved, and words of the owner were never handled")
             for d in ap.get("decisions",[]):
                 if (d["key"] in now["approved"]["not_looked_at"])!=(saw.get(d["key"])!=wrote[d["key"]]): bad("it isn't told right what the owner looked at")
+            b_=before["approved"]; at={x["key"]:x for x in ap["contract"]}; was_at={x["key"]:x for x in b_["plan"]["contract"]} if b_ else {}; stands=lambda x,t: x.get("says")==t and not x.get("ends"); newer={k:t for (k,t),n in own.items() if said_at[n]>since[0]}
             for (k,t),n in list(own.items()):
-                if next((l["says"] for l in ap["contract"] if l["key"]==k),None)!=t:
-                    is_=next((l["says"] for l in ap["contract"] if l["key"]==k),None)
-                    if not is_ and now["holds"].get(k,{}).get("says")==t: continue          # left out of the plan, and it holds as before
-                    if not any(l["by"]=="agent" and l["on"]=="contract/"+k and l["n"]>n and (f"your line {n}:" in l["words"] or (f'"{is_}"' if is_ else "taken out") in l["words"]) for l in now["lines"]): bad("the agent changed the owner's sentence, and didn't say so")
-            if b_:=before["approved"]:          # what they approved is gone or different: they got a reason, or a line about it
-                why=lambda pl: {(x["line"],x["why"]) for x in pl.get("short",{}).get("was",[])}; new={k for k,_ in why(ap)-why(b_["plan"])}; at={x["key"]:x for x in ap["contract"]}
+                y=at.get(k,{})
+                if stands(y,t) or k not in newer and not stands(was_at.get(k,{}),t): continue          # it stands, or they approved another text there since
+                if not y and now["holds"].get(k,{}).get("says")==t: continue          # left out of the plan, and it holds as before
+                cnt["their sentence is another"]=cnt.get("their sentence is another",0)+1
+                if not any(l["by"]=="agent" and l["on"]=="contract/"+k and l["n"]>n and l["rev"]>=(b_["rev"] if b_ else 0) and (f"your line {n}:" in l["words"] or ("taken out" if not y else "it ends" if y.get("ends") else f'"{y["says"]}"') in l["words"]) for l in now["lines"]): bad("the agent changed the owner's sentence, and didn't say so")
+            if b_:          # what they approved is gone or different: they got a reason, or a line about it
+                why=lambda pl: {(x["line"],x["why"]) for x in pl.get("short",{}).get("was",[])}; new={k for k,_ in why(ap)-why(b_["plan"])}
                 for x in b_["plan"]["contract"]:
-                    y=at.get(x["key"],{}); is_,was_=[[z.get(k) for k in("says","detail","setting")]+[bool(z.get("ends"))] for z in(y,x)]; secret=any(z.get("setting",{}).get("secret") for z in(y,x))
-                    if is_!=was_ and x["key"] not in new and x["key"] not in now["wrote"] and not (not y and not x.get("ends") and now["holds"].get(x["key"],{}).get("says")==x["says"]):
+                    y=at.get(x["key"],{}); t=newer.get(x["key"])
+                    if t:          # what they wrote since is looked at above, and here only what stands around it
+                        if not y: continue
+                        x={**x,"says":y["says"],"ends":y.get("ends")}
+                    is_,was_=[[z.get(k) for k in("says","detail","setting")]+[bool(z.get("ends"))] for z in(y,x)]; secret=any(z.get("setting",{}).get("secret") for z in(y,x))
+                    if is_!=was_ and x["key"] not in new and not (not y and not x.get("ends") and now["holds"].get(x["key"],{}).get("says")==x["says"]):
                         cnt["no reason"]=cnt.get("no reason",0)+1
                         new_=["taken out"] if not y else [str(v) for v in(y["says"]!=x["says"] and f'"{y["says"]}"',y.get("detail")!=x.get("detail") and y.get("detail"),bool(y.get("ends"))!=bool(x.get("ends")) and("it ends" if y.get("ends") else "it stays")) if v]+[f'"{v}"' for k,v in y.get("setting",{}).items() if v!=x.get("setting",{}).get(k) and isinstance(v,str) and not(secret and k=="default")]
-                        its=[l for l in now["lines"] if l["by"]=="agent" and l["closed"] and "did" not in l and l["on"]=="contract/"+x["key"] and x["says"] in l["words"] and l["rev"]>=b_["rev"]]; cnt["no reason, "+("setting" if y and is_[2]!=was_[2] else "ends" if y and is_[3]!=was_[3] else "other")]=cnt.get("no reason, "+("setting" if y and is_[2]!=was_[2] else "ends" if y and is_[3]!=was_[3] else "other"),0)+1
+                        its=[l for l in now["lines"] if l["by"]=="agent" and l["closed"] and "did" not in l and l["on"]=="contract/"+x["key"] and (t or x["says"] in l["words"]) and l["rev"]>=b_["rev"]]; cnt["no reason, "+("setting" if y and is_[2]!=was_[2] else "ends" if y and is_[3]!=was_[3] else "other")]=cnt.get("no reason, "+("setting" if y and is_[2]!=was_[2] else "ends" if y and is_[3]!=was_[3] else "other"),0)+1
                         if not any(all(v in l["words"] for v in new_) for l in its): bad(f"something that they approved changed without a reason, and they didn't hear all of it: {new_}")
                         if secret and any(str(z.get("setting",{}).get("default")) in l["words"] for l in its for z in(y,x) if z.get("setting",{}).get("default")): bad("the value of a secret is in the words")
             approved[0]=now["rev"]; t_kept[0]=-1; text={x["key"]:(x,[l for l in ap["contract"] if l["step"]==x["key"]]) for x in ap["steps"]}
@@ -135,13 +142,13 @@ def play(seed,turns=60,often=False):
     step=lambda d:{"title":str(R.randint(0,2)),"depends_on":d}
     line=lambda t,k="s2":{"says":t,"step":k,"check":{"does":"d","gives":"g"}}
     shown=None
-    go(A["w1"],"write",rev=0,set={"title":"t","about":"a","why":"w","today":"t","build":"b","steps/s1":step([]),"steps/s2":step(["s1"]),"contract/n/p1":line("p"),"contract/n/s1":line("s","s1"),"decisions/d1":dec(),"decisions/d2":dec(),"contract/n/m":line("m"),**({"setup/s":{"what":"w"}} if seed%2 else {}),"things/n":{"name":"n","label":"feature","about":"a","state":"new","uses":[]}})
+    go(A["w1"],"write",rev=0,set={"title":"t","about":"a","why":"w","today":"t","build":"b","steps/s1":step([]),"steps/s2":step(["s1"]),"contract/n/p1":line("p"),"contract/n/s1":line("s","s1"),"decisions/d1":dec(),"decisions/d2":dec(),"contract/n/m":{**line("m"),**({"already":True} if seed%3==0 and "things" not in CANT else {})},**({"setup/s":{"what":"w"}} if seed%2 else {}),"things/n":{"name":"n","label":"feature","about":"a","state":"new","uses":[]}})
     look=lambda who=O: raw(who,"read")["result"]; shown=look()
     calm=R.random()<.5                                 # half of the games mostly follow todo, so that they reach the end.
     ready=lambda v,**m: go(O,"say",on="setup/s",ready=v,saw=shown["marks"].get("setup/s") or "old",**m)
     def did(x,sets={}):          # `done` only while the owner's sentence stands
         if not x.get("rewritten"): return "done"
-        c={l["key"]:l["says"] for l in look()["plan"]["contract"]}|{k[9:]:v["says"] for k,v in sets.items() if k.startswith("contract/")}
+        c={l["key"]:None if l.get("ends") else l["says"] for l in look()["plan"]["contract"]}|{k[9:]:v["says"] for k,v in sets.items() if k.startswith("contract/")}
         return "done" if c.get(x["on"][9:])==x["words"] else "not"
     def how(x):
         d=did(x); return d if x.get("rewritten") or d=="not" or R.random()<.7 else "not"
@@ -198,7 +205,7 @@ def play(seed,turns=60,often=False):
         else:
             act=R.choice(["write","write","words","words","take","old","choose","drop","send","again","rewrite","rewrite","stop","unready"]+(["choose"]*12+["rewrite"]*4+["write"]*4+["refused"]*4+["any answer"]*5)*often); r=look(); who=A[R.choice(["w1","w2"])]
             if act=="write":
-                k,v=R.choice([("decisions/d1",dec()),("decisions/d1",None),("decisions/d2",dec()),("steps/s1",step([])),("contract/n/m",line(str(R.random()))),("contract/n/m",None),("contract/n/m",{**line("m"),"detail":R.choice("xy")}),*[("contract/n/m",around(R,line(R.choice(["m","m2"]))))]*3,("short",{"was":[{"line":R.choice(["n/m","n/p1"]),"why":str(R.randint(0,3))}]}),("why",str(R.random())),("why","z")]); v={x:y for x,y in v.items() if x!="ends" or r["today"].get(k[9:]) or r["holds"].get(k[9:])} if isinstance(v,dict) else v; go(who,"write",rev=r["rev"],**({"remove":[k]} if v is None else {"set":{k:v}}))
+                k,v=R.choice([("decisions/d1",dec()),("decisions/d1",None),("decisions/d2",dec()),("steps/s1",step([])),("contract/n/m",line(str(R.random()))),("contract/n/m",None),("contract/n/m",{**line("m"),"detail":R.choice("xy")}),*[("contract/n/m",around(R,line(R.choice(["m","m2"]))))]*3,*[("contract/"+z,line(R.choice(texts[z]))) for z in("n/m","n/p1")],("short",{"was":[{"line":R.choice(["n/m","n/p1"]),"why":str(R.randint(0,3))}]}),("why",str(R.random())),("why","z")]); v={x:y for x,y in v.items() if x!="ends" or r["today"].get(k[9:]) or r["holds"].get(k[9:])} if isinstance(v,dict) else v; go(who,"write",rev=r["rev"],**({"remove":[k]} if v is None else {"set":{k:v}}))
             elif act=="words": go(O,"say",must=r["stage"]!="dropped",on=R.choice(["plan","steps/s1","steps/gone","decisions/d2","contract/n/m"]),words="w%d"%t)
             elif act=="rewrite": k=R.choice(["n/p1","n/m"]); go(O,"say",on="contract/"+k,says="mine %d"%t,saw=shown["marks"].get("contract/"+k) or "old")
             elif act=="stop": go(O,"say",on="plan",stop=True)
@@ -212,9 +219,109 @@ def play(seed,turns=60,often=False):
             elif act=="again": go(A[r["has"]],"report",rev=r["rev"],step=R.choice(["s1","s2"]),state=R.choice(["built","accepted","back"]),text="again",**R.choice([{},{"cause":"c"}]))
             elif R.random()<.1: go(O,"drop")
     cnt["done"]=look()["stage"]=="done"; return cnt
+def life(seed,turns=120):
+    """One line of the contract, from its first sentence on, in any order: the owner writes it, the agent changes it, takes it out and puts it back, gives a reason or not, and the owner takes, answers, stops and approves. The game keeps for itself what the owner said last there, and what they heard.
+    At each approval, everything that isn't as they said last was heard, or has a reason. And they hear nothing that isn't so, never twice at once, and never a secret."""
+    R=random.Random(f"life{seed}"); b=Core(Sql(tempfile.mkdtemp()+"/x.db")); i=[0]; log=[]; cnt=dict.fromkeys(("approved","stopped","otherwise","heard","with a reason","their own","an older text of theirs","a secret","ends","gone"),0); P="contract/n/p"; W=A["w1"]
+    def bad(w): raise AssertionError(f"life {seed}: {w}\n"+"\n".join(map(str,log[-14:])))
+    def go(who,do,**a):
+        i[0]+=1; r=b.handle(who,{"v":VER,"id":str(i[0]),"do":do,"project":"p",**({"plan":"x"} if "plan" in OUTSIDE[do] else {}),"args":a}); log.append((who["name"],do,a,r.get("why") or "ok"))
+        if not r["ok"]: bad("refused")
+        return r
+    see=lambda: b.handle(O,{"v":VER,"id":"see","do":"read","project":"p","plan":"x","args":{}})["result"]
+    def flat(x):          # each thing that counts, by its name
+        if not x: return {"gone":True}
+        return {**{k:v for k,v in x.items() if k in("says","detail","later")},**{"setting/"+k:v for k,v in x.get("setting",{}).items()},**({"ends":True} if x.get("ends") else {})}
+    here=lambda v: next((x for x in v["plan"]["contract"] if x["key"]=="n/p"),None); SENT=("says","ends","gone")
+    def otherwise(last,x):          # what isn't as they said last: name, was, is
+        u,w=last["line"],flat(x)
+        if "gone" in w:          # left out, it may hold as they said it
+            h=see()["holds"].get("n/p"); return {} if h and not u.get("ends") and flat(h)=={k:v for k,v in u.items() if k!="later"} else {"gone":(None,True)}
+        return {k:(u.get(k),w.get(k)) for k in {*u,*w} if (u.get(k),type(u.get(k)))!=(w.get(k),type(w.get(k))) and not(last["alone"] and k not in SENT)}
+    def words(k,was,now,secret):          # how one of them has to be named
+        if k in("gone","ends"): return "it is taken out" if k=="gone" else "it ends" if now else "it stays"
+        if secret and k=="setting/default": return "the default of its setting is "
+        return "is taken out" if now is None else f'"{now}"' if isinstance(now,str) else "true" if now else "false"
+    last=None; approved={}; why=[]; old=set(); heard={}; times=[0,0]; mine=None; sentences=[]; about={}          # `about`: the line of the contract, as it was when the agent said this. `heard`: the change, since when it counts, and by which lines. `times`: how often they approved and wrote
+    since=lambda k: (times[0],times[1] if last["own"] and k in SENT else None)
+    def writes(x):          # the agent. Nothing takes the line out
+        r=see()["rev"]; v={"n/p":x} if x else {}; go(W,"write",rev=r,**({"set":{P:x}} if x else {"remove":[P]}))
+    def any_line(says=None):
+        if not says and last and not last["own"] and sentences and R.random()<.5: says=R.choice(sentences)          # they approved another text, and an older one of theirs comes back
+        x={"says":says or R.choice(["p","q","r",*sentences[-3:]*2]),"step":"s2","check":{"does":"d","gives":R.choice("gh")}}; y=R.randrange(10)
+        if y<3: x["detail"]=R.choice(["d-1","d-2"])
+        elif y==3: x["later"]=R.choice(["l-1","l-2"])
+        elif y<7: x["setting"]=R.choice([{"name":"DAYS","type":"n","default":R.choice(["v-1","v-2","v-3"])},{"name":R.choice(["A_KEY","B_KEY","C_KEY"]),"type":"n","secret":True},{"name":"A_KEY","type":"n","secret":False,"default":R.choice(["hush-1","hush-2"])}])
+        elif there: x["ends"]=True
+        return x
+    def a_bit_more(x):          # one thing in the line that stands there is another one now
+        x={k:v for k,v in x.items() if k!="key"}; q=x.get("setting"); y=R.random()
+        if q and y<.7: x["setting"]={**q,"name":R.choice(["A_KEY","B_KEY","C_KEY"])} if q.get("secret") else {**q,"default":R.choice(["hush-1","hush-2"] if "secret" in q else ["v-1","v-2","v-3"])}
+        elif y<.5: x["detail"]=R.choice(["d-1","d-2"])
+        else: x["says"]=R.choice(["p","q","r"])
+        return x
+    there="things" not in CANT          # this core lets only a line end that is there already
+    text=lambda t,**k: {"says":t,"step":"s1","check":{"does":"d","gives":"g"},**k}
+    go(W,"write",rev=0,set={"title":"t","about":"a","why":"w","today":"t","build":"b","steps/s1":{"title":"s","depends_on":[]},"steps/s2":{"title":"s","depends_on":[],"checks":[{"does":"d","gives":"g"}]},"contract/n/m":text("m"),P:{**text("p"),"step":"s2",**({"already":True} if there else {})},"decisions/d":{"about":"d","decided":"a","why":"w","instead":[],"weight":"small","settles":["n/m"]},"things/n":{"name":"n","label":"feature","about":"a","state":"new","uses":[]}}); go(W,"send",rev=1,handled=[])
+    if there: go(O,"approve",saw=see()["view"]); times[0]+=1; approved=flat(here(see())); last={"line":approved,"own":False,"alone":False}
+    hidden=lambda x: any(z.get("setting/secret") is True for z in(last["line"],flat(x)))
+    def hears(l):          # they took it, or answered
+        x=about.get(l["n"])
+        for k,(was,now) in otherwise(last,x).items() if last else ():
+            own=last["own"] and k in SENT
+            if l["words"].startswith("Not done"): is_=own and l.get("rewritten")
+            else: is_=words(k,was,now,hidden(x)) in l["words"] and (not own or "You wrote" in l["words"])
+            if is_: heard.setdefault((k,str(was),str(now),since(k)),set()).add(l["n"])
+    for t in range(turns):
+        v=see(); x=here(v); agents=[l for l in v["lines"] if l["by"]=="agent" and not l["closed"]]; owners=[l for l in v["lines"] if l["by"]=="owner" and not l["closed"]]; act=R.random()
+        if act<(.02 if sentences and not(last and last["own"]) else .09) and x and seed%4:          # seldom once they approved another text over theirs, so that its life goes on too. And one line in four they never write
+            says=R.choice(["mine","ours",f"mine {t}"])
+            if says==x["says"]: continue
+            go(O,"say",on=P,says=says,saw=v["marks"][P]); times[1]+=1; mine=says; sentences.append(says); around=approved if approved and "gone" not in approved else None; last={"line":{**{k:w for k,w in (around or {}).items() if k!="ends"},"says":says},"own":True,"alone":around is None}
+        elif act<(.42 if last and last["own"] else .36): writes(any_line() if not x or (y:=R.random())<.45 else a_bit_more(x) if y<.8 else None if y<.9 else any_line(x["says"]))
+        elif act<.42 and last and "gone" not in last["line"] and x:          # back to what they said last
+            u=last["line"]; q={k[8:]:w for k,w in u.items() if k.startswith("setting/")}
+            writes({**{k:w for k,w in u.items() if not k.startswith("setting/")},"step":"s2","check":{"does":"d","gives":"g"},**({"setting":q} if q else {})})
+        elif act<.47:
+            why=[] if R.random()<.5 else [R.choice(["r1","r2","r3"," r1 ","r2\n"])]; go(W,"write",rev=v["rev"],set={"short":{"was":[{"line":"n/p","why":w} for w in why]}})
+        elif agents and act<.75:
+            l=R.choice(agents)
+            if R.random()<.7: go(O,"say",on=f"line/{l['n']}",taken=True)
+            else: go(O,"say",on=R.choice([f"line/{l['n']}",f"line/{l['n']}",P]),words="Put it back")
+            if see()["lines"][l["n"]-1]["closed"] and l["on"]==P: hears(l)
+        elif .75<=act<.78: go(O,"say",on=P,words="Put it back")
+        elif v["stage"]=="approved":
+            if act<.6: go(O,"say",on="plan",stop=True); cnt["stopped"]+=1
+            else: writes(any_line())
+        elif v["stage"]=="writing" or owners:
+            stands=x and not x.get("ends") and x["says"]==mine; h=[{"n":l["n"],"did":("done" if stands else "not") if l.get("rewritten") else R.choice(["done","done","not"]),"how":"h"} for l in owners]; go(W,"send",rev=v["rev"],handled=h); w=see(); about.update({l["n"]:x for l in w["lines"] if l["by"]=="agent" and not l["closed"] and (l["n"]>len(v["lines"]) or not l["words"].startswith("Not done"))})
+            for one,l in zip(h,owners):          # `done`, and it is still so: what they had heard on that line doesn't count any more
+                if one["did"]=="done" and not l.get("rewritten"):
+                    for ns in heard.values(): ns-={n for n in ns if l["on"]==f"line/{n}" or l["on"]==P and n<l["n"]}
+            told=[l for l in w["lines"] if l["by"]=="agent" and not l["closed"] and l["on"]==P and not l["words"].startswith("Not done")]; ds=otherwise(last,x) if last else {}
+            if len(told)>1: bad("two lines about one change")
+            if told and not ds: bad("a line, and all is as they said last")
+            if told and f'"{last["line"]["says"]}"' not in told[0]["words"] and f'"{approved.get("says")}"' not in told[0]["words"]: bad("the line hasn't the text that they said last")
+            if told and any(k in SENT for k in ds) and last["own"] and "You wrote" not in told[0]["words"] and any(words(k,*ds[k],False) in told[0]["words"].split(", and now ",1)[1] for k in ds if k in SENT): bad("the line says that they approved what they wrote")
+            if told and hidden(x) and "hush" in told[0]["words"]: bad("the value beside a secret is in the words")
+        elif not agents and x and last and otherwise(last,x) and R.random()<.5: writes(a_bit_more(x))          # they heard it, and then it is a bit otherwise
+        elif not agents:
+            go(O,"approve",saw=v["view"]); cnt["approved"]+=1; ds=otherwise(last,x) if last else {}; new=bool({" ".join(w.split()) for w in why}-old); cnt["otherwise"]+=bool(ds)
+            for k,(was,now) in ds.items():
+                own=last["own"] and k in SENT; cnt["their own"]+=own; cnt["ends"]+=k=="ends"; cnt["gone"]+=k=="gone"; cnt["a secret"]+=k.startswith("setting/") and any(z.get("setting/secret") is True for z in(last["line"],flat(x))); cnt["an older text of theirs"]+=k=="says" and now in sentences and not own
+                if new and not own: cnt["with a reason"]+=1
+                elif heard.get((k,str(was),str(now),since(k))): cnt["heard"]+=1
+                else: bad(f"approved in silence: {k} was {was!r} and is {now!r}")
+            times[0]+=1; heard.clear(); old={" ".join(w.split()) for w in why}; approved=flat(x); last={"line":approved,"own":bool(x) and not x.get("ends") and x["says"]==mine,"alone":False} if x else None
+    return cnt
 if __name__=="__main__":
     tot={}
     for s in range(int(sys.argv[1]),int(sys.argv[2])):
         for often in(False,True):
             for k,v in play(s,often=often).items(): tot[k]=tot.get(k,0)+v
     print("no rule broken:",tot)
+    tot={}
+    for s in range(int(sys.argv[1]),int(sys.argv[2])):
+        for _ in range(2):
+            for k,v in life(2*s+_).items(): tot[k]=tot.get(k,0)+v
+    print("no line changed in silence:",tot)

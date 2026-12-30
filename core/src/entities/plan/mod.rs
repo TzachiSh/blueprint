@@ -93,7 +93,7 @@ struct Chose {
 #[serde(deny_unknown_fields)]
 struct Wrote {
     sentence: Sentence,
-    /// What the owner heard last about what stands there now.
+    /// What stood in its place when the agent said `not`, and why.
     told: Option<String>,
 }
 
@@ -211,7 +211,7 @@ impl Plan {
             wrong.extend(no::<()>("plan", "it is approved", "build, or write a change").err());
         }
         together(wrong)?;
-        self.tell_what_has_no_reason(by);
+        self.tell_what_differs(by);
         self.state = Stage::WithTheOwner;
         self.stopped = None;
         let lines = self.entries("contract");
