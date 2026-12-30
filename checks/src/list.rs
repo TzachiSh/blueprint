@@ -11,7 +11,6 @@ use blueprint_core::{
 };
 use serde_json::{Value, json};
 use std::{
-    collections::BTreeSet,
     sync::{
         Arc,
         atomic::{AtomicU64, Ordering},
@@ -450,6 +449,7 @@ pub async fn after_another_blueprint<H: Harness>(h: &H) {
     let plan = Plan::sent(h).await;
     plan.also("p", "newer", false).await;
     plan.also("p", "gone", false).await;
+    plan.also("p", "newer-gone", false).await;
     let place = |key: &str| Place {
         kind: "plan",
         project: "p".into(),
@@ -489,32 +489,32 @@ pub async fn after_another_blueprint<H: Harness>(h: &H) {
             plan["nobody knows it"] = json!(1)
         })
         .await;
+        // The newer one had it with those that are over, and here nobody can tell.
+        let over = Line {
+            is_open: false,
+            short: json!({ "title": "made otherwise" }),
+            made_by: "another".into(),
+        };
+        saves("newer-gone", Some(over), &|plan| {
+            plan["state"] = json!("dropped");
+            plan["nobody knows it"] = json!(1);
+        })
+        .await;
         saves("gone", None, &|plan| plan["state"] = json!("dropped")).await;
     };
     let plan = plan.again(h, old).await;
     let got = plan.list(OWNER, None, json!({})).await;
     assert_eq!(got["result"][0]["title"], "from an older one", "{got}");
-    assert_eq!(
-        got["result"][1],
-        json!({ "project": "p", "plan": "newer", "unreadable": true })
-    );
-    assert_eq!(
-        (got["result"].as_array().unwrap().len(), &got["waiting"]),
-        (2, &json!(1))
-    );
-    assert_eq!(
-        plan.pages(OWNER, None, json!({ "done": true })).await,
-        ["p/gone"]
-    );
-    let gone: BTreeSet<String> = plan
-        .pages(OWNER, Some("p"), json!({}))
-        .await
-        .into_iter()
-        .collect();
-    assert_eq!(
-        gone,
-        BTreeSet::from(["p/x".to_string(), "p/newer".to_string()])
-    );
+    for (n, name) in [(1, "newer"), (2, "newer-gone")] {
+        let unreadable = json!({ "project": "p", "plan": name, "unreadable": true });
+        assert_eq!(got["result"][n], unreadable, "{got}");
+    }
+    let count = got["result"].as_array().unwrap().len();
+    assert_eq!((count, &got["waiting"]), (3, &json!(1)));
+    let done = json!({ "done": true });
+    assert_eq!(plan.pages(OWNER, None, done).await, ["p/gone"]);
+    let one = plan.pages(OWNER, Some("p"), json!({})).await;
+    assert_eq!(one, ["p/x", "p/newer", "p/newer-gone"]);
 }
 
 /// The same, while this one runs: the line is made from the plan that is there now.

@@ -801,6 +801,16 @@ async fn lines<H: Harness>(h: &H) -> Says {
             "without a line are {names:?}, and it should be {should:?}"
         ));
     }
+    // For another make every line is an old one, also of those that aren't open.
+    let mut others = s.unlined("two", 1000).await.map_err(told)?;
+    others.retain(|(place, _)| place.project == p);
+    let mut others: Vec<&str> = others.iter().map(|(place, _)| place.key.as_str()).collect();
+    others.sort();
+    if others != ["a", "b", "c", "old"] {
+        return Err(format!(
+            "made by another are {others:?}, and it should be all four"
+        ));
+    }
     if s.unlined("one", 1).await.map_err(told)?.len() != 1 {
         return Err("it gives another number of plans than was asked for".into());
     }
