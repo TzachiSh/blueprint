@@ -1,7 +1,7 @@
 // Whatever the owner said arrives, or they see that it didn't: when the tab closes, when Blueprint is slow, and when an answer gets lost.
 import { type BrowserContext, chromium, expect, type Page } from "@playwright/test";
 import { test } from "./still.ts";
-import { type Agent, approve, approves, approved, card, comesLate, example, marked, next, plan, showSent, Trial, TURNS, whole } from "./trial.ts";
+import { type Agent, approve, approves, approved, card, comes, comesLate, example, marked, next, plan, progress, showSent, Trial, TURNS, whole } from "./trial.ts";
 
 const trial = new Trial();
 type Ask = { id: string; do: string; args: Record<string, unknown> };
@@ -37,7 +37,10 @@ const opensWhole = async (page: Page) => {
 };
 const closesPop = (page: Page) => page.getByRole("button", { name: "Close" }).click();
 /** Where they say something about the whole plan. */
-const asksAgent = (page: Page) => page.getByRole("button", { name: "Change", exact: true }).click();
+const asksAgent = async (page: Page) => {
+  await comes(page);
+  await page.getByRole("button", { name: "Change", exact: true }).click();
+};
 const sendsIt = (page: Page) => pop(page).getByRole("button", { name: "Send", exact: true });
 /** The bar tells it, and with a popup open that does too. */
 const alertIn = (page: Page) => page.locator(".bar").getByRole("alert");
@@ -80,7 +83,7 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
         await expect(whole(page)).toBeVisible();
         const back = await comesBack(page, at);
         await opensWhole(back);
-        await expect(back.getByText("Your choice", { exact: true }).filter({ visible: true })).toHaveCount(2, { timeout: 15_000 });
+        await expect(pop(back).getByText("Your choice", { exact: true }).filter({ visible: true })).toHaveCount(2, { timeout: 15_000 });
         expect(await lines(id)).toEqual(["They are deleted too", "Whoever works here"]);
       });
 
@@ -123,7 +126,8 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
       await expect(undo(page)).toBeVisible();
       await expect.poll(() => came.length, { timeout: 9000 }).toBe(1);
       await expect(undo(page)).toHaveCount(0);
-      await expect(page.getByText("Your yes is on its way.")).toBeVisible();
+      await expect(page.getByRole("heading", { name: "Approving" })).toBeVisible();
+      await expect(page.locator(".bar").getByText("Sending", { exact: true })).toBeVisible();
       letsYes();
       await expect(approved(page)).toBeVisible({ timeout: 15_000 });
     });
@@ -171,7 +175,8 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
       await page.getByRole("textbox").fill("Nor on a Monday");
       await send.click();
       await expect(alertIn(page)).toContainText("Nor on a Monday", { timeout: 15_000 });
-      await expect(pop(page).getByRole("alert")).toContainText("Nor on a Monday");
+      await expect(pop(page).getByRole("alert")).toContainText("Not saved.");
+      await expect(pop(page).getByRole("textbox")).toHaveValue("Nor on a Monday");
       expect(await lines("silent")).toEqual(["Not on a Friday"]);
       // Each went out once.
       expect(came.length).toBe(2);
@@ -216,7 +221,7 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
     const isSaved = async (page: Page) => {
       for (const again of [false, true]) {
         if (again) await page.reload();
-        await expect(page.getByText("The agent works on what you said.")).toBeVisible({ timeout: 15_000 });
+        await expect(page.locator(".bar").getByText("Sent · Waiting for agent", { exact: true })).toBeVisible({ timeout: 15_000 });
         await expect(page.getByRole("alert")).toHaveCount(0);
         await expect(page.locator(".unsent")).toHaveCount(0);
       }
@@ -315,7 +320,7 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
         await hasNoField();
         lets.resolve();
         await page.unrouteAll({ behavior: "wait" });
-        await expect(page.getByText("The agent works on what you said.")).toBeVisible({ timeout: 15_000 });
+        await expect(page.locator(".bar").getByText("Sent · Waiting for agent", { exact: true })).toBeVisible({ timeout: 15_000 });
         await hasNoField();
         await expect(marked(page)).toHaveCount(0);
         expect(await lines(id)).toEqual(["It asks twice"]);
@@ -338,7 +343,7 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
     const opensLine = async (page: Page) => {
       await opensWhole(page);
       await pop(page).locator(`.to-page[data-to="${ASK}"]`).click();
-      await expect(pop(page).getByText("Test", { exact: true })).toBeVisible();
+      await expect(pop(page).getByRole("button", { name: "Rewrite" })).toBeVisible();
     };
     const isIt = (page: Page) => pop(page).getByRole("button", { name: "This is how it should be" });
     /** The same sentence, from another browser. */
@@ -643,9 +648,9 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
       await page.goto(`${at}/decide/orders`);
       await closes(page, "choose", async () => {
         await page.getByRole("button", { name: "They are deleted too" }).click();
-        await expect(other.getByText("On its way to the agent.", { exact: true })).toBeVisible();
+        await expect(pop(other).getByText("Sending", { exact: true }).filter({ visible: true })).toHaveCount(1);
       });
-      await expect(other.getByText("Your choice", { exact: true }).filter({ visible: true })).toHaveCount(1, { timeout: 15_000 });
+      await expect(pop(other).getByText("Your choice", { exact: true }).filter({ visible: true })).toHaveCount(1, { timeout: 15_000 });
       expect(await lines(id)).toEqual(["They are deleted too"]);
 
       // A yes stays with the tab that has the Undo. When that one is gone, the other one tells.
@@ -676,9 +681,9 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
       await fourth.goto(`${yes}/plan`);
       await closes(fourth, "stop", async () => {
         await fourth.getByRole("button", { name: "Stop", exact: true }).click();
-        await expect(other.getByText("On its way to the agent.", { exact: true })).toBeVisible();
+        await expect(other.locator(".bar").getByText("Sending", { exact: true })).toBeVisible();
       });
-      await expect(other.getByText("Nobody builds until you approve again.")).toBeVisible({ timeout: 15_000 });
+      await expect(progress(other).getByText("Nobody builds until you approve again.")).toBeVisible({ timeout: 15_000 });
     });
 
     test("when the whole browser closes, a choice and words arrive on return, and a yes is told", async () => {
@@ -701,7 +706,7 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
         await first.page.getByRole("textbox").fill("Not on a Friday");
         await sendsIt(first.page).click();
         await first.page.goto(`${yes}/plan`);
-        await approve(first.page).click();
+        await approves(first.page);
         await expect(undo(first.page)).toBeVisible();
         expect(await lines("browser")).toEqual([]);
       } finally {
@@ -714,10 +719,10 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
         expect((await agent.read("browser-yes")).stage).toBe("with the owner");
         await page.goto(`${at}/plan`);
         await opensWhole(page);
-        await expect(page.getByText("Your choice", { exact: true }).filter({ visible: true })).toHaveCount(1, { timeout: 15_000 });
+        await expect(pop(page).getByText("Your choice", { exact: true }).filter({ visible: true })).toHaveCount(1, { timeout: 15_000 });
         await closesPop(page);
         await asksAgent(page);
-        await expect(pop(page).locator(".talk").getByText("Not on a Friday")).toHaveCount(1);
+        await expect(pop(page).getByRole("definition").filter({ hasText: /^Not on a Friday$/ })).toHaveCount(1);
         expect(await lines("browser")).toEqual(["They are deleted too", "Not on a Friday"]);
         // Pressed again, the yes counts, and nothing is left to tell.
         await page.goto(`${yes}/plan`);
@@ -739,12 +744,12 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
       const { lets } = await holds(context, (ask) => "choose" in ask.args);
       // still.ts looks at each frame of both.
       await page.goto(`${at}/decide/orders`);
-      const going = other.getByText("Sending", { exact: true }).filter({ visible: true });
+      const going = pop(other).getByText("Sending", { exact: true }).filter({ visible: true });
       await page.getByRole("button", { name: "A user who has orders can't be deleted" }).click();
       await expect(going).toHaveCount(1);
       await other.waitForTimeout(300);
       lets();
-      await expect(other.getByText("Your choice", { exact: true }).filter({ visible: true })).toHaveCount(1, { timeout: 15_000 });
+      await expect(pop(other).getByText("Your choice", { exact: true }).filter({ visible: true })).toHaveCount(1, { timeout: 15_000 });
       await expect(going).toHaveCount(0);
       await other.waitForTimeout(300);
     });

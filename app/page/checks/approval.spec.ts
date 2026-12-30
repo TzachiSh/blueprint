@@ -772,16 +772,61 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1440, height: 900
       await approves(page);
       await expect.poll(() => stage("count"), { timeout: 15_000 }).toBe("approved");
       const ask = "contract/delete-user/ask";
-      const { rev } = await agent.run({ do: "write", plan: "count", args: { rev: (await agent.read("count")).rev, set: { title: "Another title", odd: "Two", [ask]: { ...first[ask], says: "It asks twice" } }, remove: ["steps/more"] } });
+      const { rev } = await agent.run({ do: "write", plan: "count", args: { rev: (await agent.read("count")).rev, set: { title: "Another title", odd: "Two", short: { ...first.short, was: [{ line: "delete-user/ask", name: "Asked twice", why: "One press is quickly done" }] }, [ask]: { ...first[ask], says: "It asks twice" } }, remove: ["steps/more"] } });
       await agent.run({ do: "send", plan: "count", args: { rev } });
       await page.goto("about:blank");
       await page.goto(`${at}/plan`);
       await expect(changes(page)).toHaveCount(1);
-      await page.getByRole("button", { name: "3 other changes" }).click();
+      await page.getByRole("button", { name: "4 other changes" }).click();
       const top = pop(page).locator(".head-of").first();
-      await expect(top).toHaveText("Changes4");
+      await expect(top).toHaveText("Changes5");
       const on = await marked(page).evaluateAll((all) => all.map((one) => (one as HTMLElement).dataset.on).sort());
-      expect(on).toEqual([ask, "odd", "steps/more", "title"]);
+      expect(on).toEqual([ask, "odd", "short", "steps/more", "title"]);
+      // Three stand on top, by their names, and the link leads to the first one below.
+      for (const name of ["Title", "Odd", "Step"]) await expect(pop(page).getByText(name, { exact: true }).filter({ visible: true }).first()).toBeVisible();
+      const below = page.locator(`.pop .to-page[data-to="${ask}"]`).filter({ visible: true });
+      await pop(page).getByRole("button", { name: "2 more below" }).click();
+      await expect(below).toBeInViewport({ ratio: 1 });
+      await expect(below).toBeFocused();
+      await page.getByRole("button", { name: "Close" }).click();
+
+      // The window of Approve has the same numbers, and what they stand for opens in place.
+      await approve(page).click();
+      await expect(sure(page)).toBeVisible();
+      const sureAt = await sure(page).boundingBox();
+      await expect(pop(page).getByRole("button", { name: /^Changes 1$/ })).toBeVisible();
+      const others = pop(page).getByRole("button", { name: "4 other changes" });
+      await others.click();
+      const list = pop(page).locator(".before-yes .read li");
+      expect((await list.allInnerTexts()).map((one) => one.split("\n").filter(Boolean)).sort()).toEqual([
+        ["Removed", "Step", "One more step"], ["Replaced", "Odd", "One", "Two"], ["Replaced", "Short texts"], ["Replaced", "Title", first.title, "Another title"],
+      ]);
+      expect(await sure(page).boundingBox()).toEqual(sureAt);
+    });
+
+    test("the link to what is marked below is right when all stand on top and when none does", async ({ page }) => {
+      for (const [id, set, says] of [["top", { title: "Another title" }, undefined], ["none", { about: "Another one", why: "Another reason" }, "2 below"]] as const) {
+        const at = await agent.sends(`below-${id}`, plain({}));
+        await yes(`below-${id}`);
+        await again(`below-${id}`, set);
+        await page.goto(at);
+        await page.goto(`${at}/plan/whole`);
+        await expect(pop(page).locator(".head-of").first()).toHaveText(`Changes${Object.keys(set).length}`);
+        const link = pop(page).getByRole("button", { name: /below$/ });
+        await (says ? expect(link).toHaveText(says) : expect(link).toHaveCount(0));
+        if (!says) continue;
+        await link.click();
+        await expect(marked(page).first()).toBeFocused();
+      }
+    });
+
+    test("the plan has one title on the screen and in the whole plan, and its own one stands there too", async ({ page }) => {
+      const at = await agent.sends("titles", plain({ short: { gets: "You find an order in one place", lost: [] } }));
+      await page.goto(`${at}/plan`);
+      await expect(page.getByRole("heading", { level: 1 })).toHaveText("You find an order in one place");
+      await page.getByRole("button", { name: "Whole plan" }).click();
+      await expect(pop(page).getByRole("heading", { level: 2 }).filter({ visible: true }).first()).toHaveText("You find an order in one place");
+      await expect(pop(page).getByText("Orders in a list", { exact: true }).filter({ visible: true })).toBeVisible();
     });
 
     test("a changed example stands under Changes, old beside new, and Approve doesn’t wait", async ({ page }) => {

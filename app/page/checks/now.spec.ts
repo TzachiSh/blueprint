@@ -125,11 +125,15 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
       await draws(page);
       expect(await top()).toBeLessThanOrEqual(40);
       await page.evaluate(() => scrollTo(0, 40));
-      const news = hears(page, b, "read", (got) => got.result.lines.some((one: { words: string }) => one.words === "One more thing"));
-      await owner(b, "second", { on: "plan", words: "One more thing" });
+      // approval.spec.ts looks at news that end the progress.
+      const isReady = async (ready: boolean) => owner(b, "second", { on: "setup/mail", ready, saw: (await b.read("second")).marks["setup/mail"] });
+      const news = hears(page, b, "read", (got) => got.result.not_ready.length === 0);
+      await isReady(true);
       await news;
       await draws(page);
       expect(await top()).toBe(40);
+      await isReady(false);
+      await owner(b, "second", { on: "plan", words: "One more thing" });
       const opened = await b.read("second");
       const asked = opened.lines.find((one: { by: string; closed: boolean }) => one.by === "owner" && !one.closed).n;
       await b.run({ do: "send", plan: "second", args: { rev: opened.rev, handled: [{ n: asked, did: "done", how: "It is there" }] } });

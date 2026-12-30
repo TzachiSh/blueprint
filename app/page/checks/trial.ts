@@ -180,8 +180,11 @@ export const next = (page: Page) => page.getByRole("button", { name: "Next", exa
 export const approve = (page: Page) => page.locator(".bar").getByRole("button", { name: "Approve", exact: true });
 /** Approve in the window. This one is the yes. */
 export const sure = (page: Page) => page.getByRole("dialog").getByRole("button", { name: "Approve", exact: true });
+/** Somebody who comes to the bar from another screen sees it before they press. In its first third of a second it takes no press. */
+export const comes = (page: Page) => page.waitForTimeout(400);
 /** They approve. The window closes by itself, and Undo stands in the progress on top of the plan. */
 export const approves = async (page: Page): Promise<void> => {
+  await comes(page);
   await approve(page).click();
   await sure(page).click();
   await expect(page.getByRole("dialog")).toHaveCount(0);

@@ -50,6 +50,8 @@ export const headField = (on: string): string | undefined => HEADS[on.split("/")
 export function headOf(on: string, value: unknown): string {
   const head = headField(on);
   if (head && isObject(value) && typeof value[head] === "string") return value[head];
-  return NAMES[on] ?? on;
+  return NAMES[on] ?? (on.includes("/") ? on : fieldName(on));
 }
+/** A field that the page has no words of its own for. */
+export const fieldName = (name: string): string => (name.charAt(0).toUpperCase() + name.slice(1)).replaceAll("_", " ");
 export const kindOf = (on: string): string | undefined => KINDS[on.split("/")[0] ?? ""];

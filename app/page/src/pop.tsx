@@ -163,17 +163,19 @@ export function Pop({ pages, path, told }: { pages: Page[]; path: string[]; told
   const [root] = path;
   const box = useRef<HTMLDialogElement>(null);
   const from = useRef<string[]>([]);
-  // Its size goes by its letters. Whoever opens its address comes before them, so then it opens with them.
+  // Its size goes by its letters, so they are loaded before a press opens it. Whoever opens its address comes before them, so then it
+  // opens with them.
   const [hasLetters, setHasLetters] = useState(!now);
   useEffect(() => {
     const dialog = box.current;
-    if (!dialog || hasLetters) return;
+    if (!dialog) return;
     const families = new Set([...dialog.querySelectorAll("*")].map((one) => getComputedStyle(one).fontFamily));
     void Promise.allSettled([...families].map((one) => document.fonts.load(`1em ${one}`, dialog.textContent ?? ""))).then(() => setHasLetters(true));
-  }, [hasLetters]);
+  }, []);
   const isOpen = !!now && hasLetters;
   const at = now?.id;
   const isIn = (page: Page | undefined): boolean => !!page && (page.id === root || isIn(pages.find(({ id }) => id === page.up)));
+  const hasButtons = !now?.isApart && pages.some((page) => isIn(page) && !page.isApart && (!!page.first || !!page.does?.length));
   const mine = now?.isApart ? now.id : pages.filter((page) => isIn(page) && !page.isApart).map(({ id }) => id).join("\n");
 
   useLayoutEffect(() => {
@@ -202,6 +204,10 @@ export function Pop({ pages, path, told }: { pages: Page[]; path: string[]; told
       dialog.style.height = "";
       dialog.style.setProperty("--foot", "0px");
       dialog.style.setProperty("--foot", `${Math.max(...each((one) => one.querySelector<HTMLElement>("footer")?.offsetHeight ?? 0))}px`);
+      dialog.style.setProperty("--room", `${Math.max(...each((one) => {
+        const [foot, does] = [one.querySelector("footer"), one.querySelector("footer > .does")];
+        return foot && does ? foot.getBoundingClientRect().bottom - does.getBoundingClientRect().top : 0;
+      }))}px`);
       if (!opener) dialog.style.height = `${Math.max(...each(() => dialog.offsetHeight))}px`;
       // With very large letters the heading and the buttons leave no room, so all of it scrolls.
       const room = Math.min(...each((one) => {
@@ -254,14 +260,14 @@ export function Pop({ pages, path, told }: { pages: Page[]; path: string[]; told
       onClick={(e) => began.current && isBeside(e) && !now?.isSure && close()}
     >
       {pages.map((page) => (
-        <OnePage key={page.id} page={page} told={page === now ? told : undefined} isNow={page === now} isTurned={path.length > 1} keeps={(top) => void (tops.current[page.id] = top)} />
+        <OnePage key={page.id} page={page} told={page === now ? told : undefined} isNow={page === now} isTurned={path.length > 1} hasButtons={hasButtons} keeps={(top) => void (tops.current[page.id] = top)} />
       ))}
       <Press className="x" aria-label={t("close")} onClick={close}><Icon d="M6 6l12 12M18 6L6 18" /></Press>
     </dialog>
   );
 }
 
-function OnePage({ page: { id, title, body, note, first, does = [], isSure }, told, isNow, isTurned, keeps }: { page: Page; /** What went wrong with a press. */ told: string | undefined; isNow: boolean; isTurned: boolean; keeps: (top: number) => void }) {
+function OnePage({ page: { id, title, body, note, first, does = [], isSure }, told, isNow, isTurned, hasButtons, keeps }: { page: Page; /** What went wrong with a press. */ told: string | undefined; isNow: boolean; isTurned: boolean; /** Some page of this window has. */ hasButtons: boolean; keeps: (top: number) => void }) {
   // What opens stands below what is open already, so nothing moves.
   const [opened, setOpened] = useState<number[]>([]);
   // What wasn't sent when they came is the one thing to do here, in the left half: "Show it" in the bar lies under the right one.
@@ -288,6 +294,7 @@ function OnePage({ page: { id, title, body, note, first, does = [], isSure }, to
   // What went wrong keeps its room while the window is open, so what stands below doesn't move with the next press.
   const [had, setHad] = useState(told);
   if (isNow ? !!told && told !== had : had !== undefined) setHad(isNow ? told : undefined);
+  const isBare = (!note || !!isSure) && !first && does.length === 0;
   const heading = useRef<HTMLHeadingElement>(null);
   const was = useRef(told);
   useLayoutEffect(() => {
@@ -312,13 +319,14 @@ function OnePage({ page: { id, title, body, note, first, does = [], isSure }, to
         </Told>
       </div>
       {isSure && <More of={inside} isNow={isNow} />}
-      <footer className={(note && !isSure) || does.length > 0 ? undefined : "none"}>
+      <footer className={isBare ? "none" : undefined}>
         {!isSure && (
           <div className="note">
             {note && <div style={told ? { visibility: "hidden" } : undefined}>{note}</div>}
             {told && <p role="alert" className="trouble" tabIndex={0}>{told}</p>}
           </div>
         )}
+        {isBare && hasButtons && <More of={inside} isNow={isNow} />}
         {(first || does.length > 0) && (
           <div className="does">
             {/* What stood under "Show it" may not be this one either. */}

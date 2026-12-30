@@ -108,7 +108,7 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
       });
       await agent.run({ do: "send", plan: "story", args: { rev, handled: [{ n: said.n, did: "done", how: "The orders go too" }] } });
       await showSent(page);
-      await page.goto(`${trial.page}/#/${agent.project}/story/plan/whole`);
+      await opensWhole(page);
       await expect.poll(() => placesOf(page)).toEqual(["contract/delete-user/orders", "decisions/orders"]);
       for (const [on, says] of [["decisions/orders", "They are deleted too"], ["contract/delete-user/orders", "The orders of a deleted user are deleted with them"]] as const) {
         await expect(rowOf(page, on)).toContainText(says, { useInnerText: true });
@@ -140,10 +140,12 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
       // Once all of it is done, Setup is one line.
       await expect(progress(page).getByRole("button", { name: /^Setup/ })).toHaveText("Setup Done");
       expect(Object.keys((await agent.read("story")).ready)).toEqual(["mail"]);
+      // Right after it folded, the page takes no press for 0.7 seconds.
+      await page.waitForTimeout(800);
       await progress(page).getByRole("button", { name: /^Setup/ }).click();
       await expect(mail).toBeChecked();
       await page.getByRole("button", { name: "Stop", exact: true }).click();
-      await expect(page.getByText("Nobody builds until you approve again.")).toBeVisible();
+      await expect(progress(page).getByText("Nobody builds until you approve again.")).toBeVisible();
       expect((await agent.read("story")).stage).toBe("with the owner");
     });
 
@@ -348,6 +350,8 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
       };
       const go = async (to: string) => {
         view = to;
+        // Nothing of the screen before is under the finger: nobody goes to an address with a press.
+        await page.goto("about:blank");
         await page.goto(`${at}/${to === "plan" ? "plan/whole" : `decide/${to}`}`);
         await expect(to === "plan" ? pop(page) : card(page)).toBeVisible();
         look();
@@ -707,8 +711,6 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
 
       // Words take back a yes that waits its five seconds, also when they are slow and get lost.
       await page.goto(`${at}/plan`);
-      // Approve comes where Next was, and takes no press in its first third of a second.
-      await page.waitForTimeout(400);
       await approves(page);
       came.length = 0;
       await page.getByRole("button", { name: "Change", exact: true }).click();
@@ -843,7 +845,8 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
       await expect(card(page).getByText("Written anew since you looked")).toBeVisible();
       await expect(card(page).getByRole("status")).toContainText("You take “They are deleted too”.");
       // The agent still writes, so the whole plan stands on the screen itself.
-      await page.getByRole("link", { name: "To the end" }).click();
+      await page.goto("about:blank");
+      await page.goto(`${at}/plan`);
       const writing = page.locator(".go", { hasText: "The orders of a deleted user" });
       await expect(writing.getByText("Your way", { exact: true })).toBeVisible();
       await expect(writing).toContainText("They are deleted too", { useInnerText: true });
@@ -936,11 +939,15 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
       await expect(progress(page).getByRole("button", { name: /^Build/ })).toHaveText("Build After setup");
       await expect(approved(page)).toBeVisible({ timeout: 15_000 });
       await page.reload();
-      const steps = page.locator(".steps > li");
-      await expect(steps.locator(".tag")).toHaveText(["Later", "Later"]);
+      const current = progress(page).locator('[aria-current="step"]');
+      await expect(progress(page).getByRole("heading", { level: 2 })).toHaveText("Your turn");
+      await expect(current).toHaveCount(1);
+      await expect(current).toContainText("Setup");
       await page.getByRole("checkbox", { name: /the switch at the mail service/ }).click();
-      await expect(page.getByText("You approved this. The agent builds it.")).toBeVisible();
-      await expect(steps.locator(".tag")).toHaveText(["Next", "Later"]);
+      await expect(progress(page).getByRole("heading", { level: 2 })).toHaveText("Agent’s turn");
+      await expect(current).toHaveCount(1);
+      await expect(current).toContainText("Build", { useInnerText: true });
+      await expect(current).not.toContainText("After setup", { useInnerText: true });
     });
 
     test("a text of a plan is only text, and nothing is loaded from elsewhere", async ({ page }) => {

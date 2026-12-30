@@ -1360,7 +1360,8 @@ p.stage {
   padding: 0 var(--gap-3);
   border-top: 1px solid var(--line);
   display: grid;
-  grid-template: "told told" "up up" "more side" / minmax(0, 1fr) auto;
+  /* The last row is as high with a link or a line of text as with two lines. Else what stands above it would move. */
+  grid-template: "told told" "up up" "more side" minmax(max(var(--press), 2.6em + 8px), auto) / minmax(0, 1fr) auto;
   column-gap: var(--gap-3);
   align-items: center;
   background: var(--card);
@@ -1389,7 +1390,7 @@ p.stage {
   grid-area: 1 / 1;
 }
 .act .more-of > p {
-  padding-block: var(--gap-2);
+  padding-block: 4px;
 }
 .act :is(.to-new, .to-lost) {
   grid-area: side;
@@ -1713,16 +1714,30 @@ p.stage {
   bottom: 0;
   background: var(--card);
   display: grid;
-  align-content: center;
+  align-content: end;
   flex: none;
   min-height: var(--foot);
   border-top: 1px solid var(--line);
   padding: 12px 20px 14px;
 }
+/* It keeps the room of the buttons of the other pages: a late second press on a row down there would meet one of them. */
 .pop footer.none {
-  min-height: 0;
+  min-height: var(--room);
+  align-content: stretch;
   border-color: transparent;
   padding-block: 0;
+}
+.pop footer.none:has(.goes-on) {
+  border-color: var(--line);
+}
+.pop footer .goes-on {
+  position: static;
+  height: auto;
+  display: grid;
+}
+.pop footer .goes-on button {
+  position: static;
+  border: 0;
 }
 .pop .note {
   font-size: var(--small-font-size);

@@ -259,6 +259,8 @@ test.describe("on a computer", () => {
       await page.goto("about:blank");
       await page.goto(`${at("under")}/whole`);
       const row = pop(page).locator('.to-page[data-to="contract/delete-user/gone"]');
+      // Not at the lower edge, where the next page has its buttons.
+      await row.evaluate((one) => one.scrollIntoView({ block: "center" }));
       await row.click();
       const copy = pop(page).getByRole("button", { name: /^Cop(y ID|ied): / }).filter({ visible: true });
       const its = (await copy.boundingBox())!;
@@ -268,9 +270,8 @@ test.describe("on a computer", () => {
       await row.evaluate((one, y) => {
         let box = one.parentElement!;
         while (getComputedStyle(box).overflowY !== "auto") box = box.parentElement!;
-        const { top, height } = one.getBoundingClientRect();
-        box.scrollTop += top + height / 2 - y;
-      }, y);
+        box.scrollTop += one.getBoundingClientRect().bottom - y;
+      }, its.y + its.height);
       await expect.poll(() => row.evaluate((one, [x, y]) => one.contains(document.elementFromPoint(x!, y!)), [x, y])).toBe(true);
       await page.waitForTimeout(400);
       await page.mouse.click(x, y);

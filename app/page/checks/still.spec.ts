@@ -54,6 +54,8 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
     };
 
     const go = async (page: Page, at: string, screen: string) => {
+      // Nobody goes to an address with a press, so nothing stands under the finger.
+      await page.evaluate(() => document.body?.click());
       await page.goto(`${at}/${screen}`);
       await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
     };
@@ -133,7 +135,7 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
         return {
           /** Pressing didn't scroll, apart from what is there to do that. */
           stood: async () => {
-            if (!/ Show (it|the new one) in /.test(name)) expect.soft(await page.evaluate(() => scrollY), `${name} moved the page`).toBe(top);
+            if (!/ (Show (it|the new one)|Needs your answer|\d+ changes? needs? your answer|Not sent) in /.test(name)) expect.soft(await page.evaluate(() => scrollY), `${name} moved the page`).toBe(top);
           },
         };
       }
@@ -214,7 +216,7 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
       await walk(page, at, async () => {
         if (times++ % 4 !== 1) return;
         isAway = true;
-        const away = page.locator(".bar").getByText("Blueprint is away. What you see");
+        const away = page.locator(".bar").getByText(/^Blueprint is away\. What you see|^Can’t save\. Blueprint doesn’t answer\.$/).filter({ visible: true });
         await expect(away).toBeVisible({ timeout: 25_000 });
         isAway = false;
         await expect(away).toHaveCount(0, { timeout: 25_000 });
@@ -297,6 +299,7 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
         const here = screen ? `${at}/${screen}` : `${trial.page}/#/`;
         const links = page.locator(screen ? "a[href^='#']" : `a[href="#/${agent.project}/links"]`);
         const opens = async () => {
+          await page.evaluate(() => document.body.click());
           await page.goto(here);
           await expect(links.first()).toBeAttached();
           // A link in a closed fold is one too.

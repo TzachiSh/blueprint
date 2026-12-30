@@ -68,7 +68,7 @@ test("the page hears again by itself after all its connections were silent for f
     await expect(whole(page)).toBeVisible();
 
     between.silence();
-    const away = page.getByText("Blueprint is away. What you see is from before");
+    const away = page.locator(".bar").getByText("Can’t save. Blueprint doesn’t answer.", { exact: true });
     await pass(300);
     await expect(away).toBeVisible();
 

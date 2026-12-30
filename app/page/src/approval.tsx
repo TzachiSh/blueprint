@@ -38,17 +38,21 @@ function LineMark({ on }: { on: string }) {
   const change = allChanges(screen, news).find((one) => one.on === on);
   return change ? <Mark is={isMarked(change)} on={on} /> : <NewsMark on={on} />;
 }
-/** The other places that aren't as they were: those that are gone, and those that the whole plan shows without a mark. */
-function OtherNews() {
-  const { news, screen } = useHere();
+/** The headings that the whole plan has for these. */
+const PARTS: Record<string, Label> = { title: "title", about: "aboutPart", why: "context", today: "context", assumes: "assumptions", build: "steps", short: "shortTexts" };
+const partOf = (on: string): string => (PARTS[on] ? t(PARTS[on]) : on.startsWith("contract/") ? t("requirement") : (kindOf(on) ?? headOf(on, undefined)));
+/** The places that aren't as they were and have their mark on top of the whole plan: what is gone, and what has no part of its own below. */
+function onTopOf({ news, screen }: Here): News[] {
   const marked = /^(decisions|contract|things|setup|steps)\/|^(about|why|today|assumes|build|short)$/;
-  const others = news.filter(({ on, now }) => (now === undefined ? !goneAt(screen, on) : !marked.test(on)));
-  return others.map(({ on, was, now }) => {
+  return news.filter(({ on, now }) => (now === undefined ? !goneAt(screen, on) : !marked.test(on)));
+}
+function OtherNews() {
+  return onTopOf(useHere()).map(({ on, was, now }) => {
     const isWords = typeof (now ?? was) === "string";
     return (
       <Part key={on}>
         <Mark is={now === undefined ? "removed" : was === undefined ? "new" : "replaced"} on={on} />
-        <p className="quiet">{isWords ? headOf(on, undefined) : (kindOf(on) ?? on)}</p>
+        <p className="quiet">{partOf(on)}</p>
         {isWords ? (
           <>
             {was !== undefined && <p className="text" dir="auto"><s>{was as string}</s></p>}
@@ -58,6 +62,45 @@ function OtherNews() {
       </Part>
     );
   });
+}
+/** To the first of the marks further down. */
+function MoreBelow({ all }: { all: number }) {
+  const top = onTopOf(useHere()).length;
+  if (all <= top) return null;
+  const goes = (from: Element) => {
+    const mark = from.closest(".in")?.querySelectorAll<HTMLElement>(".mark[data-on]")[top];
+    if (!mark) return;
+    // The keyboard goes on from there too.
+    const row = mark.closest("button");
+    if (!row) mark.tabIndex = -1;
+    (row ?? mark).focus({ preventScroll: true });
+    mark.scrollIntoView({ block: "center" });
+  };
+  return <Press className="link" onClick={(e) => goes(e.currentTarget)}>{t(top > 0 ? "moreBelow" : "allBelow", { n: all - top })}</Press>;
+}
+/** What changed and has no card, by its name and in the order of the whole plan, which has all of it. */
+function Others({ all }: { all: string[] }) {
+  const here = useHere();
+  const { news, screen } = here;
+  const top = onTopOf(here).map(({ on }) => on);
+  return (
+    <ul className="read">
+      {all.toSorted((a, b) => Number(top.includes(b)) - Number(top.includes(a))).map((on) => {
+        const { was, now } = news.find((one) => one.on === on) ?? { was: places(screen.approved?.plan ?? {})[on], now: places(screen.plan)[on] };
+        const of = on.startsWith("decisions/") ? (now ?? was) as Decision : undefined;
+        const says = (value: unknown) => (typeof value === "string" ? value : value === undefined || headOf(on, value) === headOf(on, undefined) ? undefined : headOf(on, value));
+        const [old, is] = [says(was), says(now)];
+        return (
+          <li key={on}>
+            <Mark is={now === undefined ? "removed" : was === undefined ? "new" : "replaced"} />
+            <span className="quiet" dir="auto">{of?.about ?? partOf(on)}</span>
+            {old !== undefined && old !== is && <s dir="auto">{old}</s>}
+            {is !== undefined && <span dir="auto">{is}</span>}
+          </li>
+        );
+      })}
+    </ul>
+  );
 }
 const Heading = ({ label, n, children }: { label: Label; n?: number; children?: ReactNode }) => (
   <div className="head-of"><h2>{t(label)}</h2>{n !== undefined && <span className="n">{n}</span>}{children}</div>
@@ -148,7 +191,7 @@ export function Approval({ path }: { path: string[] }) {
   const cards = [...shown, ...seen.map((one): Change => ({ key: onOf(one), on: onOf(one), isGone: true, isSeen: true, differs: [{ was: goneName(here, one) }] }))];
   // Each place counts once. Those with a card stand on the screen, and the link says how many others the whole plan marks.
   const changed = new Set([...changes, ...cards, ...news].map(({ on }) => on));
-  const pages = usePages(chose, changes, path.at(-1), changed);
+  const pages = usePages(chose, changes, path.at(-1), changed, cards);
   const { label } = useNow();
   const isGiven = label !== t("approve");
   const isAsked = path[0] === "approve";
@@ -717,7 +760,7 @@ function Lost({ all }: { all: Hard[] | undefined }) {
   );
 }
 /** What they approve with the next press: what is lost, and one line each for the rest. */
-function BeforeYes({ changes }: { changes: Change[] }) {
+function BeforeYes({ changes, others }: { /** With a card on the screen. */ changes: Change[]; /** The other places that changed. */ others: string[] }) {
   const here = useHere();
   const { screen, now } = here;
   const { all, reviewed, standing } = decisionsOf(here);
@@ -741,6 +784,7 @@ function BeforeYes({ changes }: { changes: Change[] }) {
           ))}
         </ul>
       ))}
+      {screen.approved && others.length > 0 && <section><Unfold head={<b>{others.length === 1 ? t("otherOne") : t("otherMany", { n: others.length })}</b>}><Others all={others} /></Unfold></section>}
       {/* In place of Changes the first time: then they approve all that the plan says. */}
       {!screen.approved && part("requirements", contract.length, <ul className="read">{contract.map((line) => <li key={line.key} dir="auto">{line.says}</li>)}</ul>)}
       {part("notReviewed", unseen.length, <ul className="read">{unseen.map((d) => <li key={d.key} dir="auto">{nameOf(d)}</li>)}</ul>)}
@@ -809,7 +853,7 @@ function Typed({ name, children }: { name: string; children: string }) {
 const writes = (at: string) => (open: string, field: Writes): Does => ({ typed: kept(`draft/${at}/${field.name}`, isText), name: <Typed name={field.name}>{open}</Typed>, opens: <Field {...field} /> });
 const abouts = (at: string) => (on: string) => writes(at)(t("change"), { name: on, label: t("changeField"), send: t("send"), args: (words) => ({ on, words }) });
 
-function usePages(chose: Decision[], changes: Change[], page: string | undefined, /** Every place that isn't as it was. */ all: Set<string>): Page[] {
+function usePages(chose: Decision[], changes: Change[], page: string | undefined, /** Every place that isn't as it was. */ all: Set<string>, /** Those that have a card on the screen. */ cards: Change[] = []): Page[] {
   const here = useHere();
   const { screen, can, now } = here;
   const say = useSay();
@@ -819,7 +863,7 @@ function usePages(chose: Decision[], changes: Change[], page: string | undefined
   const away = useAway();
   const plan = planOf(screen);
   const { decisions = [], contract = [], things = [], setup = [], steps = [] } = plan;
-  const { shows = [] } = shortOf(screen);
+  const { gets, shows = [] } = shortOf(screen);
   // Without a yes to give it is only to read. What they typed before that can still be sent.
   const pen = (does: Does[]) => (!mayWrite ? [] : isWaiting ? does : does.filter((one) => one.typed));
   const isWaiting = useWaiting();
@@ -840,11 +884,13 @@ function usePages(chose: Decision[], changes: Change[], page: string | undefined
   };
   const whole: Page = {
     id: "whole",
-    title: plan.title ?? t("plan"),
+    title: gets ?? plan.title ?? t("plan"),
     body: (
       <>
         {all.size > 0 && <Heading label="changes" n={all.size} />}
         <OtherNews />
+        <MoreBelow all={all.size} />
+        {gets && plan.title && plan.title !== gets && !all.has("title") && <Part title={t("title")}><Text>{plan.title}</Text></Part>}
         {plan.about && <Part title={t("aboutPart")}><NewsMark on="about" /><Text>{plan.about}</Text><Before on="about" /><Words on="about" /></Part>}
         {(plan.why || plan.today) && (
           <Part title={t("context")}>
@@ -998,7 +1044,7 @@ function usePages(chose: Decision[], changes: Change[], page: string | undefined
       isSure: true,
       title: t("approveTitle"),
       // It opens each time as it is at first.
-      body: <BeforeYes key={String(page === "approve")} changes={changes} />,
+      body: <BeforeYes key={String(page === "approve")} changes={cards} others={[...all].filter((on) => !cards.some((one) => one.on === on))} />,
       note: label === t("approve") && says,
       does: [
         { name: t("cancel"), onClick: () => back(1) },

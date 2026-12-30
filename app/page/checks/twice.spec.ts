@@ -1,7 +1,7 @@
 // Fast fingers: a press that comes right after another, and what is left of a press.
 import { expect, type Page } from "@playwright/test";
 import { test } from "./still.ts";
-import { type Agent, approve, approved, card, letters, next, plan, Trial } from "./trial.ts";
+import { type Agent, approve, approved, card, comes, letters, next, plan, sure, Trial } from "./trial.ts";
 
 const trial = new Trial();
 
@@ -48,6 +48,7 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
         first?: (page: Page) => Promise<unknown>;
         /** A link isn't pressed with Space. */
         isLink?: true;
+        isInWindow?: true;
         /** A second press that comes too late for a double one is one of its own here. */
         isNext?: true;
         after: (page: Page, got: State) => Promise<void>;
@@ -82,7 +83,17 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
           expect([got.stage, got.lines]).toEqual(["with the owner", []]);
           await expect(page.getByRole("dialog").getByRole("textbox")).toBeVisible();
         } },
-        { name: "Approve", at: "/plan", after: async (page) => {
+        // Two presses on Approve are never the yes, however late the second one is: it is in the window, at another place.
+        { name: "Approve", at: "/plan", after: async (page, got) => {
+          expect([got.stage, got.lines]).toEqual(["with the owner", []]);
+          await expect(approve(page)).toBeEnabled();
+        } },
+        // The window closes, and a later press is one on what lies there.
+        { name: "Approve", at: "/plan", isInWindow: true, isNext: true, first: async (page) => {
+          await approve(page).click();
+          await expect(sure(page)).toBeVisible();
+        }, after: async (page, got) => {
+          expect(got.lines).toEqual([]);
           await expect(approved(page)).toBeVisible({ timeout: 20_000 });
         } },
       ];
@@ -93,7 +104,7 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
           .filter(([how]) => !one.isLink || how !== "Space")
           .flatMap(([how, press]) => gaps(how, one.isNext).map((gap) => ({ ...one, n, how, press, gap }))),
       );
-      const one = async ({ name, at, isLink, first, after, n, how, press, gap }: (typeof all)[number]) => {
+      const one = async ({ name, at, isLink, isInWindow, first, after, n, how, press, gap }: (typeof all)[number]) => {
         const id = `twice-${n}-${how.toLowerCase()}-${gap}`;
         const page = await context.newPage();
         // The presses that the page keeps as not over yet. Those of an answer that got lost are among them.
@@ -101,7 +112,7 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
         await trial.known(page);
         await page.goto(`${await agent.sends(id, plan())}${at}`);
         await first?.(page);
-        const what = page.locator(".bar").getByRole(isLink ? "link" : "button", { name, exact: true });
+        const what = page.locator(isInWindow ? "dialog" : ".bar").getByRole(isLink ? "link" : "button", { name, exact: true });
         // It is there, enabled, and moves no more: a letter in another font would push it away from under the press.
         await page.evaluate(() => document.fonts.ready);
         await what.click({ trial: true });
@@ -151,7 +162,7 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
       const field = line.getByRole("textbox", { name: "Question or change" });
       const place = `${at}/plan/whole/${encodeURIComponent("contract/delete-user/ask")}`;
       await page.goto(place);
-      await line.getByRole("button", { name: "Change", exact: true }).click();
+      await line.getByRole("button", { name: /^Change/ }).click();
       await field.fill("First");
       const typed = () => page.evaluate((start) => Object.keys(localStorage).filter((one) => one.startsWith(start)).length, `blueprint/draft/${agent.project}/stays/`);
       await line.getByRole("button", { name: "Throw it away" }).click();
@@ -161,7 +172,7 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
       await page.goto(`${at}/decide/orders`);
       await expect(card(page)).toBeVisible();
       await page.goto(place);
-      await line.getByRole("button", { name: "Change", exact: true }).click();
+      await line.getByRole("button", { name: /^Change/ }).click();
       await expect(field).toHaveValue("First");
       await expect(page.locator("#waits")).toHaveCount(0);
       await line.getByRole("button", { name: "Throw it away" }).click();
@@ -178,11 +189,12 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
       await page.getByRole("textbox").fill("On the decision");
       await page.goto(`${at}/plan`);
       await expect(approve(page)).toBeDisabled();
+      await comes(page);
       await page.locator(".act .jump button").click();
       // The field opens with its button at the bottom, never by itself: it would stand where a row was.
       await expect(line.getByRole("textbox")).toHaveCount(0);
       await expect(line.getByRole("heading", { name: "Not sent" })).toBeVisible();
-      await line.getByRole("button", { name: "Change", exact: true }).click();
+      await line.getByRole("button", { name: /^Change/ }).click();
       await expect(line.getByRole("textbox")).toHaveValue("On the decision");
     });
 

@@ -3,7 +3,7 @@ import type { Capability, Parts, Plan, Say, Screen } from "blueprint-sdk";
 import { createContext, type ReactNode, type Ref, useCallback, useContext, useId, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { flushSync } from "react-dom";
 import type { Refusal } from "./blueprint.ts";
-import { fields, type News, places } from "./compare.ts";
+import { fieldName, fields, type News, places } from "./compare.ts";
 import { isText, keep, kept, names, version, watch } from "./kept.ts";
 import { argsOf, isBefore, isInDoubt, isYes, leave as leaveUnsaved, passes, type Press as Pressed, type Said, say, textOf, undo } from "./said.ts";
 import { isTheirs } from "./saw.ts";
@@ -194,7 +194,7 @@ export function Rest({ of, but }: { of: Record<string, unknown>; but: string[] }
     <dl className="facts">
       {others.map(([name, value]) => (
         <div key={name}>
-          <dt>{name}</dt>
+          <dt>{fieldName(name)}</dt>
           <dd dir="auto" className="text">{typeof value === "string" ? value : JSON.stringify(value, null, 1)}</dd>
         </div>
       ))}
