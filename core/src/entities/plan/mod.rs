@@ -92,6 +92,10 @@ struct Chose {
     settles: Vec<String>,
     /// What each line of the contract said, as a mark.
     contract: BTreeMap<String, String>,
+    /// They took the agent's own way after it, where the agent had nothing to do for that. So this one isn't theirs any
+    /// more. An older Blueprint can't open a plan that has it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    is_over: bool,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]

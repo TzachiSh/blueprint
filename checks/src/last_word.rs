@@ -221,6 +221,74 @@ pub async fn a_decision_that_they_want_back<H: Harness>(on: impl Fn(&str) -> H) 
 }
 
 /// Nobody approved it yet. It counts by its words, as they were when the owner asked for them.
+pub async fn a_way_that_they_took_and_the_agent_turns_back<H: Harness>(on: impl Fn(&str) -> H) {
+    let took = async |name: &str, approve: bool| {
+        let plan = Plan::that_can_lose(&on(name)).await;
+        let n = plan.choose("b").await;
+        plan.write(json!({ D: way("b"), M: line("for b", "s1") }))
+            .await;
+        plan.send(&[done(&n, "-")]).await;
+        plan.told(&[]).await;
+        if approve {
+            plan.approve().await;
+        }
+        plan
+    };
+    let was = |of: &str, key: &str| json!({ "was": [{ of: key, "why": "r" }] });
+    let is_a = r#"You took "b", and now it says "a". The agent gave no reason"#;
+    let gone = r#"You took "b", and now it is taken out. The agent gave no reason"#;
+    for approve in [true, false] {
+        let plan = took(&format!("turned-{approve}"), approve).await;
+        plan.sends(json!({ D: way("a") })).await;
+        plan.told(&[is_a]).await;
+        plan.cant_approve().await;
+        let mut b = way("b");
+        b["why"] = json!("another reason");
+        assert_eq!(plan.sends(json!({ D: b })).await, []);
+        plan.approve().await;
+    }
+
+    // Each has a reason of its own, and one for a line of the contract isn't one for the decision.
+    let plan = took("reasons", true).await;
+    plan.write(json!({ D: way("a"), "short": was("line", "d") }))
+        .await;
+    plan.send(&[]).await;
+    plan.told(&[is_a]).await;
+    assert_eq!(
+        plan.sends(json!({ "short": was("decision", "d") })).await,
+        []
+    );
+    plan.approve().await;
+
+    let plan = took("gone", true).await;
+    plan.remove(&[D]).await;
+    plan.send(&[]).await;
+    plan.told(&[gone]).await;
+
+    // They approved another way over it, or took the agent's own.
+    let plan = took("over", true).await;
+    plan.sends(json!({ D: way("a") })).await;
+    let told = plan.see().await["lines"].as_array().unwrap().len();
+    plan.ok(
+        OWNER,
+        "say",
+        json!({ "on": format!("line/{told}"), "taken": true }),
+    )
+    .await;
+    plan.approve().await;
+    assert_eq!(plan.sends(json!({ D: way("c") })).await, []);
+
+    // With both of them in one entry, or none, nobody knows what the reason is for.
+    let plan = took("form", true).await;
+    for entry in [
+        json!({ "why": "x" }),
+        json!({ "why": "x", "line": "p", "decision": "d" }),
+    ] {
+        let set = json!({ "rev": plan.see().await["rev"], "set": { "short": { "was": [entry] } } });
+        plan.no(AGENT, "write", set).await;
+    }
+}
+
 pub async fn taken_out_before_an_approval_and_wanted_back<H: Harness>(on: impl Fn(&str) -> H) {
     let out = async |name: &str, place: &str| {
         let plan = Plan::that_can_lose(&on(name)).await;

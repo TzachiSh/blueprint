@@ -56,6 +56,11 @@ impl Plan {
                 }
                 self.rev += 1;
             }
+            let before = self.lines.iter_mut().filter(|line| line.said.on == on);
+            let before = before.filter(|line| line.said.words != way);
+            for chose in before.filter_map(|line| line.chose.as_mut()) {
+                chose.is_over = true;
+            }
             return Ok(None);
         }
         let contract = self.entries("contract");
@@ -63,6 +68,7 @@ impl Plan {
             was: decision["decided"].as_str().unwrap_or_default().into(),
             settles: settles(&decision),
             contract: contract.map(|(key, x)| (key.into(), says(x))).collect(),
+            is_over: false,
         };
         let line = self.line(SaidBy::Owner, on, way, by);
         line.chose = Some(chose);
