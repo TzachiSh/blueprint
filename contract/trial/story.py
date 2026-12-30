@@ -375,6 +375,17 @@ def what_holds_doesnt_end_without_a_word():
     w=world(); w.plan("x",contract_base_b=L("-","s1",ends=True)); w.build("x"); assert not w.ask(A,"send","e",rev=w.of("e")["rev"])["ok"]; assert go(w,remove=[k])==[]; w.approves("e")          # another plan ended it meanwhile
     w=world(); w.plan("x",contract_base_b=L("new","s1")); w.build("x"); assert go(w)==['"new" holds today, and now it ends. The agent gave no reason']; take(w); w.approves("e")          # or changed it
     w=World(); w.plan("old",contract_base_c=L("c","s1")); w.build("old"); w.sure(A,"write","e",rev=0,set={**w.text(),"things/base":thing("goes"),"things/n":thing("new"),"contract/n/m":L("m","s1"),k:E(),"contract/base/c":E(),"short":was}); w.sure(A,"send","e",rev=1); assert asks(w)==['"c" holds today, and now it ends. The agent gave no reason']          # a thing that goes: a reason for each
+def the_way_that_counts_is_their_last():
+    D="decisions/d"; E="decisions/e"; d=lambda x: {**dec(x,*{"a","b","c"}-{x}),"settles":["new-one/s"],"weight":"small"}; no=lambda w="b",x="a": [f'You took "{w}", and now it says "{x}". The agent gave no reason']; i=[0]
+    def takes(b,x,on=D): n=b.t.ok(O,"say",on=on,choose=x,saw=b.t.see()["marks"][on])["n"]; i[0]+=1; b.w(set={on:d(x),C+"s":L(f"for {x} {i[0]}",step="s1")}); assert b.send((n,"done"))==[]
+    def took(): b=Back(False); takes(b,"b"); return b
+    def turns(b,x,on=D): b.w(set={on:d(x)}); return b.send()
+    b=took(); assert turns(b,"a")==no(); b.take(); assert b.t.choose("a") is None; assert turns(b,"c")==[]          # the agent's own, after theirs
+    b=took(); n=b.t.choose("c"); assert len(b.send((n,"not")))==1; b.take(); assert turns(b,"a")==no()          # one that wasn't done doesn't count
+    b=took(); takes(b,"c"); assert turns(b,"a")==no("c")
+    b=took(); assert turns(b,"a")==no(); b.take(); assert turns(b,"b")==[]; b.t.approve(); assert turns(b,"a")==no()          # heard before the approval
+    b=took(); b.w(set={E:d("a")}); b.send(); takes(b,"b",E); assert turns(b,"a",E)==no(); b.take(); assert "n" not in b.t.ok(O,"say",on=E,choose="a",saw=b.t.see()["marks"][E]); assert turns(b,"a")==no() and b.t.see()["lines"][-1]["on"]==D          # each decision by itself
+    b=took(); n=b.back(D); b.w(set={D:d("a"),"short":{"was":[{"decision":"d","why":"r"}]}}); assert b.send((n,"done"))==['You took "b" and want it back, and now it says "a"']          # a later `back` counts before the way, and no reason is enough
 def back_to_the_way_that_they_took():
     D="decisions/d"; d=lambda x: {**dec(x,*{"a","b","c"}-{x}),"settles":["new-one/s"],"weight":"small"}; because=lambda *y: {"short":{"was":[{"line":"new-one/s","why":"it goes with d"},*({"decision":"d","why":z} for z in y)]}}; k=[0]
     def took(b,x="b",**k_): n=b.t.choose(x); k[0]+=1; b.w(set={D:d(x),C+"s":L(f"for {x} {k[0]}",step="s1"),**({} if "short" in b.t.see()["plan"] else because()),**k_}); assert b.send((n,"done"))==[]

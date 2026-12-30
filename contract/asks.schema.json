@@ -1602,7 +1602,7 @@
     },
     "change": {
      "type": "string",
-     "description": "On a line of the agent about a change of what the owner approved or wrote: the mark of all that changed"
+     "description": "On a line of the agent about a change of what the owner approved, wrote or took: the mark of all that changed"
     },
     "offers": {
      "$ref": "#/$defs/Agreed",
