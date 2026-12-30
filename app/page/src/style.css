@@ -1490,7 +1490,7 @@ summary::after {
   order: -1;
   max-width: calc(50% - 5px);
 }
-.pop .for > span {
+.for > span {
   display: block;
   margin-top: var(--gap-1);
 }

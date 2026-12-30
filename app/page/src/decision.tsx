@@ -92,7 +92,6 @@ export function DecisionCard({ decision }: { decision: Decision }) {
         {decision.lasting && <span className="tag hot">Can’t be undone</span>}
         {isAnew ? <span className="tag new">Written anew since you looked</span> : <NewsTag on={on} />}
       </p>
-      {decision.story && <Text className="quiet">{decision.story}</Text>}
       {decision.today && <Text className="quiet">{decision.today}</Text>}
       {screen.stage === "approved" && can && ways.length > 0 && (
         <p className="quiet">You approved this. Another way opens the plan again, and nobody builds until you approve once more.</p>
@@ -102,7 +101,6 @@ export function DecisionCard({ decision }: { decision: Decision }) {
           <p className="quiet">The agent decided</p>
           <h2 ref={title} tabIndex={-1} dir="auto">{decision.decided}</h2>
           <Text>{decision.why}</Text>
-          <ForAndAgainst of={decision} />
         </section>
         {ways.length > 0 && (
           <section className="ways">
@@ -154,6 +152,9 @@ export function DecisionCard({ decision }: { decision: Decision }) {
           </ul>
         </Fold>
       )}
+      {/* Below the ways, so that these stay in view. */}
+      {decision.story && <Text className="quiet">{decision.story}</Text>}
+      <ForAndAgainst of={decision} />
       <Rest of={decision} but={["key", "about", "decided", "why", "today", "instead", "weight", "lasting", "settles", ...SHORT]} />
     </article>
   );
