@@ -1,7 +1,7 @@
 // The screen where the owner approves: what stands on it, what opens, and what becomes of a yes.
 import { chromium, expect, type Locator, type Page } from "@playwright/test";
 import { test } from "./still.ts";
-import { type Agent, approve, approved, approves, example, letters, marked, plan, progress, sure, Trial } from "./trial.ts";
+import { type Agent, approve, approved, approves, comes, example, letters, marked, plan, progress, sure, Trial } from "./trial.ts";
 
 const trial = new Trial();
 test.describe.configure({ mode: "parallel" });
@@ -909,6 +909,93 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1440, height: 900
       await way("Way 1").click();
       await expect(way("Way 1")).toHaveAccessibleName("In the plan");
       await expect(way("Other 1")).toHaveAccessibleName("Use this instead");
+    });
+
+    test("a plan that is sent while they read its draft is approved in the window too, with what is lost in it", async ({ page }) => {
+      const lost = Array.from({ length: 9 }, (_, n) => ({ what: `The bills of ${n + 1}` }));
+      const { rev } = await agent.run({ do: "write", plan: "draft", args: { rev: 0, set: plain({ "decisions/d1": small(1), short: { gets: "A list", lost } }) } });
+      await page.goto(`${trial.page}/#/${agent.project}/draft/plan`);
+      await expect(page.locator(".bar")).toContainText(/writing/);
+      await agent.run({ do: "send", plan: "draft", args: { rev } });
+      // Whatever leads on from there.
+      const on = page.locator(".bar").getByRole("button", { name: /^(Approve|Show the new one)$/ }).and(page.locator(":not([aria-disabled=true])"));
+      await expect(on).toHaveCount(1, { timeout: 15_000 });
+      if ((await on.textContent()) !== "Approve") await on.click();
+      await comes(page);
+      await approve(page).click();
+      await expect(sure(page)).toBeVisible();
+      await expect(pop(page).locator(".before-yes .head-of")).toHaveText("Danger9");
+      expect(await stage("draft")).toBe("with the owner");
+      await sure(page).click();
+      await expect.poll(() => stage("draft"), { timeout: 15_000 }).toBe("approved");
+    });
+
+    test("a way that they took and approved, and that the agent turned, stands under Changes everywhere, also after they looked at it", async ({ page }) => {
+      const [one, two] = [small(1), small(2)];
+      const at = await agent.sends("turned", plain({ "decisions/d1": one, "decisions/d2": two, short: { gets: "A list", lost: [] } }));
+      const { marks } = await agent.read("turned");
+      await trial.ask("page", { do: "say", project: agent.project, plan: "turned", args: { on: "decisions/d1", choose: "Other 1", saw: marks["decisions/d1"] } });
+      const other = { ...one, decided: "Other 1", name: "Other 1", instead: [{ says: "Way 1", means: "Shorter" }] };
+      const [{ n }] = (await agent.read("turned")).lines;
+      await again("turned", { "decisions/d1": other, "contract/orders/list": { ...line("All orders stand in one list"), detail: "In the other way" } }, { handled: [{ n, did: "done", how: "It is so now" }] });
+      await yes("turned");
+      await again("turned", { "decisions/d1": one }, { remove: ["decisions/d2"] });
+      const looks = async (others: number) => {
+        await page.goto("about:blank");
+        await page.goto(`${at}/plan`);
+        const heading = page.locator(".changed > .head-of");
+        await expect(heading).toContainText(/^Changes2since approval/);
+        const card = changes(page).filter({ hasText: "Small thing 1" });
+        await expect(card.locator("s")).toHaveText("Other 1");
+        await expect(card).toContainText("Way 1");
+        await expect(changes(page).filter({ hasText: "Small thing 2" })).toContainText("Removed");
+        await expect(heading.getByRole("button")).toHaveCount(others > 0 ? 1 : 0);
+        // The whole plan marks as many, and so does the window of the last press.
+        await page.getByRole("button", { name: "Whole plan" }).click();
+        await expect(pop(page).locator(".head-of").first()).toHaveText(`Changes${2 + others}`);
+        await expect(marked(page)).toHaveCount(2 + others);
+        await page.getByRole("button", { name: "Close" }).click();
+        await page.goto(`${at}/plan/approve`);
+        await pop(page).getByRole("button", { name: /^Changes 2$/ }).click();
+        await expect(pop(page).locator(".before-yes .both s").filter({ hasText: "Other 1" })).toHaveCount(1);
+        await expect(pop(page).getByRole("button", { name: /other changes?$/ })).toHaveCount(others > 0 ? 1 : 0);
+      };
+      await looks(0);
+      await looks(0);
+      await again("turned", { why: "Another reason" });
+      await looks(1);
+      await again("turned", { today: "Another one" });
+      await looks(2);
+    });
+
+    test("a Restore that isn't saved stays known when a question goes out on the same place", async ({ page }) => {
+      const at = await changed("both");
+      let isAway = true;
+      await page.route("**/ask", async (route) => {
+        const ask = route.request().postDataJSON();
+        if (!isAway || ask.do !== "say") return route.continue();
+        await route.fulfill({ json: { id: ask.id, ok: false, why: { code: "store_busy", field: "store", says: "it is away", instead: "again" } } });
+      });
+      await page.goto(at);
+      const card = changes(page).filter({ hasText: "Old 1" });
+      await card.getByRole("button", { name: "Restore" }).click();
+      const notSaved = page.locator(".act .to-lost");
+      await expect(notSaved).toContainText("1", { timeout: 15_000 });
+      isAway = false;
+      await card.locator(".cover").click();
+      await act(page, "Change").click();
+      await pop(page).getByRole("textbox").filter({ visible: true }).fill("Why is it gone?");
+      await act(page, "Send").click();
+      await expect.poll(async () => (await agent.read("both")).lines.map((one: { words: string }) => one.words), { timeout: 15_000 }).toEqual(["Why is it gone?"]);
+      await page.goto("about:blank");
+      await page.goto(at);
+      await expect(notSaved).toContainText("1");
+      await expect(approve(page)).toBeDisabled();
+      await comes(page);
+      await notSaved.getByRole("button").click();
+      await expect(pop(page)).toContainText("Restore");
+      await pop(page).getByRole("button", { name: "Try again" }).click();
+      await expect.poll(async () => (await agent.read("both")).lines.filter((one: { back?: boolean }) => one.back).length, { timeout: 15_000 }).toBe(1);
     });
 
     test("a changed example stands under Changes, old beside new, and Approve doesn’t wait", async ({ page }) => {

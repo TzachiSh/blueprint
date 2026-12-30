@@ -33,10 +33,8 @@ type Does = (() => void) | undefined;
  * What is so now, and what the owner does. Only here something appears by itself, because the bar has one size, and
  * each of its buttons a place of its own.
  */
-export function Bar(props: { trouble?: string | undefined; show?: Does; jump?: Does; undo?: Does; stop?: Does; children: ReactNode; does?: ReactNode }) {
+export function Bar({ trouble, show, children }: { trouble?: string | undefined; show?: Does; children: ReactNode }) {
   const { health } = useBlueprint();
-  const { trouble, show, jump, undo, stop } = props;
-  const more = Object.entries({ "Show the new one": show, "Show it": jump, Undo: undo, Stop: stop });
   return (
     <footer className="bar">
       <div>
@@ -45,13 +43,10 @@ export function Bar(props: { trouble?: string | undefined; show?: Does; jump?: D
             {trouble && <p role="alert" className="trouble">{trouble}</p>}
             {health === "away" && <p className="trouble">Blueprint is away. What you see is from before, and what you type stays here.</p>}
             {health !== undefined && health !== "away" && !health.store && <p className="trouble">The store is away, so nothing can be saved right now. What you type stays here.</p>}
-            {props.children}
+            {children}
           </div>
-          <div className="more" hidden={more.every(([, does]) => !does)}>
-            {more.map(([name, does]) => <Press key={name} isAway={!does} onClick={does}>{name}</Press>)}
-          </div>
+          <div className="more" hidden={!show}><Press onClick={show}>Show the new one</Press></div>
         </div>
-        {props.does && <div className="do">{props.does}</div>}
       </div>
     </footer>
   );

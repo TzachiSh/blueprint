@@ -28,6 +28,8 @@ export type Said = {
   isOut?: boolean;
   /** When it was over. A look that began later shows what became of it. */
   ended?: number;
+  /** It isn't saved, and its words are in their field again. What they send from there takes its place. */
+  isInField?: boolean;
   /** Why it isn't saved. `past`: a yes, and something that they said before it isn't saved. `old`: they approved since. */
   why?: Refusal | "away" | "past" | "old";
 };
@@ -58,6 +60,8 @@ const KINDS = {
     const stands = wayOn(screen, on) ?? all?.find((one) => one.key === key)?.decided;
     return screen.seen[key]?.saw === saw && stands === choose;
   },
+  /** They want back what stood there, and may write other words on the same place. The first kind that fits counts, so it stands before those. */
+  back: () => false,
   /** The same words may stand there from before. */
   words: () => false,
   says: ({ on, says }: Args, { wrote, marks }: Screen, key: string) => wrote[key]?.says === says && wrote[key]?.mark === marks[on ?? ""],
@@ -114,6 +118,7 @@ function settle(at: string, one: Said, now: Now): void {
   if (one.field === undefined || kept(draftOf(at, one), isText)?.trim() !== textOf(one)) return;
   const lost = saidOn(at).find((other) => other.why && other.field === one.field);
   keep(draftOf(at, one), lost && textOf(lost));
+  if (lost) put(at, { ...lost, isInField: true });
 }
 /**
  * What isn't in the plan yet, and whether all that is over left the list. The yes of another tab is told there, for as
@@ -149,6 +154,8 @@ export function say(at: string, ask: Press, more: Pick<Said, "rev" | "was" | "ab
   if (isYes(one)) one.turn += UNDO;
   for (const old of saidOn(at)) {
     if (!old.why || (isLost(old) && !isSame(old, one))) continue;
+    // Other words don't take the place of those that never came back to their field.
+    if (kindOf(old) === "words" && isLost(old) && !old.isInField && !same(old.ask, ask)) continue;
     // Words add something. When only the answer got lost, they go out as the same press and count once, unless an approval came
     // after them. Every other press sets how something stands now, whatever came in between, so it is a press of its own.
     if (argsOf(one).words !== undefined && old.why !== "old" && same(old.ask, ask)) one.id = old.id;
@@ -160,7 +167,7 @@ export function say(at: string, ask: Press, more: Pick<Said, "rev" | "was" | "ab
 export const isIn = (screen: Screen, one: Said) => isLine(screen, one) || stands(screen, one);
 /** The same press once more, for the text that they saw then. What else isn't saved stays as it is. */
 export function again(at: string, old: Said, rev: number): string {
-  const { isOut: _, ended: __, why, ...one } = old;
+  const { isOut: _, ended: __, isInField: ___, why, ...one } = old;
   // Words count once, also when only their answer got lost. Every other press sets how something stands now.
   const id = argsOf(old).words !== undefined && why !== "old" ? old.id : crypto.randomUUID();
   undo(at);
@@ -234,7 +241,8 @@ function end(at: string, one: Said, why: Said["why"]): void {
   if (why === "old" && kindOf(one) === "seen") return forget(at, one);
   // Of the presses on one place only the last counts. Each of their words does.
   if (why && textOf(one) === undefined && saidOn(at).some((later) => later.turn > one.turn && isSame(later, one))) return forget(at, one);
-  put(at, { ...one, ended: Date.now(), ...(why && { why }) });
+  const isInField = !!why && one.field !== undefined && kept(draftOf(at, one), isText)?.trim() === textOf(one);
+  put(at, { ...one, ended: Date.now(), ...(why && { why }), ...(isInField && { isInField }) });
 }
 
 /** It was for another version than this one. */

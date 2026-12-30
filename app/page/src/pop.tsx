@@ -291,33 +291,25 @@ function OnePage({ page: { id, title, body, note, first, does = [], isSure }, to
     one?.scrollIntoView({ block: "nearest" });
     one?.querySelector<HTMLElement>("textarea, button")?.focus({ preventScroll: true });
   }, [last]);
-  // What went wrong keeps its room while the window is open, so what stands below doesn't move with the next press.
-  const [had, setHad] = useState(told);
-  if (isNow ? !!told && told !== had : had !== undefined) setHad(isNow ? told : undefined);
+  // Over the end of the text of the window of Approve, so nothing moves. Once it was there the text keeps the room to scroll out from under it.
+  const over = isSure ? (told ?? note) : undefined;
+  const [hadOver, setHadOver] = useState(false);
+  if (hadOver !== (isNow && (hadOver || !!over))) setHadOver(!hadOver);
   const isBare = (!note || !!isSure) && !first && does.length === 0;
-  const heading = useRef<HTMLHeadingElement>(null);
-  const was = useRef(told);
-  useLayoutEffect(() => {
-    const isAnew = !!told && was.current !== told;
-    was.current = told;
-    if (!isSure || !isNow || !isAnew || !inside.current) return;
-    scroller(inside.current).scrollTo(0, 0);
-    heading.current?.focus({ preventScroll: true });
-  }, [isSure, isNow, told]);
   return (
     <section className="page" data-page={id} hidden={!isNow}>
       <header className={isTurned ? "turned" : undefined}>
-        <h2 ref={heading} id={titleOf(id)} tabIndex={-1} dir="auto">{title}</h2>
+        <h2 id={titleOf(id)} tabIndex={-1} dir="auto">{title}</h2>
       </header>
-      <div className="in" ref={inside} onScroll={(e) => isNow && keeps(e.currentTarget.scrollTop)}>
+      <div className={hadOver ? "in had-over" : "in"} ref={inside} onScroll={(e) => isNow && keeps(e.currentTarget.scrollTop)}>
         <Told value={isNow && !isSure ? told : undefined}>
-        {isSure && (told ? <p role="alert" className="trouble">{told}</p> : had ? <p className="trouble" style={{ visibility: "hidden" }}>{had}</p> : note && <p role="status">{note}</p>)}
         {body}
         {/* Only to read, and at the place where the field opens. */}
         {words && <div className="part unsent"><h3>{t("notSent")}</h3><p dir="auto" className="text">{words}</p></div>}
         {opened.map((n) => <div key={n} className="opened">{does[n]?.opens}</div>)}
         </Told>
       </div>
+      {isSure && <div className="over-end" role="status">{over && <p role={told ? "alert" : undefined} className={told ? "trouble" : undefined}>{over}</p>}</div>}
       {isSure && <More of={inside} isNow={isNow} />}
       <footer className={isBare ? "none" : undefined}>
         {!isSure && (

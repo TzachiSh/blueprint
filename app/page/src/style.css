@@ -740,41 +740,6 @@ summary::after {
   color: var(--danger);
   font-weight: 500;
 }
-/* However large the letters are, the longest word fits its place. The way back to the decisions stands above the places of Next and
-   To the end. */
-.do {
-  display: grid;
-  grid-template-areas: "decide yes";
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  grid-template-rows: var(--do-height);
-  gap: var(--gap-1);
-}
-@media (max-width: 51.24em) {
-  .do {
-    order: -1;
-  }
-}
-.to-decide {
-  grid-area: decide;
-}
-.do .yes {
-  grid-area: yes;
-}
-.do > * {
-  border-radius: var(--round);
-  padding: 0;
-  overflow-wrap: normal;
-  font-size: min(var(--bar-font-size), 4.4vw);
-  line-height: 1.2;
-  font-weight: 500;
-  display: grid;
-  place-items: center;
-  text-align: center;
-}
-.do .alt {
-  background: var(--second);
-  text-decoration: none;
-}
 @media (min-width: 51.25em) {
   .head p {
     min-height: 1lh;
@@ -796,9 +761,6 @@ summary::after {
   }
   .now {
     flex: 1;
-  }
-  .do {
-    flex: 0 0 min(32rem, 54%);
   }
 }
 /* Getting in */
@@ -1560,6 +1522,9 @@ p.stage {
   .sure .does > :last-child {
     grid-column: 3;
   }
+  .sure .page > .over-end > p {
+    bottom: 0;
+  }
   .sure .goes-on {
     position: absolute;
     z-index: 1;
@@ -1603,6 +1568,42 @@ p.stage {
   height: 0;
   bottom: var(--foot);
   flex: none;
+}
+/* What is so now, above More. */
+.over-end {
+  position: sticky;
+  z-index: 1;
+  height: 0;
+  bottom: var(--foot);
+  flex: none;
+}
+.over-end > p {
+  position: absolute;
+  inset: auto 0 0;
+  margin: 0;
+  max-height: 30svh;
+  overflow: auto;
+  padding: var(--gap-2) 20px;
+  background: var(--card);
+  border-top: 1px solid var(--line);
+}
+/* More comes when something opens, and never where the opened row stands. */
+@media not ((max-height: 30em) and (orientation: landscape)) {
+  .sure .in:has(.both > section)::after {
+    content: "";
+    display: block;
+    flex: none;
+    height: var(--press);
+  }
+}
+.page:has(> .goes-on > button:not([style*="hidden"])) > .over-end > p {
+  bottom: var(--press);
+}
+.sure .in.had-over.had-over::after {
+  content: "";
+  display: block;
+  flex: none;
+  height: min(6rem, 30svh);
 }
 .goes-on button {
   position: absolute;
@@ -1940,6 +1941,9 @@ p.stage {
   }
   .pop footer {
     padding: 16px 32px 20px;
+  }
+  .over-end > p {
+    padding-inline: 32px;
   }
   .pop .note .trouble {
     margin-inline: -32px;

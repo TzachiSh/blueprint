@@ -170,16 +170,13 @@ function useTurn(wants: Is): [Is, () => void] {
   return [is, () => void (isEnded.current = true)];
 }
 
-export function Approval({ path }: { path: string[] }) {
+/** All that isn't as it was, each place once. The screen, the window of Approve and the whole plan have it from here. */
+type Changes = { changes: Change[]; /** Those with a card on the screen. */ cards: Change[]; /** The places without one. */ others: string[]; all: Set<string> };
+function useChanges(): Changes {
   const here = useHere();
-  const { screen, project, plan, at, news, now } = here;
-  const { title } = planOf(screen);
-  const { gets, shows = [] } = shortOf(screen);
+  const { screen, news, at } = here;
   const changes = allChanges(screen, news);
-  // All of them, also those that they looked at: this is the plan, and not what is left to look at.
-  const { led, small } = decisionsOf(here);
-  const chose = [...led, ...small];
-  // Without those that they wrote themselves: what became of them stands above, with its own words.
+  // What became of a sentence of their own stands above with its own words, until they took or answered it.
   const theirs = wroteAt(screen.lines);
   const shown = changes.filter((change) => !theirs.some(({ on }) => on === change.on));
   // What they never approved, and saw or wrote on before the agent took it out.
@@ -189,9 +186,20 @@ export function Approval({ path }: { path: string[] }) {
     return news.some((other) => other.on === on) || screen.lines.some((line) => line.by === "owner" && line.on === on) || kept(`draft/${at}/${on}`, isText) !== undefined;
   }));
   const cards = [...shown, ...seen.map((one): Change => ({ key: onOf(one), on: onOf(one), isGone: true, isSeen: true, differs: [{ was: goneName(here, one) }] }))];
-  // Each place counts once. Those with a card stand on the screen, and the link says how many others the whole plan marks.
-  const changed = new Set([...changes, ...cards, ...news].map(({ on }) => on));
-  const pages = usePages(chose, changes, path.at(-1), changed, cards);
+  const all = new Set([...changes, ...cards, ...news].map(({ on }) => on));
+  return { changes, cards, others: [...all].filter((on) => !cards.some((one) => one.on === on)), all };
+}
+
+export function Approval({ path }: { path: string[] }) {
+  const here = useHere();
+  const { screen, project, plan, at, now } = here;
+  const { title } = planOf(screen);
+  const { gets, shows = [] } = shortOf(screen);
+  const changed = useChanges();
+  // All of them, also those that they looked at: this is the plan, and not what is left to look at.
+  const { led, small } = decisionsOf(here);
+  const chose = [...led, ...small];
+  const pages = usePages(chose, changed, path.at(-1));
   const { label } = useNow();
   const isGiven = label !== t("approve");
   const isAsked = path[0] === "approve";
@@ -230,11 +238,11 @@ export function Approval({ path }: { path: string[] }) {
       <main className="approval" data-is={is}>
         {is === "given" && <Progress onEnd={end} />}
         {is === "stopped" && <Stopped />}
-        <Waits changes={changes} />
+        <Waits changes={changed.changes} />
         <Unsent title={t("notSent")} />
         {/* Whoever approved it before looks for what is otherwise now. */}
         {!approved && overview}
-        {is !== "given" && <Changed all={cards} others={changed.size - cards.length} />}
+        {is !== "given" && <Changed all={changed.cards} others={changed.others.length} />}
         {approved && overview}
       </main>
       <ApprovalBar />
@@ -393,6 +401,12 @@ function inVainAt({ lines, approved }: Screen, change: Change): Lines[number] | 
 function whysOf(screen: Screen, change: Change, isOpen: boolean): Pair[] {
   const { lines, approved } = screen;
   const { on, why, isGone, isNew, isSeen, isExample } = change;
+  if (change.isMine) {
+    const [now, wrote] = [planOf(screen).contract?.find(({ key }) => key === change.key)?.says, screen.wrote[change.key]?.says];
+    if (isNew || wrote === undefined || now === wrote) return [];
+    const isTaken = lines.some((line) => line.by === "agent" && line.closed && line.rewritten && line.on === on);
+    return [[t("changedByYou"), `“${wrote}”`], [isGone ? t("removedByAgent") : t("changedByAgent"), why ?? t("noReason")], ...(isTaken ? [[t("you"), t("accepted")] satisfies Pair] : [])];
+  }
   if (isNew) return [];
   const since = approved?.rev ?? 0;
   const [byAgent, byYou] = isGone ? [t("removedByAgent"), t("removedByYou")] : [t("changedByAgent"), t("changedByYou")];
@@ -535,7 +549,7 @@ function OneChange({ change }: { change: Change }) {
   return (
     // All of the card opens the details. Its button reaches to the edges, and the two others lie above it.
     <article className={line ? "change asks" : "change"} id={`was-${on}`}>
-      <Press className="cover" data-to={on} onClick={() => open(on)}><Mark is={isMarked(change)} /><Go /></Press>
+      <Press className="cover" data-to={on} onClick={() => open(on)}><span className="marks"><Mark is={isMarked(change)} />{change.isMine && <span className="mark mine">{t("yourWords")}</span>}</span><Go /></Press>
       {inVain && <Missed isGone={isGone} />}
       <Differs change={change} />
       <Whys change={change} />
@@ -613,7 +627,7 @@ export function useNow(): Now & { mayApprove: boolean; mayUndo: boolean; label: 
   const [first] = open_;
   if (first) {
     // What isn't about a change of the agent has its own part above them.
-    const says = open_.some((line) => line.change === undefined || line.rewritten || !line.on.startsWith("contract/")) ? t("needsAnswer") : open_.length === 1 ? t("needsOne") : t("needsMany", { n: open_.length });
+    const says = open_.some((line) => line.change === undefined || line.rewritten || !/^(contract|decisions)\//.test(line.on)) ? t("needsAnswer") : open_.length === 1 ? t("needsOne") : t("needsMany", { n: open_.length });
     return is(says, { jump: () => to(document.getElementById("waits") ? "waits" : (document.querySelector(".change.asks")?.id ?? "")) });
   }
   if (unsent !== undefined) return is(notSent, { jump: toIt });
@@ -802,9 +816,8 @@ function BeforeYes({ changes, others }: { /** With a card on the screen. */ chan
 
 /** The whole plan and the window of the "i" on the other screens of a plan. */
 export function ToRead({ path }: { path: string[] }) {
-  const { project, plan, screen, news } = useHere();
-  const changed = new Set([...allChanges(screen, news), ...news].map(({ on }) => on));
-  const pages = usePages([], [], path.at(-1), changed).filter(({ id }) => id !== "approve");
+  const { project, plan } = useHere();
+  const pages = usePages([], useChanges(), path.at(-1)).filter(({ id }) => id !== "approve");
   const isThere = path.every((id) => pages.some((page) => page.id === id));
   useEffect(() => {
     if (!isThere) location.replace(link(project, plan, "plan"));
@@ -855,7 +868,7 @@ function Typed({ name, children }: { name: string; children: string }) {
 const writes = (at: string) => (open: string, field: Writes): Does => ({ typed: kept(`draft/${at}/${field.name}`, isText), name: <Typed name={field.name}>{open}</Typed>, opens: <Field {...field} /> });
 const abouts = (at: string) => (on: string) => writes(at)(t("change"), { name: on, label: t("changeField"), send: t("send"), args: (words) => ({ on, words }) });
 
-function usePages(chose: Decision[], changes: Change[], page: string | undefined, /** Every place that isn't as it was. */ all: Set<string>, /** Those that have a card on the screen. */ cards: Change[] = []): Page[] {
+function usePages(chose: Decision[], { changes, cards, others, all }: Changes, page: string | undefined): Page[] {
   const here = useHere();
   const { screen, can, now } = here;
   const say = useSay();
@@ -872,7 +885,7 @@ function usePages(chose: Decision[], changes: Change[], page: string | undefined
   const holdsHere = Object.entries(screen.holds);
   const answers = screen.lines.filter((line) => line.by === "owner" && line.how);
   const known = ["v", "id", "title", "about", "why", "today", "decisions", "things", "contract", "steps", "setup", "assumes", "build", "extensions", "short"];
-  const others = Object.fromEntries(Object.entries(screen.plan).filter(([name]) => !known.includes(name)));
+  const texts = Object.fromEntries(Object.entries(screen.plan).filter(([name]) => !known.includes(name)));
   const thingOf = (key: string) => key.split("/")[0] ?? "";
   const keys = [...new Set(contract.map(({ key }) => thingOf(key)))];
   const name = (key: string) => (key === "project" ? t("project") : (things.find((one) => one.key === key)?.name ?? key));
@@ -936,7 +949,7 @@ function usePages(chose: Decision[], changes: Change[], page: string | undefined
         {plan.short && <ShortTexts of={plan.short} />}
         {answers.length > 0 && <Part title={t("messages")}>{answers.map((line) => <Told key={line.n} line={line} />)}</Part>}
         {plan.extensions && <Part title={t("otherSettings")}><Rest of={plan.extensions} but={[]} /></Part>}
-        {Object.keys(others).length > 0 && <Part title={t("otherTexts")}><Rest of={others} but={[]} /></Part>}
+        {Object.keys(texts).length > 0 && <Part title={t("otherTexts")}><Rest of={texts} but={[]} /></Part>}
         {can.includes("approve") && <Part><Row to="drop" className="hot">{t("drop")}</Row></Part>}
       </>
     ),
@@ -946,7 +959,9 @@ function usePages(chose: Decision[], changes: Change[], page: string | undefined
     id,
     ...(up && { up }),
     title: d.about,
-    body: <OneDecision decision={d} at={id} />,
+    body: <OneDecision decision={d} at={id} change={changes.find((one) => one.on === `decisions/${d.key}`)} />,
+    note: backOf(`decisions/${d.key}`) && t("backNote"),
+    first: backOf(`decisions/${d.key}`)?.does,
     does: pen([about(`decisions/${d.key}`)]),
   });
   return [
@@ -1046,7 +1061,7 @@ function usePages(chose: Decision[], changes: Change[], page: string | undefined
       isSure: true,
       title: t("approveTitle"),
       // It opens each time as it is at first.
-      body: <BeforeYes key={String(page === "approve")} changes={cards} others={[...all].filter((on) => !cards.some((one) => one.on === on))} />,
+      body: <BeforeYes key={String(page === "approve")} changes={cards} others={others} />,
       note: label === t("approve") && says,
       does: [
         { name: t("cancel"), onClick: () => back(1) },
@@ -1251,7 +1266,7 @@ function Use({ decision, way, isNew }: { decision: Decision; way: string; /** It
   );
 }
 /** `at`: the page that it stands on. */
-function OneDecision({ decision, at }: { decision: Decision; at: string }) {
+function OneDecision({ decision, at, change }: { decision: Decision; at: string; /** It goes another way than they approved. */ change: Change | undefined }) {
   const here = useHere();
   const { screen, now } = here;
   const on = `decisions/${decision.key}`;
@@ -1283,6 +1298,7 @@ function OneDecision({ decision, at }: { decision: Decision; at: string }) {
   return (
     <>
       <NewsMark on={on} />
+      {change && <><Differs change={{ ...change, differs: change.differs.map(({ was, now }) => ({ was, now })) }} /><Whys change={change} isOpen /></>}
       <Decided
         decision={decision}
         first={turn.first}

@@ -27,6 +27,8 @@ export type Change = {
   isSeen?: boolean;
   /** Only how it is tried reads differently. The agent owes no reason, and Blueprint can't tell whether it went back. */
   isExample?: boolean;
+  /** The last sentence there is one that they wrote. */
+  isMine?: boolean;
   differs: Differs[];
   /** Why, when the agent said it for this change. */
   why?: string | undefined;
@@ -38,10 +40,13 @@ const settingOf = ({ setting }: Line): string | undefined =>
 /** The agent's reasons for what is gone or different. One that they approved already was for an earlier change. */
 export function reasonsOf(screen: Screen) {
   const before = (screen.approved?.plan as unknown as Partial<Plan> | undefined)?.short?.was ?? [];
-  return (shortOf(screen).was ?? []).filter((one) => !before.some(({ line, why }) => line === one.line && why === one.why));
+  return (shortOf(screen).was ?? []).filter((one) => !before.some((other) => placeOf(other) === placeOf(one) && other.why === one.why));
 }
+type Reason = NonNullable<Short["was"]>[number];
+/** What a reason is about: a requirement or a decision. */
+export const placeOf = (one: Reason): string => ("decision" in one ? `decisions/${one.decision}` : `contract/${one.line}`);
 
-/** What isn't as they approved it. When their last word there is a sentence of their own, the agent's line tells what became of it. */
+/** The requirements that aren't as they approved them. `isMine`: their last word there is a sentence of their own. */
 export function changesOf(screen: Screen): Change[] {
   const old = screen.approved?.plan as unknown as Partial<Plan> | undefined;
   if (!old) return [];
@@ -50,7 +55,7 @@ export function changesOf(screen: Screen): Change[] {
   return differ(old.contract ?? [], contract, (was) => {
     const wrote = screen.wrote[was.key];
     const isTheirs = !!wrote && (wrote.at > (screen.approved?.at ?? 0) || (wrote.says === was.says && !was.ends));
-    const reason = reasons.findLast(({ line }) => line === was.key);
+    const reason = reasons.findLast((one) => placeOf(one) === `contract/${was.key}`);
     return { isTheirs, name: reason?.name, why: reason?.why };
   });
 }
@@ -58,14 +63,13 @@ function differ(old: Line[], contract: Line[], more: (was: Line) => { isTheirs: 
   return old.flatMap((was): Change[] => {
     const now = contract.find(({ key }) => key === was.key);
     const { isTheirs, ...reason } = more(was);
-    const one = { key: was.key, on: `contract/${was.key}`, ...reason };
+    const one = { key: was.key, on: `contract/${was.key}`, ...reason, ...(isTheirs && was.says !== now?.says && { isMine: true }) };
     if (!now || !!now.ends !== !!was.ends) {
-      if (isTheirs) return [];
       const isGone = !now || !!now.ends;
       return [{ ...one, isGone, differs: [{ was: was.says, now: isGone ? undefined : now?.says }] }];
     }
     const differs: Differs[] = [];
-    if (!isTheirs && was.says !== now.says) differs.push({ was: was.says, now: now.says });
+    if (was.says !== now.says) differs.push({ was: was.says, now: now.says });
     if (was.detail !== now.detail) differs.push({ of: t("reliesOn"), was: was.detail, now: now.detail });
     if (!same(was.setting, now.setting)) differs.push({ of: t("setting"), was: settingOf(was), now: settingOf(now) });
     // Any other field counts too, also one that this page doesn't know. The step is how it is built.
@@ -89,15 +93,29 @@ function differ(old: Line[], contract: Line[], more: (was: Line) => { isTheirs: 
   });
 }
 
+/** A decision that they approved, and that goes another way now or is gone. */
+function turned(screen: Screen, old: Decision[]): Change[] {
+  const { decisions = [] } = planOf(screen);
+  const reasons = reasonsOf(screen);
+  return old.flatMap((was) => {
+    const [on, now] = [`decisions/${was.key}`, decisions.find(({ key }) => key === was.key)];
+    if (now?.decided === was.decided) return [];
+    return [{ key: was.key, on, isGone: !now, why: reasons.findLast((one) => placeOf(one) === on)?.why, differs: [{ of: was.about, was: was.decided, now: now?.decided }] }];
+  });
+}
+
 /**
- * What is new, replaced or removed among the requirements: since the approval, or since they saw the plan last. A line that they
- * wrote themselves is nothing new to them.
+ * What is new, replaced or removed among the requirements, and the decisions that go another way: since the approval, with what they
+ * wrote themselves. Of a plan that they never approved: since they saw it last, where what they wrote is nothing new to them.
  */
 export function allChanges(screen: Screen, news: News[]): Change[] {
   const old = screen.approved?.plan as unknown as Partial<Plan> | undefined;
   const { contract = [] } = planOf(screen);
   const isNew = (line: Line): Change => ({ key: line.key, on: `contract/${line.key}`, isGone: false, isNew: true, differs: [{ now: line.says }] });
-  if (old) return [...changesOf(screen), ...contract.filter(({ key }) => !old.contract?.some((one) => one.key === key) && !screen.wrote[key]).map(isNew)];
+  if (old) {
+    const added = contract.filter(({ key }) => !old.contract?.some((one) => one.key === key));
+    return [...changesOf(screen), ...turned(screen, old.decisions ?? []), ...added.map((line) => ({ ...isNew(line), ...(screen.wrote[line.key] && { isMine: true }) }))];
+  }
   const lines = news.filter(({ on }) => on.startsWith("contract/"));
   const before = lines.flatMap(({ was }) => (was === undefined ? [] : [was as Line]));
   return [
@@ -114,7 +132,7 @@ export function withoutReasons(screen: Screen, news: News[]): News[] {
   return news.filter(({ on, was, now }) => {
     if (on !== "short" || !isObject(was) || !isObject(now)) return true;
     const [{ was: before, ...old }, { was: reasons, ...is }] = [was as Short, now as Short];
-    return !same(old, is) || (reasons ?? []).some((one) => !before?.some((other) => same(one, other)) && !changed.has(`contract/${one.line}`));
+    return !same(old, is) || (reasons ?? []).some((one) => !before?.some((other) => same(one, other)) && !changed.has(placeOf(one)));
   });
 }
 

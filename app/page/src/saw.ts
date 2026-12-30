@@ -94,6 +94,11 @@ const drawn = ({ plan, gone, today, holds, lines }: Screen) =>
   [plan, gone, today, holds, lines.filter((line) => line.by === "agent" || line.how).map((line) => [line.n, line.how])];
 export const hasChanged = (old: Screen, now: Screen): boolean => old !== now && !same(drawn(old), drawn(now));
 
-/** Every place that isn't as the owner last saw it. What they never saw can't be compared. */
+/**
+ * Every place that isn't as they approved it, whatever they looked at since. Of a plan that they never approved, or that is over: every
+ * place that isn't as they last saw it. What they never saw can't be compared.
+ */
 export const newsOf = (screen: Screen, { base, baseAll }: Base): News[] =>
-  compare(base, places(screen.plan)).filter(({ on }) => baseAll || on in base);
+  screen.approved && !isOver(screen)
+    ? compare(places(screen.approved.plan), places(screen.plan))
+    : compare(base, places(screen.plan)).filter(({ on }) => baseAll || on in base);
