@@ -7,6 +7,7 @@ import { type Decision, Fold, type Line, link, many, NewsTag, OneLine, Pen, plan
 import { CHANGED, decisionsOf, TOOK } from "./decision.tsx";
 import { argsOf } from "./said.ts";
 import { Danger } from "./pop.tsx";
+import { Rule, Says, Stand } from "./rule.tsx";
 import { Press } from "./shell.tsx";
 
 export function Whole() {
@@ -115,6 +116,7 @@ function OneChange({ news }: { news: News }) {
       {kind && <small>{kind}: </small>}
       {now === undefined ? <><span className="tag hot">Taken out</span> <s>{head}</s></>
         : on.startsWith("decisions/") ? <a href={link(project, plan, "decide", on.slice("decisions/".length))}>{head}</a>
+        : on.startsWith("contract/") ? <Rule line={now as Line} />
         : head}
       {inside && <small> ({inside})</small>}
     </li>
@@ -317,9 +319,9 @@ function OneOfContract({ line }: { line: Line }) {
     <li id={on}>
       <details className="line" open={isOpen}>
         <summary>
-          <span dir="auto" className={line.ends ? "text ends" : "text"}>{line.says}</span>
+          <Says line={line} />
           <span>
-            {line.ends && <span className="tag hot">Holds no more</span>}
+            <Stand line={line} />
             {mine && <span className="tag mine">Your words</span>}
             <NewsTag on={on} />
             {line.already && <span className="tag">So today</span>}

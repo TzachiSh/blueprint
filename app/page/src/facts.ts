@@ -13,8 +13,19 @@ export const afterColon = (text: string) => text.replace(SMALL, (word) => word.t
 /** What was chosen, so that it makes sense by itself. An older plan has no name for it: then what it is about goes first. */
 export const nameOf = (one: { name?: string | undefined; about?: string; decided?: string }) => one.name ?? `${one.about}: ${afterColon(one.decided ?? "")}`;
 
+/**
+ * How a requirement stands with the plan: it holds, the plan ends it, it is left out, or it stays although they knew that it would end.
+ * `was`: as they knew it. No other place reads `ends`.
+ */
+export function standOf({ was, now }: { was?: Line | undefined; now?: Line | undefined }): "holds" | "ends" | "gone" | "stays" {
+  if (now?.ends) return "ends";
+  // Left out, one that would have ended holds on.
+  if (was?.ends) return "stays";
+  return now ? "holds" : "gone";
+}
+
 /** One text of a line, as they approved it and as it is now. Nothing: it wasn't there, or isn't any more. */
-export type Differs = { of?: string; was?: string | undefined; now?: string | undefined };
+export type Differs = { of?: string; was?: string | undefined; now?: string | undefined; /** Its `of` or `now` is the sentence of one that ends. */ isEnded?: boolean };
 export type Change = {
   key: string;
   on: string;
@@ -62,7 +73,7 @@ export function changesOf(screen: Screen): Change[] {
   const reasons = reasonsOf(screen);
   return differ(old.contract ?? [], contract, (was) => {
     const wrote = screen.wrote[was.key];
-    const isTheirs = !!wrote && (wrote.at > (screen.approved?.at ?? 0) || (wrote.says === was.says && !was.ends));
+    const isTheirs = !!wrote && (wrote.at > (screen.approved?.at ?? 0) || (wrote.says === was.says && standOf({ now: was }) === "holds"));
     const reason = reasons.findLast((one) => placeOf(one) === `contract/${was.key}`);
     return { isTheirs, name: reason?.name, why: reason?.why };
   });
@@ -72,16 +83,13 @@ function differ(old: Line[], contract: Line[], more: (was: Line) => { isTheirs: 
     const now = contract.find(({ key }) => key === was.key);
     const { isTheirs, ...reason } = more(was);
     const one = { key: was.key, on: `contract/${was.key}`, ...reason, ...(isTheirs && was.says !== now?.says && { isMine: true }) };
-    // Left out, a rule that they approved to end holds on.
-    if (!now && was.ends) return [{ ...one, isGone: false, differs: [{ of: was.says }, { was: t("removed"), now: t("stays") }] }];
+    const stands = standOf({ was, now });
+    if (stands === "stays") return [{ ...one, isGone: false, differs: [now && now.says !== was.says ? { was: was.says, now: now.says } : { of: was.says }, { was: t("removed"), now: t("stays") }] }];
     if (!now) return [{ ...one, isGone: true, differs: [{ was: was.says }] }];
-    if (now.ends && !was.ends) return [{ ...one, isGone: true, isEnds: true, differs: [{ was: was.says }] }];
-    if (was.ends && !now.ends) {
-      return [{ ...one, isGone: false, differs: [was.says === now.says ? { of: now.says } : { was: was.says, now: now.says }, { was: t("removed"), now: t("stays") }] }];
-    }
-    const isEnds = !!now.ends;
+    const isEnds = stands === "ends";
+    if (isEnds && standOf({ now: was }) === "holds") return [{ ...one, isGone: true, isEnds: true, differs: [{ was: was.says }] }];
     const differs: Differs[] = [];
-    if (was.says !== now.says) differs.push({ was: was.says, now: now.says });
+    if (was.says !== now.says) differs.push({ was: was.says, now: now.says, isEnded: isEnds });
     if (was.detail !== now.detail) differs.push({ of: t("reliesOn"), was: was.detail, now: now.detail });
     if (!same(was.setting, now.setting)) differs.push({ of: t("setting"), was: settingOf(was), now: settingOf(now) });
     // Any other field counts too, also one that this page doesn't know. The step is how it is built.
@@ -99,9 +107,9 @@ function differ(old: Line[], contract: Line[], more: (was: Line) => { isTheirs: 
       for (const [of, old, is] of tries) if (old !== is) differs.push({ of, was: old, now: is });
     }
     const isAlready = !was.already && !!now.already;
-    if (differs.length === 0) return isAlready ? [{ ...one, isGone: false, isAlready, isFree: true, differs: [{ of: now.says }] }] : [];
+    if (differs.length === 0) return isAlready ? [{ ...one, isGone: false, isAlready, isFree: true, differs: [{ of: now.says, isEnded: isEnds }] }] : [];
     // Which line it is, when its sentence is as it was.
-    if (differs[0]?.of) differs.unshift({ of: now.says });
+    if (differs[0]?.of) differs.unshift({ of: now.says, isEnded: isEnds });
     return [{ ...one, isGone: false, ...(isExample && { isExample }), ...(isAlready && { isAlready }), ...(isEnds && { isEnds }), differs }];
   });
 }
@@ -194,6 +202,7 @@ export function allChanges(screen: Screen, news: News[]): Change[] {
   const old = screen.approved?.plan as unknown as Partial<Plan> | undefined;
   const { contract = [] } = planOf(screen);
   const isNew = (line: Line): Change => ({ key: line.key, on: `contract/${line.key}`, isGone: false, isNew: true, differs: [{ now: line.says }] });
+  const isEnding = (line: Line) => standOf({ now: line }) === "ends";
   // Nobody approved that it ends, so it counts as one that was taken out, also when it comes in only for that.
   const reasons = reasonsOf(screen);
   const ending = ({ key, says }: Line): Change => {
@@ -206,16 +215,16 @@ export function allChanges(screen: Screen, news: News[]): Change[] {
     return [
       ...changesOf(screen),
       ...turned(screen, old.decisions ?? []),
-      ...added.map((line) => (line.ends ? ending(line) : { ...isNew(line), ...(screen.wrote[line.key] && { isMine: true }) })),
+      ...added.map((line) => (isEnding(line) ? ending(line) : { ...isNew(line), ...(screen.wrote[line.key] && { isMine: true }) })),
       ...stepsOf(screen, news),
     ];
   }
   const lines = news.filter(({ on }) => on.startsWith("contract/"));
   const before = lines.flatMap(({ was }) => (was === undefined ? [] : [was as Line]));
   return [
-    ...contract.filter(({ ends }) => ends).map(ending),
-    ...differ(before.filter(({ key }) => !contract.some((one) => one.key === key && one.ends)), contract, () => ({ isTheirs: false })).map((one) => ({ ...one, isSeen: true })),
-    ...lines.flatMap(({ was, now }) => (was === undefined && now !== undefined && !(now as Line).ends ? [isNew(now as Line)] : [])),
+    ...contract.filter(isEnding).map(ending),
+    ...differ(before.filter(({ key }) => !contract.some((one) => one.key === key && isEnding(one))), contract, () => ({ isTheirs: false })).map((one) => ({ ...one, isSeen: true })),
+    ...lines.flatMap(({ was, now }) => (was === undefined && now !== undefined && !isEnding(now as Line) ? [isNew(now as Line)] : [])),
     ...stepsOf(screen, news),
   ];
 }

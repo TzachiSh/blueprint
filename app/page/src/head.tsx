@@ -2,11 +2,12 @@
 // comes back further down the page. And the window of its "i".
 // Check: app/page/checks/head.spec.ts
 import type { Screen } from "blueprint-sdk";
-import { type RefObject, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { type ReactNode, type RefObject, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { same } from "./compare.ts";
 import { type Here, planOf, Rest, Text, useHere } from "./here.tsx";
 import { IdRow } from "./id.tsx";
-import { Go, Icon, open, type Page, Removed, Row } from "./pop.tsx";
+import { Go, Icon, open, type Page, Row } from "./pop.tsx";
+import { Rule } from "./rule.tsx";
 import { Press } from "./shell.tsx";
 import { type Label, t } from "./texts.ts";
 import "./head.css";
@@ -168,13 +169,12 @@ export function aboutPages({ screen }: Pick<Here, "screen">): Page[] {
 
 /** What they approved, only to read. */
 function Approved({ plan: all }: { plan: Screen["plan"] }) {
-  const { today: holds } = useHere().screen;
   const { title, about, why, today, decisions = [], contract = [], setup = [], steps = [], build, assumes = [] } = planOf({ plan: all } as Screen);
-  const parts: [Label, (string | undefined)[]][] = [
+  const parts: [Label, ReactNode[]][] = [
     ["aboutPart", [about]],
     ["context", [why, today]],
     ["decisionsPart", decisions.map((one) => `${one.about}: ${one.decided}`)],
-    ["requirements", contract.filter(({ ends }) => !ends).map((one) => one.says)],
+    ["requirements", contract.map((one) => <Rule line={one} />)],
     ["setup", setup.map((one) => one.what)],
     ["steps", [build, ...steps.map((one) => one.title)]],
     ["assumptions", assumes],
@@ -185,7 +185,7 @@ function Approved({ plan: all }: { plan: Screen["plan"] }) {
       <p dir="auto"><b>{title}</b></p>
       {parts.map(([label, texts]) => {
         const there = texts.filter((one) => !!one);
-        return there.length > 0 && <section className="part" key={label}><h3>{t(label)}</h3><ul className="was-approved">{there.map((one, n) => <li key={n}><Text>{one}</Text></li>)}{label === "requirements" && contract.filter(({ ends }) => ends).map((one) => <li key={one.key}><Removed isInForce={!!holds[one.key]} /> <s dir="auto">{one.says}</s></li>)}</ul></section>;
+        return there.length > 0 && <section className="part" key={label}><h3>{t(label)}</h3><ul className="was-approved">{there.map((one, n) => <li key={n}>{typeof one === "string" ? <Text>{one}</Text> : one}</li>)}</ul></section>;
       })}
       <Rest of={all as Record<string, unknown>} but={shown} />
       <p className="quiet">{t("notHere")}</p>
