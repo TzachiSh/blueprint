@@ -11,6 +11,17 @@ for port in 0 1 2 3 4 5; do
     exit 1
   fi
 done
+# Browsers and Node never open some ports, such as 5060. Nobody listens there yet, so any other one is only refused.
+node -e '
+  const ports = [0, 1, 2, 3, 4, 5].map((one) => process.argv[1] + one);
+  const why = (port) => fetch(`http://127.0.0.1:${port}`).then(() => "", (e) => e.cause?.message);
+  Promise.all(ports.map(why)).then((all) => {
+    const bad = ports.filter((_, n) => all[n] === "bad port");
+    if (bad.length === 0) return;
+    console.error(`No browser opens ${bad.join(" or ")}. Say other ports, such as BLUEPRINT_PORTS=480`);
+    process.exit(1);
+  });
+' "$ports"
 export BLUEPRINT_PORTS="$ports" COMPOSE_PROJECT_NAME="blueprint-checks-$ports" STORE_PASSWORD=checks EVENTS_PASSWORD=checks
 docker compose pull --quiet --policy missing
 BLUEPRINT_HOME=$(mktemp -d)
