@@ -1060,6 +1060,60 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1440, height: 900
       }
     });
 
+    test("their own way answers what the agent said there, so “Accept” after it isn’t told as lost, and nobody says that they accepted", async ({ page }) => {
+      const one = small(1);
+      const other = { ...one, decided: "Other 1", name: "Other 1", instead: [{ says: "Way 1", means: "Shorter" }] };
+      const at = await agent.sends("way-then-accept", plain({ "decisions/d1": one, short: { gets: "A list", lost: [] } }));
+      const read = () => agent.read("way-then-accept");
+      await trial.ask("page", { do: "say", project: agent.project, plan: "way-then-accept", args: { on: "decisions/d1", choose: "Other 1", saw: (await read()).marks["decisions/d1"] } });
+      const list = { ...line("All orders stand in one list"), detail: "In the other way" };
+      await again("way-then-accept", { "decisions/d1": other, "contract/orders/list": list }, { handled: [{ n: (await read()).lines[0].n, did: "done", how: "It is so now" }] });
+      await yes("way-then-accept");
+      await again("way-then-accept", { "decisions/d1": one });
+      // Slow looks, so that whatever stands there only until the next one is seen.
+      let isSlow = false;
+      await page.route("**/ask", async (route) => {
+        if (isSlow && route.request().postDataJSON().do === "read") await new Promise((resolve) => setTimeout(resolve, 1000));
+        await route.continue();
+      });
+      await page.goto(`${at}/plan`);
+      const card = changes(page);
+      await card.locator(".cover").click();
+      await pop(page).getByRole("button", { name: "Use this instead" }).filter({ visible: true }).first().click();
+      await pop(page).getByRole("button", { name: "Close" }).click();
+      const told = await page.evaluateHandle(() => {
+        const all = new Set<string>();
+        const look = () => {
+          for (const one of document.querySelectorAll<HTMLElement>(".bar, .change")) for (const text of ["Not saved", "Accepted"]) if (one.innerText.includes(text)) all.add(text);
+          requestAnimationFrame(look);
+        };
+        look();
+        return all;
+      });
+      isSlow = true;
+      await card.getByRole("button", { name: "Accept" }).click();
+      await expect(page.locator(".bar")).toContainText("Change requested", { timeout: 15_000 });
+      await page.waitForTimeout(2500);
+      expect(await told.evaluate((all) => [...all])).toEqual([]);
+      expect((await read()).lines.filter((line: { closed: boolean }) => !line.closed).map((line: { by: string; chosen?: boolean }) => [line.by, line.chosen])).toEqual([["owner", true]]);
+      await page.unrouteAll({ behavior: "ignoreErrors" });
+    });
+
+    test("“Accept” for a line that was never there stays told as not saved", async ({ page }) => {
+      const at = await changed("never-there", [1]);
+      await page.route("**/ask", async (route) => {
+        const ask = route.request().postDataJSON();
+        if (ask.do !== "say" || !ask.args.taken) return route.continue();
+        await route.continue({ postData: JSON.stringify({ ...ask, args: { ...ask.args, on: "line/99" } }) });
+      });
+      await page.goto(at);
+      await asks(page).getByRole("button", { name: "Accept" }).click();
+      await undone(page);
+      await expect(page.locator(".bar")).toContainText("Not saved: your “Accept”.", { timeout: 15_000 });
+      await page.waitForTimeout(3000);
+      await expect(page.locator(".bar")).toContainText("1 Not saved");
+    });
+
     test("their own yes for a plan with something taken out is no newer plan", async ({ page }) => {
       await page.goto(await changed("own-yes"));
       await approves(page);

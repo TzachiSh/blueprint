@@ -342,10 +342,16 @@ export function Talk({ on }: { on: string }) {
   return lines.map((line) => <OneLine key={line.n} n={line.n} />);
 }
 
+/** They took what the agent said there. Something else that they said there closes its line too, and that is no yes to it. */
+export const isAccepted = ({ now }: Here, n: number) => {
+  const line = now.screen.lines.find((one) => one.n === n);
+  return !!line?.closed && line.did !== "taken back" && !now.screen.lines.some((one) => one.on === `line/${n}`);
+};
 const [HAS_THIS, TOOK_BACK] = ["The agent has this now.", "You took this back. The agent does nothing with it."];
 /** One line of either side. One of the agent that is open has two answers. */
 export function OneLine({ n }: { n: number }) {
-  const { screen, now } = useHere();
+  const here = useHere();
+  const { screen, now } = here;
   const can = useCan();
   const say = useSay();
   const busy = useOut((one) => argsOf(one).on === `line/${n}`);
@@ -372,7 +378,7 @@ export function OneLine({ n }: { n: number }) {
       {mine && open && <p className="quiet"><Swap all={[HAS_THIS, TOOK_BACK]} is={isBack ? TOOK_BACK : HAS_THIS} /></p>}
       {!mine && open && can && (
         <div className="row">
-          <Press className="main" aria-pressed={isClosed && !isAnswered} isOff={busy || isClosed} onClick={() => say({ on: `line/${n}`, taken: true })}>All right</Press>
+          <Press className="main" aria-pressed={isAccepted(here, n)} isOff={busy || isClosed} onClick={() => say({ on: `line/${n}`, taken: true })}>All right</Press>
           <Pen name={`line/${n}`} open="Answer it" label="Your answer" send="Send it" args={(words) => ({ on: `line/${n}`, words })} />
         </div>
       )}

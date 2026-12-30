@@ -8,7 +8,7 @@ import { useBlueprint } from "./blueprint.ts";
 import { OneThing, Unsent } from "./contract.tsx";
 import { decisionsOf } from "./decision.tsx";
 import { afterColon, allChanges, placeOf as reasonOn, together, type Change, type Hard, hardOf, lostWith, nameOf, reasonsOf, shortOf, standOf } from "./facts.ts";
-import { type Decision, Field, type Here, type Line, link, markOf, Pen, planOf, Rest, Swap, Text, unsaved, useCan, useDraft, useHere, useNews, useOut, useSay, type Writes } from "./here.tsx";
+import { type Decision, Field, type Here, isAccepted, type Line, link, markOf, Pen, planOf, Rest, Swap, Text, unsaved, useCan, useDraft, useHere, useNews, useOut, useSay, type Writes } from "./here.tsx";
 import { aboutPages, Head } from "./head.tsx";
 import { IdRow } from "./id.tsx";
 import { isText, kept, names, version, watch } from "./kept.ts";
@@ -526,19 +526,19 @@ function Waits({ changes }: { changes: Change[] }) {
 }
 /** A line of the agent that they take or answer. */
 function Answers({ n, take, children }: { n: number; take: string; children: ReactNode }) {
-  const { now, said } = useHere();
+  const here = useHere();
+  const { now, said } = here;
   const can = useCan();
   const say = useSay(true);
   const on = `line/${n}`;
   const goes = useOut((one) => argsOf(one).on === on);
   const isClosed = !!now.screen.lines.find((one) => one.n === n)?.closed;
-  const isAnswered = now.screen.lines.some((one) => one.on === on);
   return (
     <article className="change" id={`line-${n}`}>
       {children}
       {can && (
         <div className="row">
-          <Press className="ghost" aria-pressed={isClosed && !isAnswered} isOff={goes || isClosed} onClick={() => say({ on, taken: true }, undefined, take)}>{take}</Press>
+          <Press className="ghost" aria-pressed={isAccepted(here, n)} isOff={goes || isClosed} onClick={() => say({ on, taken: true }, undefined, take)}>{take}</Press>
           <Pen name={on} open={t("answer")} label={t("answer")} send={t("send")} args={(words) => ({ on, words })} undo={undoAt(said, on)} />
         </div>
       )}
@@ -572,7 +572,8 @@ function inTurn({ lines }: Screen, all: Change[][]): Change[][] {
   return all.toSorted((a, b) => turn(a) - turn(b));
 }
 function OneChange({ change }: { change: Change }) {
-  const { screen, now } = useHere();
+  const here = useHere();
+  const { screen, now } = here;
   const can = useCan();
   const say = useSay(true);
   const { on, isGone, isNew, isExample, isStep, isFree } = change;
@@ -580,7 +581,8 @@ function OneChange({ change }: { change: Change }) {
   const line = askedAt(screen.lines, change);
   const to = line ? `line/${line.n}` : backAt(screen, change);
   const isAnswered = !!line && now.screen.lines.some((one) => one.on === to);
-  const isTaken = !!line && !!now.screen.lines.find(({ n }) => n === line.n)?.closed && !isAnswered;
+  const isClosed = !!line && !!now.screen.lines.find(({ n }) => n === line.n)?.closed && !isAnswered;
+  const isTaken = !!line && isAccepted(here, line.n);
   const goes = useOut((one) => argsOf(one).on === to);
   const inVain = inVainAt(screen, change);
   return (
@@ -599,8 +601,8 @@ function OneChange({ change }: { change: Change }) {
       </div>
       {(mayGoBack || (line && can)) && (
         <div className="row">
-          {mayGoBack && <PutBack to={to} isGone={isGone} isOff={isTaken} />}
-          {line && can && <Press className="ghost" aria-pressed={isTaken} isOff={goes || isTaken || isAnswered} onClick={() => say({ on: to, taken: true }, undefined, t("accept"))}><Swap all={[t("accept"), t("accepted")]} is={isTaken ? t("accepted") : t("accept")} /></Press>}
+          {mayGoBack && <PutBack to={to} isGone={isGone} isOff={isClosed} />}
+          {line && can && <Press className="ghost" aria-pressed={isTaken} isOff={goes || isClosed || isAnswered} onClick={() => say({ on: to, taken: true }, undefined, t("accept"))}><Swap all={[t("accept"), t("accepted")]} is={isTaken ? t("accepted") : t("accept")} /></Press>}
         </div>
       )}
     </div>

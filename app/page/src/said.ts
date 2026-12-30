@@ -195,6 +195,16 @@ export function hurry(at: string): void {
   void run(at);
 }
 
+/**
+ * They took a line of the agent that something else they said had closed already, such as another way there. Then it is as they wanted it.
+ * Only the plan tells that: a line that was never there is refused with the same code.
+ */
+async function whyNot(one: Said, why: Said["why"]): Promise<Said["why"]> {
+  if (!argsOf(one).taken || typeof why !== "object" || why.code !== "no_such_line") return why;
+  const { project, plan } = one.ask;
+  const got = await send({ do: "read", project, plan }).catch(() => undefined);
+  return got && !refusal(got) && isIn(got.result as Screen, one) ? undefined : why;
+}
 /** What is under way from this page. The same press never goes out twice at a time. */
 const under = new Map<string, Promise<void>>();
 /** `isLast`: the browser finishes it, also when the page closes. */
@@ -203,7 +213,7 @@ function goesOut(at: string, one: Said, isLast = false): Promise<void> {
   if (is) return is;
   const out = { ...one, isOut: true };
   put(at, out);
-  const goes = send({ ...one.ask, id: one.id }, isLast).then(refusal, () => "away" as const).then((why) => end(at, out, why)).finally(() => under.delete(one.id));
+  const goes = send({ ...one.ask, id: one.id }, isLast).then(refusal, () => "away" as const).then((why) => whyNot(out, why)).then((why) => end(at, out, why)).finally(() => under.delete(one.id));
   under.set(one.id, goes);
   return goes;
 }
