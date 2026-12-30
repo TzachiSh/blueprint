@@ -1,7 +1,7 @@
 //! What the owner said last at a place, and what stands there now. Where the two differ they hear it, before they can
 //! approve: in one line for each place, and once for each other content.
 
-use super::{Plan, answers::key};
+use super::{Line, Plan, answers::key};
 use crate::{clock::By, mark::mark};
 use blueprint_contract::asks::{Gone, Said, SaidBy, SaidDid};
 use serde_json::{Map, Value, json};
@@ -18,7 +18,7 @@ struct LastWord {
     /// The version from which on they heard of it.
     since: u64,
     said: Spoke,
-    /// As they approved it, when they did.
+    /// As they approved it, when they did. Not when they want back a way that they took over it.
     approved: Option<Value>,
 }
 
@@ -26,6 +26,8 @@ struct LastWord {
 #[derive(Clone, Copy, PartialEq)]
 enum Spoke {
     Back,
+    /// They want back the way that they took.
+    BackToWay,
     Sentence,
     Way,
     Approval,
@@ -94,10 +96,10 @@ impl Plan {
     /// The newest of three counts: what they approved, a sentence of their own, and what they want back. A sentence is one
     /// only when it is newer than the approval, and a wish ends with whatever they say after it.
     /// At a decision the way that they took last stands for the first two, and where they took none nothing counts but a
-    /// wish.
+    /// wish. What they want back there is that way too: `was` says it.
     /// A stop takes nothing back: it ends the building, and what they approved last still counts.
     fn last_word(&self, on: &str) -> Option<LastWord> {
-        let approved = self.as_approved(on);
+        let mut approved = self.as_approved(on);
         let since = self.approved_at();
         // Around their text all is as they approved it. Where they approved nothing yet, only the text counts.
         let with = |says: &str| {
@@ -108,11 +110,21 @@ impl Plan {
             line.shift_remove("ends");
             json!(line)
         };
-        let (line, since, said) = if let Some(wish) = self.wants.get(on) {
+        let (line, since, said) = if let Some(wish) = self.wants.get(on)
+            && on.starts_with("decisions/")
+        {
+            let way = self.way(on).map(|line| &line.said.words);
+            approved = approved.filter(|one| one["says"] == wish.says);
+            let said = match approved.is_none() && way == Some(&wish.says) {
+                true => Spoke::BackToWay,
+                false => Spoke::Back,
+            };
+            (json!({ "says": wish.says }), since, said)
+        } else if let Some(wish) = self.wants.get(on) {
             let line = approved.clone().unwrap_or_else(|| with(&wish.says));
             (line, since, Spoke::Back)
         } else if on.starts_with("decisions/") {
-            let way = self.way(on, approved.as_ref())?;
+            let way = &self.way(on)?.said.words;
             (json!({ "says": way }), since, Spoke::Way)
         } else if let Some(sentence) = self.sentence_since(on, since) {
             (with(&sentence.words), sentence.rev, Spoke::Sentence)
@@ -142,16 +154,17 @@ impl Plan {
     }
 
     /// The way that they took last and that the agent did. Once they approved another one there, that one counts.
-    fn way(&self, on: &str, approved: Option<&Value>) -> Option<&str> {
+    fn way(&self, on: &str) -> Option<&Line> {
         let lines = self.lines.iter().filter(|x| x.said.on == on);
         let mut ways = lines.filter(|x| {
             let is_theirs = x.chose.as_ref().is_some_and(|chose| !chose.is_over);
             is_theirs && x.said.did == Some(SaidDid::Done)
         });
-        let last = &ways.next_back()?.said;
-        let is_new = last.handled_rev >= Some(self.approved_at());
-        let stands = is_new || approved.is_some_and(|one| one["says"] == last.words);
-        stands.then_some(&last.words)
+        let last = ways.next_back()?;
+        let is_new = last.said.handled_rev >= Some(self.approved_at());
+        let approved = self.as_approved(on);
+        let stands = is_new || approved.is_some_and(|one| one["says"] == last.said.words);
+        stands.then_some(last)
     }
 
     fn approved_at(&self) -> u64 {
@@ -162,8 +175,12 @@ impl Plan {
         at(&self.approved.as_ref()?.plan, on)
     }
 
-    /// The text that they can want back at this place: what they approved there, and else what was taken out last.
+    /// The text that they can want back at this place: at a decision the way that they took last, then what they approved
+    /// there, and else what was taken out last.
     pub(super) fn was(&self, on: &str) -> Option<String> {
+        if let Some(way) = self.way(on) {
+            return Some(way.said.words.clone());
+        }
         if let Some(approved) = self.as_approved(on) {
             return approved["says"].as_str().map(str::to_string);
         }
@@ -182,7 +199,12 @@ impl Plan {
         // A reason that they approved already was for another change.
         let old = self.approved.as_ref().map(|x| reasons(&x.plan));
         let (old, new) = (old.unwrap_or_default(), reasons(&self.plan));
-        let has_reason = |on: &str| new.difference(&old).any(|(of, _)| of == on);
+        let has_reason = |on: &str| {
+            let overruled = self.way(on).and_then(|line| line.chose.as_ref());
+            let overruled = overruled.map_or(&[][..], |chose| &chose.overruled);
+            let mut new = new.difference(&old).filter(|(of, _)| of == on);
+            new.any(|(_, why)| !overruled.contains(why))
+        };
         let approved_at = self.approved_at();
         let approved = self.approved.iter();
         let approved = approved.filter_map(|x| x.plan.get("contract")?.as_array());
@@ -216,6 +238,12 @@ impl Plan {
             Some((on, last.news(&all, said, since)))
         });
         news.collect()
+    }
+
+    /// The reasons that stand at this place now.
+    pub(super) fn reasons_at(&self, on: &str) -> Vec<String> {
+        let all = reasons(&self.plan).into_iter();
+        all.filter(|(of, _)| of == on).map(|(_, why)| why).collect()
     }
 
     fn said_by(&self, side: SaidBy, on: &str) -> impl Iterator<Item = &Said> {
@@ -268,6 +296,7 @@ impl LastWord {
             Spoke::Sentence => format!("You wrote {says}"),
             Spoke::Way => format!("You took {says}"),
             Spoke::Approval => format!("You approved {that}"),
+            Spoke::BackToWay => format!("You took {says} and want it back"),
             Spoke::Back if approved.is_some() => format!("You approved {that} and want it back"),
             Spoke::Back => format!("You wanted {says} back"),
         };

@@ -33,6 +33,16 @@ async fn a_way_that_they_took_and_the_agent_turns_back() {
 }
 
 #[tokio::test]
+async fn back_to_the_way_that_they_took() {
+    last_word::back_to_the_way_that_they_took(|part| new(&format!("way-{part}"))).await;
+}
+
+#[tokio::test]
+async fn a_reason_from_before_the_way() {
+    last_word::a_reason_from_before_the_way(|part| new(&format!("overruled-{part}"))).await;
+}
+
+#[tokio::test]
 async fn a_step_goes_without_a_reason() {
     last_word::a_step_goes_without_a_reason(|part| new(&format!("step-{part}"))).await;
 }

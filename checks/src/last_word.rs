@@ -220,7 +220,7 @@ pub async fn a_decision_that_they_want_back<H: Harness>(on: impl Fn(&str) -> H) 
     plan.done_and_told(&n, &[]).await;
 }
 
-/// Nobody approved it yet. It counts by its words, as they were when the owner asked for them.
+/// They took a way, and then the agent turns to another one.
 pub async fn a_way_that_they_took_and_the_agent_turns_back<H: Harness>(on: impl Fn(&str) -> H) {
     let took = async |name: &str, approve: bool| {
         let plan = Plan::that_can_lose(&on(name)).await;
@@ -298,6 +298,114 @@ pub async fn a_way_that_they_took_and_the_agent_turns_back<H: Harness>(on: impl 
     }
 }
 
+/// A reason for the decision, beside the one for its requirement.
+fn turned(whys: &[&str]) -> Value {
+    let line = json!({ "line": "new-one/m", "why": "it goes with d" });
+    let whys = whys.iter();
+    let whys = whys.map(|why| json!({ "decision": "d", "why": why }));
+    let all: Vec<Value> = [line].into_iter().chain(whys).collect();
+    json!({ "was": all })
+}
+
+impl<S: Store> Plan<S> {
+    /// They take "b", and the agent does it.
+    async fn takes_b(&self, says: &str) {
+        let n = self.choose("b").await;
+        self.write(json!({ D: way("b"), M: line(says, "s1") }))
+            .await;
+        self.done_and_told(&n, &[]).await;
+    }
+
+    async fn turns_to(&self, what: &str, told: &[&str]) {
+        self.sends(json!({ D: way(what) })).await;
+        self.told(told).await;
+    }
+
+    /// They answer the open line about the decision.
+    async fn that_back(&self) -> Value {
+        let line = self.todo(OWNER).await[0]["line"].clone();
+        self.back(&format!("line/{line}")).await
+    }
+}
+
+const TURNED: &str = r#"You took "b", and now it says "a". The agent gave no reason"#;
+
+/// What they want back at a decision is the way that they took, as the line says it.
+pub async fn back_to_the_way_that_they_took<H: Harness>(on: impl Fn(&str) -> H) {
+    for approve in [true, false] {
+        let took = async |name: &str| {
+            let plan = Plan::that_can_lose(&on(&format!("{name}-{approve}"))).await;
+            if approve {
+                plan.approve().await;
+            }
+            plan.write(json!({ "short": turned(&[]) })).await;
+            plan.takes_b("for b").await;
+            plan
+        };
+        let is_a = r#"You took "b" and want it back, and now it says "a""#;
+        let gone = r#"You took "b" and want it back, and now it is taken out"#;
+
+        let plan = took("nothing-done").await;
+        plan.turns_to("a", &[TURNED]).await;
+        plan.done_and_told(&plan.that_back().await, &[is_a]).await;
+        plan.turns_to("b", &[]).await;
+        plan.approve().await;
+
+        let plan = took("done").await;
+        let is_c = r#"You took "b", and now it says "c". The agent gave no reason"#;
+        plan.turns_to("c", &[is_c]).await;
+        let n = plan.that_back().await;
+        plan.write(json!({ D: way("b") })).await;
+        plan.done_and_told(&n, &[]).await;
+
+        let plan = took("gone").await;
+        plan.turns_to("a", &[TURNED]).await;
+        plan.take(&plan.todo(OWNER).await[0]["line"]).await;
+        plan.remove(&[D]).await;
+        plan.send(&[]).await;
+        plan.done_and_told(&plan.back(D).await, &[gone]).await;
+    }
+
+    // They approved another one over it, so they want that one.
+    let plan = Plan::that_can_lose(&on("over")).await;
+    plan.takes_b("for b").await;
+    plan.turns_to("a", &[TURNED]).await;
+    plan.take(&plan.todo(OWNER).await[0]["line"]).await;
+    plan.approve().await;
+    plan.turns_to("c", &[]).await;
+    let is_c = r#"You approved "a" and want it back, and now it says "c""#;
+    plan.done_and_told(&plan.back(D).await, &[is_c]).await;
+}
+
+/// They took the way after that reason, so it is none for turning away from it.
+pub async fn a_reason_from_before_the_way<H: Harness>(on: impl Fn(&str) -> H) {
+    let short = |whys: &[&str]| json!({ "short": turned(whys) });
+    let because = |whys: &[&str]| json!({ D: way("a"), "short": turned(whys) });
+
+    let plan = Plan::that_can_lose(&on("again")).await;
+    plan.takes_b("for b").await;
+    assert_eq!(plan.sends(because(&["r"])).await, []);
+    plan.takes_b("for b again").await;
+    plan.turns_to("a", &[TURNED]).await;
+    plan.sends(short(&[" r "])).await;
+    plan.told(&[TURNED]).await;
+    assert_eq!(plan.sends(short(&["r", "another one"])).await, []);
+
+    let plan = Plan::that_can_lose(&on("with-it")).await;
+    plan.write(short(&["you took b"])).await;
+    plan.takes_b("for b").await;
+    plan.turns_to("a", &[TURNED]).await;
+
+    // The agent went back by itself, so it has nothing to do when they take it again.
+    let plan = Plan::that_can_lose(&on("nothing-to-do")).await;
+    plan.takes_b("for b").await;
+    assert_eq!(plan.sends(because(&["r"])).await, []);
+    plan.turns_to("b", &[]).await;
+    let say = json!({ "on": D, "choose": "b", "saw": plan.see().await["marks"][D] });
+    assert!(plan.ok(OWNER, "say", say).await.get("n").is_none());
+    plan.turns_to("a", &[TURNED]).await;
+}
+
 /// What was agreed on is the contract. So a step can go, and the reason is there when the agent gave one.
 pub async fn a_step_goes_without_a_reason<H: Harness>(on: impl Fn(&str) -> H) {
     let because = json!([{ "step": "s3", "why": "s1 does it too" }]);
@@ -324,6 +432,7 @@ pub async fn a_step_goes_without_a_reason<H: Harness>(on: impl Fn(&str) -> H) {
     }
 }
 
+/// Nobody approved it yet. It counts by its words, as they were when the owner asked for them.
 pub async fn taken_out_before_an_approval_and_wanted_back<H: Harness>(on: impl Fn(&str) -> H) {
     let out = async |name: &str, place: &str| {
         let plan = Plan::that_can_lose(&on(name)).await;
@@ -416,7 +525,6 @@ pub async fn a_wish_is_for_one_place<H: Harness>(on: impl Fn(&str) -> H) {
     plan.told(&told).await;
 }
 
-/// Where nothing was approved or taken out, only `back` is refused, and the words can go without it.
 /// A `not` from before the approval, a sentence of theirs and words on another place say nothing about this change.
 pub async fn what_was_said_before_counts_only_for_that<H: Harness>(on: impl Fn(&str) -> H) {
     let approved = async |name: &str| {
@@ -489,6 +597,7 @@ pub async fn another_place_was_taken_out<H: Harness>(h: &H) {
     refused("contract/d").await;
 }
 
+/// Where nothing was approved or taken out, only `back` is refused, and the words can go without it.
 pub async fn nothing_to_want_back<H: Harness>(h: &H) {
     let plan = Plan::sent(h).await;
     let n = plan.words("steps/s1", "smaller").await;

@@ -96,6 +96,10 @@ struct Chose {
     /// more. An older Blueprint can't open a plan that has it.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     is_over: bool,
+    /// The reasons that stood at this decision already when the agent did this way. They took it after them, so none of
+    /// them is a reason to turn away from it. An older Blueprint can't open a plan that has it.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    overruled: Vec<String>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
