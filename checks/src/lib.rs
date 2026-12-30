@@ -11,6 +11,7 @@ pub mod answering;
 pub mod passes;
 pub mod planning;
 pub mod refusals;
+pub mod reports;
 pub mod store;
 pub mod way_in;
 pub mod ways;

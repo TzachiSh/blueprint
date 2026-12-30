@@ -790,6 +790,7 @@
         },
         "state": {
          "enum": [
+          "started",
           "built",
           "stuck",
           "accepted",
@@ -808,6 +809,15 @@
         "change": {
          "type": "string",
          "minLength": 1
+        },
+        "handled": {
+         "type": "array",
+         "minItems": 1,
+         "items": {
+          "type": "integer",
+          "minimum": 0
+         },
+         "description": "The answers of the owner on this step that the agent read. `text` says what it made of them"
         }
        }
       },
@@ -1248,6 +1258,7 @@
     "stop",
     "rewrite",
     "cause",
+    "stuck",
     "small_decisions"
    ],
    "properties": {
@@ -1267,6 +1278,9 @@
      "type": "boolean"
     },
     "cause": {
+     "type": "boolean"
+    },
+    "stuck": {
      "type": "boolean"
     },
     "small_decisions": {
@@ -1685,6 +1699,23 @@
     }
    }
   },
+  "Started": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "at",
+    "text"
+   ],
+   "properties": {
+    "at": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "text": {
+     "type": "string"
+    }
+   }
+  },
   "Told": {
    "type": "object",
    "description": "A report as it came, with who and when",
@@ -1711,6 +1742,7 @@
     },
     "state": {
      "enum": [
+      "started",
       "built",
       "stuck",
       "accepted",
@@ -1740,6 +1772,13 @@
     },
     "bug": {
      "$ref": "#/$defs/Bug"
+    },
+    "handled": {
+     "type": "array",
+     "items": {
+      "type": "integer",
+      "minimum": 0
+     }
     }
    }
   },
@@ -1823,6 +1862,7 @@
     "approved",
     "changed",
     "reports",
+    "started",
     "told",
     "bugs"
    ],
@@ -1967,6 +2007,13 @@
       ]
      },
      "description": "By `steps/<key>`, `contract/<thing>/<line>`, and `noticed`"
+    },
+    "started": {
+     "type": "object",
+     "additionalProperties": {
+      "$ref": "#/$defs/Started"
+     },
+     "description": "By the key of a step: an agent said that it works on it. It is gone with the next report on the step, and when the plan is opened"
     },
     "told": {
      "type": "array",

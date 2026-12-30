@@ -678,9 +678,9 @@ const checks = {
     // The examples are of one plan, with another write between these two. So it says where the `rev` is from.
     assert.match((await cli(["send", "--help"])).out, /Examples:\n  # .*`rev`.*`write`.*\n  blueprint send/);
     // What the core can't do yet is said there, and only there.
-    const args = { guide: [], list: [], todo: [], things: [], search: ['{"words":"x"}'], report: ["zebras", '{"rev":1,"step":"list","state":"built","text":"x","change":"x"}'] };
+    const args = { guide: [], list: [], todo: [], things: [], search: ['{"words":"x"}'], report: ["zebras", '{"rev":1,"noticed":{}}'] };
     for (const [name, more] of Object.entries(args)) {
-      const says = new RegExp(`^  ${name} +Not yet`, "m").test(all);
+      const says = new RegExp(`^  ${name} +.*Not yet`, "m").test(all);
       const cant = (await cli([name, ...more])).out.includes("can't do that yet");
       assert.equal(says, cant, name);
     }

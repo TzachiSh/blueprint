@@ -573,6 +573,10 @@ fn owners_words(page: &mut Page, id: &str, items: &[&Value], screen: &Value) {
         }
         place(page, on, screen);
     }
+    // It is still approved, so these are answers to steps that are stuck, and the agent goes on.
+    if screen["stage"] == "approved" {
+        return go_on(page, id, items, screen);
+    }
     let handled: Vec<String> = items
         .iter()
         .map(|item| {
@@ -593,6 +597,38 @@ fn owners_words(page: &mut Page, id: &str, items: &[&Value], screen: &Value) {
             r#"blueprint send {id} '{{"rev":<the newest>,"handled":[{}]}}'"#,
             handled.join(",")
         ),
+    );
+}
+
+/// For each step, how a report names the answers of the owner.
+fn go_on(page: &mut Page, id: &str, items: &[&Value], screen: &Value) {
+    let mut steps: BTreeMap<&str, Vec<String>> = BTreeMap::new();
+    for item in items {
+        let step = item["about"].as_str().unwrap_or_default();
+        let step = step.strip_prefix("steps/").unwrap_or(step);
+        steps
+            .entry(step)
+            .or_default()
+            .push(item["line"].to_string());
+    }
+    page.part("Then");
+    page.line(
+        1,
+        "It is still approved. Go on with the step, and name these in your next report on it:",
+    );
+    for (step, lines) in steps {
+        page.line(
+            1,
+            &format!(
+                r#"blueprint report {id} '{{"rev":{},"step":"{step}","state":"built" or "stuck","text":"<what you made of them>","handled":[{}]}}'"#,
+                screen["rev"],
+                lines.join(",")
+            ),
+        );
+    }
+    page.line(
+        1,
+        "When they change what was agreed, `blueprint write` it first, `blueprint send` it, and wait for the approval.",
     );
 }
 

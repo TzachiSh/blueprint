@@ -21,6 +21,7 @@ impl Default for Parts {
                 stop: true,
                 rewrite: true,
                 cause: true,
+                stuck: true,
                 small_decisions: false,
             },
             guide: blueprint_contract::GUIDE.into(),

@@ -11,7 +11,10 @@ use std::{collections::BTreeSet, sync::LazyLock};
 
 /// In the contract, and not in the core yet, with whatever needs `Search`. scripts/outside.mjs tries that these are
 /// the ones.
-const NOT_YET: &[&str] = &["report", "things"];
+const NOT_YET: &[&str] = &["things"];
+
+/// What the core can't do yet of `report`. It comes with #10.
+const REPORT_NOT_YET: &str = ". Not yet: `tried`, `noticed`, `bug` and `found`";
 
 struct Shape {
     name: String,
@@ -48,6 +51,7 @@ static ALL: LazyLock<Vec<Shape>> = LazyLock::new(|| {
             name: name.into(),
             about: match not_yet {
                 true => format!("Not yet, this Blueprint can't do it: {about}"),
+                false if name == "report" => format!("{about}{REPORT_NOT_YET}"),
                 false => about.into(),
             },
             not_yet,

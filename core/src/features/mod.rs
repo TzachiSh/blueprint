@@ -4,8 +4,9 @@ mod answer;
 mod approve;
 mod grant;
 mod read;
+mod report;
 mod write;
-// report, search and things come with their tasks, #10 to #12: each adds its folder and its `mod` here,
+// search and things come with their tasks, #11 and #12: each adds its folder and its `mod` here,
 // a function for each of its asks, and its line in `ON`. Until then the gateway refuses their asks.
 
 use crate::{
@@ -108,6 +109,7 @@ pub const ON: &[Asks] = &[
     approve::ASKS,
     grant::ASKS,
     read::ASKS,
+    report::ASKS,
     write::ASKS,
 ];
 
