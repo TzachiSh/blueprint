@@ -420,7 +420,7 @@ def their_way(r,on):          # the way that they took last and that the agent d
     l=next((l for l in reversed(r["lines"]) if l["on"]==on and "lines" in l and "over" not in l and l.get("did")=="done"),None); a=r["approved"]
     return l and (not a or l["handled_rev"]>=a["rev"] or (stands(a["plan"],on) or {}).get("says")==l["words"]) and l["words"]
 def tell(p,r,who):          # what isn't as they said last. One line of the agent for each place, once for each other content. The line has the mark of that content as `change`, because the words don't repeat a password
-    old=(r["approved"] or {"plan":{}})["plan"]; approved=(r["approved"] or {"rev":0})["rev"]; why=lambda pl: {("contract/"+x["line"] if "line" in x else "decisions/"+x["decision"]," ".join(x["why"].split())) for x in pl.get("short",{}).get("was",[])}; given={k for k,_ in why(r["plan"])-why(old)}; news={}
+    old=(r["approved"] or {"plan":{}})["plan"]; approved=(r["approved"] or {"rev":0})["rev"]; why=lambda pl: {("contract/"+x["line"] if "line" in x else "decisions/"+x["decision"]," ".join(x["why"].split())) for x in pl.get("short",{}).get("was",[]) if "step" not in x}; given={k for k,_ in why(r["plan"])-why(old)}; news={}
     def counts(l): return not l["closed"] or "did" not in l and not any(a["by"]=="owner" and a.get("did")=="done" and a["n"]>l["n"] and "rewritten" not in a and place(r,a["on"])==l["on"] for a in r["lines"])          # open, or taken, or answered. Not when the agent said `done` to that answer, because it is still so
     for on,z in r["wants"].items():
         k=on.partition("/")[2]; x=z["line"]; ds=otherwise(without(x,"alone"),stands(r["plan"],on),now(p,k) if on.startswith("contract/") else None); ds=sentence(ds) if "alone" in x else ds; q=f"\"{x['says']}\""

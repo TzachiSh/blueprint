@@ -33,6 +33,11 @@ async fn a_way_that_they_took_and_the_agent_turns_back() {
 }
 
 #[tokio::test]
+async fn a_step_goes_without_a_reason() {
+    last_word::a_step_goes_without_a_reason(|part| new(&format!("step-{part}"))).await;
+}
+
+#[tokio::test]
 async fn taken_out_before_an_approval_and_wanted_back() {
     last_word::taken_out_before_an_approval_and_wanted_back(|part| {
         new(&format!("unapproved-{part}"))

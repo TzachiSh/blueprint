@@ -343,6 +343,12 @@ def a_way_that_they_took_and_the_agent_turns_back():
     b=took(); b.w(set={D:d("a")}); b.send(); b.back("line/2"); assert b.send((3,"done"))==["You approved \"b\" and want it back, and now it says \"a\""]
     b=Back(); b.w(set={D:d("b")}); assert b.send()==[]          # the agent's own
     b=took(); b.t.no(A,"write",rev=b.rev(),set={"short":{"was":[{"why":"x"}]}}); b.t.no(A,"write",rev=b.rev(),set={"short":{"was":[{"why":"x","line":"p","decision":"d"}]}})
+def a_step_goes_without_a_reason():
+    for was in([],[{"step":"s2","why":"s1 does it too"}]):
+        b=Back(); b.w(set={P1:{**L("p"),"step":"s1"},"short":{"was":was}},remove=["steps/s2"]); assert b.send()==[]; v=b.t.see(); assert v["plan"]["short"]["was"]==was and "steps/s2" in v["changed"]; b.t.approve(); assert b.t.see()["plan"]["short"]["was"]==was
+        assert b.t.no(O,"say",on="steps/s2",words="w",back=True)["code"]=="nothing_to_want_back"
+    b=Back(); b.w(set={"short":{"was":[{"step":"nobody-knows","why":"w"}]}}); assert b.send()==[]
+    b.t.no(A,"write",rev=b.rev(),set={"short":{"was":[{"why":"x","line":"p","step":"s2"}]}})
 def taken_out_before_an_approval_and_wanted_back():
     no=lambda x,y: f"You wanted \"{x}\" back, and now {y}"; q=lambda x: f"it says \"{x}\""
     def out(): b=Back(False); b.w(remove=[P1]); b.send(); return b
