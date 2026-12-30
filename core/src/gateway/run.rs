@@ -15,9 +15,13 @@ use crate::{
     no,
     ports::{Done, Events, Place, Refused, Store},
 };
-use blueprint_contract::{code, errors::refusal};
+use blueprint_contract::{asks::Capability, code, errors::refusal};
 use serde_json::{Map, Value, json};
-use std::time::Duration;
+use std::{
+    future::{Future, pending},
+    pin::pin,
+    time::Duration,
+};
 use tokio::time::{Instant, timeout, timeout_at};
 
 /// The first part of a field that the trace may hold, beside the fields of a plan that the contract names.
@@ -68,13 +72,22 @@ impl<S: Store, E: Events> Core<S, E> {
     /// One ask. `key` is the key of the connection and `window` the name of its window, or empty.
     /// It never fails: what can't be done is a refusal that names the field.
     pub async fn ask(&self, key: &str, window: &str, ask: Value) -> Value {
-        self.ask_as(&self.id(key, &ask), key, window, ask).await
+        let its = self.id(key, &ask);
+        self.ask_as(&its, key, window, ask, pending()).await
     }
 
     /// The same, for who has asked for the `id` of the answer already.
-    pub async fn ask_as(&self, its: &Id, key: &str, window: &str, ask: Value) -> Value {
+    /// One that waits ends its wait when `gone` ends: nobody is there any more to hear the answer.
+    pub async fn ask_as(
+        &self,
+        its: &Id,
+        key: &str,
+        window: &str,
+        ask: Value,
+        gone: impl Future<Output = ()> + Send,
+    ) -> Value {
         let id = its.text.as_str();
-        match self.answer(key, window, &ask, its).await {
+        match self.answer(key, window, &ask, its, gone).await {
             Ok(answer) => {
                 tracing::info!(id, ok = true, "out");
                 answer
@@ -91,7 +104,14 @@ impl<S: Store, E: Events> Core<S, E> {
         }
     }
 
-    async fn answer(&self, key: &str, window: &str, ask: &Value, id: &Id) -> Result<Value, No> {
+    async fn answer(
+        &self,
+        key: &str,
+        window: &str,
+        ask: &Value,
+        id: &Id,
+        gone: impl Future<Output = ()> + Send,
+    ) -> Result<Value, No> {
         let (fields, name, shape) = self.shapes.outside(ask)?;
         // The `id` stands in every answer and in the log, so one with a key in it does nothing.
         if !id.is_of_ask {
@@ -127,6 +147,9 @@ impl<S: Store, E: Events> Core<S, E> {
             return no(code!("field_missing"), "project", []);
         }
         may(&asked, &table, &who)?;
+        if let Some((project, window)) = agent(&asked, &table, &who) {
+            self.agents.asks(project, window, &self.clock);
+        }
         self.shapes.inside(shape, ask)?;
         let Some(feature) = asked.feature else {
             return not_built_yet();
@@ -134,33 +157,48 @@ impl<S: Store, E: Events> Core<S, E> {
         if feature.loads.iter().any(changes) {
             return self.change(&asked, feature, &table, &who).await;
         }
-        self.look(&asked, feature, table, who).await
+        self.look(&asked, feature, table, who, gone).await
     }
 
-    /// Changes nothing. An ask that waits sleeps until something is saved, and looks again.
+    /// Changes nothing. An ask that waits sleeps until something is saved, and looks again. It ends only when that is news
+    /// for whoever asks.
     async fn look(
         &self,
         asked: &Asked<'_>,
         feature: &Ask,
         mut table: Table,
         mut who: String,
+        gone: impl Future<Output = ()> + Send,
     ) -> Result<Value, No> {
-        let wait = match waits(feature) {
-            true => whole(&asked.args["wait"]),
-            false => None,
-        };
-        let until = Instant::now() + Duration::from_secs(wait.unwrap_or_default());
+        let wait = feature.news.and_then(|_| whole(&asked.args["wait"]));
+        let mut until = Instant::now() + Duration::from_secs(wait.unwrap_or_default());
         let mut news = self.news.subscribe();
+        let mut gone = pin!(gone);
+        let mut waits = None;
+        // As it was when the wait began.
+        let mut before = None;
         loop {
             // Before the look: what is saved during it wakes this ask once more.
             let stops = *news.borrow_and_update();
             let (mut got, _) = self.load(asked, feature, Some(&table)).await?;
-            let same = asked.args["mark"] == got.plans.mark.as_str();
+            let asks = self.who(asked, &table, &who);
+            let now = feature.news.map(|news| news(&got, &asks));
+            let same = match &before {
+                None => asked.args["mark"] == got.plans.mark.as_str(),
+                Some(before) => *before == now,
+            };
             if wait.is_none() || !same || stops || Instant::now() >= until {
-                let out = (feature.run)(&mut got, &asked.args, &self.who(asked, &table, &who))?;
+                let out = (feature.run)(&mut got, &asked.args, &asks)?;
                 return Ok(done(asked.id, out));
             }
-            let _ = timeout_at(until, news.changed()).await;
+            before = Some(now);
+            if let (None, Some((project, window))) = (&waits, agent(asked, &table, &who)) {
+                waits = Some(self.agents.waits(project, window, &self.clock));
+            }
+            tokio::select! {
+                _ = timeout_at(until, news.changed()) => {}
+                () = &mut gone => until = Instant::now(),
+            }
             // The key may be another one by now, and what it may do too.
             let newest = self.table().await.map_err(refused)?.1;
             who = who_is(newest.as_ref(), asked.key, &self.made)?;
@@ -268,6 +306,7 @@ impl<S: Store, E: Events> Core<S, E> {
         let mut got = Loaded {
             form: &self.form,
             parts: &self.parts,
+            agents: &self.agents,
             access: None,
             plan: None,
             plans: Plans::default(),
@@ -291,9 +330,7 @@ impl<S: Store, E: Events> Core<S, E> {
                     got.plan = Some(plan);
                     on.push((place, n));
                 }
-                Load::Plans { .. } => {
-                    got.plans = self.plans(asked.project).await.map_err(refused)?
-                }
+                Load::Plans => got.plans = self.plans(asked.project).await.map_err(refused)?,
                 Load::Project | Load::ChangeProject => return not_built_yet(),
             }
         }
@@ -362,7 +399,7 @@ fn may(asked: &Asked, table: &Table, who: &str) -> Result<(), No> {
         return Ok(());
     }
     table.may(who, asked.project, needs)?;
-    let waits = asked.feature.is_some_and(waits);
+    let waits = asked.feature.is_some_and(|ask| ask.news.is_some());
     let names =
         needs.names_window() || waits && Need::any_names_window(table.can(who, asked.project));
     if names && asked.window.is_empty() {
@@ -371,13 +408,17 @@ fn may(asked: &Asked, table: &Table, who: &str) -> Result<(), No> {
     Ok(())
 }
 
-fn not_built_yet<T>() -> Result<T, No> {
-    no(code!("not_built_yet"), "do", [])
+/// The project and the window, when an agent asks: whoever may write there. The owner's page may not.
+fn agent<'a>(asked: &Asked<'a>, table: &Table, who: &str) -> Option<(&'a str, &'a str)> {
+    let writes = table.can(who, asked.project).contains(&Capability::Write);
+    let project = asked
+        .project
+        .filter(|_| writes && !asked.window.is_empty())?;
+    Some((project, asked.window))
 }
 
-fn waits(feature: &Ask) -> bool {
-    let waits = |load: &Load| matches!(load, Load::Plans { waits: true });
-    feature.loads.iter().any(waits)
+fn not_built_yet<T>() -> Result<T, No> {
+    no(code!("not_built_yet"), "do", [])
 }
 
 fn changes(load: &Load) -> bool {

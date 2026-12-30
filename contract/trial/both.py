@@ -27,7 +27,7 @@ class Other:
         if isinstance(x,dict):
             if x.keys()!=y.keys(): raise Differs(f"{where}: only here {sorted(x.keys()-y.keys())}, only there {sorted(y.keys()-x.keys())}")
             for k in x:
-                if k=="at" and isinstance(x[k],int)and isinstance(y[k],int): continue      # the clock
+                if k in("at","since") and isinstance(x[k],int)and isinstance(y[k],int): continue      # the clock
                 if path==() and k=="why": s.same(x[k]["field"],y[k]["field"],at,("why","field")); continue      # the words of a refusal are free
                 s.same(x[k],y[k],at,(*path,k))
         elif isinstance(x,list):

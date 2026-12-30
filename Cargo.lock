@@ -263,6 +263,7 @@ dependencies = [
  "percent-encoding",
  "serde",
  "serde_json",
+ "socket2",
  "sqlx",
  "tokio",
  "toml",

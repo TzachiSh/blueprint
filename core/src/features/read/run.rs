@@ -2,11 +2,12 @@
 
 use crate::{
     No,
+    entities::plan::Plan,
     features::{Loaded, Plans, Who, gives},
 };
 use blueprint_contract::{
     FORM,
-    asks::{ListGives, ReadGives, TodoGives, TodoGivesResultItem, Unreadable},
+    asks::{Capability, ListGives, ReadGives, TodoGives, TodoGivesResultItem, Unreadable},
 };
 use serde_json::{Map, Value, json};
 
@@ -26,20 +27,29 @@ pub fn list(got: &mut Loaded, _: &Value, who: &Who) -> Out {
         let projects = got.table()?.projects(who.by.name);
         return Ok(Map::from_iter([("projects".into(), json!(projects))]));
     }
+    let agents = got.agents;
+    let there = |plan: &Plan| agents.is(who.project.unwrap_or_default(), plan.has());
     let mut can = who.can.to_vec();
     can.sort_by_key(|one| one.to_string());
     gives(ListGives {
-        result: got.plans.all.iter().map(|plan| plan.listed()).collect(),
+        result: got
+            .plans
+            .all
+            .iter()
+            .map(|plan| plan.listed(there(plan)))
+            .collect(),
         can,
         parts: got.parts.on,
         unreadable: unreadable(&got.plans),
     })
 }
 
-pub fn read(got: &mut Loaded, _: &Value, _: &Who) -> Out {
-    let (form, waits) = (got.form, got.parts.on.setup);
-    let result = got.plan()?.screen(form, waits);
-    gives(ReadGives { result })
+pub fn read(got: &mut Loaded, _: &Value, who: &Who) -> Out {
+    let (form, waits, agents) = (got.form, got.parts.on.setup, got.agents);
+    let plan = got.plan()?;
+    let agent = agents.is(who.project.unwrap_or_default(), plan.has());
+    let result = plan.screen(form, waits);
+    gives(ReadGives { result, agent })
 }
 
 pub fn todo(got: &mut Loaded, _: &Value, who: &Who) -> Out {
@@ -55,6 +65,21 @@ pub fn todo(got: &mut Loaded, _: &Value, who: &Who) -> Out {
         mark: plans.mark.clone(),
         unreadable: unreadable(plans),
     })
+}
+
+/// For an agent only what its window can do, and which of its plans are over. A wait that ended for anything else would
+/// begin again at once, and whoever looked in between would see that nobody waits. For everybody else each change.
+pub fn news(got: &Loaded, who: &Who) -> Value {
+    if !who.can.contains(&Capability::Write) {
+        return json!(got.plans.mark);
+    }
+    let mine = got.plans.all.iter().filter(|plan| plan.has() == who.window);
+    let news = mine.map(|plan| {
+        let work = plan.work_for(who.can, who.window, got.parts.on.setup);
+        (plan.id(), plan.is_over(), work)
+    });
+    let news = news.filter(|(_, is_over, work)| *is_over || !work.is_empty());
+    json!(news.collect::<Vec<_>>())
 }
 
 fn unreadable(plans: &Plans) -> Option<Unreadable> {

@@ -10,21 +10,25 @@ pub const ASKS: Asks = &[
     Ask {
         name: "guide",
         loads: &[],
+        news: None,
         run: run::guide,
     },
     Ask {
         name: "list",
-        loads: &[Load::Plans { waits: false }, Load::Access],
+        loads: &[Load::Plans, Load::Access],
+        news: None,
         run: run::list,
     },
     Ask {
         name: "read",
         loads: &[Load::Plan],
+        news: None,
         run: run::read,
     },
     Ask {
         name: "todo",
-        loads: &[Load::Plans { waits: true }],
+        loads: &[Load::Plans],
+        news: Some(run::news),
         run: run::todo,
     },
 ];
