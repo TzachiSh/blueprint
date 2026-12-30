@@ -339,9 +339,12 @@ impl OneAsk {
         let mut flags = Map::new();
         for (name, of) in shape.flags() {
             let id = format!("--{name}");
-            let value = match of["type"] == "integer" {
-                true => said.get_one::<u64>(&id).map(|n| json!(n)),
-                false => said.get_one::<String>(&id).map(|text| json!(text)),
+            let value = if is_switch(of) {
+                said.get_flag(&id).then_some(json!(true))
+            } else if of["type"] == "integer" {
+                said.get_one::<u64>(&id).map(|n| json!(n))
+            } else {
+                said.get_one::<String>(&id).map(|text| json!(text))
             };
             flags.extend(value.map(|value| (name.clone(), value)));
         }

@@ -157,7 +157,8 @@ async function run(n) {
     git("add", "--all");
     one.changed = git("diff", "--cached", "--name-only", before).split("\n").filter(Boolean);
     writeFileSync(join(kept, "changes.diff"), git("diff", "--cached", before));
-    one.stages = Object.fromEntries((await ask("page", { do: "list", project })).result.map(({ plan, stage }) => [plan, stage]));
+    const lists = await Promise.all([{}, { done: true }].map((which) => ask("page", { do: "list", project, args: { ...which, page_size: 500 } })));
+    one.stages = Object.fromEntries(lists.flatMap(({ result }) => result).map(({ plan, stage }) => [plan, stage]));
     const plans = await Promise.all(Object.keys(one.stages).map((plan) => ask("page", { do: "read", project, plan })));
     writeFileSync(join(kept, "plans.json"), JSON.stringify(plans, null, 2));
     if (one.invalid) return one;

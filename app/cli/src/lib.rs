@@ -19,7 +19,7 @@ use blueprint_sdk::{
 use clap::{ArgMatches, FromArgMatches, Subcommand};
 use serde_json::{Map, Value, json};
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     io::{Read, Write},
 };
 use tokio::time::{Duration, Instant, sleep};
@@ -206,15 +206,22 @@ async fn todo_in_text(
                 asked.push(client.ask(read).await?);
             }
         }
-        let mut stages = answer["stages"].as_object().into_iter().flatten();
-        if stages.any(|(_, stage)| is_over(stage)) {
-            // One that is done stands with the others as long as something waits on it.
-            for args in [json!({}), json!({ "done": true })] {
-                let list = json!({ "do": "list", "project": project, "args": args });
-                let first = client.ask(list.clone()).await?;
-                let more = rest(client, &list, &first).await?;
-                asked.push(first);
-                asked.extend(more);
+        let stages = answer["stages"].as_object().into_iter().flatten();
+        let ended = stages.filter(|(_, stage)| is_over(stage));
+        let mut ended: BTreeSet<&str> = ended.map(|(plan, _)| plan.as_str()).collect();
+        // One that is done stands with the others as long as something waits on it.
+        for args in [json!({ "done": true }), json!({})] {
+            if ended.is_empty() {
+                break;
+            }
+            let list = json!({ "do": "list", "project": project, "args": args });
+            let first = client.ask(list.clone()).await?;
+            let more = rest(client, &list, &first).await?;
+            for page in [first].into_iter().chain(more) {
+                for one in page["result"].as_array().into_iter().flatten() {
+                    ended.remove(one["plan"].as_str().unwrap_or_default());
+                }
+                asked.push(page);
             }
         }
         if !asked.is_empty() {
