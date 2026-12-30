@@ -34,6 +34,8 @@ function look(CAN: string) {
     }
     return layers.get(one) ?? null;
   };
+  /** The page that a row of a window opens may have the Copy of its ID where the row was. It changes nothing in the plan. */
+  const isCopy = (by: Element, one: Element) => by.matches(".pop .to-page") && one.matches(".pop .id-row > button");
   /** The one box in a layer that scrolls, when this stands in it. */
   const boxOf = (one: Element, layer: Element): Element | undefined => {
     for (let at = one.parentElement; at && layer.contains(at); at = at.parentElement) {
@@ -114,7 +116,7 @@ function look(CAN: string) {
       for (const one of now.keys()) {
         const [a, b] = [left.box, one.getBoundingClientRect()];
         const [x, right, y, bottom] = [Math.max(a.x, b.x), Math.min(a.right, b.right), Math.max(a.y, b.y), Math.min(a.bottom, b.bottom)];
-        if (!one.matches(CAN) || right - x <= 1 || bottom - y <= 1 || isSame(left.name, nameOf(one)) || onlyOpens(left.by, one)) continue;
+        if (!one.matches(CAN) || right - x <= 1 || bottom - y <= 1 || isSame(left.name, nameOf(one)) || onlyOpens(left.by, one) || isCopy(left.by, one)) continue;
         // What the bar covers can't be pressed.
         if (one.contains(document.elementFromPoint((x + right) / 2, (y + bottom) / 2))) tell(`"${nameOf(one)}" stands where "${left.name}" stood on the screen before`);
       }

@@ -1,7 +1,7 @@
 // The screen where the owner approves: what stands on it, what opens, and what becomes of a yes.
 import { chromium, expect, type Locator, type Page } from "@playwright/test";
 import { test } from "./still.ts";
-import { type Agent, approve, approved, approves, example, letters, plan, progress, sure, Trial } from "./trial.ts";
+import { type Agent, approve, approved, approves, example, letters, marked, plan, progress, sure, Trial } from "./trial.ts";
 
 const trial = new Trial();
 test.describe.configure({ mode: "parallel" });
@@ -763,6 +763,25 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1440, height: 900
       await box.getByRole("button", { name: "Show less" }).click();
       await expect(box.locator(".losses > li")).toHaveCount(3);
       expect(await places()).toEqual(before);
+    });
+
+    test("the link to the other changes and the whole plan count the same, each place once", async ({ page }) => {
+      const first = { ...example(), odd: "One", "steps/more": { title: "One more step", checks: [{ does: "Look", gives: "It is there" }] } };
+      const at = await agent.sends("count", first);
+      await page.goto(`${at}/plan`);
+      await approves(page);
+      await expect.poll(() => stage("count"), { timeout: 15_000 }).toBe("approved");
+      const ask = "contract/delete-user/ask";
+      const { rev } = await agent.run({ do: "write", plan: "count", args: { rev: (await agent.read("count")).rev, set: { title: "Another title", odd: "Two", [ask]: { ...first[ask], says: "It asks twice" } }, remove: ["steps/more"] } });
+      await agent.run({ do: "send", plan: "count", args: { rev } });
+      await page.goto("about:blank");
+      await page.goto(`${at}/plan`);
+      await expect(changes(page)).toHaveCount(1);
+      await page.getByRole("button", { name: "3 other changes" }).click();
+      const top = pop(page).locator(".head-of").first();
+      await expect(top).toHaveText("Changes4");
+      const on = await marked(page).evaluateAll((all) => all.map((one) => (one as HTMLElement).dataset.on).sort());
+      expect(on).toEqual([ask, "odd", "steps/more", "title"]);
     });
 
     test("a changed example stands under Changes, old beside new, and Approve doesn’t wait", async ({ page }) => {

@@ -289,7 +289,7 @@ export function OneThing({ thing, isOpen }: { thing: Thing; /** Nothing folds. *
     <div className="is">
       {thing.state !== "there" && <span className={thing.state === "goes" ? "tag hot" : "tag"}>{STATES[thing.state] ?? thing.state}</span>}
       <span className="tag">{thing.label}</span>
-      <NewsTag on={`things/${thing.key}`} />
+      {!isOpen && <NewsTag on={`things/${thing.key}`} />}
       <Text className="quiet">{thing.about}</Text>
       {uses.length > 0 && <p className="quiet text" dir="auto">Uses: {uses.join(", ")}</p>}
       <Rest of={thing} but={["key", "name", "label", "about", "state", "uses"]} />

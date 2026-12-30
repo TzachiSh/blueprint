@@ -139,19 +139,19 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
       const lines = page.locator("#waits .change");
       await lines.first().getByRole("button", { name: "All right" }).click();
       await expect(lines.first().getByRole("button", { name: "All right" })).toHaveAttribute("aria-pressed", "true");
-      await lines.last().getByRole("button", { name: "Answer it" }).click();
+      await lines.last().getByRole("button", { name: "Answer", exact: true }).click();
       await lines.last().getByRole("textbox").fill("Then leave it");
-      await lines.last().getByRole("button", { name: "Send it" }).click();
-      await expect(lines.last().getByRole("button", { name: "Send it" })).toHaveAttribute("aria-pressed", "true");
+      await lines.last().getByRole("button", { name: "Send", exact: true }).click();
+      await expect(lines.last().getByRole("button", { name: "Send", exact: true })).toHaveAttribute("aria-pressed", "true");
       await expect(lines.last().getByRole("textbox")).toHaveValue("Then leave it");
       expect((await agent.read("stays")).lines.filter((line: { by: string; closed: boolean }) => line.by === "agent" && !line.closed)).toEqual([]);
 
       // A draft that they threw away can come back, and isn't there any more once they went on.
       const line = page.locator(".pop > .page").filter({ visible: true });
-      const field = line.getByRole("textbox", { name: "About this line" });
+      const field = line.getByRole("textbox", { name: "Question or change" });
       const place = `${at}/plan/whole/${encodeURIComponent("contract/delete-user/ask")}`;
       await page.goto(place);
-      await line.getByRole("button", { name: "Say something" }).click();
+      await line.getByRole("button", { name: "Change", exact: true }).click();
       await field.fill("First");
       const typed = () => page.evaluate((start) => Object.keys(localStorage).filter((one) => one.startsWith(start)).length, `blueprint/draft/${agent.project}/stays/`);
       await line.getByRole("button", { name: "Throw it away" }).click();
@@ -161,7 +161,7 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
       await page.goto(`${at}/decide/orders`);
       await expect(card(page)).toBeVisible();
       await page.goto(place);
-      await line.getByRole("button", { name: "Say something" }).click();
+      await line.getByRole("button", { name: "Change", exact: true }).click();
       await expect(field).toHaveValue("First");
       await expect(page.locator("#waits")).toHaveCount(0);
       await line.getByRole("button", { name: "Throw it away" }).click();
@@ -181,8 +181,8 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
       await page.locator(".act .jump button").click();
       // The field opens with its button at the bottom, never by itself: it would stand where a row was.
       await expect(line.getByRole("textbox")).toHaveCount(0);
-      await expect(line.getByText("You didn’t send what you wrote.")).toBeVisible();
-      await line.getByRole("button", { name: "Say something" }).click();
+      await expect(line.getByRole("heading", { name: "Not sent" })).toBeVisible();
+      await line.getByRole("button", { name: "Change", exact: true }).click();
       await expect(line.getByRole("textbox")).toHaveValue("On the decision");
     });
 

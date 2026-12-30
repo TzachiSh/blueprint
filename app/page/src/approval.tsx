@@ -3,7 +3,7 @@
 // progress stands on top.
 import type { Screen } from "blueprint-sdk";
 import { Fragment, type ReactNode, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
-import { fields, type News, places } from "./compare.ts";
+import { fields, headOf, type News, places } from "./compare.ts";
 import { useBlueprint } from "./blueprint.ts";
 import { OneThing, Unsent } from "./contract.tsx";
 import { decisionsOf } from "./decision.tsx";
@@ -26,11 +26,30 @@ const FEW = 3;
 
 const MARKS = { new: "M12 5v14M5 12h14", replaced: "M5 8h13l-3.5-3.5M19 16H6l3.5 3.5", removed: "M6 6l12 12M18 6L6 18" } as const;
 /** What became of a line. */
-const Mark = ({ is }: { is: keyof typeof MARKS }) => <span className={`mark ${is}`}><Icon d={MARKS[is]} />{t(is)}</span>;
-/** Of a place that is new, or not as it was. */
+const Mark = ({ is, on }: { is: keyof typeof MARKS; /** The place that isn't as they last saw it. */ on?: string | undefined }) => <span className={`mark ${is}`} data-on={on}><Icon d={MARKS[is]} />{t(is)}</span>;
+/** Of a place that is new, or not as it was. What is gone stands by itself. */
 function NewsMark({ on }: { on: string }) {
   const news = useNews(on);
-  return news ? <Mark is={news.was === undefined ? "new" : "replaced"} /> : null;
+  return news?.now !== undefined ? <Mark is={news.was === undefined ? "new" : "replaced"} on={on} /> : null;
+}
+/** A requirement goes by the same changes as its card, so the whole plan and the screen tell the same. */
+function LineMark({ on }: { on: string }) {
+  const { screen, news } = useHere();
+  const change = allChanges(screen, news).find((one) => one.on === on);
+  return change ? <Mark is={isMarked(change)} on={on} /> : <NewsMark on={on} />;
+}
+/** The other places that aren't as they were: those that are gone, and those that the whole plan shows without a mark. */
+function OtherNews() {
+  const { news, screen } = useHere();
+  const marked = /^(decisions|contract|things|setup|steps)\/|^(about|why|today|assumes|build|short)$/;
+  const others = news.filter(({ on, now }) => (now === undefined ? !goneAt(screen, on) : !marked.test(on)));
+  return others.map(({ on, was, now }) => (
+    <Part key={on}>
+      <Mark is={now === undefined ? "removed" : was === undefined ? "new" : "replaced"} on={on} />
+      {now === undefined ? <p className="text" dir="auto"><s>{headOf(on, was)}</s></p> : <p dir="auto">{headOf(on, now)}</p>}
+      {now !== undefined && <Before on={on} />}
+    </Part>
+  ));
 }
 const Heading = ({ label, n, children }: { label: Label; n?: number; children?: ReactNode }) => (
   <div className="head-of"><h2>{t(label)}</h2>{n !== undefined && <span className="n">{n}</span>}{children}</div>
@@ -102,14 +121,26 @@ function useTurn(wants: Is): [Is, () => void] {
 
 export function Approval({ path }: { path: string[] }) {
   const here = useHere();
-  const { screen, project, plan, at, isAll, news, now } = here;
+  const { screen, project, plan, at, news, now } = here;
   const { title } = planOf(screen);
   const { gets, shows = [] } = shortOf(screen);
   const changes = allChanges(screen, news);
   // All of them, also those that they looked at: this is the plan, and not what is left to look at.
   const { led, small } = decisionsOf(here);
   const chose = [...led, ...small];
-  const pages = usePages(chose, changes, path.at(-1));
+  // Without those that they wrote themselves: what became of them stands above, with its own words.
+  const theirs = wroteAt(screen.lines);
+  const shown = changes.filter((change) => !theirs.some(({ on }) => on === change.on));
+  // What they never approved, and saw or wrote on before the agent took it out.
+  const [seen] = useState(() => screen.gone.filter((one) => {
+    const on = onOf(one);
+    if (changes.some((change) => change.on === on)) return false;
+    return news.some((other) => other.on === on) || screen.lines.some((line) => line.by === "owner" && line.on === on) || kept(`draft/${at}/${on}`, isText) !== undefined;
+  }));
+  const cards = [...shown, ...seen.map((one): Change => ({ key: onOf(one), on: onOf(one), isGone: true, isSeen: true, differs: [{ was: goneName(here, one) }] }))];
+  // Each place counts once. Those with a card stand on the screen, and the link says how many others the whole plan marks.
+  const changed = new Set([...changes, ...cards, ...news].map(({ on }) => on));
+  const pages = usePages(chose, changes, path.at(-1), changed);
   const { label } = useNow();
   const isGiven = label !== t("approve");
   const isAsked = path[0] === "approve";
@@ -132,7 +163,6 @@ export function Approval({ path }: { path: string[] }) {
   }, [isOpen, at]);
   // They opened this version, and the bar tells of a yes for the one before.
   useEffect(() => () => leave(at, (one) => isYes(one) && isBefore(one, screen)), [at, screen]);
-  const others = news.filter(({ on }) => !shownOn(here, undefined)?.includes(on) && !goneAt(screen, on)).length;
   const { approved } = screen;
   const overview = (
     <div className="over">
@@ -153,7 +183,7 @@ export function Approval({ path }: { path: string[] }) {
         <Unsent title={t("notSent")} />
         {/* Whoever approved it before looks for what is otherwise now. */}
         {!approved && overview}
-        {is !== "given" && <Changed changes={changes} others={isAll ? others : 0} />}
+        {is !== "given" && <Changed all={cards} others={changed.size - cards.length} />}
         {approved && overview}
       </main>
       <ApprovalBar />
@@ -419,18 +449,8 @@ function Answers({ n, take, children }: { n: number; take: string; children: Rea
 }
 
 /** What isn't as it was, in the open. What the agent gave no reason for stands first, and Approve waits for it. */
-function Changed({ changes, others }: { changes: Change[]; /** So many places that aren't requirements. */ others: number }) {
-  const here = useHere();
-  const { screen, news, at } = here;
-  const theirs = wroteAt(screen.lines);
-  const shown = changes.filter((change) => !theirs.some(({ on }) => on === change.on));
-  // What they never approved, and saw or wrote on before the agent took it out.
-  const [seen] = useState(() => screen.gone.filter((one) => {
-    const on = onOf(one);
-    if (changes.some((change) => change.on === on)) return false;
-    return news.some((other) => other.on === on) || screen.lines.some((line) => line.by === "owner" && line.on === on) || kept(`draft/${at}/${on}`, isText) !== undefined;
-  }));
-  const all = [...shown, ...seen.map((one): Change => ({ key: onOf(one), on: onOf(one), isGone: true, isSeen: true, differs: [{ was: goneName(here, one) }] }))];
+function Changed({ all, others }: { all: Change[]; /** So many places that have no card. */ others: number }) {
+  const { screen } = useHere();
   // A press answers one, and it keeps its place. In a new order they come only when the page is opened anew.
   const [turn] = useState(() => inTurn(screen, all).map(({ on }) => on));
   const placeIn = ({ on }: Change) => (turn.includes(on) ? turn.indexOf(on) : turn.length);
@@ -728,8 +748,9 @@ function BeforeYes({ changes }: { changes: Change[] }) {
 
 /** The whole plan and the window of the "i" on the other screens of a plan. */
 export function ToRead({ path }: { path: string[] }) {
-  const { project, plan } = useHere();
-  const pages = usePages([], [], path.at(-1)).filter(({ id }) => id !== "approve");
+  const { project, plan, screen, news } = useHere();
+  const changed = new Set([...allChanges(screen, news), ...news].map(({ on }) => on));
+  const pages = usePages([], [], path.at(-1), changed).filter(({ id }) => id !== "approve");
   const isThere = path.every((id) => pages.some((page) => page.id === id));
   useEffect(() => {
     if (!isThere) location.replace(link(project, plan, "plan"));
@@ -745,7 +766,7 @@ function Part({ title, children }: { title?: ReactNode; children: ReactNode }) {
 /** What stood there before, in the open: nothing folds in a popup. */
 function Before({ on }: { on: string }) {
   const news = useNews(on);
-  if (!news || news.was === undefined) return null;
+  if (!news || news.was === undefined || news.now === undefined) return null;
   const changed = fields(news);
   const was = news.was as Record<string, unknown>;
   const all = changed.length > 0 ? Object.fromEntries(changed.map((name) => [name, was[name] ?? t("notThere")])) : { text: news.was };
@@ -780,7 +801,7 @@ function Typed({ name, children }: { name: string; children: string }) {
 const writes = (at: string) => (open: string, field: Writes): Does => ({ typed: kept(`draft/${at}/${field.name}`, isText), name: <Typed name={field.name}>{open}</Typed>, opens: <Field {...field} /> });
 const abouts = (at: string) => (on: string) => writes(at)(t("change"), { name: on, label: t("changeField"), send: t("send"), args: (words) => ({ on, words }) });
 
-function usePages(chose: Decision[], changes: Change[], page: string | undefined): Page[] {
+function usePages(chose: Decision[], changes: Change[], page: string | undefined, /** Every place that isn't as it was. */ all: Set<string>): Page[] {
   const here = useHere();
   const { screen, can, now } = here;
   const say = useSay();
@@ -803,7 +824,7 @@ function usePages(chose: Decision[], changes: Change[], page: string | undefined
   const name = (key: string) => (key === "project" ? t("project") : (things.find((one) => one.key === key)?.name ?? key));
 
   const goneHere = (kind: "line" | "decision") => screen.gone.filter((one) => kind in one).map((one) => (
-    <Row key={onOf(one)} to={onOf(one)}><Mark is="removed" /><s dir="auto">{goneName(here, one)}</s></Row>
+    <Row key={onOf(one)} to={onOf(one)}>{all.has(onOf(one)) && <Mark is="removed" on={onOf(one)} />}<s dir="auto">{goneName(here, one)}</s></Row>
   ));
   const backOf = (on: string) => {
     const change = changes.find((one) => one.on === on && !one.isNew && !one.isExample);
@@ -814,6 +835,8 @@ function usePages(chose: Decision[], changes: Change[], page: string | undefined
     title: plan.title ?? t("plan"),
     body: (
       <>
+        {all.size > 0 && <Heading label="changes" n={all.size} />}
+        <OtherNews />
         {plan.about && <Part title={t("aboutPart")}><NewsMark on="about" /><Text>{plan.about}</Text><Before on="about" /><Words on="about" /></Part>}
         {(plan.why || plan.today) && (
           <Part title={t("context")}>
@@ -999,7 +1022,7 @@ function ShortTexts({ of: { gets, shows = [], limit, lost, was = [], ...others }
 
 function OneThingOpen({ on }: { on: string }) {
   const thing = planOf(useHere().screen).things?.find(({ key }) => key === on);
-  return thing ? <OneThing thing={thing} isOpen /> : null;
+  return thing ? <><NewsMark on={`things/${on}`} /><OneThing thing={thing} isOpen /><Before on={`things/${on}`} /></> : null;
 }
 
 /** What stands, whose it is, and apart from that what became of the last press. All that may come has its room from the start. */
@@ -1055,12 +1078,12 @@ function LineRow({ line }: { line: Line }) {
   const { screen } = useHere();
   const on = `contract/${line.key}`;
   const today = screen.today[line.key];
-  const was = (useNews(on)?.was as Line | undefined)?.says;
+  const was = ((useNews(on)?.was ?? places(screen.approved?.plan ?? {})[on]) as Line | undefined)?.says;
   const { setting } = line;
   const isMine = screen.wrote[line.key]?.says === line.says;
   return (
     <Row to={on}>
-      <NewsMark on={on} />
+      <LineMark on={on} />
       {was !== undefined && was !== line.says && <s dir="auto">{was}</s>}
       <span dir="auto" className="text">{line.ends ? <s>{line.says}</s> : line.says}</span>
       {(line.ends || isMine) && <span className="marks">{line.ends && <span className="mark danger">{t("ends")}</span>}{isMine && <span className="mark mine">{t("yourWords")}</span>}</span>}

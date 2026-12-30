@@ -190,6 +190,8 @@ export const approves = async (page: Page): Promise<void> => {
 export const progress = (page: Page) => page.locator(".progress");
 /** The button that opens all of the plan, on the screen after the last question. The question screens have it too, and don't count here. */
 export const whole = (page: Page) => page.locator("#page:has(.bar .yes) .plan-head").getByRole("button", { name: "Whole plan" });
+/** In the whole plan: the mark at each place that isn't as they last saw it, with the place in `data-on`. */
+export const marked = (page: Page) => page.locator(".pop > .page .mark[data-on]").filter({ visible: true });
 /** What the page says of a yes that arrived. */
 export const approved = (page: Page) => progress(page).getByText(/^Approved \w+ \d+, \d\d:\d\d$/);
 /** The size of letters that somebody sets in the browser. While no page is open: what is open takes it at once, and all of it moves. */

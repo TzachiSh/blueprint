@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import AxeBuilder from "@axe-core/playwright";
 import { expect, type Page } from "@playwright/test";
 import { test } from "./still.ts";
-import { type Agent, approve, approves, approved, card, example, next, plan, progress, showSent, Trial, whole } from "./trial.ts";
+import { type Agent, approve, approves, approved, card, example, marked, next, plan, progress, showSent, Trial, whole } from "./trial.ts";
 
 const trial = new Trial();
 /** Whatever opens with a press, by that press. */
@@ -28,6 +28,10 @@ const showsNew = async (page: Page) => {
   await opensWhole(page);
 };
 const ASK = "contract/delete-user/ask";
+/** Every place that has a mark in the whole plan. */
+const placesOf = (page: Page) => marked(page).evaluateAll((all) => all.map((one) => (one as HTMLElement).dataset.on).sort());
+/** The number on top of the whole plan. */
+const numberOf = (page: Page) => pop(page).locator(".head-of", { has: page.getByRole("heading", { name: "Changes", exact: true }) }).locator(".n");
 /** From the whole plan: the owner writes a line of the contract anew. */
 const rewrites = async (page: Page, on: string, says: string) => {
   await rowOf(page, on).click();
@@ -105,8 +109,10 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
       await agent.run({ do: "send", plan: "story", args: { rev, handled: [{ n: said.n, did: "done", how: "The orders go too" }] } });
       await showSent(page);
       await page.goto(`${trial.page}/#/${agent.project}/story/plan/whole`);
-      const changes = page.locator(".changes").getByRole("listitem");
-      await expect(changes).toHaveText(["They are deleted too", "The orders of a deleted user are deleted with them"]);
+      await expect.poll(() => placesOf(page)).toEqual(["contract/delete-user/orders", "decisions/orders"]);
+      for (const [on, says] of [["decisions/orders", "They are deleted too"], ["contract/delete-user/orders", "The orders of a deleted user are deleted with them"]] as const) {
+        await expect(rowOf(page, on)).toContainText(says, { useInnerText: true });
+      }
 
       // What isn't noticed by a person opens with a press.
       const detail = pop(page).getByText("DELETE /users/{id} gives 204");
@@ -128,7 +134,7 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
       expect(screen.stage).toBe("approved");
 
       // What only they can set up, and Stop.
-      const mail = page.getByRole("checkbox", { name: /The mail service/ });
+      const mail = page.getByRole("checkbox", { name: /the switch at the mail service/ });
       await expect(progress(page).getByRole("heading", { level: 2 })).toHaveText("Your turn");
       await mail.click();
       await expect(mail).toBeChecked();
@@ -154,7 +160,7 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
       await next(page).click();
       await page.goto(`${at}/plan`);
       await opensWhole(page);
-      await expect(page.locator(".changes")).toHaveCount(0);
+      await expect(marked(page)).toHaveCount(0);
       const step = Object.keys(first).find((key) => key.startsWith("steps/")) ?? "";
       const { rev } = await agent.run({
         do: "write",
@@ -179,18 +185,18 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
       });
       await agent.run({ do: "send", plan: "news", args: { rev } });
       await showsNew(page);
-      const changes = page.locator(".changes");
-      await expect(changes).toContainText("The rest is as it was");
       const all = [
-        "What it gives", "Why", "What it takes as true", "How it is built", "odd", "list", "(about)", "Another title of the step",
-        "(how)", "Only an admin", "(detail)", "Taken out A deleted user can be brought back",
-      ];
-      for (const one of all) await expect(changes.getByRole("listitem").filter({ hasText: one }), one).not.toHaveCount(0);
-      await expect(changes.getByRole("listitem")).toHaveCount(all.length);
+        "about", "why", "assumes", "build", "odd", "list", "things/order", step, "setup/mail", "decisions/who", ASK, "contract/delete-user/undo",
+      ].sort();
+      await expect.poll(() => placesOf(page)).toEqual(all);
+      await expect(numberOf(page)).toHaveText(`${all.length}`);
+      const undone = rowOf(page, "contract/delete-user/undo");
+      await expect(undone.getByText("Removed", { exact: true })).toBeVisible();
+      await expect(undone.locator("s")).toHaveText(first["contract/delete-user/undo"].says);
       // It stays over a reload, and the decision that they had looked at says so itself.
       await page.reload();
-      await expect(changes.getByRole("listitem")).toHaveCount(all.length);
-      await expect(rowOf(page, "decisions/who").getByText("Written anew")).toBeVisible();
+      await expect.poll(() => placesOf(page)).toEqual(all);
+      await expect(rowOf(page, "decisions/who").getByText("Replaced", { exact: true })).toBeVisible();
       await page.goto(`${at}/decide/who`);
       await expect(card(page).getByText("Written anew since you looked")).toBeVisible();
     });
@@ -234,7 +240,7 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
       const at = await agent.sends("every", set);
       let shown = "";
       const pages = ["decisions/decision", "contract/thing/line", "setup/setup", "steps/step", "steps/other"].map((on) => `/whole/${encodeURIComponent(on)}`);
-      for (const view of ["decide/decision", ...["", "/hard", "/examples", "/whole", ...pages].map((one) => `plan${one}`)]) {
+      for (const view of ["decide/decision", ...["", "/approve", "/about", "/examples", "/whole", ...pages].map((one) => `plan${one}`)]) {
         await page.goto(`${at}/${view}`);
         await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
         await expect(view.startsWith("plan") ? whole(page) : card(page).first()).toBeVisible();
@@ -244,10 +250,10 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
       }
       expect(words.length).toBeGreaterThan(40);
       expect(words.filter((one) => !shown.includes(one))).toEqual([]);
-      for (const one of ["Goes away", "entity", "So today", "Danger"]) expect(shown).toContain(one);
+      for (const one of ["Goes away", "entity", "Today: ", "Danger"]) expect(shown).toContain(one);
       // What a thing uses and what a step waits for, by name.
       expect(shown).toMatch(/Uses: Zothername/);
-      expect(shown).toMatch(/After\s+Zotherstep/);
+      expect(shown).toMatch(/After these\s+Zotherstep/);
     });
 
     test("a long word doesn't push the page over the edge", async ({ page }) => {
@@ -288,21 +294,18 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
       await expect(was()).toContainText(why);
       await expect(was()).not.toContainText("The law says so");
       await page.goto(`${at}/plan/whole`);
-      const changes = page.locator(".changes");
-      await expect(changes.locator("li")).toHaveCount(2);
-      expect(await changes.locator("li").evaluateAll((all) => all.map((one) => one.getAttribute("data-on")).sort())).toEqual(["decisions/orders", "title"]);
-      await expect(changes).toContainText("The rest you see for the first time");
-      await expect(changes).not.toContainText("The rest is as it was");
+      await expect.poll(() => placesOf(page)).toEqual(["decisions/orders", "title"]);
+      await expect(numberOf(page)).toHaveText("2");
 
       // Now all of it was there.
       const ask = example()["contract/delete-user/ask"];
       await says({ about: "A third aim", "contract/delete-user/ask": { ...ask, says: "It never asks" } });
-      await expect(changes).toContainText("The rest is as it was");
-      await expect(changes).not.toContainText("for the first time");
-      const about = pop(page).locator(".part").filter({ has: page.getByRole("heading", { name: "What it gives" }) }).locator(".part", { hasText: "Before" });
+      await expect.poll(() => placesOf(page)).toEqual(["about", ASK]);
+      await expect(numberOf(page)).toHaveText("2");
+      const about = pop(page).locator(".part").filter({ has: page.getByRole("heading", { name: "About", exact: true }) }).locator(".part", { hasText: "Old version" });
       await expect(about).toContainText("Another aim");
       await expect(about).not.toContainText("A third aim");
-      await expect(rowOf(page, ASK)).toContainText(`Before: ${ask.says}`);
+      await expect(rowOf(page, ASK).locator("s")).toHaveText(ask.says);
     });
 
     test("whatever differs from what was last on the screen is listed, and nothing else", async ({ page }) => {
@@ -430,8 +433,8 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
         const said = steps.slice(-6).join(" | ");
         if (view === "plan") {
           await expect(pop(page)).toBeVisible();
-          await expect.poll(() => page.locator(".changes li").evaluateAll((all) => all.map((one) => one.getAttribute("data-on")).sort()), said).toEqual(news);
-          if (news.length > 0) await expect(page.locator(".changes h3"), said).toContainText(wasWhole ? "The rest is as it was" : "for the first time");
+          await expect.poll(() => placesOf(page), said).toEqual(news);
+          await (news.length > 0 ? expect(numberOf(page), said).toHaveText(`${news.length}`) : expect(numberOf(page), said).toHaveCount(0));
         } else {
           await expect(card(page)).toBeVisible();
           const others = news.filter((on) => on !== `decisions/${view}`).length;
@@ -470,7 +473,7 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
         await agent.sends("storm-more", plan());
         for (let rev = 1; !isOver; rev++) await agent.run({ do: "write", plan: "storm-more", args: { rev, set: { build: `Storm ${rev}` } } });
       })();
-      const mail = page.getByRole("checkbox", { name: /The mail service/ });
+      const mail = page.getByRole("checkbox", { name: /the switch at the mail service/ });
       await mail.click();
       await expect(mail).toBeChecked({ timeout: 6000 });
       isOver = true;
@@ -510,7 +513,7 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
       for (const tab of [page, other]) {
         await showsNew(tab);
         await expect(rowOf(tab, ASK).getByText("Your words")).toBeVisible();
-        await expect(tab.locator(".changes")).toHaveCount(0);
+        await expect(marked(tab)).toHaveCount(0);
       }
 
       // Approved in one while the yes of the other is on its way.
@@ -552,7 +555,7 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
 
     test("the same press later counts, also when an answer got lost before", async ({ page }) => {
       await page.goto(`${await agent.sends("again", plan())}/plan`);
-      const mail = page.getByRole("checkbox", { name: /The mail service/ });
+      const mail = page.getByRole("checkbox", { name: /the switch at the mail service/ });
       // The looks come after the page said that the answer is lost: they show that the plan has it all the same.
       const told = Promise.withResolvers<void>();
       await expect(whole(page)).toBeVisible();
@@ -607,7 +610,7 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
 
     test("what they said counts as saved only when it is, and no yes goes past it", async ({ page }) => {
       const way = "They are deleted too";
-      const [yes, going, not] = ["Your way", "Last press on its way", "Last press not saved"].map((text) => rowOf(page, "decisions/orders").getByText(text, { exact: true }));
+      const [yes, going, not] = ["Your choice", "Sending", "Not saved"].map((text) => rowOf(page, "decisions/orders").getByText(text, { exact: true }));
       for (const [ends, says] of [["saved", ""], ["arrived", ""], ["store", "can’t save right now"], ["lost", "Blueprint is away"]] as const) {
         const id = `said-${ends}`;
         const at = await agent.sends(id, plan());
@@ -795,7 +798,7 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
         if (again) await closed!.reload();
         else await opensWhole(closed!);
         await expect(rowOf(closed!, ASK).getByText("Your words")).toBeVisible();
-        await expect(closed!.locator(".changes")).toHaveCount(0);
+        await expect(marked(closed!)).toHaveCount(0);
       }
 
       // Nobody asked for the new one in the others yet, and they still know the sentence.
@@ -805,8 +808,11 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
       await agent.run({ do: "send", plan: "own", args: { rev: rev + 1, handled: [{ n: 1, did: "done", how: "It does" }] } });
       for (const tab of [page, open!, closed!]) {
         await showsNew(tab);
-        await expect(tab.locator(".changes li")).toHaveText(["It asks twice (check)"]);
+        await expect.poll(() => placesOf(tab)).toEqual([ASK]);
         await expect(rowOf(tab, ASK).getByText("Your words")).toBeVisible();
+        // Their sentence stands, and what is new is its example.
+        await rowOf(tab, ASK).click();
+        await expect(pop(tab).locator(".part", { hasText: "Old version" })).toContainText(ask.check.gives);
       }
       for (const tab of [closed!, open!]) await tab.context().close();
     });
@@ -814,7 +820,7 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
     test("the way that they took is shown also when the decision doesn't have it any more, and words are no way", async ({ page }) => {
       const at = await agent.sends("way", plan());
       const orders = rowOf(page, "decisions/orders");
-      const yours = orders.getByText("Your way", { exact: true });
+      const yours = orders.getByText("Your choice", { exact: true });
       // The same words, only typed.
       await trial.ask("page", { do: "say", project: agent.project, plan: "way", args: { on: "decisions/orders", words: "They are deleted too" } });
       await page.goto(`${at}/plan/whole`);
@@ -927,7 +933,7 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
       await page.reload();
       const steps = page.locator(".steps > li");
       await expect(steps.locator(".tag")).toHaveText(["Later", "Later"]);
-      await page.getByRole("checkbox", { name: /The mail service/ }).click();
+      await page.getByRole("checkbox", { name: /the switch at the mail service/ }).click();
       await expect(page.getByText("You approved this. The agent builds it.")).toBeVisible();
       await expect(steps.locator(".tag")).toHaveText(["Next", "Later"]);
     });

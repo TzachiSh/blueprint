@@ -247,6 +247,44 @@ test.describe("on a computer", () => {
     }
   });
 
+  test("a second press on a row that meets Copy changes nothing in the plan, quick or late", async ({ page }) => {
+    await agent.sends("under", example());
+    const before = await agent.read("under");
+    const sent: string[] = [];
+    page.on("request", (one) => {
+      const ask = one.method() === "POST" ? one.postDataJSON() : undefined;
+      if (ask && !["read", "list", "todo"].includes(ask.do)) sent.push(ask.do);
+    });
+    for (const gap of [80, 900]) {
+      await page.goto("about:blank");
+      await page.goto(`${at("under")}/whole`);
+      const row = pop(page).locator('.to-page[data-to="contract/delete-user/gone"]');
+      await row.click();
+      const copy = pop(page).getByRole("button", { name: /^Cop(y ID|ied): / }).filter({ visible: true });
+      const its = (await copy.boundingBox())!;
+      const [x, y] = [its.x + its.width / 2, its.y + its.height / 2];
+      await pop(page).getByRole("button", { name: "Back" }).click();
+      // They have scrolled so that the row lies where its Copy will be.
+      await row.evaluate((one, y) => {
+        let box = one.parentElement!;
+        while (getComputedStyle(box).overflowY !== "auto") box = box.parentElement!;
+        const { top, height } = one.getBoundingClientRect();
+        box.scrollTop += top + height / 2 - y;
+      }, y);
+      await expect.poll(() => row.evaluate((one, [x, y]) => one.contains(document.elementFromPoint(x!, y!)), [x, y])).toBe(true);
+      await page.waitForTimeout(400);
+      await page.mouse.click(x, y);
+      await page.waitForTimeout(gap);
+      expect(await copy.evaluate((one, [x, y]) => one.contains(document.elementFromPoint(x!, y!)), [x, y])).toBe(true);
+      await page.mouse.click(x, y, { clickCount: gap < 400 ? 2 : 1 });
+      await expect(copy).toHaveAccessibleName(gap < 400 ? /^Copy ID: / : /^Copied: /);
+      await page.waitForTimeout(1000);
+    }
+    expect(sent).toEqual([]);
+    const { lines, ready, seen, rev, stage } = await agent.read("under");
+    expect({ lines, ready, seen, rev, stage }).toEqual({ lines: before.lines, ready: before.ready, seen: before.seen, rev: before.rev, stage: before.stage });
+  });
+
   test("where nothing can be copied, the whole id stands there, marked", async ({ page }) => {
     await page.addInitScript(() => {
       navigator.clipboard.writeText = () => Promise.reject(new Error("not here"));
