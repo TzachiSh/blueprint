@@ -1111,7 +1111,7 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1440, height: 900
       await undone(page);
       await expect(page.locator(".bar")).toContainText("Not saved: your “Accept”.", { timeout: 15_000 });
       await page.waitForTimeout(3000);
-      await expect(page.locator(".bar")).toContainText("1 Not saved");
+      await expect(page.locator(".bar")).toContainText(/1\s*Not saved/);
     });
 
     test("their own yes for a plan with something taken out is no newer plan", async ({ page }) => {
