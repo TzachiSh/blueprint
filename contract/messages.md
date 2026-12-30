@@ -239,6 +239,7 @@ They stay until two real plans show that they matter.
 - Two plans may plan the same line at once. `things` shows both under `open`, and the later one is stopped only when the first is done.
 - A plan becomes done with a `report` or a `say`. When the last thing that it waited for goes away in another manner, such as turning a part off, it stays approved with nothing in `todo`, until the owner writes a word.
 - Blueprint can't tell whether an answer to a stuck step changes what was agreed, or adds something that can't be undone, and whether the agent should have asked. The agent and the review of the step can.
+- A Blueprint that can't take `tried` and `noticed` yet leaves a plan approved once every step is accepted, with nothing in `todo`. In `list` `accepted` is then as many as `steps`.
 - What changed in the code and nobody told isn't in `things`.
 - A bug is kept with a plan. For a feature that never had one, it stays where the project keeps such things.
 - After `/clear` Claude Code has a new session id, so the window has to `take` its plan again.
