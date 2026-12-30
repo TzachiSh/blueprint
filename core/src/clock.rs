@@ -16,13 +16,22 @@ impl Clock {
         self.0.fetch_max(time + 1, Ordering::SeqCst);
     }
 
+    /// The time now, for what is in no order with others. It isn't before any time that was given.
+    pub fn latest(&self) -> u64 {
+        let given = self.0.load(Ordering::SeqCst).saturating_sub(1);
+        wall().max(given)
+    }
+
     /// In milliseconds since 1970: the clock, or one more than the time before in the same millisecond.
     pub fn now(&self) -> u64 {
-        let clock = SystemTime::now().duration_since(UNIX_EPOCH);
-        let clock = clock.map_or(0, |since| since.as_millis() as u64);
-        self.0.fetch_max(clock, Ordering::SeqCst);
+        self.0.fetch_max(wall(), Ordering::SeqCst);
         self.0.fetch_add(1, Ordering::SeqCst)
     }
+}
+
+fn wall() -> u64 {
+    let since = SystemTime::now().duration_since(UNIX_EPOCH);
+    since.map_or(0, |since| since.as_millis() as u64)
 }
 
 /// Who presses or writes. Whatever they do in one ask, each thing gets a time of its own.

@@ -456,6 +456,8 @@ pub fn list(answer: &Value) -> String {
         let (id, title) = (one.word("plan"), one.word("title"));
         let (stage, has) = (one.word("stage"), one.word("has"));
         let [steps, accepted, bugs] = ["steps", "accepted", "bugs"].map(|name| one.take(name));
+        // Whether its agent is there is for the owner's page. An agent does nothing by it.
+        one.take("agent");
         let title: Vec<&str> = title.split_whitespace().collect();
         let title = title.join(" ");
         let mut more = format!("{stage}, with window {has}, {accepted} of {steps} steps accepted");

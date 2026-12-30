@@ -42,8 +42,8 @@ Below, **the agent** is whoever has `write`, and **the owner** whoever has `answ
 | --- | --- | --- |
 | `guide` | | Without `project`. How to write a plan, as `text`: [guide.md](guide.md), and under it the form of a plan, made from the schema |
 | `things` | `{ thing? }` | What is known about the project, or one thing with its contract. See "The blueprint" |
-| `list` | | A line for each plan: its stage, which window has it, how many `steps` it has and how many are `accepted`, and how many `bugs` are open on it. `can`, what this connection may do here. And `parts`, how the parts to try are set. Without `project`: the projects that it sees, with `can` for each |
-| `read` | | All there is on a plan. See "What `read` gives" |
+| `list` | | A line for each plan: its stage, which window has it and as `agent` whether that one is there, how many `steps` it has and how many are `accepted`, and how many `bugs` are open on it. `can`, what this connection may do here. And `parts`, how the parts to try are set. Without `project`: the projects that it sees, with `can` for each |
+| `read` | | All there is on a plan, as `result`. See "What `read` gives". And `agent`, as in `list` |
 | `todo` | `{ wait?, mark? }` | What this connection can do now, the `stages` of the plans, and a `mark` that is another one after every change. With `wait`, in seconds, it comes back when any plan of the project changed since `mark`, or when the seconds are over. If nothing in `result` is new to you, wait again |
 | `search` | `{ words }` | The places in this project whose texts hold all the words, in the newest plans, the lines and the bugs: `plan`, `title`, `stage`, `at` (the place in the plan) and the start of the `text`. 50 at most, and `more` says that there are others |
 | `write` | `{ rev, set, remove }` | The agent's part, by place. A place that is named is written whole, and the others stay: `why`, `build` and the like, and one by one `decisions/<key>`, `things/<key>`, `contract/<thing>/<line>`, `steps/<key>`, `setup/<key>`, `extensions/<client>`. `rev` is the newest, 0 for a new plan. Gives the new `rev`, and `words`, how long the plan is. A refusal about the form names up to 20 faults at once |
@@ -121,6 +121,20 @@ What the owner approves is the contract: how a feature will work, line by line. 
 | `changed` | The places that aren't as in the last approved one |
 | `reports`, `told` | Where each step and line stands, and every report and bug, with who and when |
 | `bugs` | The open ones |
+
+## Whether the agent is there
+Blueprint hears from an agent only when it asks something. `agent` says what it knows of the window that has the plan now, and never guesses. After `take` it is about the new one at once.
+
+| `is` | What it means | The time |
+| --- | --- | --- |
+| `listening` | It waits right now, with `wait`. What the owner does reaches it at once | `at`: when it asked last |
+| `seen` | It asked something in this project and doesn't wait. It may work, or be gone | `at`: when it asked last, or its wait ended |
+| `not heard` | It asked nothing since Blueprint started | `since`: when Blueprint started |
+
+- **An agent is a window of a connection that may `write` in the project.** What the owner's page asks never counts, and neither does another window or another project.
+- **An approval ends the wait of an agent,** because it is the news that it waited for. So right after it the agent is `seen`. When `at` isn't before `approved.at`, it was waiting when the owner approved, or asked since. When `at` is before, it did neither. That the agent has the approval, nobody can say before it asks again.
+- **A wait ends with its connection.** When a client hangs up, that is at once. When its computer sleeps or lost its network, it is after about half a minute.
+- **It is only in memory,** changes no mark, ends no `wait` and rings no bell. Whoever shows it hears of it with the next look: when something is saved, such as an approval, and at least once a minute.
 
 ## How an agent learns to write a plan
 Only [guide.md](guide.md) says it, and `guide` hands it out, so every client gives the same text. One sentence in each session sends the agent there: [hello.txt](hello.txt). The plugin puts it at the start of a session, and an MCP server later puts it into its instructions. An agent that nobody tells just writes code. A project without either has the sentence in its AGENTS.md.
@@ -211,6 +225,7 @@ They stay until two real plans show that they matter.
 - `read` gives an approved plan twice in full.
 - That one plan needs another one first is only words, in `assumes`.
 - Search is in one project at a time.
+- An agent whose program is frozen keeps its connection, and is `listening` until its `wait` is over.
 - When `write` is taken from a connection in the middle of a plan, its window hears that only at its next ask. The approval stays, and another window takes the plan.
 - With `answer` and `approve` on two connections, the agent's answers to words are named only beside `approve`.
 - Whoever has `answer` can stop a build, or open an approved plan again with words. That only ever stops a build. With `ready` it lets an approved one begin.
