@@ -832,6 +832,12 @@ function Lost({ all, isStated }: ReturnType<typeof useHard>) {
     </section>
   );
 }
+/** Beside a change in the window: what its card says of the agent's reason, or else what they asked for there. */
+function Reason({ of }: { of: Change }) {
+  const said = whysOf(useHere().screen, of, false);
+  const [, why] = said.find(([who]) => who === t("removedByAgent") || who === t("changedByAgent")) ?? said[0] ?? [];
+  return why === undefined || (of.isFree && why === t("noReason")) ? null : <span className="quiet" dir="auto">{why}</span>;
+}
 /** What they approve with the next press: what is lost, and one line each for the rest. */
 function BeforeYes({ changes, others }: { /** With a card on the screen. */ changes: Change[][]; /** The other places that changed. */ others: string[] }) {
   const here = useHere();
@@ -862,7 +868,7 @@ function BeforeYes({ changes, others }: { /** With a card on the screen. */ chan
                   {one.differs.map(({ of, was, now }, n) => (
                     <Fragment key={n}>{of && <span dir="auto">{of}</span>}{was !== undefined && <s dir="auto">{was}</s>}{now !== undefined && <span dir="auto">{now}</span>}</Fragment>
                   ))}
-                  {one.isFree && one.why && <span className="quiet" dir="auto">{one.why}</span>}
+                  <Reason of={one} />
                 </Fragment>
               ))}
             </li>

@@ -399,7 +399,7 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1440, height: 900
       await expect(box.getByText("Old 1", { exact: true }).filter({ visible: true })).toHaveCount(0);
       for (const row of [/^Changes 9$/, /^Your setup 1/]) await box.getByRole("button", { name: row }).click();
       const text = await box.locator(".before-yes").innerText();
-      const order = ["Danger", "On Sunday", "Lost for good", lost[0]!.what, lost[1]!.what, "Can’t change later", "The address of the shop", "Changes", "Removed", "Old 1", "Replaced", "Old 7", "New 7", "New", "One more", "Your setup", "Nothing is built until this is done", "your mail key"];
+      const order = ["Danger", "On Sunday", "Lost for good", lost[0]!.what, lost[1]!.what, "Can’t change later", "The address of the shop", "Changes", "Removed", "Old 1", "Reason 1", "Replaced", "Old 7", "New 7", "Reason 7", "New", "One more", "Your setup", "Nothing is built until this is done", "your mail key"];
       let from = 0;
       for (const one of order) {
         const is = text.indexOf(one, from);
@@ -1044,6 +1044,10 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1440, height: 900
           await card.getByRole("button", { name: "Accept" }).click();
         }
         await expect(approve(page)).toBeEnabled({ timeout: 15_000 });
+        await approve(page).click();
+        await pop(page).getByRole("button", { name: /^Changes 1$/ }).click();
+        await expect(pop(page).locator(".both .read > li")).toContainText(why ?? "No reason given");
+        await pop(page).getByRole("button", { name: "Cancel" }).click();
         if (!why) continue;
         // They want their way back.
         await card.getByRole("button", { name: "Revert" }).click();
@@ -1352,13 +1356,14 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1440, height: 900
         }
         await undone(page);
         await expect(approve(page)).toBeEnabled();
-        const window = async () => {
+        const window = async (why: string) => {
           await approve(page).click();
           await pop(page).getByRole("button", { name: /^Changes 2$/ }).click();
           await isTold(pop(page).locator(".both"));
+          await expect(pop(page).locator(".both .read > li").filter({ hasText: says })).toContainText(why);
           if (isFirst) await expect(pop(page).getByRole("button", { name: /^Requirements 1$/ })).toBeVisible();
         };
-        await window();
+        await window("No reason given");
         for (const place of ["whole", `whole/${encodeURIComponent("decisions/d1")}`, `whole/${encodeURIComponent(on)}`]) {
           await page.goto("about:blank");
           await page.goto(`${at}/plan/${place}`);
@@ -1371,7 +1376,7 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1440, height: 900
         await expect(card(says).getByText(reason.why, { exact: true })).toBeVisible();
         await expect(card(says).getByRole("button", { name: "Accept" })).toHaveCount(0);
         await expect(approve(page)).toBeEnabled();
-        await window();
+        await window(reason.why);
         await pop(page).getByRole("button", { name: "Cancel" }).click();
         await card(says).getByRole("button", { name: "Restore", exact: true }).click();
         await undone(page);
@@ -1383,7 +1388,10 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1440, height: 900
         await agent.run({ do: "send", plan: id, args: { rev: wrote.rev, handled: [{ n: asked.n, did: "done", how: "It stays" }] } });
         await page.goto("about:blank");
         await page.goto(`${at}/plan`);
-        await expect(card(says).getByText("Removed", { exact: true })).toHaveCount(0);
+        // It is back. They saw it as removed, or never approved it at all.
+        for (const text of isFirst ? ["Before", "Removed", "After", "Stays"] : ["New"]) await expect(card(says).getByText(text, { exact: true })).toBeVisible();
+        await expect(card(says).locator("s").filter({ hasText: says })).toHaveCount(0);
+        await expect(card(says).getByRole("button", { name: "Accept" })).toHaveCount(0);
       });
     }
 
