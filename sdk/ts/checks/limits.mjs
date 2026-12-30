@@ -74,3 +74,16 @@ test("an answer that never comes ends after the time that was given, and is aske
     server.closeAllConnections();
   }
 });
+
+test("an error of a newer Blueprint comes as it is, with a code and a field that nobody knows here", async () => {
+  const why = { code: "from_a_newer_one", field: "f", says: "Something happened", instead: "Do this", details: { fact: 7 }, more: { of: "it" } };
+  const server = createServer((_, to) => to.end(JSON.stringify({ id: "one", ok: false, why })));
+  await new Promise((done) => server.listen(0, "127.0.0.1", done));
+  try {
+    const client = new Client(`http://127.0.0.1:${server.address().port}`, "key");
+    assert.deepEqual(await client.ask({ do: "list" }), { id: "one", ok: false, why });
+  } finally {
+    server.close();
+    server.closeAllConnections();
+  }
+});

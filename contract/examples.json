@@ -159,9 +159,13 @@
    "id": "r7",
    "ok": false,
    "why": {
+    "code": "part_missing",
     "field": "plan",
-    "says": "missing: why, today, things, contract, steps, build",
-    "instead": "the form in `guide`"
+    "says": "why is missing; today is missing; things is missing; contract is missing; steps is missing; build is missing",
+    "instead": "the form in `guide`",
+    "details": {
+     "part": "why"
+    }
    }
   }
  },
@@ -1210,6 +1214,7 @@
    "id": "r33",
    "ok": false,
    "why": {
+    "code": "cause_missing",
     "field": "cause",
     "says": "it came back: say why that could happen at all",
     "instead": "`cause`, one sentence. `told` has what came back"
@@ -1786,9 +1791,13 @@
    "id": "r49",
    "ok": false,
    "why": {
+    "code": "may_not",
     "field": "do",
     "says": "this connection may not approve",
-    "instead": "the owner can grant it"
+    "instead": "the owner can grant it",
+    "details": {
+     "need": "approve"
+    }
    }
   }
  },
@@ -1806,9 +1815,13 @@
    "id": "r50",
    "ok": false,
    "why": {
+    "code": "may_not",
     "field": "do",
     "says": "this connection may not approve",
-    "instead": "the owner can grant it"
+    "instead": "the owner can grant it",
+    "details": {
+     "need": "approve"
+    }
    }
   }
  },
@@ -1906,8 +1919,9 @@
    "id": "r99",
    "ok": false,
    "why": {
+    "code": "project_unknown",
     "field": "project",
-    "says": "there is no such project here",
+    "says": "There is no such project here",
     "instead": "the owner adds it, or list without a project"
    }
   }

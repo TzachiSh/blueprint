@@ -461,10 +461,18 @@ pub async fn one_plan_that_cant_be_read<H: Harness>(h: &H) {
     assert!(is_approve(&plan.todo(OWNER).await));
     let core = &plan.world.core;
     let answer = core.ask(PAGE, "", ask("read", "b2")).await;
-    assert_eq!(answer["why"]["says"], "it can't be read");
+    assert_eq!(answer["why"]["code"], "plan_unreadable");
+    assert_eq!(
+        answer["why"]["says"],
+        "This plan is here, but can't be read"
+    );
     // Nobody writes over it, or drops it.
     let answer = core.ask(PAGE, "", ask("drop", "b3")).await;
-    assert_eq!(answer["why"]["says"], "it can't be read");
+    assert_eq!(answer["why"]["code"], "plan_unreadable");
+    assert_eq!(
+        answer["why"]["says"],
+        "This plan is here, but can't be read"
+    );
 }
 
 pub async fn one_press_approves_the_whole<H: Harness>(h: &H) {

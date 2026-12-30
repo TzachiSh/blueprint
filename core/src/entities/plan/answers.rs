@@ -3,7 +3,10 @@
 
 use super::{Chose, Line, Plan, Wrote};
 use crate::{No, clock::By, mark::mark, no};
-use blueprint_contract::asks::{Approved, Look, Press, Said, SaidBy, SaidDid, Sentence, Stage};
+use blueprint_contract::{
+    asks::{Approved, Look, Press, Said, SaidBy, SaidDid, Sentence, Stage},
+    code,
+};
 use serde_json::{Value, json};
 
 impl Plan {
@@ -11,12 +14,8 @@ impl Plan {
     pub fn saw(&self, on: &str, saw: &str) -> Result<(), No> {
         match self.marks().get(on) {
             Some(now) if now == saw => Ok(()),
-            Some(_) => no("saw", "it was written anew meanwhile", "read it again"),
-            None => no(
-                "on",
-                "that isn't in this plan",
-                "words. What else holds is changed by a plan that has the line",
-            ),
+            Some(_) => no(code!("written_anew"), "saw", []),
+            None => no(code!("not_in_plan"), "on", []),
         }
     }
 
@@ -37,8 +36,7 @@ impl Plan {
         let own = decision["decided"] == way;
         let mut others = decision["instead"].as_array().into_iter().flatten();
         if !own && !others.any(|other| other["says"] == way) {
-            let instead = "`decided`, one of `instead`, or words";
-            return no("choose", "no such way there", instead);
+            return no(code!("way_unknown"), "choose", []);
         }
         let mut lines = self.lines.iter_mut();
         let open = lines.find(|line| line.said.on == on && line.is_open_choice());
@@ -87,10 +85,10 @@ impl Plan {
     pub fn rewrite(&mut self, on: &str, sentence: &str, by: &By) -> Result<u64, No> {
         let line = self.find_mut("contract", key(on));
         let Some(line) = line.and_then(Value::as_object_mut) else {
-            return no("on", "that isn't in this plan", "words");
+            return no(code!("not_in_plan"), "on", []);
         };
         if line.get("says").is_some_and(|now| now == sentence) {
-            return no("says", "it says that already", "another sentence, or words");
+            return no(code!("says_that_already"), "says", []);
         }
         line.insert("says".into(), json!(sentence));
         line.shift_remove("already");
@@ -126,8 +124,8 @@ impl Plan {
     /// Nobody builds until they approve again.
     pub fn stop(&mut self, by: &By) -> Result<(), No> {
         if self.state != Stage::Approved {
-            let says = format!("nobody builds it: it is {}", self.state);
-            return no("plan", says, "nothing: there is no building to stop");
+            let stage = [("stage", json!(self.state))];
+            return no(code!("nobody_builds"), "plan", stage);
         }
         self.state = Stage::WithTheOwner;
         self.stopped = Some(by.press());
@@ -138,7 +136,7 @@ impl Plan {
     pub fn taken(&mut self, on: &str) -> Result<(), No> {
         match self.asked(on) {
             Some(line) => line.said.closed = true,
-            None => return no("on", "no open line of the agent has that number", "todo"),
+            None => return no(code!("no_such_line"), "on", []),
         }
         Ok(())
     }
@@ -146,21 +144,20 @@ impl Plan {
     /// Of exactly what is on the screen, and for the whole.
     pub fn approve(&mut self, saw: &str, by: &By) -> Result<(), No> {
         if saw != self.view() {
-            return no("saw", "something is new since you looked", "read it again");
+            return no(code!("new_since"), "saw", []);
         }
         if self.state != Stage::WithTheOwner {
-            let instead = match self.state {
-                Stage::Writing => "wait until the agent sends it",
-                Stage::Approved => "nothing: the agent builds it",
-                _ => "nothing: it is over",
+            let code = match self.state {
+                Stage::Writing => code!("not_sent_yet"),
+                Stage::Approved => code!("approved_already"),
+                _ => code!("plan_over"),
             };
-            return no("plan", format!("it is {}", self.state), instead);
+            return no(code, "plan", []);
         }
         let open = self.lines.iter().filter(|line| !line.said.closed);
-        let open: Vec<String> = open.map(|line| line.said.n.to_string()).collect();
+        let open: Vec<Value> = open.map(|line| in_short(&line.said)).collect();
         if !open.is_empty() {
-            let says = format!("still open: line {}", open.join(", "));
-            return no("plan", says, "todo");
+            return no(code!("still_open"), "plan", [("open", open.into())]);
         }
         let not_looked_at = self.not_looked_at();
         let Press { by, at } = by.press();
@@ -250,6 +247,11 @@ pub(super) fn says(line: &Value) -> String {
         line["setting"],
         ends
     ]))
+}
+
+/// An open line for a refusal: its number and its words. The way out leaves only the first ones.
+fn in_short(said: &Said) -> Value {
+    json!({ "line": said.n, "about": said.words })
 }
 
 fn take_back<'a>(lines: impl Iterator<Item = &'a mut Line>) {
