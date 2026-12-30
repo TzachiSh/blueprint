@@ -37,7 +37,7 @@ const changesAt = (page: Page, { x, y, width, height }: { x: number; y: number; 
     }
     return [...met];
   }, [x, y, width, height, BUTTONS] as const);
-/** Whatever takes a press there, also a row that only opens something: behind an open window the yes would wait. */
+/** Whatever takes a press there, also a row that only opens something. */
 const pressableAt = (page: Page, { x, y, width, height }: { x: number; y: number; width: number; height: number }) =>
   page.evaluate(([x, y, width, height, BUTTONS]) => {
     const met = new Set<string>();
