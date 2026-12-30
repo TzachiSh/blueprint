@@ -324,7 +324,7 @@ pub async fn nothing_to_want_back<H: Harness>(h: &H) {
         let say = json!({ "on": on, "words": "our words", "back": true });
         let why = plan.no(OWNER, "say", say).await;
         assert_eq!(why["field"], "back", "{on}: {why}");
-        assert_eq!(why["instead"], "the same words without `back`");
+        assert_eq!(why["code"], "nothing_to_want_back", "{on}: {why}");
         assert!(!why.to_string().contains("our words"), "{why}");
         assert_eq!(plan.see().await, before, "a refused ask changed something");
     }

@@ -1,6 +1,6 @@
 // Looks at a Blueprint that runs, from outside: over HTTP and through the real CLI. scripts/up.sh starts one with
-// settings, keys and data of its own, and runs the three parts of this in order.
-// Usage: BLUEPRINT_HOME=<a folder for the trial> node scripts/outside.mjs <blueprint> before | after | stop <pid>
+// settings, keys and data of its own, and runs the four parts of this in order.
+// Usage: BLUEPRINT_HOME=<a folder for the trial> node scripts/outside.mjs <blueprint> before | away | after | stop <pid>
 import assert from "node:assert/strict";
 import { execFile, execFileSync, spawn } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
@@ -9,6 +9,7 @@ import { request } from "node:http";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { createServer } from "node:http";
+import { connect, createServer as createTcp } from "node:net";
 import { fileURLToPath } from "node:url";
 import { game, waiting } from "./text.mjs";
 
@@ -212,6 +213,40 @@ const checks = {
     }
   },
 
+  async "a refusal says by its code which error it is, and the log has the code"() {
+    const list = { do: "list" };
+    const codes = [];
+    const no = async (whose, code) => {
+      const id = randomUUID();
+      const answer = await ask(whose, { ...list, id });
+      assert.equal(answer.why?.code, code, JSON.stringify(answer));
+      codes.push([id, code]);
+      return answer.why;
+    };
+    await no("", "key_missing");
+    await no("wrong", "key_unknown");
+    // Nobody ran `add` here yet. Only whoever has the key that Blueprint made hears that, each in words of their own.
+    const page = await no(key("page"), "nobody_in");
+    const agent = await no(key("cli"), "nobody_in");
+    assert.match(page.says, /^This browser is in/);
+    assert.doesNotMatch(agent.says, /browser/);
+    // These the server refuses before the core sees them. The bytes of the first one's window are no text.
+    const id = randomUUID();
+    const window = { ...json, authorization: `Bearer ${key("page")}`, "blueprint-window": "\u00fc" };
+    const got = await http("POST", "/ask", window, Buffer.from(JSON.stringify({ v: "0.9", id, ...list })));
+    const { why, id: same } = JSON.parse(got.text);
+    assert.deepEqual([same, why.code], [id, "window_name"], got.text);
+    codes.push([id, why.code]);
+    assert.equal(JSON.parse((await http("POST", "/ask", json, "{")).text).why.code, "not_json");
+    const lines = file("telemetry.jsonl").trim().split("\n").map((line) => JSON.parse(line));
+    for (const [id, code] of codes) {
+      const out = lines.filter((line) => line.fields.message === "out" && (line.fields.id ?? line.span?.id) === id);
+      assert.deepEqual(out.map((line) => line.fields.code), [code], code);
+    }
+    assert.ok(lines.some((line) => line.fields.message === "out" && line.fields.code === "not_json"));
+    for (const { fields } of lines) for (const name of ["says", "instead", "details"]) assert.ok(!(name in fields), name);
+  },
+
   async "an ask that is too large is refused, and the next one on that connection arrives"() {
     const large = JSON.stringify("x".repeat(3_000_000));
     for (let n = 0; n < 60; n++) {
@@ -219,6 +254,44 @@ const checks = {
       assert.equal(got.status, 413, got.text);
       assert.equal((await ask(key("owner"), { do: "list" })).ok, true);
     }
+  },
+
+  async "one limit for how large an ask is, whoever finds it"() {
+    // The first the server refuses by its length, and the second while it reads. Just under the limit it goes on.
+    const list = (n) => JSON.stringify({ v: "0.9", id: "large", do: "list", x: "x".repeat(n) });
+    const chunked = { ...json, "transfer-encoding": "chunked" };
+    for (const [headers, n] of [[json, 2_500_000], [json, 1_500_000], [json, 1_000_000], [chunked, 1_500_000]]) {
+      const { why } = JSON.parse((await http("POST", "/ask", headers, list(n))).text);
+      assert.deepEqual([why.code, why.says, why.details], ["ask_too_large", "This is larger than 1 MB", { most: 1 }], `${n}`);
+    }
+    assert.equal(JSON.parse((await http("POST", "/ask", json, list(999_000))).text).why.code, "field_unknown");
+  },
+
+  async "what the server refuses repeats no key and no code, and is one line in the log"() {
+    const code = /#code=(\w+)"/.exec(file("open.html"))[1];
+    const size = () => file("telemetry.jsonl").trim().split("\n").length;
+    const page = key("page");
+    const window = { ...json, authorization: `Bearer ${page}`, "blueprint-window": `${page}\u00fc` };
+    for (const [to, headers, body] of [
+      ["/ask", json, `{"${page}": "${code}`],
+      ["/ask", { ...json, host: `${page}.example` }, "{}"],
+      ["/ask", { ...json, origin: `http://${code}.example` }, "{}"],
+      ["/ask", window, Buffer.from(JSON.stringify({ v: "0.9", id: "w", do: "list" }))],
+      ["/ask", json, JSON.stringify(page.repeat(40_000))],
+      ["/enter", json, JSON.stringify({ code: `${code}${page}` })],
+      ["/enter", json, `{"code": "${code}`],
+      ["/ask", { ...json, authorization: `Bearer ${code}` }, JSON.stringify({ v: page, id: "k", do: "list", [page]: 1 })],
+    ]) {
+      const before = size();
+      const { text } = await http("POST", to, headers, body);
+      const answer = JSON.parse(text);
+      assert.equal(answer.ok, false, text);
+      const last = JSON.parse(file("telemetry.jsonl").trim().split("\n").at(-1));
+      assert.ok(answer.id && answer.id === last.fields.id, `${text} isn't in ${JSON.stringify(last)}`);
+      for (const one of [page, code]) assert.ok(!text.includes(one), `${to} says ${text}`);
+      assert.equal(size() - before, 1, text);
+    }
+    for (const one of [page, code]) assert.ok(!file("telemetry.jsonl").includes(one), "the log has a key or a code");
   },
 
   async "the page gets its key for the code, once"() {
@@ -389,6 +462,22 @@ const checks = {
     const sent = await said(["send", "zebras", '{"rev":1}']);
     assert.equal(sent.page, `http://${address}/#/${project}/zebras`);
     assert.equal((await see()).plan.why, sentence);
+  },
+
+  async "a yes with something open names it, and the log has only the code"() {
+    const { read, writes, owner, seen } = await texts("something-open", "w1");
+    await writes("open", whole().ask.args.set, "w1");
+    await read("send", "open", "--rev", "1");
+    await owner("say", "open", { on: "plan", words: sentence });
+    const id = randomUUID();
+    const { why: no } = await ask(key("page"), { id, do: "approve", project: "something-open", plan: "open", args: { saw: (await seen("open")).view } });
+    assert.deepEqual([no.code, no.says], ["still_open", `Still open: "${sentence}"`]);
+    assert.deepEqual(no.details, { open: [{ line: 1, about: sentence }] });
+    const wrong = await writes("wrong", { why: sentence, title: 5 }, "w1");
+    assert.equal(wrong.why.code, "wrong_type");
+    const log = file("telemetry.jsonl");
+    assert.ok(log.split("\n").some((line) => line.includes(id) && line.includes('"still_open"')));
+    for (const one of [sentence, "Still open", "is not of type"]) assert.ok(!log.includes(one), one);
   },
 
   async "todo --wait comes back when there is work, and not before"() {
@@ -610,10 +699,233 @@ const checks = {
     }
   },
 
+  async "the terminal goes by the code, says how to repeat safely, and shows an error that it doesn't know"() {
+    const got = [];
+    let answers;
+    // A Blueprint of this check. `undefined` breaks the connection.
+    const server = createServer((from, to) => {
+      let text = "";
+      from.on("data", (more) => (text += more)).on("end", () => {
+        const one = JSON.parse(text);
+        got.push(one);
+        const why = answers.length > 1 ? answers.shift() : answers[0];
+        why ? to.end(JSON.stringify({ id: one.id, ok: false, why })) : from.socket.destroy();
+      });
+    });
+    await new Promise((done) => server.listen(0, "127.0.0.1", done));
+    const at = join(home, "made-up answers");
+    mkdirSync(join(at, "keys"), { recursive: true, mode: 0o700 });
+    writeFileSync(join(at, "config.toml"), file("config.toml").replace(address, `127.0.0.1:${server.address().port}`));
+    for (const name of ["owner", "page", "cli"]) writeFileSync(join(at, "keys", name), "made-up", { mode: 0o600 });
+    const run = async (args, ...all) => {
+      answers = all;
+      got.length = 0;
+      return cli(args, "", { BLUEPRINT_HOME: at });
+    };
+    const why = (code) => ({ code, field: "f", says: "Something happened", instead: "Do this" });
+    const change = ["write", "zebras", '{"rev":0}'];
+    try {
+      // The sentence is the same each time, and the code says what helps.
+      const saved = await run(change, why("maybe_saved"));
+      assert.ok(saved.err.includes(`--id ${got[0].id}`), saved.err);
+      const inJson = await run(["ask", JSON.stringify({ do: "write", project, plan: "zebras", args: { rev: 0 } })], why("maybe_saved"));
+      assert.ok(inJson.err.includes(`"id":"${got[0].id}"`), inJson.err);
+      assert.match((await run(change, why("nobody_in"))).err, /blueprint add/);
+      assert.match((await run(change, why("window_missing"))).err, /CLAUDE_CODE_SESSION_ID/);
+      assert.equal((await run(change, why("store_busy"))).err, "");
+      // The first try may have been saved, and only the second one is refused.
+      for (const code of ["store_busy", "store_away", "too_many"]) {
+        const lost = await run(change, undefined, why(code));
+        assert.equal(got.length, 2, code);
+        assert.match(lost.err, /may have been saved/, code);
+        assert.ok(lost.err.includes(`--id ${got[0].id}`), lost.err);
+      }
+      // Whoever gives an id repeats an ask. Such a refusal couldn't look it up, so what was sent before is still open.
+      const again = ["--id", "from-before"];
+      const whole = { do: "write", project, plan: "zebras", args: { rev: 0 }, id: "from-before" };
+      for (const code of ["store_busy", "store_away", "too_many", "broke", "maybe_saved"]) {
+        const { err } = await run([...change, ...again], why(code));
+        assert.match(err, /may have been saved|^Repeat/, code);
+        assert.ok(err.includes("--id from-before"), `${code}: ${err}`);
+        const json = await run(["ask", JSON.stringify(whole)], why(code));
+        assert.ok(json.err.includes('"id":"from-before"'), `${code}: ${json.err}`);
+      }
+      // It was looked up, and nothing is open.
+      assert.equal((await run([...change, ...again], why("id_used"))).err, "");
+      // An ask that saves nothing just has its answer.
+      assert.match((await run(["list"], undefined, why("store_busy"))).out, /Something happened/);
+      // An error and a field that a newer Blueprint may have.
+      const newer = { ...why("from_a_newer_one"), details: { fact: 7 }, more: { of: "it" } };
+      const text = await run(change, newer);
+      assert.match(text.out, /Something happened/);
+      assert.match(text.out, /Do this/);
+      const program = await run([...change, "--json"], newer);
+      assert.deepEqual(JSON.parse(program.out).why, newer);
+      for (const one of [text, program]) assert.equal(one.code, 1);
+    } finally {
+      server.close();
+      server.closeAllConnections();
+    }
+  },
+
+  /** Something between Blueprint and its store swallows answers, as when a connection dies and nobody hears of it. */
+  async "a store that never answers holds up nobody else"() {
+    const at = join(home, "swallowed");
+    // What becomes of a connection that is sent this: its answers get lost, or also what is sent. Nothing: all goes through.
+    let swallow = () => undefined;
+    const [, there] = /^store = .+@.+:(\d+)\//m.exec(file("config.toml"));
+    const open = new Set();
+    const between = createTcp((from) => {
+      const to = connect(there, "127.0.0.1");
+      let silent;
+      const dies = () => (silent = "both");
+      open.add(dies);
+      from.on("close", () => open.delete(dies));
+      from.on("data", (sent) => (silent ??= swallow(sent)) === "both" || to.write(sent));
+      to.on("data", (got) => silent || from.write(got));
+      for (const [one, other] of [[from, to], [to, from]]) one.on("error", () => {}).on("close", () => other.destroy());
+    });
+    await new Promise((done) => between.listen(0, "127.0.0.1", done));
+    // On the store of the first one, and with its keys. This port is free until the checks in the browser.
+    const here = address.replace(/.$/, "5");
+    mkdirSync(at);
+    symlinkSync(join(home, "keys"), join(at, "keys"));
+    const settings = file("config.toml").replace(address, here).replace(/^(store = .+@.+:)\d+/m, `$1${between.address().port}`);
+    writeFileSync(join(at, "config.toml"), settings);
+    const send = (one, signal) =>
+      fetch(`http://${here}/ask`, { method: "POST", signal, headers: { ...json, authorization: `Bearer ${key("page")}` }, body: JSON.stringify({ v: "0.9", id: randomUUID(), ...one }) }).then((got) => got.json());
+    const six = (what) => Promise.all(Array.from({ length: 6 }, what));
+    const timed = async (what) => {
+      const began = Date.now();
+      const got = await what;
+      return { got, took: Date.now() - began };
+    };
+    const good = async (when) => {
+      const [healthy, health] = await Promise.all([timed(send({ do: "list", project }, AbortSignal.timeout(20_000))), fetch(`http://${here}/health`, { signal: AbortSignal.timeout(20_000) }).then((got) => got.json())]);
+      assert.equal(healthy.got.ok, true, `${when}: ${JSON.stringify(healthy.got)}`);
+      assert.equal(health.store, true, when);
+      assert.ok(healthy.took < 11_000, `${when}: ${healthy.took} ms`);
+    };
+    await add("swallowed", at);
+    const runs = spawn(bin, ["up", "--no-open"], { env: { ...process.env, BLUEPRINT_HOME: at }, stdio: "ignore" });
+    try {
+      for (let tries = 0; (await cli(["health"], "", { BLUEPRINT_HOME: at })).code !== 0; tries++) {
+        assert.ok(tries < 80, "it didn't start");
+        await pause(250);
+      }
+      const hangs = { do: "list", project: "swallowed" };
+      swallow = (sent) => (sent.includes("swallowed") ? "answers" : undefined);
+      const reads = six(() => timed(send(hangs)));
+      reads.catch(() => {});
+      await pause(300);
+      await good("six reads hang");
+      for (const { got, took } of await reads) {
+        assert.equal(got.why?.field, "store", JSON.stringify(got));
+        assert.ok(took < 20_000, `${took} ms`);
+      }
+      // Whoever asked is gone.
+      await six(() => send(hangs, AbortSignal.timeout(300)).catch(() => {}));
+      await good("six that nobody waits for");
+
+      const write = (one) => fetch(`http://${here}/ask`, { method: "POST", headers: { ...json, authorization: `Bearer ${key("cli")}`, "blueprint-window": "w1" }, body: JSON.stringify({ v: "0.9", ...one }) }).then((got) => got.json());
+      const stored = (plan) => ask(key("page"), { do: "read", project, plan });
+      const lost = [
+        ["before the commit", (id) => `Once ${id}`, "answers", /"field":"store"/, false],
+        // Only the commit has the id of its ask in these words.
+        ["the answer of the commit", (id) => `ask "${id}"`, "answers", /"code":"maybe_saved"/, true],
+        ["the commit", (id) => `ask "${id}"`, "both", /"code":"maybe_saved"/, false],
+      ];
+      for (const [what, words, goes, says, isSaved] of lost) {
+        const saves = Array.from({ length: 6 }, () => randomUUID()).map((id) => ({ id, do: "write", project, plan: `at-${id.slice(0, 8)}`, args: { rev: 0, set: { title: `Once ${id}` } } }));
+        swallow = (sent) => (saves.some(({ id }) => sent.includes(words(id))) ? goes : undefined);
+        const saved = Promise.all(saves.map(write));
+        saved.catch(() => {});
+        await pause(300);
+        await good(`six lose ${what}`);
+        for (const got of await saved) assert.match(JSON.stringify(got.why), says, what);
+        // Dolt goes on with a statement for a moment when its connection is gone.
+        await pause(3000);
+        for (const { plan } of saves) assert.equal((await stored(plan)).ok, isSaved, `${what}: ${plan}`);
+        swallow = () => undefined;
+        // The same ask again is told what came of it, however often, and it is saved once.
+        for (const one of saves) {
+          const again = await write(one);
+          assert.equal(again.ok, true, `${what}: ${JSON.stringify(again)}`);
+          assert.deepEqual(await write(one), again, what);
+          assert.equal((await stored(one.plan)).result.rev, 1, what);
+        }
+      }
+
+      // Every connection dies at once, also those that nobody uses.
+      swallow = () => "both";
+      await six(() => send({ do: "list", project }, AbortSignal.timeout(300)).catch(() => {}));
+      swallow = () => undefined;
+      await good("after all of them died");
+
+      // They die at any moment, again and again, while others ask and save. New ones work at once.
+      const until = Date.now() + 40_000;
+      const load = Array.from({ length: 8 }, async (_, n) => {
+        while (Date.now() < until) {
+          const one = n < 6 ? send({ do: "list", project }, AbortSignal.timeout(20_000)) : write({ id: randomUUID(), do: "write", project, plan: `load-${randomUUID().slice(0, 8)}`, args: { rev: 0, set: { title: "Load" } } });
+          await one.catch(() => {});
+        }
+      });
+      while (Date.now() < until) {
+        await pause(100 + Math.random() * 900);
+        for (const dies of open) dies();
+      }
+      await Promise.all(load);
+      // All five are free: four hang, and there is one more for somebody else, who doesn't wait for theirs.
+      swallow = (sent) => (sent.includes("swallowed") ? "answers" : undefined);
+      const four = Array.from({ length: 4 }, () => send(hangs).catch(() => {}));
+      await pause(1000);
+      const { got, took } = await timed(send({ do: "list", project }, AbortSignal.timeout(20_000)));
+      assert.ok(got.ok && took < 2500, `after many died, one was held: ${took} ms, ${JSON.stringify(got).slice(0, 200)}`);
+      await Promise.all(four);
+    } finally {
+      if (runs.exitCode === null && runs.signalCode === null) {
+        const ended = new Promise((resolve) => runs.once("exit", resolve));
+        runs.kill("SIGKILL");
+        await ended;
+      }
+      between.close();
+    }
+  },
+
   async "what is kept for after the restart"() {
     const again = { id: randomUUID(), do: "write", project, plan: "third", args: { rev: 0, set: { title: "Once" } } };
     const answer = await said(["ask", "-"], JSON.stringify(again));
     writeFileSync(kept, JSON.stringify({ zebras: await see(), again, answer }));
+  },
+};
+
+/** While Dolt is stopped. */
+const away = {
+  async "the database is the reason, and not the key"() {
+    // As `add` asks, before it says anything about the owner's key.
+    for (const [whose, one] of [
+      ["owner", { do: "list" }],
+      ["page", { do: "say", project, plan: "zebras", args: { on: "plan", words: sentence } }],
+    ]) {
+      const { why } = await ask(key(whose), one);
+      assert.ok(["store_busy", "store_away"].includes(why.code), JSON.stringify(why));
+      assert.match(why.says, /database/);
+      assert.doesNotMatch(JSON.stringify(why), /key/);
+      // Without the database it still knows by the key that the owner reads this.
+      assert.doesNotMatch(why.instead, /same ask/);
+    }
+    // One that was saved before Dolt stopped. Nobody can look that up now, so nobody says that it wasn't.
+    const { again } = JSON.parse(readFileSync(kept, "utf8"));
+    const repeated = await cli(["ask", JSON.stringify(again)]);
+    assert.match(repeated.out, /this try saved nothing/);
+    assert.match(repeated.err, /may have been saved/);
+    assert.ok(repeated.err.includes(`"id":"${again.id}"`), repeated.err);
+    const write = await cli(["write", "fourth", JSON.stringify({ rev: 0, set: { title: sentence } })]);
+    assert.match(write.out, /database/);
+    assert.match(write.out, /The same ask again/);
+    assert.doesNotMatch(write.out + write.err, /blueprint add/);
+    // Neither the text that wasn't saved nor the password of the database.
+    for (const one of [sentence, "/checks@", "root:checks", key("owner")]) assert.ok(!file("telemetry.jsonl").includes(one), "the log has a text");
   },
 };
 
@@ -699,8 +1011,8 @@ const stop = {
 };
 
 mkdirSync(folder, { recursive: true });
-const run = { before: checks, after, stop }[part];
-assert(run, "before, after or stop");
+const run = { before: checks, away, after, stop }[part];
+assert(run, "before, away, after or stop");
 for (const [name, check] of Object.entries(run)) {
   try {
     await check();

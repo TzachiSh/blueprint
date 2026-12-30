@@ -5,6 +5,7 @@ use crate::{
     features::{Loaded, Who},
     no,
 };
+use blueprint_contract::code;
 use serde_json::{Map, Value, json};
 
 /// One of eight forms. The schema lets only one of them through, so the field that is there says which.
@@ -50,6 +51,6 @@ pub fn say(got: &mut Loaded, args: &Value, who: &Who) -> Result<Map<String, Valu
 fn on_only(field: &str, on: bool) -> Result<(), No> {
     match on {
         true => Ok(()),
-        false => no(field, "that is turned off here", "words"),
+        false => no(code!("turned_off"), field, []),
     }
 }

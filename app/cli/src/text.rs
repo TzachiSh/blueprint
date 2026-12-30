@@ -490,9 +490,10 @@ pub fn other(answer: &Value) -> String {
     if !left.is("ok") {
         let mut why = Fields::of(&left.take("why"));
         let (field, says) = (why.word("field"), why.word("says"));
-        page.line(0, &format!("Refused, {field}: {says}"));
+        let code = why.word("code");
+        page.line(0, &format!("Refused, {field}: {says} ({code})"));
         page.named(0, "Instead", why.text("instead"));
-        why.rest(&mut page, 0);
+        // Its facts stand in the sentence. A program has them with `--json`, and also a field that nobody knows here.
     }
     left.rest(&mut page, 0);
     if page.0.is_empty() {

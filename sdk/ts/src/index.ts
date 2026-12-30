@@ -60,12 +60,17 @@ export class Client {
    * goes again. When no answer comes in time, it ends. In the end it throws: the ask may have been saved, and the
    * same one with that `id` tells.
    * `last`: the window closes, so it goes out once and nobody waits for it.
+   * `ends`: whoever asked doesn't need the answer any more. It throws then, and doesn't go again. Only for an ask that saves nothing:
+   * nobody would hear whether the others were saved.
    */
-  async ask(ask: Asked, last = false): Promise<Answer> {
+  async ask(ask: Asked, { last = false, ends }: { last?: boolean; ends?: AbortSignal } = {}): Promise<Answer> {
     const headers = { "content-type": "application/json", authorization: `Bearer ${this.#key}` };
     const body = JSON.stringify({ ...ask, id: ask.id ?? crypto.randomUUID(), v: VERSION });
     const wait = (ask.do === "todo" && ask.args?.wait) || 0;
-    const limit = () => AbortSignal.timeout(this.#longest + wait * 1000);
+    const limit = () => {
+      const late = AbortSignal.timeout(this.#longest + wait * 1000);
+      return ends ? AbortSignal.any([late, ends]) : late;
+    };
     let signal = limit();
     for (let again = 0; ; again++) {
       // One that waits begins its wait anew. For all others the time is over once.

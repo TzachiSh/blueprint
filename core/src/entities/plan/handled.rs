@@ -5,7 +5,12 @@ use super::{
     answers::{key, says, settles},
 };
 use crate::{No, clock::By, no};
-use blueprint_contract::asks::{SaidBy, SaidDid};
+use blueprint_contract::{
+    asks::{SaidBy, SaidDid},
+    code,
+    errors::Code,
+};
+use serde_json::json;
 use std::collections::BTreeSet;
 
 /// What the agent did about a line.
@@ -28,10 +33,10 @@ impl Plan {
         let left = self.lines.iter().filter(|x| x.open_of(SaidBy::Owner));
         let left = left.map(|line| line.said.n);
         let left = left.filter(|n| handled.iter().all(|one| one.n != *n));
-        let left: Vec<String> = left.map(|n| n.to_string()).collect();
+        let left: Vec<_> = left.collect();
         if !left.is_empty() {
-            let says = format!("not handled yet: {}", left.join(", "));
-            wrong.extend(no::<()>("handled", says, "say how, for each").err());
+            let left = [("lines", json!(left))];
+            wrong.push(No::new(code!("not_handled"), "handled", left));
         }
         wrong.extend(self.already_theirs());
         wrong
@@ -39,45 +44,35 @@ impl Plan {
 
     fn handle_one(&mut self, one: &Handled, is_twice: bool, by: &By) -> Result<(), No> {
         let n = one.n;
+        let of_line = |code| no(code, "handled", [("line", json!(n))]);
         if is_twice {
-            return no(
-                "handled",
-                format!("line {n} stands there twice"),
-                "each line once",
-            );
+            return of_line(code!("line_twice"));
         }
         let mut lines = self.lines.iter();
         let at = lines.position(|line| line.said.n == n && line.open_of(SaidBy::Owner));
         let Some(at) = at else {
-            return no("handled", format!("line {n} isn't open"), "todo");
+            return of_line(code!("line_not_open"));
         };
         let line = self.lines[at].clone();
         let on = line.said.on.as_str();
         if let Some(chose) = line.chose.as_ref().filter(|_| one.done)
-            && let Some(says) = self.not_that_way(key(on), &line.said.words, chose)
+            && let Some((code, same)) = self.not_that_way(key(on), &line.said.words, chose)
         {
-            let instead = format!(
-                "make `decided` \"{}\", word for word, and write its lines for it. What you add goes into `why`. Or say why not",
-                line.said.words
-            );
-            return no("handled", format!("line {n}: {says}"), &instead);
+            let details = [
+                ("line", json!(n)),
+                ("same", json!(same)),
+                ("words", json!(line.said.words)),
+            ];
+            return no(code, "handled", details);
         }
         if line.said.rewritten.is_some() {
             let now = self.instead_of_theirs(key(on));
             match (&now, one.done) {
                 (Some(_), true) => {
-                    return no(
-                        "handled",
-                        format!("line {n}: the owner's sentence was changed or taken out"),
-                        "leave their sentence as it is, or `not` and why",
-                    );
+                    return of_line(code!("sentence_changed"));
                 }
                 (None, false) => {
-                    return no(
-                        "handled",
-                        format!("line {n}: the owner's sentence still stands"),
-                        "write what can stand, and then `not` and why. Or `done`",
-                    );
+                    return of_line(code!("sentence_stands"));
                 }
                 _ => {}
             }
@@ -106,17 +101,16 @@ impl Plan {
 
     /// Why the plan isn't for the way that they took. Nothing when it is: `decided` is that way, and the contract changed
     /// for it. When it was `decided` already as they took it, the contract may be for it, and nothing has to change.
-    fn not_that_way(&self, decision: &str, way: &str, chose: &Chose) -> Option<String> {
+    /// With it comes what says the same as before.
+    fn not_that_way(&self, decision: &str, way: &str, chose: &Chose) -> Option<(Code, String)> {
         if chose.was != way
             && let Some(same) = self.says_the_same(decision, chose)
         {
-            return Some(format!(
-                "the owner took another way, and {same} says the same as before"
-            ));
+            return Some((code!("way_not_written"), same));
         }
         let decided = self.find("decisions", decision).map(|x| &x["decided"]);
         let is_that = decided.is_some_and(|decided| decided == way);
-        (!is_that).then(|| "`decided` isn't the way that the owner took".into())
+        (!is_that).then(|| (code!("way_not_decided"), String::new()))
     }
 
     /// After another way was taken, one of the lines that settle it has to say something else, whether `settles`
@@ -156,14 +150,7 @@ impl Plan {
             let now = self.find("contract", line);
             self.says_theirs(line) && now.is_some_and(|x| x["already"] == true)
         };
-        let refuse = |line: &String| {
-            let says = "the owner wrote it, so it isn't so `already`";
-            no::<()>(&format!("contract/{line}"), says, "without `already`").err()
-        };
-        self.wrote
-            .keys()
-            .filter(already)
-            .filter_map(refuse)
-            .collect()
+        let refuse = |line: &String| No::new(code!("not_already"), format!("contract/{line}"), []);
+        self.wrote.keys().filter(already).map(refuse).collect()
     }
 }

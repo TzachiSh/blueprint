@@ -3,12 +3,12 @@
 What the page, the CLI and any other client can ask Blueprint, and the rules. The shapes are in [asks.schema.json](asks.schema.json) and [plan.schema.json](plan.schema.json). [examples.json](examples.json) has a real ask and answer of each kind, in the order in which one plan goes through Planning and Building.
 
     ask     { v: "0.9", id, do, project, plan, args }
-    answer  { id, ok: true, ... }  or  { id, ok: false, why: { field, says, instead } }
+    answer  { id, ok: true, ... }  or  { id, ok: false, why: { code, field, says, instead, details? } }
     bell    "look again"
 
 - **A window** is one session of an agent, such as one open Claude Code. A connection can have many.
 - **`id`** is random and new for each ask. An ask that changes something is done once for each `id` of a window: the same one again gets its first answer, also after a restart, and with other content it is refused.
-- **A refusal** names the field, says what is wrong and what to do. A refused ask changed nothing.
+- **A refusal** has the `code` of the error, names the field, and says what is wrong and what to do. See "Errors". A refused ask changed nothing. Only with `maybe_saved` nobody knows that.
 - **The bell** only says that something changed. If it is lost or comes twice, it does no harm: `wait` hears every change by itself, and a client that listens to the bell also asks by itself once a minute, and when it connects again.
 
 ## Who may do what
@@ -187,16 +187,28 @@ Each item is one act. A connection gets only the items that its capabilities all
 | `write` | `{ rev, have another agent try: [line], and look for what nobody agreed on }`, only what is left of it | `report` what was `tried` and what was `noticed`, with this `rev` |
 | `write` | `{ with another window: name }` | Nothing, or `take` when the owner asks |
 
-## Limits
-These are refused like any other ask: one of more than 1 MB, one more than 32 levels deep, a whole number above 2^53 (write it as text), a project name over 100 characters, a window name or an `id` over 200, another `v` than Blueprint's own, and any ask while the store is busy. An ask of a wrong shape never crashes anything.
+## Errors
+[errors.json](errors.json) is the list of all that Blueprint refuses with. It says for each `code` when it comes, what it says, what to do, and what stands in its `details`. A change to an error is made there, and only there. In its texts `{name}` is a fact of the error, and `{open.line}` the `line` of each one in `open`.
 
-When something broke after the saving, the answer says that it may have been saved. The same ask with the same `id` tells. A plan that can't be read doesn't hide the others: `list`, `todo` and `search` name it under `unreadable`. The whole record is looked at, not only the plan in it. `wait` is at most 3600 seconds.
+- **A program goes by `code`,** and never by a sentence. After the first release a code keeps its name and its meaning. Until then `report`, `things` and `search` have no codes of their own beside `cause_missing`: they come with those asks.
+- **`field`** says which part of the ask was wrong, by its place. One that is missing or that nobody knows is named itself: `steps/s3/title`.
+- **`details`** are the facts, by their names, such as `{ newest: 7 }`. It isn't there when there are none. It never holds a secret, and never repeats what somebody wrote into the refused ask. One name has one kind of value: `line` is the number of a line, and `requirement` the key of a line of the contract.
+- **With several faults** `code`, `field` and `details` are those of the first, and `says` names up to 20.
+- **`owner`** in the list is what the owner reads instead of what a program reads. Blueprint knows them by the key of the page or their own, so also the answer to an ask of the page has these words. Without a key, or with one that nobody knows, it can't tell and gives the words for a program.
+- **No key, code or password comes back.** Blueprint hides those that it knows, in the whole refusal and in the telemetry: its keys, the code of the link, and the passwords in its settings, from 8 characters on. An `id` with one in it is refused. Whatever else somebody wrote comes back only when it has the form of a version, a field's name or a key of the contract, which has at most 64 characters, and two such parts for a line of the contract. So another password can come back only when it is written like such a one, or stands in the `id`, in the name of the window or in the plan itself.
+- **There can be more in `why`** than a client knows. It ignores such a field. An error with a `code` that it doesn't know it shows by `says` and `instead`.
+- **The telemetry** has the `code` and the first part of `field`, and never `says`, `instead` or `details`. The `id` of the answer leads to it, and so every answer has one. When the ask had none that could be read, or a wrong one, Blueprint makes a random one. It belongs to that answer: asking again with it repeats nothing.
+
+## Limits
+These are refused like any other ask: one of more than 1 MB (1,000,000 bytes as they come, with their spaces), one more than 32 levels deep, a whole number above 2^53 (write it as text), a project name over 100 characters, a window name or an `id` over 200, another `v` than Blueprint's own, and any ask while the store is busy. An ask of a wrong shape never crashes anything.
+
+When something broke after the saving, the answer says that it may have been saved. The same ask with the same `id` tells. A refusal of a later try speaks of that try alone: with `store_busy`, `store_away`, `too_many` or `broke` it doesn't tell whether an earlier one with this `id` was saved. A plan that can't be read doesn't hide the others: `list`, `todo` and `search` name it under `unreadable`. The whole record is looked at, not only the plan in it. `wait` is at most 3600 seconds.
 
 ## Versions
 - **A new field in a plan, which may be missing, needs no new `v`.** Whoever doesn't know it keeps it and passes it on. A new field in an ask needs one, because an ask with a field that nobody knows is refused. A new field in an answer needs no new `v` either. Whoever doesn't know it leaves it. Until the first release this is a draft, and 0.9 stays 0.9.
 - **Taking out, renaming or a new meaning is a new `v`.** Blueprint brings an old plan up when it opens it, and saves it so with the next change. The owner's choices stay when only the form changed.
 - **An older Blueprint can't open a newer plan.** It names it under `unreadable` and leaves it alone.
-- A client with another `v` is refused with both numbers.
+- A client with another `v` is refused with `other_version`, and a program reads both numbers.
 
 ## Known limits
 They stay until two real plans show that they matter.

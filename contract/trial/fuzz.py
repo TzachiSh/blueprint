@@ -31,7 +31,7 @@ def play(seed,turns=60,often=False):
         before=raw(O,"read").get("result"); r=raw(who,do,**a); clock[0]+=1; log.append((who.get("session","owner"),do,a,r.get("why") or "ok"))
         if do=="say" and "back" in a and before["stage"]!="dropped":          # there has to be something that they can want back
             q=root(before["lines"],a["on"]); w=there_((before["approved"] or {"plan":{}})["plan"],q); w=w and {**w,"whole":True} or q in out and {"says":out[q]}
-            if bool(w)!=r["ok"] or not w and r["why"]["field"]!="back": bad("what they want back is refused, or taken with nothing behind it")
+            if bool(w)!=r["ok"] or not w and r["why"]["code"]!="nothing_to_want_back": bad("what they want back is refused, or taken with nothing behind it")
             if w:          # it takes the place of what they said there before
                 for n in [n for n in said if said[n][0]==q and n not in named and(n in ways or n in own.values())]: said.pop(n)
                 kept={**(wish.get(q) or {"own":{}})["own"],**{k:own.pop(k) for k in list(own) if "contract/"+k[0]==q}}; wish[q]={"n":r["n"],"was":w,"own":kept}

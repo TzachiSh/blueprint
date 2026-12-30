@@ -43,3 +43,15 @@ async fn thousands_of_faults_give_a_short_answer() {
 async fn many_bad_keys_are_refused_at_once() {
     refusals::many_bad_keys_are_refused_at_once(&new("many_bad_keys_are_refused_at_once")).await;
 }
+
+#[tokio::test]
+async fn the_owner_reads_what_is_open_in_words() {
+    refusals::the_owner_reads_what_is_open_in_words(&new("the_owner_reads_what_is_open_in_words"))
+        .await;
+}
+
+#[tokio::test]
+async fn the_facts_repeat_nothing_of_the_ask() {
+    refusals::the_facts_repeat_nothing_of_the_ask(&new("the_facts_repeat_nothing_of_the_ask"))
+        .await;
+}

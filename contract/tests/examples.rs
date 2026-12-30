@@ -35,6 +35,14 @@ fn a_field_that_nobody_knows_is_kept() {
     assert_eq!(serde_json::to_value(typed).unwrap(), written);
 }
 
+#[test]
+fn no_answer_is_without_an_id() {
+    for id in [json!(null), json!("")] {
+        let answer = json!({ "id": id, "ok": true });
+        assert!(serde_json::from_value::<asks::Answer>(answer).is_err());
+    }
+}
+
 /// What stands beside `ok`, through the type and out again. Nothing when it doesn't fit.
 fn through<T: serde::de::DeserializeOwned + serde::Serialize>(gives: &Value) -> Option<Value> {
     let typed: T = serde_json::from_value(gives.clone()).ok()?;

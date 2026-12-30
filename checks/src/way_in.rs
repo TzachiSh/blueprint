@@ -9,6 +9,7 @@ use blueprint_core::{
 };
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
+use std::collections::HashSet;
 use std::sync::{
     Arc, Mutex,
     atomic::{AtomicU64, Ordering},
@@ -37,6 +38,18 @@ pub(crate) struct World<S: Store> {
     pub core: Core<S, Quiet>,
     pub owner: String,
     n: AtomicU64,
+}
+
+/// A refusal has these four texts, and beside them nothing but its facts, by their names.
+pub(crate) fn has_its_parts(why: &Value) -> bool {
+    let Some(why) = why.as_object() else {
+        return false;
+    };
+    why.iter().all(|(name, part)| match name.as_str() {
+        "code" | "field" | "says" | "instead" => part.is_string(),
+        "details" => part.as_object().is_some_and(|facts| !facts.is_empty()),
+        _ => false,
+    }) && ["code", "field", "says", "instead"].map(|part| why.contains_key(part)) == [true; 4]
 }
 
 /// The store on the harness's data.
@@ -105,13 +118,8 @@ impl<S: Store> World<S> {
     async fn refused(&self, key: &str, name: &str, project: Option<&str>, args: Value) -> String {
         let answer = self.ask(key, name, project, args).await;
         assert_eq!(answer["ok"], false, "{name} should be refused: {answer}");
-        let why = answer["why"].as_object().unwrap();
-        assert_eq!(why.len(), 3, "{answer}");
-        assert!(
-            why["says"].is_string() && why["instead"].is_string(),
-            "{answer}"
-        );
-        why["field"].as_str().unwrap().to_string()
+        assert!(has_its_parts(&answer["why"]), "{answer}");
+        answer["why"]["field"].as_str().unwrap().to_string()
     }
 
     /// What Blueprint makes of this key in a project, seen from outside: it asks for something that only the owner may.
@@ -209,14 +217,18 @@ pub async fn the_other_limits<H: Harness>(h: &H) {
         .ask(owner, "", grant("p", "1", &long(1_000_001)))
         .await;
     assert_eq!(field(answer), Some("ask".into()));
-    // A project name over 100 characters, and an id over 200. Such an id doesn't come back.
+    // A project name over 100 characters, and an id over 200. The answer to such an id has one of its own.
     let answer = world.core.ask(owner, "", grant(&long(101), "2", "")).await;
     assert_eq!(field(answer), Some("project".into()));
-    let answer = world.core.ask(owner, "", grant("p", &long(201), "")).await;
-    assert_eq!(
-        (answer["id"].clone(), field(answer)),
-        (Value::Null, Some("id".into()))
-    );
+    let mut ids = HashSet::new();
+    for sent in [long(201), long(201), String::new(), String::new()] {
+        let answer = world.core.ask(owner, "", grant("p", &sent, "")).await;
+        let id = answer["id"].as_str().expect("an id").to_string();
+        assert!(!id.is_empty() && id.chars().count() <= 200, "{id}");
+        assert!(!long(201).contains(&id), "a part of what was sent: {id}");
+        assert_eq!(field(answer), Some("id".into()));
+        assert!(ids.insert(id), "two answers have the same id");
+    }
     // A window name over 200.
     let ask = json!({ "v": VERSION, "id": "3", "do": "connections" });
     let answer = world.core.ask(owner, &long(201), ask.clone()).await;
@@ -251,11 +263,8 @@ pub async fn the_other_limits<H: Harness>(h: &H) {
     for ask in bad {
         for key in [owner, "nobody"] {
             let answer = world.core.ask(key, "w1", ask.clone()).await;
-            let why = answer["why"]
-                .as_object()
-                .unwrap_or_else(|| panic!("{ask}: {answer}"));
             assert_eq!(answer["ok"], false);
-            assert!(why.len() == 3 && why["field"].is_string(), "{answer}");
+            assert!(has_its_parts(&answer["why"]), "{ask}: {answer}");
         }
     }
     assert_eq!(world.table().await, json!({}));
@@ -294,8 +303,7 @@ pub async fn a_refusal_names_the_field_and_not_what_was_written<H: Harness>(h: &
             "{answer}"
         );
     }
-    // A key that somebody wrote is no value, and still isn't repeated: not when it is written wrong,
-    // and not in full when it is long.
+    // A key that somebody wrote is no value, and still isn't repeated when it is written wrong or too long for a key.
     let report = |args: Value| {
         let ask = json!({ "v": VERSION, "id": "k", "do": "report", "project": "p", "plan": "x", "args": args });
         async { world.core.ask(CLI, "w1", ask).await }
@@ -310,12 +318,8 @@ pub async fn a_refusal_names_the_field_and_not_what_was_written<H: Harness>(h: &
     );
     let long = "hunter2".repeat(700);
     let answer = report(json!({ "rev": 1, "tried": { long: { "state": "kept" } } })).await;
-    let field = answer["why"]["field"].as_str().unwrap_or_default();
-    assert!(
-        field.starts_with("args/tried/hunter2") && field.ends_with("/text"),
-        "{answer}"
-    );
-    assert!(field.len() < 300, "{} characters", field.len());
+    assert_eq!(answer["why"]["field"], "args/tried/text", "{answer}");
+    assert!(!answer.to_string().contains("hunter2"), "{answer}");
     // `say` and `report` have several forms. The fields that are there pick one, and the refusal is about that one.
     // `report` is turned on by a later task: a well formed one is refused with `do` until then. There is no plan `x`.
     let say = |args: Value| {
@@ -372,27 +376,39 @@ pub async fn a_refusal_names_the_field_and_not_what_was_written<H: Harness>(h: &
     );
 }
 
+/// What the trace says, for as long as the guard is there.
+#[derive(Clone, Default)]
+pub(crate) struct Lines(Arc<Mutex<Vec<u8>>>);
+
+impl std::io::Write for Lines {
+    fn write(&mut self, text: &[u8]) -> std::io::Result<usize> {
+        self.0.lock().unwrap().extend_from_slice(text);
+        Ok(text.len())
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+impl Lines {
+    pub fn caught() -> (Self, tracing::subscriber::DefaultGuard) {
+        let lines = Self::default();
+        let to = lines.clone();
+        let trace = tracing_subscriber::fmt()
+            .with_writer(move || to.clone())
+            .finish();
+        (lines, tracing::subscriber::set_default(trace))
+    }
+
+    pub fn text(&self) -> String {
+        String::from_utf8(self.0.lock().unwrap().clone()).unwrap()
+    }
+}
+
 /// On a runtime of one thread, and before anything else asked in this program:
 /// the trace is caught on the thread that asks, and `tracing` remembers for each line whether anybody listens.
 pub async fn no_text_in_the_trace<H: Harness>(h: &H) {
-    #[derive(Clone, Default)]
-    struct Lines(Arc<Mutex<Vec<u8>>>);
-    impl std::io::Write for Lines {
-        fn write(&mut self, text: &[u8]) -> std::io::Result<usize> {
-            self.0.lock().unwrap().extend_from_slice(text);
-            Ok(text.len())
-        }
-        fn flush(&mut self) -> std::io::Result<()> {
-            Ok(())
-        }
-    }
-    let lines = Lines::default();
-    let to = lines.clone();
-    let trace = tracing_subscriber::fmt()
-        .with_writer(move || to.clone())
-        .finish();
-    let _on = tracing::subscriber::set_default(trace);
-
+    let (lines, _on) = Lines::caught();
     let world = World::with_both(h).await;
     let owner = world.owner.as_str();
     let key = seal("Secret key");
@@ -439,8 +455,7 @@ pub async fn no_text_in_the_trace<H: Harness>(h: &H) {
         )
         .await;
 
-    let text = String::from_utf8(lines.0.lock().unwrap().clone()).unwrap();
-    let text = text.to_lowercase();
+    let text = lines.text().to_lowercase();
     assert!(
         text.contains("saved") && text.contains("grant") && text.contains("owner"),
         "{text}"
@@ -452,6 +467,37 @@ pub async fn no_text_in_the_trace<H: Harness>(h: &H) {
             "{text}"
         );
     }
+}
+
+/// No key, a wrong one, and one that Blueprint made and nobody let in yet are three errors. The last one is said only to
+/// whoever has that key.
+pub async fn each_fault_of_a_key_has_its_code<H: Harness>(h: &H) {
+    let mut world = World::new(h).await;
+    let list = json!({ "v": VERSION, "id": "k", "do": "list" });
+    let owner = world.owner.clone();
+    for (key, code) in [
+        ("", "key_missing"),
+        ("nobody", "key_unknown"),
+        (PAGE, "key_unknown"),
+    ] {
+        let answer = world.core.ask(key, "", list.clone()).await;
+        assert_eq!(answer["why"]["code"], code, "{answer}");
+    }
+    world.core.knows(PAGE, CLI, &owner);
+    for (key, code) in [
+        ("", "key_missing"),
+        ("nobody", "key_unknown"),
+        (PAGE, "nobody_in"),
+        (CLI, "nobody_in"),
+    ] {
+        let answer = world.core.ask(key, "", list.clone()).await;
+        assert_eq!(answer["why"]["code"], code, "{answer}");
+        assert!(has_its_parts(&answer["why"]), "{answer}");
+    }
+    // The owner reads their own words at the page, and a program its own.
+    let page = world.core.ask(PAGE, "", list.clone()).await;
+    let cli = world.core.ask(CLI, "", list).await;
+    assert_ne!(page["why"]["says"], cli["why"]["says"], "{page}, {cli}");
 }
 
 /// Four start at once on one store that has nothing in it, and one of them gets the key.

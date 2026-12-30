@@ -5,6 +5,7 @@
 //! Check: scripts/rules.sh
 
 use anyhow::Context;
+use percent_encoding::percent_decode_str;
 use serde::{
     Deserialize, Deserializer,
     de::{self, DeserializeSeed, IgnoredAny, MapAccess, Visitor},
@@ -242,6 +243,17 @@ fn parse(path: &Path, text: &str) -> anyhow::Result<Config> {
         };
         anyhow::anyhow!("{}, line {line}: {says}{ours}", path.display())
     })
+}
+
+/// The password in an address such as `mysql://user:password@host/name`, as it stands there and as it is meant.
+pub fn passwords(address: &str) -> Vec<String> {
+    let at = address.split_once("://").map_or(address, |(_, at)| at);
+    let user = at.rsplit_once('@').map(|(user, _)| user);
+    let Some((_, password)) = user.and_then(|user| user.split_once(':')) else {
+        return Vec::new();
+    };
+    let meant = percent_decode_str(password).decode_utf8_lossy();
+    vec![password.into(), meant.into()]
 }
 
 /// Without links, where it is there.
