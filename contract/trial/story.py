@@ -337,7 +337,18 @@ def what_they_want_back_is_one_place():
     b=Back(); b.w("q",); b.w(set={M1:L("mm",step="s1"),"short":{"was":[{"line":x,"why":"y"} for x in("new-one/p","new-one/m")]}}); assert b.send()==[]; b.back(); b.w("p"); assert b.send((1,"done"))==[]          # the other line has its reason
     b=Back(); b.w("q"); b.reason(); b.w(set={M1:L("mm",step="s1")}); assert len(b.send())==1; b.back("line/1"); b.w(set={M1:L("m",step="s1")}); assert b.send((2,"done"))==[]
     b=Back(); n=b.own("mine"); b.w("q"); b.send((n,"not")); b.say("line/2"); no=["You wrote \"mine\", and now it says \"q\""]; assert b.send((3,"done"))==no; assert b.send()==no; b.t.cant()          # that line is about the change, and says no why
+def what_was_said_before_counts_only_for_that():
+    b=Back(); n=b.own("mine"); b.w("q"); b.send((n,"not")); b.take(); b.w("mine"); assert b.send()==[]; b.t.approve(); b.w("q"); assert b.send()==["You wrote \"mine\", and now it says \"q\""]          # a `not` from before the approval
+    b=Back(); b.w(set={P1:L("p",detail="d")}); assert len(b.send())==1; b.take(); n=b.own("mine"); assert b.send((n,"done"))==[]          # a sentence of theirs is no answer about the detail
+    b=Back(); b.w("q"); b.send(); b.take(); n=b.say("steps/s1"); assert b.send((n,"done"))==[]          # and neither are words on another place
+    b=Back(); marks=[]
+    for x in("q","r","q"):
+        b.w(x); b.send(); marks.append(b.t.see()["lines"][-1]["change"]); b.take(); b.t.approve()
+    assert len(set(marks))==3          # the same text in place of another one is another change
 def nothing_to_want_back():
+    b=Back(False); b.w(set={"steps/s2":{**step(["s1"]),"checks":[{"does":"d","gives":"g"}]}},remove=[P1]); b.send()          # something else was taken out
+    for on in("decisions/d",C+"s","decisions/new-one/p","decisions/p","steps/new-one/p"): assert b.t.no(O,"say",on=on,words="w",back=True)["code"]=="nothing_to_want_back"
+    b.w("p"); b.w(remove=["decisions/d"]); b.send(); assert b.t.no(O,"say",on="contract/d",words="w",back=True)["code"]=="nothing_to_want_back"
     b=Back(False); n=b.say("steps/s1"); b.send((n,"not"))
     for on in("plan","steps/s1","setup/x","contract/new-one/zz",P1,"decisions/d","line/99","line/2","line/1"):
         was=b.t.see(); r=b.t.no(O,"say",on=on,words="secret words",back=True); assert (r["code"],r["field"])==("nothing_to_want_back","back") and "secret" not in str(r) and b.t.see()==was; b.say(on) if on=="plan" else None

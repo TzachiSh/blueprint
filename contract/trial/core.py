@@ -67,7 +67,7 @@ def new_plan(p,me): return {"plan":{"v":VER,"id":p},"rev":0,"state":"writing","h
 KEYED=[k for k,v in S["properties"].items() if "key" in v.get("items",{}).get("required",[])]
 def flat(pl): return {(k+"/"+x["key"] if k in KEYED else k):x for k,v in pl.items() if k!="extensions" for x in (v if k in KEYED else [v])}|{"extensions/"+k:x for k,x in pl.get("extensions",{}).items()}
 def find(pl,h,k): return next((x for x in pl.get(h,[]) if x["key"]==k),None)
-def place(r,on):          # what words are about: an answer is about the same place as the line that it answers, however many there are between. None when there is no such line
+def place_of(r,on):          # what words are about: an answer is about the same place as the line that it answers, however many there are between. None when there is no such line
     n=len(r["lines"])+1
     while on.startswith("line/"):
         k=int(on[5:]) if re.fullmatch("[0-9]+",on[5:]) else 0
@@ -110,7 +110,7 @@ def asked(pl,k): return sorted(map(mark,(find(pl,"steps",k) or {}).get("checks")
 def work(pl,k): return find(pl,"steps",k),[x for x in pl.get("contract",[]) if x.get("step")==k]
 def complete(r): return r["state"]=="approved" and not left(r) and not unkept(r) and "noticed" in r["reports"] and not lines(r,"agent")
 def stage(r): return "done" if r["done"] and complete(r) else "writing" if r["state"] in("with the owner","approved") and r.get("outdated") else r["state"]
-def for_agent(r): return [{"line":l["n"],"on":l["on"],**({"about":q} if (q:=place(r,l["on"])) and q!=l["on"] else {}),"words":l["words"],**({"chosen":True} if "lines" in l else {}),**({"rewritten":True} if "rewritten" in l else {}),**({"back":True} if "back" in l else {})} for l in lines(r,"owner")]
+def for_agent(r): return [{"line":l["n"],"on":l["on"],**({"about":q} if (q:=place_of(r,l["on"])) and q!=l["on"] else {}),"words":l["words"],**({"chosen":True} if "lines" in l else {}),**({"rewritten":True} if "rewritten" in l else {}),**({"back":True} if "back" in l else {})} for l in lines(r,"owner")]
 def changed(r):
     if not r["approved"]: return []
     o,q=flat(r["approved"]["plan"]),flat(r["plan"]); return sorted(k for k in {*o,*q} if o.get(k)!=q.get(k))
@@ -418,7 +418,7 @@ def differs_from_last(p,r,k):
     z=r["last"][k]; ds=otherwise(z["line"],find(r["plan"],"contract",k),now(p,k)); return sentence(ds) if z.get("alone") else ds
 def tell(p,r,who):          # what isn't as they said last. One line of the agent for each place, once for each other content. The line has the mark of that content as `change`, because the words don't repeat a password
     old=(r["approved"] or {"plan":{}})["plan"]; approved=(r["approved"] or {"rev":0})["rev"]; why=lambda pl: {(x["line"]," ".join(x["why"].split())) for x in pl.get("short",{}).get("was",[])}; given={k for k,_ in why(r["plan"])-why(old)}; news={}
-    def counts(l): return not l["closed"] or "did" not in l and not any(a["by"]=="owner" and a.get("did")=="done" and a["n"]>l["n"] and "rewritten" not in a and place(r,a["on"])==l["on"] for a in r["lines"])          # open, or taken, or answered. Not when the agent said `done` to that answer, because it is still so
+    def counts(l): return not l["closed"] or "did" not in l and not any(a["by"]=="owner" and a.get("did")=="done" and a["n"]>l["n"] and "rewritten" not in a and place_of(r,a["on"])==l["on"] for a in r["lines"])          # open, or taken, or answered. Not when the agent said `done` to that answer, because it is still so
     for on,z in r["wants"].items():
         k=on.partition("/")[2]; x=z["line"]; ds=otherwise(without(x,"alone"),stands(r["plan"],on),now(p,k) if on.startswith("contract/") else None); ds=sentence(ds) if "alone" in x else ds; q=f"\"{x['says']}\""
         if ds: news[on]=(content(ds),(f"You wanted {q} back" if "alone" in x else "You approved "+(f"that {q} ends" if x.get("ends") else q)+" and want it back")+", and now "+", and ".join(d[3] for d in ds),approved,False)          # a reason is not enough then
@@ -486,7 +486,7 @@ def say(r,p,a,who):
             r["rev"]+=1
     elif "words" in a:
         if "back" in a:          # it takes the place of a sentence and of a way that the agent didn't handle yet, and an open line about a change is for what they said before
-            q=place(r,on); x=q and was_there(r,q)
+            q=place_of(r,on); x=q and was_there(r,q)
             if not x: no("nothing_to_want_back","back")
             if its: its["closed"]=True
             for l in r["lines"]:

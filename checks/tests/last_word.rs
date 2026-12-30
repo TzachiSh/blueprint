@@ -40,6 +40,17 @@ async fn a_wish_is_for_one_place() {
 }
 
 #[tokio::test]
+async fn what_was_said_before_counts_only_for_that() {
+    last_word::what_was_said_before_counts_only_for_that(|part| new(&format!("before-{part}")))
+        .await;
+}
+
+#[tokio::test]
+async fn another_place_was_taken_out() {
+    last_word::another_place_was_taken_out(&new("another_place_was_taken_out")).await;
+}
+
+#[tokio::test]
 async fn nothing_to_want_back() {
     last_word::nothing_to_want_back(&new("nothing")).await;
 }
