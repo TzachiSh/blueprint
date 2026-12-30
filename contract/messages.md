@@ -195,7 +195,7 @@ Each item is one act. A connection gets only the items that its capabilities all
 - **The telemetry** has the `code` and the first part of `field`, and never `says`, `instead` or `details`. The `id` of the answer leads to it, and so every answer has one. When the ask had none that could be read, or a wrong one, Blueprint makes a random one. It belongs to that answer: asking again with it repeats nothing.
 
 ## Limits
-These are refused like any other ask: one of more than 1 MB (1,000,000 bytes as they come, with their spaces), one more than 32 levels deep, a whole number above 2^53 (write it as text), a project name over 100 characters, a window name or an `id` over 200, another `v` than Blueprint's own, and any ask while the store is busy. An ask of a wrong shape never crashes anything.
+These are refused like any other ask: one of more than 1 MB (1,000,000 bytes as they come, with their spaces), one more than 32 levels deep, a whole number above 2^53 (write it as text), a project name over 100 characters, a window name or an `id` over 200, another `v` than Blueprint's own, and any ask while the store is busy or isn't running. An ask of a wrong shape never crashes anything.
 
 When something broke after the saving, the answer says that it may have been saved. The same ask with the same `id` tells. A refusal of a later try speaks of that try alone: with `store_busy`, `store_away`, `too_many` or `broke` it doesn't tell whether an earlier one with this `id` was saved. A plan that can't be read doesn't hide the others: `list`, `todo` and `search` name it under `unreadable`. The whole record is looked at, not only the plan in it. `wait` is at most 3600 seconds.
 

@@ -414,7 +414,7 @@ export async function game(outside, project, seed, turns) {
       for (let tries = 0; tries < 4; tries++) {
         const got = await agent("send", id, { rev: S.rev, handled: open.map((one) => ({ n: one.n, did: did[one.n], how: word() })) });
         const other = ["way_not_written", "sentence_changed", "sentence_stands"].includes(got.why?.code);
-        const wrong = other && /line (\d+):/.exec(got.why.says)?.[1];
+        const wrong = other && got.why.details.line;
         if (got.ok || !wrong) return got;
         did[wrong] = did[wrong] === "done" ? "not" : "done";
       }

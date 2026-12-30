@@ -45,6 +45,19 @@ impl Dolt {
         };
         within(HEALTH, version).await.is_ok()
     }
+
+    /// Every ask of the core goes through here: when it failed, whether Dolt is only busy or isn't running.
+    async fn tells<T>(
+        &self,
+        asked: impl Future<Output = Result<T, Refused>>,
+    ) -> Result<T, Refused> {
+        match asked.await {
+            Err(Refused::Busy(says)) if self.connections.nobody_listens().await => {
+                Err(Refused::Away(says))
+            }
+            got => got,
+        }
+    }
 }
 
 /// All that has to be there before the first save. Each file is sent alone: Dolt ends the transaction at a `create`.
@@ -297,22 +310,28 @@ async fn save(
 
 impl Store for Dolt {
     async fn add(&self, done: Done, records: Vec<(Place, u64, Value)>) -> Result<(), Refused> {
-        let mut on = self.connections.lend().await.map_err(busy)?;
-        let mut all = within(ANSWER, on.begin()).await.map_err(busy)?;
-        let saved = save(&mut all, done, records).await;
-        // When a statement failed, the connection is closed, and that rolls it back too. After the commit nothing is left of it.
-        let works = !matches!(saved, Err(Refused::Busy(_) | Refused::Unknown(_)));
-        if works && within(ALIVE, all.rollback()).await.is_ok() {
-            on.back();
-        }
-        saved
+        self.tells(async {
+            let mut on = self.connections.lend().await.map_err(busy)?;
+            let mut all = within(ANSWER, on.begin()).await.map_err(busy)?;
+            let saved = save(&mut all, done, records).await;
+            // When a statement failed, the connection is closed, and that rolls it back too. After the commit nothing is left of it.
+            let works = !matches!(saved, Err(Refused::Busy(_) | Refused::Unknown(_)));
+            if works && within(ALIVE, all.rollback()).await.is_ok() {
+                on.back();
+            }
+            saved
+        })
+        .await
     }
 
     async fn get(&self, place: &Place, at: Option<u64>) -> Result<Option<Version>, Refused> {
-        let mut on = self.connections.lend().await.map_err(busy)?;
-        let got = get(&mut on, place, at).await.map_err(busy)?;
-        on.back();
-        Ok(got)
+        self.tells(async {
+            let mut on = self.connections.lend().await.map_err(busy)?;
+            let got = get(&mut on, place, at).await.map_err(busy)?;
+            on.back();
+            Ok(got)
+        })
+        .await
     }
 
     async fn list(
@@ -320,28 +339,34 @@ impl Store for Dolt {
         kind: &'static str,
         project: &str,
     ) -> Result<Vec<(String, Version)>, Refused> {
-        let mut on = self.connections.lend().await.map_err(busy)?;
-        let file = match is_plan(kind) {
-            true => sql!("queries/plans"),
-            false => sql!("queries/connections"),
-        };
-        let rows = sqlx::query_as::<_, (Vec<u8>, u64, String)>(file);
-        let rows = rows.bind(kind.as_bytes()).bind(project.as_bytes());
-        let rows = within(ANSWER, rows.fetch_all(&mut *on))
-            .await
-            .map_err(busy)?;
-        on.back();
-        let newest = rows.into_iter().map(|(name, n, text)| {
-            let name = String::from_utf8_lossy(&name).into_owned();
-            (name, version(n, &text))
-        });
-        Ok(newest.collect())
+        self.tells(async {
+            let mut on = self.connections.lend().await.map_err(busy)?;
+            let file = match is_plan(kind) {
+                true => sql!("queries/plans"),
+                false => sql!("queries/connections"),
+            };
+            let rows = sqlx::query_as::<_, (Vec<u8>, u64, String)>(file);
+            let rows = rows.bind(kind.as_bytes()).bind(project.as_bytes());
+            let rows = within(ANSWER, rows.fetch_all(&mut *on))
+                .await
+                .map_err(busy)?;
+            on.back();
+            let newest = rows.into_iter().map(|(name, n, text)| {
+                let name = String::from_utf8_lossy(&name).into_owned();
+                (name, version(n, &text))
+            });
+            Ok(newest.collect())
+        })
+        .await
     }
 
     async fn find(&self, who: &str, id: &str) -> Result<Option<Done>, Refused> {
-        let mut on = self.connections.lend().await.map_err(busy)?;
-        let known = known(&mut on, who, id).await?;
-        on.back();
-        Ok(known)
+        self.tells(async {
+            let mut on = self.connections.lend().await.map_err(busy)?;
+            let known = known(&mut on, who, id).await?;
+            on.back();
+            Ok(known)
+        })
+        .await
     }
 }

@@ -775,12 +775,14 @@ const checks = {
     let swallow = () => undefined;
     const [, there] = /^store = .+@.+:(\d+)\//m.exec(file("config.toml"));
     const open = new Set();
+    const ends = new Set();
     const between = createTcp((from) => {
       const to = connect(there, "127.0.0.1");
       let silent;
       const dies = () => (silent = "both");
       open.add(dies);
-      from.on("close", () => open.delete(dies));
+      ends.add(from);
+      from.on("close", () => (open.delete(dies), ends.delete(from)));
       from.on("data", (sent) => (silent ??= swallow(sent)) === "both" || to.write(sent));
       to.on("data", (got) => silent || from.write(got));
       for (const [one, other] of [[from, to], [to, from]]) one.on("error", () => {}).on("close", () => other.destroy());
@@ -821,6 +823,8 @@ const checks = {
       await good("six reads hang");
       for (const { got, took } of await reads) {
         assert.equal(got.why?.field, "store", JSON.stringify(got));
+        // It takes a connection and is silent, so it runs.
+        assert.equal(got.why.code, "store_busy");
         assert.ok(took < 20_000, `${took} ms`);
       }
       // Whoever asked is gone.
@@ -830,7 +834,7 @@ const checks = {
       const write = (one) => fetch(`http://${here}/ask`, { method: "POST", headers: { ...json, authorization: `Bearer ${key("cli")}`, "blueprint-window": "w1" }, body: JSON.stringify({ v: "0.9", ...one }) }).then((got) => got.json());
       const stored = (plan) => ask(key("page"), { do: "read", project, plan });
       const lost = [
-        ["before the commit", (id) => `Once ${id}`, "answers", /"field":"store"/, false],
+        ["before the commit", (id) => `Once ${id}`, "answers", /"code":"store_busy"/, false],
         // Only the commit has the id of its ask in these words.
         ["the answer of the commit", (id) => `ask "${id}"`, "answers", /"code":"maybe_saved"/, true],
         ["the commit", (id) => `ask "${id}"`, "both", /"code":"maybe_saved"/, false],
@@ -882,6 +886,27 @@ const checks = {
       const { got, took } = await timed(send({ do: "list", project }, AbortSignal.timeout(20_000)));
       assert.ok(got.ok && took < 2500, `after many died, one was held: ${took} ms, ${JSON.stringify(got).slice(0, 200)}`);
       await Promise.all(four);
+
+      // It is stopped while three asks wait for it. Whoever only looked, or was before the commit, hears that it isn't
+      // running. After the commit nobody knows more than before.
+      const [first, second] = Array.from({ length: 2 }, () => randomUUID()).map((id) => ({ id, do: "write", project, plan: `stops-${id.slice(0, 8)}`, args: { rev: 0, set: { title: `Once ${id}` } } }));
+      const waits = new Set(["swallowed", `Once ${first.id}`, `ask "${second.id}"`]);
+      swallow = (sent) => {
+        const its = [...waits].find((words) => sent.includes(words));
+        return waits.delete(its) ? "answers" : undefined;
+      };
+      const cut = Promise.all([send(hangs), write(first), write(second)]);
+      cut.catch(() => {});
+      for (let tries = 0; waits.size > 0; tries++) {
+        assert.ok(tries < 100, `never came to Dolt: ${[...waits]}`);
+        await pause(50);
+      }
+      between.close();
+      for (const one of ends) one.destroy();
+      assert.deepEqual((await cut).map((one) => one.why?.code), ["store_away", "store_away", "maybe_saved"]);
+      const stopped = await timed(send({ do: "list", project }));
+      assert.equal(stopped.got.why?.code, "store_away", JSON.stringify(stopped.got));
+      assert.ok(stopped.took < 8000, `${stopped.took} ms`);
     } finally {
       if (runs.exitCode === null && runs.signalCode === null) {
         const ended = new Promise((resolve) => runs.once("exit", resolve));
@@ -908,7 +933,9 @@ const away = {
       ["page", { do: "say", project, plan: "zebras", args: { on: "plan", words: sentence } }],
     ]) {
       const { why } = await ask(key(whose), one);
-      assert.ok(["store_busy", "store_away"].includes(why.code), JSON.stringify(why));
+      assert.equal(why.code, "store_away", JSON.stringify(why));
+      // `add` shows the owner the text for a program, so both have the command.
+      assert.match(why.instead, /`docker compose up --detach --wait`/);
       assert.match(why.says, /database/);
       assert.doesNotMatch(JSON.stringify(why), /key/);
       // Without the database it still knows by the key that the owner reads this.

@@ -335,6 +335,14 @@ pub async fn no_secret_is_repeated<H: Harness>(new: impl Fn(&str) -> H) {
             assert!(answers.iter().all(|one| one["ok"] == false));
         } else {
             answers.extend(refused_places(&plan, mark).await);
+            // With it in its `id` an ask does nothing, also when nothing else is wrong with it.
+            let rev = plan.see().await["rev"].clone();
+            let write = json!({ "v": VERSION, "id": format!("ask-{mark}"), "do": "write", "project": "p", "plan": "x", "args": { "rev": rev, "set": { "title": "Another" } } });
+            let answer = plan.world.core.ask(AGENT.0, "w1", write).await;
+            let why = (&answer["why"]["code"], &answer["why"]["field"]);
+            assert_eq!(why, (&json!("misfit"), &json!("id")), "{answer}");
+            assert_eq!(plan.see().await["rev"], rev, "it was done");
+            answers.push(answer);
             answers.extend(of_the_plan(&plan, mark).await);
             let plan = knowing(&format!("{what}, cut")).await;
             // So much before it that whoever cuts at 100, 200 or 300 characters cuts it in the middle.
@@ -360,6 +368,15 @@ pub async fn no_secret_is_repeated<H: Harness>(new: impl Fn(&str) -> H) {
     }
     for answer in &answers {
         assert!(!answer.to_string().contains("Passw0rd"), "{answer}");
+    }
+    // One character more than a key of the contract may have. So it has the form of none, and only the place is named.
+    let long = "0f1e2d3c4b5a69788796".repeat(4)[..65].to_string();
+    let mut answers = refused_places(&plan, &long).await;
+    for ask in whole_asks(&long, false) {
+        answers.push(plan.world.core.ask(AGENT.0, "w1", ask).await);
+    }
+    for answer in &answers {
+        has_nothing_of("a long key", &long, &answer.to_string());
     }
     let text = lines.text().to_lowercase();
     assert!(

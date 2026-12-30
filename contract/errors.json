@@ -561,7 +561,7 @@
   "store_away": {
     "when": "Nothing listens at its address",
     "says": "The database isn't running",
-    "instead": "this try saved nothing. The same ask again, once somebody has started it",
+    "instead": "this try saved nothing. The same ask again, once it runs. `docker compose up --detach --wait` in Blueprint's folder starts it",
     "owner": {
       "instead": "Nothing was saved just now. Start it in Blueprint's folder: `docker compose up --detach --wait`. Then do the same again"
     }

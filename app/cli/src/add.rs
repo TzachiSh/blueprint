@@ -91,6 +91,10 @@ pub async fn add(
         };
         if given["ok"] != true {
             println!("{}", serde_json::to_string_pretty(&given["why"])?);
+            anyhow::ensure!(
+                !code!("maybe_saved").is_in(&given),
+                "Nobody knows whether {to} was let in. Run `blueprint add` here again"
+            );
             anyhow::bail!("{to} wasn't let in. Run `blueprint add` here again");
         }
     }

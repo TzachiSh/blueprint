@@ -34,19 +34,21 @@ pub enum Refused {
     First,
     /// This id was done. Here it is.
     Known(Box<Done>),
-    /// Busy, full or away. Nothing was saved.
+    /// Busy or full, or it gave no answer in time. Nothing was saved.
     Busy(String),
+    /// Nothing is there that could answer: somebody has to start it. Nothing was saved.
+    Away(String),
     /// It may have been saved. It broke, and then the same id tells, or the answer of this id can't be read any more.
     Unknown(String),
 }
 
-/// For whoever runs Blueprint. An ask gets no more than that it is away.
+/// For whoever runs Blueprint. An ask gets no more than that it is busy or away.
 impl fmt::Display for Refused {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
         match self {
             Self::First => f.write_str("somebody saved at the same time"),
             Self::Known(_) => f.write_str("it was done already"),
-            Self::Busy(says) | Self::Unknown(says) => f.write_str(says),
+            Self::Busy(says) | Self::Away(says) | Self::Unknown(says) => f.write_str(says),
         }
     }
 }

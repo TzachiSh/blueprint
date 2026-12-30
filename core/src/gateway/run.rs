@@ -399,6 +399,7 @@ fn done(id: &str, out: Map<String, Value>) -> Value {
 fn refused(refused: Refused) -> No {
     match refused {
         Refused::Busy(_) => No::new(code!("store_busy"), "store", []),
+        Refused::Away(_) => No::new(code!("store_away"), "store", []),
         _ => No::new(code!("maybe_saved"), "blueprint", []),
     }
 }

@@ -2,7 +2,7 @@
 //! They aren't those of sqlx's pool. That one waits without a limit when it takes a connection back, so one that died
 //! at that moment was never free again.
 
-use sqlx::{Connection, MySqlConnection};
+use sqlx::{Connection, MySqlConnection, mysql::MySqlConnectOptions};
 use std::{
     future::Future,
     io::ErrorKind::{ConnectionRefused, TimedOut},
@@ -11,6 +11,7 @@ use std::{
     time::Duration,
 };
 use tokio::{
+    net::TcpStream,
     sync::{OwnedSemaphorePermit, Semaphore},
     time::{Instant, error::Elapsed, sleep, timeout, timeout_at},
 };
@@ -35,6 +36,10 @@ const STARTS: Duration = Duration::from_secs(5);
 
 /// So long a connection may take to show that it still works, before it is lent again.
 pub const ALIVE: Duration = Duration::from_secs(1);
+
+/// So long it looks whether anything listens at the address of Dolt, after an ask has failed. On this computer that is known
+/// at once, and whoever asked has waited long enough. When it isn't known by then, Dolt counts as busy.
+const LISTENS: Duration = Duration::from_millis(300);
 
 #[derive(Clone)]
 pub struct Connections {
@@ -118,6 +123,16 @@ impl Connections {
             }
         };
         timeout_at(until, new).await.map_err(late)?.map(lent)
+    }
+
+    /// Whether Dolt isn't running. One that hangs still takes a connection, and one that is stopped refuses it. Both can
+    /// end an ask with the same error, so only this tells them apart.
+    pub async fn nobody_listens(&self) -> bool {
+        let Ok(at) = self.address.parse::<MySqlConnectOptions>() else {
+            return false;
+        };
+        let there = TcpStream::connect((at.get_host(), at.get_port()));
+        matches!(timeout(LISTENS, there).await, Ok(Err(e)) if e.kind() == ConnectionRefused)
     }
 
     fn idle(&self) -> MutexGuard<'_, Vec<MySqlConnection>> {

@@ -286,7 +286,7 @@ async fn saves_until_dolt_is_gone() {
                     Ok(()) => file
                         .write_all(format!("{id}\n").as_bytes())
                         .expect("a line"),
-                    Err(Refused::Busy(_) | Refused::Unknown(_)) => return,
+                    Err(Refused::Busy(_) | Refused::Away(_) | Refused::Unknown(_)) => return,
                     Err(other) => panic!("{id}: {other:?}"),
                 }
                 n += 1;
