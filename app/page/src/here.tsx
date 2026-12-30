@@ -88,8 +88,8 @@ export function unsaved(at: string, said: Said[], { screen, began }: Here["now"]
   const no = yes?.why;
   if (yes && isBefore(yes, screen)) says.push(OLD_YES);
   else if (no === "past") says.push("Something that you said isn’t saved, so nothing is approved.");
-  else if (no === "away") says.push("Your yes didn’t go out. Press again.");
-  else if (typeof no === "object") says.push(no.field === "saw" ? OLD_YES : told(no));
+  else if (no === "away") says.push("Not approved. Your yes didn’t go out. Press again.");
+  else if (typeof no === "object") says.push(no.field === "saw" ? OLD_YES : `Not approved. ${told(no)}`);
   return says.length > 0 ? says.join(" ") : undefined;
 }
 

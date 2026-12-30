@@ -88,7 +88,6 @@ export function DecisionCard({ decision }: { decision: Decision }) {
       )}
       <p className="about" dir="auto">
         {decision.about}
-        <span className="tag">{decision.weight === "small" ? "Small" : "Large"}</span>
         {decision.lasting && <span className="tag hot">Can’t be undone</span>}
         {isAnew ? <span className="tag new">Written anew since you looked</span> : <NewsTag on={on} />}
       </p>

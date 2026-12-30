@@ -25,6 +25,8 @@ export type Change = {
   isNew?: boolean;
   /** They saw it and never approved it, so the agent owes no reason. */
   isSeen?: boolean;
+  /** Only how it is tried reads differently. The agent owes no reason, and Blueprint can't tell whether it went back. */
+  isExample?: boolean;
   differs: Differs[];
   /** Why, when the agent said it for this change. */
   why?: string | undefined;
@@ -66,15 +68,19 @@ function differ(old: Line[], contract: Line[], more: (was: Line) => { isTheirs: 
     if (!isTheirs && was.says !== now.says) differs.push({ was: was.says, now: now.says });
     if (was.detail !== now.detail) differs.push({ of: t("reliesOn"), was: was.detail, now: now.detail });
     if (!same(was.setting, now.setting)) differs.push({ of: t("setting"), was: settingOf(was), now: settingOf(now) });
-    // Any other field counts too, also one that this page doesn't know. The step and the example are how it is built and tried.
+    // Any other field counts too, also one that this page doesn't know. The step is how it is built.
     const text = (value: unknown) => (value === undefined || typeof value === "string" ? value : JSON.stringify(value));
     for (const { on, was: old, now: is } of compare(was, now)) {
       if (!["key", "says", "detail", "setting", "ends", "step", "check", "no_check", "already"].includes(on)) differs.push({ of: on, was: text(old), now: text(is) });
     }
+    const isExample = differs.length === 0;
+    if (was.check?.does !== now.check?.does) differs.push({ of: t("test"), was: was.check?.does, now: now.check?.does });
+    if (was.check?.gives !== now.check?.gives) differs.push({ of: t("expected"), was: was.check?.gives, now: now.check?.gives });
+    if (was.no_check !== now.no_check) differs.push({ of: t("noTest"), was: was.no_check, now: now.no_check });
     if (differs.length === 0) return [];
     // Which line it is, when its sentence is as it was.
     if (differs[0]?.of) differs.unshift({ of: now.says });
-    return [{ ...one, isGone: false, differs }];
+    return [{ ...one, isGone: false, ...(isExample && { isExample }), differs }];
   });
 }
 

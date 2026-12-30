@@ -18,7 +18,7 @@ export function Whole() {
   return (
     <div className="card whole">
       <h2 id="whole">
-        {now.screen.stage === "with the owner" ? "This is what you approve" : now.screen.stage === "writing" ? "What the agent wrote so far" : "What you agreed on"}
+        {now.screen.stage === "writing" ? "What the agent wrote so far" : "What you agreed on"}
       </h2>
       <Changes />
       {asked.length > 0 && (

@@ -16,8 +16,8 @@ import { Bar, NotLetIn, Press, Problem, State, Top, Waiting } from "./shell.tsx"
 const isBuilt = ({ stage }: Screen) => stage === "approved" || stage === "done";
 const agentHas = (screen: Screen) => screen.lines.filter((line) => line.by === "owner" && !line.closed).length;
 
-/** It waits for the yes of the owner, or for the agent before that. */
-const isForAYes = ({ stage }: Screen) => stage === "with the owner";
+/** It waits for the yes of the owner, or for the agent before that. Or it has the yes, and shows how far it is. */
+const isForAYes = ({ stage }: Screen) => stage === "with the owner" || stage === "approved";
 
 /** What somebody typed at a place where the whole plan has no field for it. */
 function typedElsewhere(at: string, { screen, parts, can }: Here["now"], said: Said[]): string[] {

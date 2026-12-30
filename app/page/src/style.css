@@ -883,7 +883,10 @@ summary::after {
   display: grid;
   gap: var(--gap-3);
   align-content: start;
-  padding-bottom: var(--gap-4);
+  padding-bottom: 4.5rem; /* the text above the bar covers so much */
+}
+.approval > h1:focus {
+  outline: none;
 }
 .approval > h1 {
   font-size: clamp(1.5rem, 7.9vw, 1.9375rem);
@@ -1127,13 +1130,6 @@ s {
   font-size: var(--small-font-size);
   font-weight: 500;
 }
-.links .beside {
-  font-size: var(--small-font-size);
-  color: var(--beside);
-}
-.lk.stop {
-  margin-inline-start: auto;
-}
 .changed,
 .waits,
 .answered {
@@ -1147,10 +1143,46 @@ s {
 .change h3 {
   font-size: var(--read-font-size);
 }
-.change .row {
+/* All of a card opens its details, so its button reaches to the edges. The two others lie above it. */
+.change {
+  position: relative;
+}
+.cover {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
+  justify-content: space-between;
+  min-height: 0;
+  padding: 0;
+}
+.cover::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: var(--round-card);
+}
+.change .row > :only-child {
+  grid-column: 1 / -1;
+}
+.change .row > * {
+  display: grid;
+  place-items: center;
+  padding-inline: var(--gap-1);
+  font-size: min(var(--read-font-size), 5.6vw);
+  position: relative;
+  z-index: 1;
+}
+.missed {
+  display: flex;
+  align-items: center;
+  gap: var(--gap-2);
+  margin: 0;
+  color: var(--danger);
+  font-weight: 600;
+}
+.change .row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: stretch;
   gap: var(--gap-2);
   margin: var(--gap-1) 0 0;
 }
@@ -1166,11 +1198,195 @@ s {
 .ghost[aria-disabled="true"] {
   color: var(--beside);
 }
-:is(.change .ghost, .does .ghost, .act .yes) .swap > * {
+:is(.change .ghost, .does .ghost, .use, .act .yes) .swap > * {
+  align-self: center;
   justify-self: center;
 }
 
-/* What keeps them from approving, and below it always Change and Approve, side by side */
+/* After the yes: whose turn it is, and the way to the end. */
+.turn {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0 var(--gap-3);
+  align-items: center;
+}
+.turn h2 {
+  font-size: min(1.375rem, 5.9vw);
+  overflow-wrap: normal;
+}
+.turn p {
+  grid-column: 1 / -1;
+  margin: 0;
+}
+.undo-or-stop {
+  display: grid;
+}
+.undo-or-stop > button {
+  grid-area: 1 / 1;
+  min-height: 48px;
+  padding-inline: min(var(--gap-3), 2.4vw);
+  font-size: min(var(--read-font-size), 5.4vw);
+}
+.undo-or-stop small {
+  display: inline-block;
+  min-width: 4.7em;
+  font-size: min(var(--small-font-size), 4.4vw);
+  font-weight: 500;
+  white-space: nowrap;
+}
+.undo-or-stop small::before {
+  content: attr(data-left);
+}
+/* Approve of the window stands in the right half. In a low window the page has these two at the same height, so they go to the left. */
+@media (max-height: 30em) {
+  .turn {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+  .undo-or-stop {
+    order: -1;
+  }
+}
+/* With large letters on a phone they stand below the heading. */
+@media (max-width: 16em) {
+  .turn {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .turn h2 {
+    font-size: min(1.375rem, 10vw);
+  }
+  .undo-or-stop {
+    order: 0;
+    width: calc(50% - var(--gap-2));
+  }
+}
+.way-on {
+  margin: var(--gap-2) 0 0;
+  padding: 0;
+  list-style: none;
+}
+.way-on > li {
+  position: relative;
+  display: grid;
+  grid-template-columns: 1.5rem minmax(0, 1fr);
+  gap: var(--gap-3);
+  padding-bottom: var(--gap-3);
+}
+.way-on > li:last-child {
+  padding: 0;
+}
+/* From each to the next one. */
+.way-on > li:not(:last-child)::before {
+  content: "";
+  position: absolute;
+  inset: 2.2rem auto -0.6rem calc(0.75rem - 1px);
+  width: 2px;
+  background: var(--line);
+}
+.way-on small {
+  color: var(--beside);
+  font-size: var(--small-font-size);
+}
+.way-on small.trouble {
+  color: var(--danger);
+}
+.dot,
+.spot {
+  display: grid;
+  place-items: center;
+  box-sizing: border-box;
+  width: 1.5rem;
+  height: 1.5rem;
+  border: 2px solid var(--edge);
+  border-radius: 50%;
+  background: var(--card);
+}
+.dot {
+  margin-top: 0.6rem;
+}
+.dot.done {
+  border-color: var(--done);
+  background: var(--done);
+  color: var(--card);
+}
+.dot.now {
+  border: 0.45rem solid var(--act);
+}
+.stage {
+  display: grid;
+  gap: var(--gap-2);
+  align-content: center;
+  min-width: 0;
+  min-height: 2.75rem;
+  margin: 0;
+}
+p.stage {
+  display: block;
+  padding-top: 0.7rem;
+}
+.stage > b {
+  padding-top: 0.6rem;
+}
+.stage p {
+  margin: 0;
+}
+.stage > .unfold {
+  padding: 6px var(--gap-3);
+  color: inherit;
+  font-weight: 400;
+  text-align: start;
+}
+.tasks {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border: 1.5px solid var(--edge);
+  border-radius: var(--round);
+}
+.tasks li + li {
+  border-top: 1px solid var(--line);
+}
+.approval .tasks .to-page {
+  border: 0;
+}
+.tasks .to-page > span {
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: var(--gap-3);
+  align-items: center;
+}
+.tasks small {
+  display: block;
+  color: var(--act);
+  font-weight: 600;
+}
+.spot {
+  width: 1.2rem;
+  height: 1.2rem;
+}
+.spot.accepted {
+  border: 0;
+  color: var(--done);
+}
+.spot:is(.built, .back) {
+  border-color: var(--act);
+}
+.spot.stuck {
+  border-color: var(--danger);
+  background: var(--danger);
+}
+/* The other way of a decision, with its own button. */
+.pop .way-of {
+  padding: var(--gap-3);
+  border: 1.5px solid var(--edge);
+  border-radius: var(--round);
+}
+.pop .use {
+  margin-top: var(--gap-3);
+  display: grid;
+  place-items: center;
+}
+
+
+/* Change and Approve, always side by side, and above them what keeps them from approving */
 .yes-bar {
   background: var(--card);
 }
@@ -1182,52 +1398,51 @@ s {
   height: 8px;
   background: var(--card);
 }
+#page:has(> .yes-bar) {
+  overflow-y: clip;
+}
 .yes-bar > .act {
+  position: relative;
   display: grid;
-  grid-template: 2.75rem minmax(52px, auto) / repeat(2, minmax(0, 1fr));
-  gap: 6px var(--gap-2);
+  grid-template: minmax(52px, auto) / repeat(2, minmax(0, 1fr));
+  gap: var(--gap-2);
   align-items: center;
   width: 100%;
-  padding: 6px var(--gap-3) calc(10px + env(safe-area-inset-bottom, 0px));
+  padding: 8px var(--gap-3) calc(10px + env(safe-area-inset-bottom, 0px));
 }
-.act button {
-  height: 100%;
-  min-height: 0;
+.act > button {
+  align-self: stretch;
+  min-height: 52px;
   padding-inline: 6px;
   font-size: min(var(--read-font-size), 6vw);
   white-space: nowrap;
 }
+/* It lies over the page, above the two buttons, so they never move when it comes. */
 .act .says {
-  grid-area: 1 / 1 / auto / 3;
-  max-height: 100%;
+  position: absolute;
+  inset: auto 0 calc(100% + 1px);
+  max-height: 7.5rem;
   overflow: auto;
+  padding: var(--gap-2) var(--gap-3) var(--gap-1);
+  border-top: 1px solid var(--line);
+  background: var(--card);
   font-size: var(--bar-font-size);
   font-weight: 500;
-  line-height: 1.25;
+  line-height: 1.3;
 }
-.act .says.beside-it {
-  margin-inline-end: calc(33% + var(--gap-2));
-}
-.act .undo {
-  grid-area: 1 / 1 / auto / 3;
-  border: 1.5px solid var(--edge);
-  border-radius: var(--round);
-  color: var(--act);
-  font-weight: 600;
-}
-.undo small {
-  font-weight: 400;
+.act .says.none {
+  display: none;
 }
 .act .jump {
-  grid-area: 1 / 2;
-  justify-self: end;
-  width: 66%;
+  min-height: var(--press);
+  text-align: start;
+  font-weight: 500;
 }
 .act .ask {
-  grid-area: 2 / 1;
+  grid-area: 1 / 1;
 }
 .act .yes {
-  grid-area: 2 / 2;
+  grid-area: 1 / 2;
 }
 @media (min-width: 29em) and (max-width: 51.24em) {
   .do {
@@ -1253,93 +1468,79 @@ s {
 /* The window of Approve. It lies above the button that opened it, so a late second press there meets nothing. */
 #page > .pop.sure {
   inset: 0 0 var(--clear);
-  max-height: calc(100dvh - var(--clear) - 20px);
-}
-.before-yes,
-.before-yes section {
-  display: grid;
-  gap: var(--gap-2);
-}
-.before-yes {
-  gap: var(--gap-5);
-  padding-top: var(--gap-1);
+  max-height: none;
+  /* One height, whatever opens in it, so Approve never moves. */
+  height: min(34.5rem, 100dvh - var(--clear) - 20px);
 }
 .before-yes h3 {
   display: flex;
   align-items: center;
   gap: 6px;
-  font-size: var(--read-font-size);
+}
+.before-yes section {
+  padding-block: var(--gap-1);
+  border-top: 1px solid var(--line);
+}
+.before-yes > section:first-child {
+  border: 0;
+}
+.pop .in > .before-yes {
+  display: block;
+}
+.warns {
+  display: flex;
+  align-items: center;
+  gap: var(--gap-2);
+  color: var(--danger);
+}
+.before-yes :is(h3, h4),
+.goes-on button {
+  font-size: min(var(--read-font-size), 6.4vw);
+}
+.before-yes h4 {
+  margin-top: var(--gap-2);
 }
 .before-yes ul {
   margin: 0;
   padding: 0;
   list-style: none;
 }
-.before-yes .never {
-  padding: var(--gap-3) var(--gap-4);
-  border-radius: var(--round);
-  background: var(--danger-soft);
+.losses li + li {
+  border-top: 1px solid var(--line);
 }
-.never h3 {
-  color: var(--danger);
-}
-.never .n {
-  background: var(--card);
-}
-.never h4 {
-  font-size: var(--read-font-size);
-}
-.never li {
-  display: list-item;
-  margin-inline-start: 1.1em;
-  padding-block: 3px;
-  list-style: disc;
+/* What opens in place: its words, and an arrow at the end of the line. */
+.unfold {
+  padding-inline: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--gap-3);
+  width: 100%;
+  min-height: var(--press);
+  padding-block: 6px;
   line-height: 1.35;
 }
-.never li::marker {
-  color: var(--danger);
+.unfold > span {
+  min-width: 0;
 }
-.never small {
-  display: block;
-}
-.never .when {
-  margin: 0;
-  color: var(--beside);
-}
-.after-yes {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 10px;
-}
-.after-yes[hidden] {
-  display: none;
-}
-.after-yes button {
-  min-height: 48px;
-  padding-inline: var(--gap-2);
-  font-size: min(var(--read-font-size), 5.6vw);
-}
-:is(.after-yes, .act .undo) small {
+.unfold .n {
   display: inline-block;
-  white-space: nowrap;
+  margin-inline-start: var(--gap-1);
 }
-.act .undo {
-  text-align: center;
+.opened-in {
+  display: grid;
+  gap: var(--gap-1);
+  padding: 0 var(--gap-5, 24px) var(--gap-3) 0;
+  line-height: 1.4;
 }
-.after-yes small {
-  font-weight: 400;
-  font-size: min(var(--small-font-size), 4.4vw);
+.link.all {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  text-decoration: none;
 }
-/* Its headings stay small, so that with large letters the first loss is in sight. */
 .sure header h2 {
   font-size: min(1.375rem, 7.4vw);
-}
-.sure .head-of {
-  flex-wrap: nowrap;
-}
-.never :is(h3, h4),
-.goes-on button {
-  font-size: min(var(--read-font-size), 6.4vw);
 }
 /* In a low window More stands between the two buttons. */
 @media (max-height: 30em) and (orientation: landscape) {
@@ -1349,16 +1550,7 @@ s {
   .pop.sure header h2 {
     font-size: min(1.375rem, 7.4vh);
   }
-  .sure .before-yes .never {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    padding-block: 6px;
-  }
-  .never > :is(ul, .when) {
-    flex: 1 0 100%;
-  }
-  .never :is(h3, h4, .n) {
+  .before-yes :is(h3, h4, .n) {
     font-size: min(var(--read-font-size), 7.4vh);
     line-height: 1.3;
   }
@@ -1585,6 +1777,10 @@ s {
 .pop .note {
   position: relative;
 }
+/* Without a note or a button there is no room, so a press that failed is told over the end of the text. */
+.pop footer.none .note {
+  min-height: 0;
+}
 .pop .note .trouble {
   position: absolute;
   inset: auto 0 0;
@@ -1609,8 +1805,9 @@ s {
   display: contents;
 }
 .pop .does .only {
-  order: -1;
-  max-width: min(50% - 5px, 10rem); /* "Show it" in the bar of a low window lies right of it */
+  order: 1;
+  max-width: min(50% - 5px, 10rem); /* the link in the bar that leads here lies left of it */
+  margin-inline-start: auto;
 }
 /* It has no room of its own, so the words beside it stay on their line. */
 .pop .typed::after {
@@ -1678,37 +1875,23 @@ s {
     border: 1px solid var(--line);
     border-radius: var(--round-card);
     background: var(--card);
-    grid-template: 3.875rem / minmax(0, 1fr) auto 11rem 11rem;
+    grid-template: 3.875rem / minmax(0, 1fr) 11rem 11rem;
     width: min(var(--page-width), 100% - 2 * var(--gap-3));
     margin-inline: auto;
     padding: 5px var(--gap-4);
   }
-  .act button {
-    height: auto;
-    min-height: 52px;
-  }
-  .act .says,
-  .act .undo {
+  .act .says {
+    position: static;
     grid-area: 1 / 1;
-  }
-  .act .says.beside-it {
-    margin: 0;
-    text-align: end;
-  }
-  .act .undo {
-    justify-self: end;
-    width: 11rem;
-  }
-  .act .jump {
-    grid-area: 1 / 2;
-    width: auto;
-    padding-inline: var(--gap-4);
+    max-height: 100%;
+    padding: 0;
+    border: 0;
   }
   .act .ask {
-    grid-area: 1 / 3;
+    grid-area: 1 / 2;
   }
   .act .yes {
-    grid-area: 1 / 4;
+    grid-area: 1 / 3;
   }
   .pop .x {
     top: 20px;
@@ -1749,31 +1932,27 @@ s {
     display: none;
   }
   .yes-bar > .act {
-    grid-template: 3rem / minmax(0, 1fr) auto 7.5rem repeat(2, minmax(7.25rem, auto));
+    grid-template: 3rem / minmax(0, 1fr) 7.5rem repeat(2, minmax(7.25rem, auto));
   }
-  .act button {
+  .act > button {
     min-height: 48px;
   }
-  .act .says,
-  .act .undo {
+  .act .says {
+    position: static;
     grid-area: 1 / 1;
-  }
-  .act .says.beside-it {
-    margin: 0;
-  }
-  .act .jump {
-    grid-area: 1 / 2;
-    width: auto;
+    max-height: 100%;
+    padding: 0;
+    border: 0;
   }
   .act .ask {
-    grid-area: 1 / 4;
+    grid-area: 1 / 3;
   }
   .act .yes {
-    grid-area: 1 / 5;
+    grid-area: 1 / 4;
   }
   .new-here {
     display: block;
-    grid-area: 1 / 3;
+    grid-area: 1 / 2;
   }
   .new-here button {
     width: 100%;
