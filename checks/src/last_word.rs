@@ -78,6 +78,33 @@ pub async fn an_approved_text_takes_the_place_of_their_sentence<H: Harness>(
     );
 }
 
+/// A stop ends the building and takes nothing back. What they approved before it still counts.
+pub async fn an_approval_that_they_stopped_still_counts<H: Harness>(on: impl Fn(&str) -> H) {
+    let stop = json!({ "on": "plan", "stop": true });
+    // What they heard and the reason that they had are from before the approval.
+    let plan = Plan::approved(&on("stopped")).await;
+    plan.hears(with("q", json!({}))).await;
+    let mut set = with("p", json!({}));
+    set["short"] = because("it was better")["short"].clone();
+    assert_eq!(plan.sends(set).await, []);
+    plan.approve().await;
+    plan.ok(OWNER, "say", stop.clone()).await;
+    let words = plan.hears(with("q", json!({}))).await;
+    assert!(
+        words.contains("You approved \"p\", and now it says \"q\""),
+        "{words}"
+    );
+
+    // Nor does their old sentence count again, which they approved another text for.
+    let plan = q_approved(&on("stopped-their-old-one"), json!({})).await;
+    plan.ok(OWNER, "say", stop).await;
+    let words = plan.hears(with("mine", json!({}))).await;
+    assert!(
+        words.contains("You approved \"q\", and now it says \"mine\""),
+        "{words}"
+    );
+}
+
 /// Their sentence stands anew each time that they write it. What they heard before was about the one before.
 pub async fn the_same_sentence_again_is_a_new_one<H: Harness>(h: &H) {
     let plan = Plan::approved(h).await;
