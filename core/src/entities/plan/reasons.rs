@@ -22,11 +22,12 @@ struct LastWord {
     approved: Option<Value>,
 }
 
-/// How they said it. Only what they approved may change with a reason in the plan.
+/// How they said it. What they approved and a way that they took may change with a reason in the plan.
 #[derive(Clone, Copy, PartialEq)]
 enum Spoke {
     Back,
     Sentence,
+    Way,
     Approval,
 }
 
@@ -92,6 +93,8 @@ impl Plan {
 
     /// The newest of three counts: what they approved, a sentence of their own, and what they want back. A sentence is one
     /// only when it is newer than the approval, and a wish ends with whatever they say after it.
+    /// At a decision the way that they took last stands for the first two, and where they took none nothing counts but a
+    /// wish.
     /// A stop takes nothing back: it ends the building, and what they approved last still counts.
     fn last_word(&self, on: &str) -> Option<LastWord> {
         let approved = self.as_approved(on);
@@ -108,6 +111,9 @@ impl Plan {
         let (line, since, said) = if let Some(wish) = self.wants.get(on) {
             let line = approved.clone().unwrap_or_else(|| with(&wish.says));
             (line, since, Spoke::Back)
+        } else if on.starts_with("decisions/") {
+            let way = self.way(on, approved.as_ref())?;
+            (json!({ "says": way }), since, Spoke::Way)
         } else if let Some(sentence) = self.sentence_since(on, since) {
             (with(&sentence.words), sentence.rev, Spoke::Sentence)
         } else {
@@ -133,6 +139,19 @@ impl Plan {
         wrote
             .filter(|x| x.rewritten.is_some() && x.rev > since)
             .last()
+    }
+
+    /// The way that they took last and that the agent did. Once they approved another one there, that one counts.
+    fn way(&self, on: &str, approved: Option<&Value>) -> Option<&str> {
+        let lines = self.lines.iter().filter(|x| x.said.on == on);
+        let mut ways = lines.filter(|x| {
+            let is_theirs = x.chose.as_ref().is_some_and(|chose| !chose.is_over);
+            is_theirs && x.said.did == Some(SaidDid::Done)
+        });
+        let last = &ways.next_back()?.said;
+        let is_new = last.handled_rev >= Some(self.approved_at());
+        let stands = is_new || approved.is_some_and(|one| one["says"] == last.words);
+        stands.then_some(&last.words)
     }
 
     fn approved_at(&self) -> u64 {
@@ -163,13 +182,15 @@ impl Plan {
         // A reason that they approved already was for another change.
         let old = self.approved.as_ref().map(|x| reasons(&x.plan));
         let (old, new) = (old.unwrap_or_default(), reasons(&self.plan));
-        let has_reason = |on: &str| new.difference(&old).any(|(line, _)| *line == key(on));
+        let has_reason = |on: &str| new.difference(&old).any(|(of, _)| of == on);
         let approved_at = self.approved_at();
         let approved = self.approved.iter();
         let approved = approved.filter_map(|x| x.plan.get("contract")?.as_array());
         let lines = approved.flatten().filter_map(|one| one["key"].as_str());
         let lines = lines.chain(self.wrote.keys().map(String::as_str));
         let places = lines.map(|line| format!("contract/{line}"));
+        let ways = self.lines.iter().filter(|line| line.chose.is_some());
+        let places = places.chain(ways.map(|line| line.said.on.clone()));
         let places: BTreeSet<String> = places.chain(self.wants.keys().cloned()).collect();
         let news = places.into_iter().filter_map(|on| {
             let last = self.last_word(&on)?;
@@ -183,7 +204,8 @@ impl Plan {
                 Spoke::Sentence if !all.iter().any(Change::is_of_the_sentence) => Spoke::Approval,
                 said => said,
             };
-            if all.is_empty() || said == Spoke::Approval && has_reason(&on) {
+            let may_change = matches!(said, Spoke::Approval | Spoke::Way);
+            if all.is_empty() || may_change && has_reason(&on) {
                 return None;
             }
             // What the agent writes around a new sentence is no other matter than it was before that sentence.
@@ -234,7 +256,7 @@ impl LastWord {
     fn news(&self, all: &[Change], said: Spoke, since: u64) -> News {
         let approved = self.approved.as_ref();
         let line = match said {
-            Spoke::Sentence => &self.line,
+            Spoke::Sentence | Spoke::Way => &self.line,
             _ => approved.unwrap_or(&self.line),
         };
         let says = show(&line["says"]);
@@ -244,12 +266,13 @@ impl LastWord {
         };
         let last = match said {
             Spoke::Sentence => format!("You wrote {says}"),
+            Spoke::Way => format!("You took {says}"),
             Spoke::Approval => format!("You approved {that}"),
             Spoke::Back if approved.is_some() => format!("You approved {that} and want it back"),
             Spoke::Back => format!("You wanted {says} back"),
         };
         let why = match said {
-            Spoke::Approval => ". The agent gave no reason",
+            Spoke::Approval | Spoke::Way => ". The agent gave no reason",
             _ => "",
         };
         let what: Vec<String> = all.iter().map(in_words).collect();
@@ -286,12 +309,14 @@ fn of_the_sentence(all: &[Change]) -> Option<String> {
     (!words.is_empty()).then(|| words.join(", and "))
 }
 
-/// The reasons that the agent gave, each with its line of the contract. Another space makes no new one.
-fn reasons(plan: &Map<String, Value>) -> BTreeSet<(&str, String)> {
+/// The reasons that the agent gave, each with its place. Another space makes no new one.
+fn reasons(plan: &Map<String, Value>) -> BTreeSet<(String, String)> {
     let all = plan.get("short").and_then(|short| short["was"].as_array());
     let all = all.into_iter().flatten().filter_map(|one| {
         let why: Vec<&str> = one["why"].as_str()?.split_whitespace().collect();
-        Some((one["line"].as_str()?, why.join(" ")))
+        let line = one["line"].as_str().map(|line| format!("contract/{line}"));
+        let decision = || Some(format!("decisions/{}", one["decision"].as_str()?));
+        Some((line.or_else(decision)?, why.join(" ")))
     });
     all.collect()
 }

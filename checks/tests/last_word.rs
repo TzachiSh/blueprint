@@ -27,6 +27,12 @@ async fn a_decision_that_they_want_back() {
 }
 
 #[tokio::test]
+async fn a_way_that_they_took_and_the_agent_turns_back() {
+    last_word::a_way_that_they_took_and_the_agent_turns_back(|part| new(&format!("took-{part}")))
+        .await;
+}
+
+#[tokio::test]
 async fn taken_out_before_an_approval_and_wanted_back() {
     last_word::taken_out_before_an_approval_and_wanted_back(|part| {
         new(&format!("unapproved-{part}"))

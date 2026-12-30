@@ -508,14 +508,30 @@
      "items": {
       "type": "object",
       "required": [
-       "line",
        "why"
+      ],
+      "oneOf": [
+       {
+        "required": [
+         "line"
+        ]
+       },
+       {
+        "required": [
+         "decision"
+        ]
+       }
       ],
       "properties": {
        "line": {
         "type": "string",
         "pattern": "\\S",
         "description": "The key of the line, <thing>/<line>"
+       },
+       "decision": {
+        "type": "string",
+        "pattern": "\\S",
+        "description": "In place of `line`: the key of the decision"
        },
        "name": {
         "type": "string",
@@ -530,7 +546,7 @@
       },
       "additionalProperties": {}
      },
-     "description": "For each line of the contract that the owner approved and that is gone or different now: the reason. A line without one asks the owner before they can approve"
+     "description": "For each line of the contract that the owner approved, and each decision where they took a way, that is gone or different now: the reason. One without it asks the owner before they can approve"
     }
    },
    "additionalProperties": {}
