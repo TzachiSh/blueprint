@@ -45,7 +45,7 @@ A small, clear fix needs no plan. [The guide](../contract/guide.md) says when th
 | 7 | **Agent:** follow the owner | `todo` with `wait`, `write`, `send` | The plan is with the owner again | A line of the owner isn't handled: refused |
 | 8 | **Owner:** approve | Presses Approve, once, for the whole plan | What is on the screen is approved, with the time and the connection it came through. The agent that waits goes on | Something changed since they looked, or something is open: refused, with what it is |
 | 9 | **Agent:** build | `report` each step: built, then accepted after the review. They go by the contract. At the end, each line of the contract, and what nobody agreed on | The page shows which steps are accepted and what is next. The owner takes what nobody agreed on into the contract, or says what to do with it | Not as agreed: the step goes back, and it isn't taken as built again without its cause. Stuck: it waits for the owner |
-| 10 | **Owner:** stop or change | Presses Stop, or writes on an approved plan | It is open again, and nobody builds until it is approved. After a mere stop it goes on with the next step. What is accepted and stayed the same stays accepted, unless the owner wrote on it | A late report is refused |
+| 10 | **Owner:** stop or change | Presses Stop, or writes on an approved plan, other than an answer to a stuck step | It is open again, and nobody builds until it is approved. After a mere stop it goes on with the next step. What is accepted and stayed the same stays accepted, unless the owner wrote on it | A late report is refused |
 | 11 | **Agent:** go on where another one stopped | `todo`, then `take` | The plan, what is accepted, and the next step | The first window hears that it lost the plan |
 | 12 | **Agent:** fix a bug | Story 3 first, then the cause and the fix, then `report` with the `bug` | The bug stays with the plan of its feature, and `search` finds it | The fix changes the contract: story 4. The feature never had an approved plan: refused, and the bug stays where the project keeps such things |
 | 13 | **Agent:** leave a bug that has nothing to do with the step to another one | That one finds the feature, opens an issue where the project keeps them, and does `report` the `bug` with its `issue` | The building goes on, and the bug stands on its feature until it is fixed | The bug stops the step: it is fixed first, as a change of its own |
@@ -90,7 +90,7 @@ A small, clear fix needs no plan. [The guide](../contract/guide.md) says when th
 - **Words on a plan that is done** open it again, also when they change nothing. The design leaves it done until something changes.
 - **While something isn't set up,** only the building waits. A step that is built still gets its review.
 - **Five seconds to undo an approval** are the page's own: it sends `approve` after them.
-- **"Being built"** isn't known. The page knows what is next, built, accepted, back or stuck. In the same way it knows which lines were kept, and not which one is tried now.
+- **"Being built"** is known only when the agent said `started`, and is right only while that agent is there. The page knows which lines were kept, and not which one is tried now.
 - **Two decisions that don't fit together** are for the agent to see. Blueprint doesn't look for them.
 - **A decision has** `decided`, `why` and `instead` with `means`. The design splits these into a name, what speaks for it and against it, and an example.
 

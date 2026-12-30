@@ -8,15 +8,18 @@ mod answers;
 mod change;
 mod form;
 mod handled;
+mod reports;
 
 pub use form::Form;
 pub use handled::Handled;
+pub use reports::{Report, Rules};
 
 use crate::{No, clock::By, fault::together, mark::mark, no};
 use blueprint_contract::{
     asks::{
-        Approved, Capability, Gone, Item, ItemApprove, ItemBuild, ItemElsewhere, ItemLine,
-        ItemSetUp, ItemWrite, Listed, Look, Press, Said, SaidBy, Screen, Sentence, Stage,
+        Agent, Approved, Capability, Gone, Item, ItemApprove, ItemBuild, ItemElsewhere, ItemLine,
+        ItemSetUp, ItemWrite, Listed, Look, Press, Said, SaidBy, Screen, ScreenReportsValue as How,
+        Sentence, Stage, Started, Told,
     },
     code,
     plan::{self, PlanThingsItemState as State},
@@ -58,6 +61,18 @@ pub struct Plan {
     dropped: Option<Press>,
     #[serde(default)]
     approved: Option<Approved>,
+    /// How each step stands, by `steps/<key>`.
+    #[serde(default)]
+    reports: BTreeMap<String, How>,
+    /// The steps that somebody said they work on, since the last report on each.
+    #[serde(default)]
+    started: BTreeMap<String, Started>,
+    /// The steps that came back, until they are built with their cause.
+    #[serde(default)]
+    came_back: BTreeSet<String>,
+    /// The reports as they came.
+    #[serde(default)]
+    told: Vec<Told>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -117,6 +132,10 @@ impl Plan {
             stopped: None,
             dropped: None,
             approved: None,
+            reports: BTreeMap::new(),
+            started: BTreeMap::new(),
+            came_back: BTreeSet::new(),
+            told: Vec::new(),
         }
     }
 
@@ -315,6 +334,22 @@ impl Plan {
         open
     }
 
+    /// The same without what waits for somebody else, or is there only to know.
+    pub fn work_for(&self, can: &[Capability], window: &str, waits: bool) -> Vec<Item> {
+        let mut open = self.open_for(can, window, waits);
+        open.retain(|item| match item {
+            Item::Build(now) => !now.build.is_empty() || !now.have_another_agent_review.is_empty(),
+            Item::Elsewhere(_) => false,
+            _ => true,
+        });
+        open
+    }
+
+    /// Nothing more comes of it.
+    pub fn is_over(&self) -> bool {
+        matches!(self.stage(), Stage::Done | Stage::Dropped)
+    }
+
     fn for_agent(&self, window: &str, unready: Vec<String>) -> Vec<Item> {
         if self.has != window {
             let with_another_window = self.has.clone();
@@ -332,14 +367,15 @@ impl Plan {
                 };
                 open.push(write.into());
             }
-            Stage::Approved => {
+            // Once all are accepted, there is nothing to do before the end of a build comes with #10.
+            Stage::Approved if self.steps(How::Accepted).len() < self.entries("steps").count() => {
                 let build = ItemBuild {
                     rev: self.rev,
                     build: self.next(&unready),
-                    have_another_agent_review: Vec::new(),
+                    have_another_agent_review: self.steps(How::Built),
                     waits_for_the_setup: unready,
-                    waits_for_the_owner: Vec::new(),
-                    accepted: Vec::new(),
+                    waits_for_the_owner: self.can_begin().1,
+                    accepted: self.steps(How::Accepted),
                 };
                 open.push(build.into());
             }
@@ -348,19 +384,12 @@ impl Plan {
         open
     }
 
-    /// The steps that can be built now. No step is accepted before `report` comes with #10, so only those that need no
-    /// other one begin.
+    /// The steps that can be built now.
     fn next(&self, unready: &[String]) -> Vec<String> {
         if self.state != Stage::Approved || !unready.is_empty() {
             return Vec::new();
         }
-        let needs = |step: &Value| {
-            step["depends_on"]
-                .as_array()
-                .is_some_and(|on| !on.is_empty())
-        };
-        let begin = self.entries("steps").filter(|(_, step)| !needs(step));
-        begin.map(|(key, _)| key.to_string()).collect()
+        self.can_begin().0
     }
 
     fn open_lines(&self, by: SaidBy) -> Vec<Item> {
@@ -441,19 +470,25 @@ impl Plan {
         changed.cloned().collect()
     }
 
-    pub fn listed(&self) -> Listed {
+    /// The window that has it.
+    pub fn has(&self) -> &str {
+        &self.has
+    }
+
+    pub fn listed(&self, agent: Agent) -> Listed {
         Listed {
             plan: self.id().into(),
             title: self.text("title").map(str::to_string),
             stage: self.stage(),
             has: self.has.clone(),
+            agent,
             steps: self.entries("steps").count() as u64,
-            accepted: 0,
+            accepted: self.steps(How::Accepted).len() as u64,
             bugs: 0,
         }
     }
 
-    /// All there is on it. What nobody can say yet is empty: the reports come with #10, and what is agreed already
+    /// All there is on it. What nobody can say yet is empty: bugs come with #10, and what is agreed already
     /// with #11. `waits`: as in `unready`.
     pub fn screen(&self, form: &Form, waits: bool) -> Screen {
         let lines = self.entries("contract");
@@ -487,8 +522,13 @@ impl Plan {
             approved: self.approved.clone(),
             changed: self.changed(form),
             outdated: Vec::new(),
-            reports: Default::default(),
-            told: Vec::new(),
+            reports: self.reports.clone().into_iter().collect(),
+            // Nobody works on it while the plan is open.
+            started: match self.state {
+                Stage::Approved => self.started.clone().into_iter().collect(),
+                _ => Default::default(),
+            },
+            told: self.told.clone(),
             bugs: Vec::new(),
         }
     }

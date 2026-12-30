@@ -285,6 +285,39 @@ fn words(page: &mut Page, one: &Value) {
     one.rest(page, 2);
 }
 
+/// The last state of each step that somebody reported on, and who works on one now.
+fn how_they_stand(page: &mut Page, reports: &Value, started: &Value) {
+    if is_empty(reports) && is_empty(started) {
+        return;
+    }
+    page.part("How the steps stand");
+    for (place, how) in reports.as_object().into_iter().flatten() {
+        let step = place.strip_prefix("steps/").unwrap_or(place);
+        page.any(1, step, how);
+    }
+    for (step, one) in started.as_object().into_iter().flatten() {
+        page.any(1, &format!("{step}, somebody works on it"), &one["text"]);
+    }
+}
+
+/// One report on a step.
+fn told(page: &mut Page, one: &Value) {
+    let mut one = Fields::of(one);
+    for name in ["at", "by", "rev"] {
+        one.take(name);
+    }
+    let (step, state, text) = (one.word("step"), one.word("state"), one.word("text"));
+    page.line(1, &format!("- {step}, {state}: {text}"));
+    page.any(2, "Its cause", &one.take("cause"));
+    page.any(2, "Its change", &one.take("change"));
+    let handled = one.take("handled");
+    let lines = handled.as_array().into_iter().flatten();
+    let lines: Vec<String> = lines.map(Value::to_string).collect();
+    page.any(2, "It handled the lines", &json!(lines.join(", ")));
+    one.0.retain(|_, x| !is_empty(x));
+    one.rest(page, 2);
+}
+
 /// What else is agreed on the things of the plan. The build must not break it.
 fn holds(page: &mut Page, screen: &Value) {
     let all = screen["holds"].as_object();
@@ -424,6 +457,8 @@ pub fn plan(screen: &Value) -> String {
         page.part("Also in the plan");
         plan.rest(&mut page, 1);
     }
+    how_they_stand(&mut page, &left.take("reports"), &left.take("started"));
+    listed(&mut page, "What was reported", &left.take("told"), told);
     listed(&mut page, "What was said", &left.take("lines"), words);
     left.0.retain(|_, x| !is_empty(x));
     if !left.0.is_empty() {
@@ -456,6 +491,8 @@ pub fn list(answer: &Value) -> String {
         let (id, title) = (one.word("plan"), one.word("title"));
         let (stage, has) = (one.word("stage"), one.word("has"));
         let [steps, accepted, bugs] = ["steps", "accepted", "bugs"].map(|name| one.take(name));
+        // Whether its agent is there is for the owner's page. An agent does nothing by it.
+        one.take("agent");
         let title: Vec<&str> = title.split_whitespace().collect();
         let title = title.join(" ");
         let mut more = format!("{stage}, with window {has}, {accepted} of {steps} steps accepted");
@@ -571,6 +608,10 @@ fn owners_words(page: &mut Page, id: &str, items: &[&Value], screen: &Value) {
         }
         place(page, on, screen);
     }
+    // It is still approved, so these are answers to steps that are stuck, and the agent goes on.
+    if screen["stage"] == "approved" {
+        return go_on(page, id, items, screen);
+    }
     let handled: Vec<String> = items
         .iter()
         .map(|item| {
@@ -591,6 +632,38 @@ fn owners_words(page: &mut Page, id: &str, items: &[&Value], screen: &Value) {
             r#"blueprint send {id} '{{"rev":<the newest>,"handled":[{}]}}'"#,
             handled.join(",")
         ),
+    );
+}
+
+/// For each step, how a report names the answers of the owner.
+fn go_on(page: &mut Page, id: &str, items: &[&Value], screen: &Value) {
+    let mut steps: BTreeMap<&str, Vec<String>> = BTreeMap::new();
+    for item in items {
+        let step = item["about"].as_str().unwrap_or_default();
+        let step = step.strip_prefix("steps/").unwrap_or(step);
+        steps
+            .entry(step)
+            .or_default()
+            .push(item["line"].to_string());
+    }
+    page.part("Then");
+    page.line(
+        1,
+        "It is still approved. Go on with the step, and name these in your next report on it:",
+    );
+    for (step, lines) in steps {
+        page.line(
+            1,
+            &format!(
+                r#"blueprint report {id} '{{"rev":{},"step":"{step}","state":"built" or "stuck","text":"<what you made of them>","handled":[{}]}}'"#,
+                screen["rev"],
+                lines.join(",")
+            ),
+        );
+    }
+    page.line(
+        1,
+        "When they change what was agreed, `blueprint write` it first, `blueprint send` it, and wait for the approval.",
     );
 }
 

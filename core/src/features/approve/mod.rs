@@ -10,11 +10,13 @@ pub const ASKS: Asks = &[
     Ask {
         name: "approve",
         loads: &[Load::ChangePlan { begins: false }],
+        news: None,
         run: run::approve,
     },
     Ask {
         name: "drop",
         loads: &[Load::ChangePlan { begins: false }],
+        news: None,
         run: run::drop,
     },
 ];

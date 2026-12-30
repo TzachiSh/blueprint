@@ -1,5 +1,5 @@
 """The stories. They speak only the contract, through `handle`."""
-import json,multiprocessing as mp,os,signal,sys,tempfile,threading,time,traceback
+import json,multiprocessing as mp,os,signal,sqlite3,sys,tempfile,threading,time,traceback
 sys.path.insert(0,os.path.dirname(os.path.abspath(__file__)))
 import core
 from owner import Core,Sql,VER,NEEDS,PARTS,seal
@@ -60,7 +60,7 @@ def a_step_that_came_back_says_why():
     t.step("s1","back"); t.step("s1",f="no"); t.step("s1",cause="The one place wasn't asked"); t.step("s1","accepted"); t.step("s2"); t.step("s2","accepted")      # each time anew, and nobody else has to say one
     t.ok(A,"report",rev=2,tried={"new-one/p":{"state":"not","text":"missing"}}); assert t.step("s2",f="no")["field"]=="cause"      # a line that isn't kept sends its step back too
     t.ok(O,"say",on="plan",stop=True); t.approve(); t.step("s2",f="no"); t.ok(A,"write",rev=3,set={"steps/s2":{**step(["s1"]),"inside":"otherwise"}}); t.ok(A,"send",rev=4); t.approve(); assert t.step("s2",f="no")["field"]=="cause"      # neither a stop nor another guess about the inside is an answer
-    t.step("s2","stuck"); n=t.what(O)[0]["line"]; t.ok(O,"say",on=f"line/{n}",words="go on"); t.ok(A,"send",rev=5,handled=[{"n":n+1,"did":"done","how":"-"}]); t.approve(); assert t.step("s2",f="no")["field"]=="cause"
+    t.step("s2","stuck"); n=t.what(O)[0]["line"]; t.ok(O,"say",on=f"line/{n}",words="go on"); t.step("s2","started"); assert t.step("s2",f="no",handled=[n+1])["field"]=="cause"; t.ok(O,"say",on="plan",stop=True); t.ok(A,"send",rev=5,handled=[{"n":n+1,"did":"done","how":"-"}]); t.approve(); assert t.step("s2",f="no")["field"]=="cause"
     t.ok(A,"write",rev=6,set={P1:L("p, but otherwise")}); t.ok(A,"send",rev=7); t.approve(); t.step("s2")      # another contract, so it is another step
     t=T(); c=lambda x:{**step(),"checks":[{"does":x,"gives":"g"}]}; t.ok(A,"write",rev=0,set={**FULL,"steps/s3":c("d")}); t.ok(A,"send",rev=1); t.approve(); t.step("s3"); t.step("s3","back"); t.ok(A,"write",rev=2,set={"steps/s3":c("other")}); t.ok(A,"send",rev=3); t.approve(); t.step("s3")
     t.step("s2",f="no"); t.step("s1"); t.step("s1","back"); t.ok(A,"write",rev=4,remove=[M1]); t.ok(A,"write",rev=5,set={M1:FULL[M1]}); t.ok(A,"send",rev=6); t.approve(); assert t.step("s1",f="no")["field"]=="cause"      # taken out and put back is no other one
@@ -76,7 +76,24 @@ def new_window_hears_and_takes(): t=T().approved(); assert t.what(B)==[{"with an
 def too_much_or_no_text():
     assert not T()(O,"todo",wait=10**400)["ok"] and not T()(A,"write",rev=0,set={"title":"t"*2_000_000,"about":"a"})["ok"]
     for n in(1,"",None,{}): assert not T()(A,"write",rev=0,set={"title":"t","about":"a","decisions/d":dec(n)})["ok"] and not T()(A,"write",rev=0,set={"title":"t","about":"a","decisions/d":dec("a",n)})["ok"]
-def stuck_and_an_answer(): t=T().approved(); t.ok(A,"report",rev=2,step="s1",state="stuck",text="which key?"); assert t.what(O)[0]["words"]=="stuck: which key?" and t.what(A)==[{"rev":2,"waits for the owner":["s1"]}]; t.step("s1",f="no"); t.ok(O,"say",on="line/1",words="the old one"); assert t.what(A)[0]["words"]=="the old one" and t.what(A)[0]["about"]=="steps/s1"; t.ok(A,"send",rev=2,handled=[{"n":2,"did":"done","how":"used"}]); t.approve(); assert "s1" in t.what(A)[0]["build"]
+def stuck_and_an_answer():
+    t=T().approved(); t.ok(A,"report",rev=2,step="s1",state="stuck",text="which key?"); assert t.what(O)[0]["words"]=="stuck: which key?" and t.what(A)==[{"rev":2,"waits for the owner":["s1"]}]; t.step("s1",f="no"); t.ok(O,"say",on="line/1",words="the old one"); assert t.what(A)==[{"line":2,"on":"line/1","about":"steps/s1","words":"the old one"},{"rev":2,"build":["s1"]}] and t.see()["stage"]=="approved" and t.what(O)==[]
+    code=lambda st,**a: t.step("s1",st,"no",**a)["code"]; t.ok(O,"say",on="line/1",words="and not the new one"); assert t.see()["stage"]=="approved"; assert code("built")==code("built",handled=[2])=="answer_open" and code("built",handled=[2,2])=="line_twice" and code("built",handled=[1])==code("built",handled=[2,3,4])=="line_not_open" and code("started",handled=[2])=="started_handles_nothing"
+    t.step("s1","started"); assert [x["line"] for x in t.what(A)[:2]]==[2,3]; t.step("s1",handled=[2,3]); assert t.what(A)==[{"rev":2,"have another agent review":["s1"]}] and [(x.get("did"),x.get("how"),x["closed"]) for x in t.see()["lines"][1:]]==[("done","x",True)]*2 and t.see()["told"][-1]["handled"]==[2,3]
+    r=t.ok(O,"say",on="line/1",words="wait, another key"); assert r["stage"]=="with the owner" and t.what(A)[0]["words"]=="wait, another key"; t.ok(A,"send",rev=2,handled=[{"n":4,"did":"done","how":"used"}]); t.approve(); assert t.what(A)==[{"rev":3,"have another agent review":["s1"]}]      # it was built already, so that opens the plan, and `say` tells it
+def an_answer_that_changes_the_plan():
+    t=T().approved(); t.step("s1","stuck"); assert t.ok(O,"say",on="line/1",words="delete them all")["stage"]=="approved"; t.step("s1","stuck"); assert t.step("s1",f="no",handled=[2])["code"]=="not_answered"; t.ok(O,"say",on="line/3",taken=True)      # it asked again. The first answer stays until it is handled
+    t.ok(A,"write",rev=2,set={M1:L("all are deleted",step="s1")}); assert t.see()["stage"]=="writing" and t.step("s1",f="no",handled=[2])["code"]=="not_approved_now"; assert t.no(A,"send",rev=3)["code"]=="not_handled"; t.ok(A,"send",rev=3,handled=[{"n":2,"did":"done","how":"written"}]); t.approve(); t.step("s1")
+def only_an_answer_to_a_stuck_step_leaves_it_approved():
+    t=T().approved(); t.step("s1","stuck"); assert t.ok(O,"say",on="steps/s1",words="hm")["stage"]=="with the owner"; assert t.ok(O,"say",on="line/1",words="the old one")["stage"]=="with the owner"      # on another place, and when it is open already
+    t.ok(A,"send",rev=2,handled=[{"n":n,"did":"done","how":"-"} for n in(2,3)]); t.approve(); assert t.ok(O,"say",on="line/1",words="that was before")["stage"]=="with the owner"      # of an approval before
+    PARTS["stuck"]=False
+    try: t=T().approved(); t.step("s1","stuck"); assert t.ok(O,"say",on="line/1",words="the old one")["stage"]=="with the owner"; t.ok(A,"send",rev=2,handled=[{"n":2,"did":"done","how":"-"}]); t.approve(); t.step("s1")
+    finally: PARTS["stuck"]=True
+def a_step_that_was_started():
+    t=T().approved(); assert t.step("s2","started","no")["code"]=="steps_before"; t.step("s1","started"); r=t.see(); assert r["started"]["s1"]["text"]=="x" and "steps/s1" not in r["reports"] and t.what(A)==[{"rev":2,"build":["s1"]}]; t.step("s1"); assert t.see()["started"]=={}; t.step("s1","back")
+    for _ in range(2): t.step("s1","started"); assert t.what(A)==[{"rev":2,"build":["s1"]}] and t.step("s1",f="no")["code"]=="cause_missing"; t.step("s1",cause="y"); t.step("s1","back")      # it takes nothing away
+    t.step("s1","started"); t.ok(O,"say",on="plan",stop=True); assert t.see()["started"]=={}; t.approve(); assert t.see()["started"]=={} and t.step("s1",f="no")["code"]=="cause_missing"
 def refusal_after_approval_is_told(): t=T().approved(); t.ok(O,"say",on="plan",words="also X"); t.no(A,"report",rev=2,step="s1",state="built",text="x"); t.ok(A,"send",rev=2,handled=[{"n":1,"did":"not","how":"no time"}]); assert "Not done, your line 1" in t.what(O)[0]["words"]; t.cant()
 def old_check_falls(): t=T().approved(); t.built(); t.kept(); t.step("s1"); assert t.see()["stage"]=="approved" and t.what(A)==[{"rev":2,"have another agent review":["s1"],"accepted":["s2"]}]; t.step("s1","accepted"); assert "have another agent try" in t.what(A)[0]
 def line_not_kept(): t=T().approved(); t.built(); t.ok(A,"report",rev=2,tried={"new-one/p":{"state":"not","text":"missing"}}); assert t.what(A)==[{"rev":2,"build":["s2"],"accepted":["s1"]}] and t.what(O)==[]
@@ -245,6 +262,14 @@ def answer_of_the_agent_is_announced():
     t=T().start(); t.seen(); t.ok(O,"say",on="plan",words="does it delete files?"); t.ok(A,"send",rev=1,handled=[{"n":1,"did":"done","how":"yes, all"}]); assert t.what(O)==[{"approve":1,"handled":[1]}]; t.approve(); t.ok(O,"say",on="plan",words="ok"); t.ok(A,"send",rev=2,handled=[{"n":2,"did":"done","how":"-"}]); assert t.what(O)==[{"approve":2,"handled":[2]}]
 def answer_that_came_after_the_screen():
     t=T().start(); t.seen(); t.ok(O,"say",on="plan",words="deletes files?"); v=t.see()["view"]; t.ok(A,"send",rev=1,handled=[{"n":1,"did":"done","how":"yes, all"}]); t.no(O,"approve",saw=v); t.approve()
+def whether_the_agent_is_there():
+    t=T(); agent=lambda t=t: (r:=t.ok(O,"read")["agent"],t.ok(O,"list")["result"][0]["agent"]) and r["is"]
+    t.start(); assert agent()=="seen"          # the window that has the plan asked something
+    t.b.s.c=sqlite3.connect(t.f,isolation_level=None,timeout=20,check_same_thread=False); m=t.ok(A,"todo")["mark"]; w=threading.Thread(target=lambda: t.b.handle(A,{"v":VER,"id":"w","do":"todo","project":"p","args":{"wait":1,"mark":m}})); w.start(); time.sleep(.3); assert agent()=="listening"; assert t.b.handle(B,{"v":VER,"id":"b","do":"write","project":"p","plan":"y","args":{"rev":0,"set":{"title":"t"}}})["ok"]; time.sleep(.2); assert agent()=="listening"; w.join(); assert agent()=="seen"          # a plan of another window is no news for it
+    t.b=Core(Sql(t.f)); assert agent()=="not heard"; t.ok(O,"todo"); t.ok(B,"todo"); assert agent()=="not heard"          # after a new start. Neither the owner nor another window is this agent
+    t.b.handle({**A,"can":{"p":A["can"]["p"],"q":A["can"]["p"]}},{"v":VER,"id":"q","do":"list","project":"q","args":{}}); assert agent()=="not heard"; t.ok(A,"list"); assert agent()=="seen"          # nor is it there in another project
+    t=T().start(); t.b.s.c=sqlite3.connect(t.f,isolation_level=None,timeout=20,check_same_thread=False); at=lambda: (r:=t.ok(O,"read"))["agent"]["at"]>=r["result"]["approved"]["at"]
+    time.sleep(.01); t.approve(); assert agent()=="seen" and not at(); t.ok(A,"todo"); assert at()          # it asked before the approval, and then after it
 def wait_hears_a_quick_change():
     t=T().start(); m=t(O,"todo")["mark"]; t.ok(A,"write",rev=1,set={"decisions/d":dec("new")}); t.ok(A,"send",rev=2); s=time.time(); t(O,"todo",wait=3,mark=m); assert time.time()-s<1
 

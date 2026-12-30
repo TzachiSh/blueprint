@@ -71,13 +71,17 @@ impl Plan {
         Ok(Some(n))
     }
 
-    /// Their own words, on any place. On a line of the agent they answer it.
-    pub fn words(&mut self, on: &str, words: &str, by: &By) -> u64 {
+    /// Their own words, on any place. On a line of the agent they answer it. `goes_on`: an answer to a stuck step leaves
+    /// the plan approved, and the agent goes on.
+    pub fn words(&mut self, on: &str, words: &str, goes_on: bool, by: &By) -> u64 {
+        let goes_on = goes_on && self.stuck_at(on).is_some();
         if let Some(line) = self.asked(on) {
             line.said.closed = true;
         }
         let n = self.line(SaidBy::Owner, on, words, by).said.n;
-        self.opens();
+        if !goes_on {
+            self.opens();
+        }
         n
     }
 
@@ -160,6 +164,7 @@ impl Plan {
             return no(code!("still_open"), "plan", [("open", open.into())]);
         }
         let not_looked_at = self.not_looked_at();
+        self.keep_what_stays();
         let Press { by, at } = by.press();
         self.rev += 1;
         self.state = Stage::Approved;

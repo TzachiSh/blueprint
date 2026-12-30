@@ -45,7 +45,7 @@ const head = (kind, places) => [kind, /^- (\S+?)(?: \((.*?)\))?: ([^]*)$/, ([, k
 }];
 const part = (title, kind, is = () => true) => ["top", new RegExp(`^${title}$`), (_, __, all) => is(all) && [kind, all]];
 const sameAsNow = (saw, S, place) => saw === S.marks[place];
-const work = ({ todo }) => todo.result.some(({ what }) => what.some((item) => ["line", "write and send", "build"].some((name) => name in item)));
+const work = ({ todo }) => todo.result.some(({ what }) => what.some((item) => ["line", "write and send", "build", "have another agent review"].some((name) => name in item)));
 const mine = ({ todo, list }) => list.result.filter((one) => one.has === "w1");
 const elsewhere = ({ todo, list }) => list.result.filter((one) => one.has !== "w1" && !isOver(one.stage)).length;
 const waits = (all) => mine(all).filter((one) => !isOver(one.stage) && !all.todo.result.some((x) => x.plan === one.plan)).map((one) => one.plan);
@@ -107,6 +107,14 @@ const rules = [
   part("It assumes", "assumes"),
   ["assumes", /^- ([^]*)$/, ([, text], { S }) => S.plan.assumes.includes(text)],
   ["top", /^Also in the plan$/, (_, __, { S }) => ["raw", { extensions: S.plan.extensions, odd: S.plan.odd }]],
+  part("How the steps stand", "stands", ({ S }) => Object.keys({ ...S.reports, ...S.started }).length > 0),
+  ["stands", /^(\S+): (built|stuck|accepted)$/, ([, step, state], { S }) => S.reports[`steps/${step}`] === state],
+  ["stands", /^(\S+), somebody works on it: ([^]*)$/, ([, step, text], { S }) => S.started[step].text === text],
+  part("What was reported", "told"),
+  ["told", /^- (\S+), (\S+): ([^]*)$/, ([, step, state, text], { S }) => ["report", S.told.find((one) => one.step === step && one.state === state && one.text === text)]],
+  field("report", "Its cause", (one) => one.cause),
+  field("report", "Its change", (one) => one.change),
+  field("report", "It handled the lines", (one) => one.handled.join(", ")),
   part("What was said", "said"),
   ["said", /^(\d+)\. The (owner|agent) on (.+?)(, a way that they took|, their own sentence|, where the owner wrote a sentence)?: ([^]*)$/, ([, n, by, on, how, words], { S }) => {
     const one = S.lines[n - 1];
@@ -155,7 +163,11 @@ const rules = [
   head("decisions", ["contract"]),
   ["decisions", /^- (\S+): that line isn't in the plan now$/, ([, key], one, { S }) => one.settles.includes(key) && at(S.plan, `contract/${key}`) === undefined],
   part("Then", "then"),
-  ["then", /^Write what this changes, with `blueprint write`\. After it, or when nothing changes:$/, () => true],
+  ["then", /^Write what this changes, with `blueprint write`\. After it, or when nothing changes:$/, (_, __, { S }) => S.stage !== "approved"],
+  ["then", /^It is still approved\. Go on with the step, and name these in your next report on it:$/, (_, __, { S }) => S.stage === "approved"],
+  ["then", /^When they change what was agreed, `blueprint write` it first, `blueprint send` it, and wait for the approval\.$/, (_, __, { S }) => S.stage === "approved"],
+  ["then", /^blueprint report (\S+) '\{"rev":(\d+),"step":"(\S+)","state":"built" or "stuck","text":"<what you made of them>","handled":\[(.*)\]\}'$/, ([, id, rev, step, lines], _, all) =>
+    id === all.S.plan.id && +rev === all.S.rev && all.S.stage === "approved" && same(lines.split(",").map(Number), openLines(all).filter((item) => item.about === `steps/${step}`).map((item) => item.line))],
   ["then", /^blueprint send (\S+) '\{"rev":<the newest>,"handled":\[(.*)\]\}'$/, ([, id, handled], _, all) => {
     const named = [...handled.matchAll(/"n":(\d+),"did":"done" or "not"/g)].map(([, n]) => +n);
     return id === all.S.plan.id && same(named, openLines(all).map((item) => item.line));
@@ -165,6 +177,13 @@ const rules = [
   part("It waits for the owner to set up", "setups", ({ S }) => S.not_ready.length > 0),
   ["build", ...head("", ["steps"]).slice(1, 2), (m, _, all) => all.S.next.includes(m[1]) && head("", ["steps"])[2](m, _, all)],
   ["setups", ...head("", ["setup"]).slice(1, 2), (m, _, all) => all.S.not_ready.includes(m[1]) && head("", ["setup"])[2](m, _, all)],
+  // A step that came back, with what each review said of it.
+  ["steps", /^(It came back|Its cause): ([^]*)$/, ([, what, text], one, { S }) => S.told.some((told) => told.step === one.key && told.state === "back" && told[what === "Its cause" ? "cause" : "text"] === text)],
+  part("Where the steps stand", "stand", ({ S }) => S.stage === "approved"),
+  ["stand", /^(have another agent review|waits for the owner|accepted): (.*)$/, ([, name, keys], _, all) => {
+    const state = { "have another agent review": "built", "waits for the owner": "stuck", accepted: "accepted" }[name];
+    return same(keys.split(", "), all.S.plan.steps.map((one) => one.key).filter((key) => all.S.reports[`steps/${key}`] === state && (state !== "stuck" || !all.S.next.includes(key))));
+  }],
   ["todos", /^There is nothing for you to do now( in the plans that can be read)?\.$/, ([, of], _, all) => !work(all) && !!of === !!all.todo.unreadable],
   ["todos", /^It is the owner's turn on: (.*)$/, ([, ids], _, all) => same(ids.split(", ").sort(), waits(all).sort())],
   ["todos", /^(?:Another window has|Other windows have) (\d+) more plans?\. Leave (?:it|them) alone\.$/, ([, n], _, all) => elsewhere(all) === +n],
@@ -252,6 +271,9 @@ function compare(kind, text, json, plan) {
     const { S } = all;
     for (const name of ["decisions", "contract", "steps", "setup", "things"]) for (const one of S.plan[name] ?? []) is(name, one);
     for (const one of S.lines) is("line", one);
+    for (const one of S.told) is("report", one);
+    for (const [place, state] of Object.entries(S.reports)) has(new RegExp(`^${place.slice(6)}: ${state}$`), `how ${place} stands`);
+    for (const step of Object.keys(S.started)) has(new RegExp(`^${step}, somebody works on it: `), `that somebody works on ${step}`);
     for (const place of S.changed) assert.ok(said.some((one) => one.under?.kind === "changed" && one.text.startsWith(`- ${place}`)), `It leaves out what was approved at ${place}`);
     if (S.stopped) has(/^The owner stopped/, "that they stopped it");
     if (S.dropped) has(/^The owner dropped/, "that they dropped it");
@@ -449,6 +471,20 @@ export async function game(outside, project, seed, turns) {
       for (const one of (await screen(id)).lines) if (one.by === "agent" && !one.closed) await owner("say", id, { on: `line/${one.n}`, taken: true });
       return owner("approve", id, { saw: (await screen(id)).view });
     },
+    /** One that `todo` names, as it asks for it, or any other. It names each answer of the owner on that step. */
+    async report(id, S) {
+      if (S.stage !== "approved") {
+        await moves.whole(id, S);
+        await moves.approve(id);
+        S = await screen(id);
+      }
+      const built = S.plan.steps?.find((one) => S.reports[`steps/${one.key}`] === "built")?.key;
+      const step = chance(0.8) ? (built ?? S.next[0]) : pick(S.plan.steps ?? [])?.key;
+      const stuck = S.lines.filter((one) => one.on === `steps/${step}`).map((one) => `line/${one.n}`);
+      const handled = S.lines.filter((one) => one.by === "owner" && !one.closed && stuck.includes(one.on)).map((one) => one.n);
+      const state = step === built ? pick(["accepted", "accepted", "back"]) : pick(["started", "built", "stuck", "stuck"]);
+      return step && agent("report", id, { rev: S.rev, step, state, text: word(), cause: word(), ...(state !== "started" && handled.length && { handled }) });
+    },
     drop: (id) => chance(0.15) && owner("drop", id),
     other: () => agent("write", `other-${++n}`, { rev: 0, set: { title: `Z${n}` } }, "w2"),
     /** With what the text says and nothing else, the agent has the approved plan again. */
@@ -468,7 +504,7 @@ export async function game(outside, project, seed, turns) {
     },
   };
   try {
-    const often = Object.entries({ write: 6, send: 3, whole: 2, words: 3, answers: 3, sentence: 3, choose: 1, ready: 3, stop: 1, approve: 5, drop: 1, other: 1, back: 2 }).flatMap(([name, n]) => Array(n).fill(name));
+    const often = Object.entries({ write: 6, send: 3, whole: 2, words: 3, answers: 3, sentence: 3, choose: 1, ready: 3, stop: 1, approve: 5, report: 8, drop: 1, other: 1, back: 2 }).flatMap(([name, n]) => Array(n).fill(name));
     for (let turn = 0; turn < turns; turn++) {
       const id = pick(ids);
       const S = await screen(id);

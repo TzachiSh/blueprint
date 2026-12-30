@@ -46,7 +46,7 @@ pub(crate) fn settling(mut decision: Value, lines: &[&str]) -> Value {
 }
 
 impl<S: Store> Plan<S> {
-    async fn todo(&self, by: (&'static str, &'static str)) -> Value {
+    pub(crate) async fn todo(&self, by: (&'static str, &'static str)) -> Value {
         let answer = self.ok(by, "todo", json!({})).await;
         answer["result"][0]["what"].clone()
     }
@@ -81,11 +81,11 @@ impl<S: Store> Plan<S> {
     }
 
     /// What `saw` is for this place on the screen of now.
-    async fn mark(&self, on: &str) -> Value {
+    pub(crate) async fn mark(&self, on: &str) -> Value {
         self.see().await["marks"][on].clone()
     }
 
-    async fn look(&self) {
+    pub(crate) async fn look(&self) {
         let say = json!({ "on": D, "seen": true, "saw": self.mark(D).await });
         self.ok(OWNER, "say", say).await;
     }
@@ -122,7 +122,7 @@ impl<S: Store> Plan<S> {
     }
 
     /// Sent, looked at and approved: `rev` is 2.
-    async fn approved<H: Harness<Store = S>>(h: &H) -> Self {
+    pub(crate) async fn approved<H: Harness<Store = S>>(h: &H) -> Self {
         let plan = Self::sent(h).await;
         plan.look().await;
         plan.approve().await;

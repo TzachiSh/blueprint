@@ -477,7 +477,7 @@
     "instead": "each line once"
   },
   "line_not_open": {
-    "when": "No open line of the owner has it",
+    "when": "No open line of the owner has it. In a `report`, no open answer on this step",
     "says": "line {line} isn't open",
     "instead": "todo"
   },
@@ -589,6 +589,63 @@
     "owner": {
       "instead": "Do the same again. If it breaks again, press Ctrl-C where Blueprint runs, and start it again: `blueprint up`"
     }
+  },
+  "not_approved_now": {
+    "when": "`report` with another `rev` than the approved one, or while the plan is open",
+    "says": "that isn't approved now: it is {stage}",
+    "instead": "todo",
+    "details": {
+      "stage": "where the plan stands"
+    }
+  },
+  "owner_stopped": {
+    "when": "`report` while the plan is stopped",
+    "says": "that isn't approved now: the owner stopped it",
+    "instead": "todo"
+  },
+  "step_unknown": {
+    "when": "`report` on a step that isn't in the approved plan",
+    "says": "there is no such step in the approved plan",
+    "instead": "read it again"
+  },
+  "steps_before": {
+    "when": "`started` or `built`, and a step in its `depends_on` isn't accepted",
+    "says": "first these have to be accepted: {steps}",
+    "instead": "todo",
+    "details": {
+      "steps": "the keys of the steps, with commas"
+    }
+  },
+  "not_set_up": {
+    "when": "`started` or `built`, and the owner hasn't set up what only they can",
+    "says": "the owner hasn't set this up yet: {setup}",
+    "instead": "wait",
+    "details": {
+      "setup": "the keys in `setup`, with commas"
+    }
+  },
+  "not_built": {
+    "when": "`accepted` or `back` on a step that isn't built",
+    "says": "it isn't reported as built",
+    "instead": "build"
+  },
+  "not_answered": {
+    "when": "`started`, `built` or `accepted` on a stuck step, before the owner answered",
+    "says": "the owner hasn't answered on it yet",
+    "instead": "wait"
+  },
+  "answer_open": {
+    "when": "`built` or `accepted`, and `handled` leaves out an answer of the owner on this step",
+    "says": "the owner answered on this step, and nobody handled it yet: line {lines}",
+    "instead": "read it in `todo`, and name it in `handled`",
+    "details": {
+      "lines": "the numbers of the lines"
+    }
+  },
+  "started_handles_nothing": {
+    "when": "`started` with `handled`",
+    "says": "a step that is only started handles no answer",
+    "instead": "`handled` with the next report on the step"
   },
   "cause_missing": {
     "when": "`report` that a step is built, after it came back, without a `cause`",

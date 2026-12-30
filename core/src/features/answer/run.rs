@@ -10,7 +10,7 @@ use serde_json::{Map, Value, json};
 
 /// One of seven forms. The schema lets only one of them through, so the field that is there says which.
 pub fn say(got: &mut Loaded, args: &Value, who: &Who) -> Result<Map<String, Value>, No> {
-    let parts = &got.parts.on;
+    let parts = got.parts.on;
     let plan = got.plan()?;
     let text = |field: &str| args[field].as_str();
     let on = text("on").unwrap_or_default();
@@ -19,7 +19,10 @@ pub fn say(got: &mut Loaded, args: &Value, who: &Who) -> Result<Map<String, Valu
     }
     let mut new = Map::new();
     if let Some(words) = text("words") {
-        new.insert("n".into(), json!(plan.words(on, words, &who.by)));
+        new.insert(
+            "n".into(),
+            json!(plan.words(on, words, parts.stuck, &who.by)),
+        );
     } else if let Some(sentence) = text("says") {
         on_only("says", parts.rewrite)?;
         new.insert("n".into(), json!(plan.rewrite(on, sentence, &who.by)?));
@@ -41,6 +44,8 @@ pub fn say(got: &mut Loaded, args: &Value, who: &Who) -> Result<Map<String, Valu
             new.insert("n".into(), json!(n));
         }
     }
+    // By that the page knows whether what they said opened it.
+    new.insert("stage".into(), json!(plan.stage()));
     Ok(new)
 }
 

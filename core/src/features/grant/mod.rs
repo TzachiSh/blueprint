@@ -10,16 +10,19 @@ pub const ASKS: Asks = &[
     Ask {
         name: "grant",
         loads: &[Load::ChangeAccess],
+        news: None,
         run: run::grant,
     },
     Ask {
         name: "revoke",
         loads: &[Load::ChangeAccess],
+        news: None,
         run: run::revoke,
     },
     Ask {
         name: "connections",
         loads: &[Load::Access],
+        news: None,
         run: run::connections,
     },
 ];

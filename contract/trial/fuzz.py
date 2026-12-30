@@ -2,6 +2,7 @@
 Each seed is two games: one as the work goes, and one where the owner often changes their mind and somebody asks what has to be refused."""
 import os,random,sys,tempfile,copy
 sys.path.insert(0,os.path.dirname(os.path.abspath(__file__)))
+import core
 from owner import Core,Sql,VER
 from core import OUTSIDE
 O={"name":"page","can":{"p":["read","search","answer","approve"]}}; A={x:{"name":"cli","can":{"p":["read","search","write"]},"session":x} for x in("w1","w2")}
@@ -57,12 +58,17 @@ def play(seed,turns=60,often=False):
             if "n" not in r and (len(now["lines"])!=len(before["lines"]) or now["stage"]!=before["stage"]): bad("the agent's own way gave it something to do")
         if do=="say" and "n" in r and ("words" in a or "choose" in a): said[r["n"]]=(a["on"],a.get("words") or a["choose"]); said_at[r["n"]]=clock[0]
         if do=="say" and "choose" in a and "n" in r and not same: ways[r["n"]]=[None] if own_ else [x["says"] for x in now["plan"]["contract"] if x["key"]=="n/p1"]
-        if do=="report":
+        if do=="report": named.update(a.get("handled",[]))
+        if do=="report" and a.get("state")=="started":
+            if now["reports"]!=before["reports"] or a["step"] not in now["started"]: bad("started, and it took something away or isn't shown")
+        elif do=="report":
             if before["stage"] not in("approved","done") or approved[0] is None: bad("built while it wasn't approved")
             if "step" in a:
                 k,st=a["step"],a["state"]; old=t_step.get(k,("",0))[0]
                 if st=="built" and k=="s2" and "s1" in now["plan"]["steps"][1].get("depends_on",[]) and t_step.get("s1",("",0))[0]!="accepted": bad("built on what isn't accepted")
                 if st=="built" and now["plan"].get("setup") and not there[0]: bad("built, and the owner hasn't set it up")
+                if st in("built","accepted") and any(l["by"]=="owner" and not l["closed"] for l in now["lines"] if any(l["on"]==f"line/{x['n']}" and x["on"]=="steps/"+k for x in now["lines"])): bad("built, and an answer on it isn't handled")
+                if k in now["started"]: bad("reported, and it is still shown as started")
                 if st=="built" and k in came and "cause" not in a: bad("it came back, and nobody says why")
                 came=came-{k} if st=="built" else came|{k} if st=="back" else came
                 if st=="accepted" and old!="built": bad("accepted, and nobody built it")
@@ -103,7 +109,8 @@ def play(seed,turns=60,often=False):
         o=raw(O,"todo")["result"]; g=raw(A[now["has"]],"todo")["result"]; b_=next((x["build"] for y in g for x in y["what"] if "build" in x),[])
         if now["next"]!=b_: bad("the screen and the agent have another next step")
         other=raw(A["w2" if now["has"]=="w1" else "w1"],"todo")["result"]; p=now["stage"]
-        if (p in("done","dropped"))!=(not o and not g): bad(f"{p}: owner {o}, agent {g}")
+        built=not core.ENDS and p=="approved" and all(now["reports"].get("steps/"+x["key"])=="accepted" for x in now["plan"]["steps"])          # a core that can't do the end of a build yet has nothing more for it
+        if (p in("done","dropped") or built and not o)!=(not o and not g): bad(f"{p}: owner {o}, agent {g}")
         if (p in("done","dropped"))==bool(other): bad("the other window isn't told")
         if p in("approved","with the owner"):
             for l in now["lines"]:
@@ -176,16 +183,18 @@ def play(seed,turns=60,often=False):
                     if x.get("chosen"): sw["contract/n/p1"]=line("for "+x["words"]+str(R.random())); k=x["on"][10:]; sw["decisions/"+k]=dec(x["words"])
                 bu=next((x for x in w if "build" in x or "have another agent review" in x),None); ch=next((x for x in w if "have another agent try" in x or "and look for what nobody agreed on" in x),None)
                 if sw: go(who,"write",must=True,rev=r["rev"],set=sw); r=look(); go(who,"send",must=True,rev=r["rev"],handled=[{"n":x["line"],"did":did(x),"how":"h"} for x in w if "line" in x])
+                elif r["stage"]=="approved" and any("line" in x for x in w):          # answers to a stuck step
+                    k=next(x["about"] for x in w if "line" in x)[6:]; can=bu and k in bu.get("build",[]); go(who,"report",must=True,rev=r["rev"],step=k,state="built" if can and R.random()<.8 else "stuck",text="x",handled=[x["line"] for x in w if x.get("about")=="steps/"+k],**({"cause":"c"} if k in came else {}))
                 elif any("line" in x or "write and send" in x for x in w): go(who,"send",must=True,rev=r["rev"],handled=[{"n":x["line"],"did":how(x),"how":"h"} for x in w if "line" in x])
                 elif bu and bu.get("have another agent review"): go(who,"report",must=True,rev=r["rev"],step=R.choice(bu["have another agent review"]),state=R.choice(["accepted"]*4+["back"]),text="x")
-                elif bu and "build" in bu: go(who,"report",must=True,rev=r["rev"],step=(k:=R.choice(bu["build"])),state=R.choice(["built"]*7+["stuck"]),text="x",**({"cause":"c"} if k in came else {}))
+                elif bu and "build" in bu: go(who,"report",must=True,rev=r["rev"],step=(k:=R.choice(bu["build"])),state=R.choice(["built"]*7+["stuck"]*2+["started"]*2),text="x",**({"cause":"c"} if k in came else {}))
                 elif ch and "and look for what nobody agreed on" in ch: go(who,"report",must=True,rev=r["rev"],noticed=R.choice([{},{},{"n/more":{"says":"n","no_check":"-"}}]))
                 elif ch: go(who,"report",must=True,rev=r["rev"],tried={k:{"state":R.choice(["kept"]*5+["not"]),"text":"x"} for k in ch["have another agent try"]})
         else:
             act=R.choice(["write","write","words","words","take","old","choose","drop","send","again","rewrite","rewrite","stop","unready"]+(["choose"]*12+["rewrite"]*4+["write"]*4+["refused"]*4+["any answer"]*5)*often); r=look(); who=A[R.choice(["w1","w2"])]
             if act=="write":
                 k,v=R.choice([("decisions/d1",dec()),("decisions/d1",None),("decisions/d2",dec()),("steps/s1",step([])),("contract/n/m",line(str(R.random()))),("contract/n/m",None),("why",str(R.random())),("why","z")]); go(who,"write",rev=r["rev"],**({"remove":[k]} if v is None else {"set":{k:v}}))
-            elif act=="words": go(O,"say",must=r["stage"]!="dropped",on=R.choice(["plan","steps/s1","steps/gone","decisions/d2","contract/n/m"]),words="w%d"%t)
+            elif act=="words": go(O,"say",must=r["stage"]!="dropped",on=R.choice(["plan","steps/s1","steps/gone","decisions/d2","contract/n/m"]+[f"line/{l['n']}" for l in r["lines"] if l["by"]=="agent"][-2:]),words="w%d"%t)
             elif act=="rewrite": k=R.choice(["n/p1","n/m"]); go(O,"say",on="contract/"+k,says="mine %d"%t,saw=shown["marks"].get("contract/"+k) or "old")
             elif act=="stop": go(O,"say",on="plan",stop=True)
             elif act=="unready": shown=look(); ready(R.random()<.5)
@@ -195,7 +204,7 @@ def play(seed,turns=60,often=False):
             elif act=="refused": refused(r)
             elif act=="any answer": go(A[r["has"]],"send",rev=r["rev"],handled=[{"n":l["n"],"did":"done" if R.random()<.8 else "not","how":"h"} for l in r["lines"] if l["by"]=="owner" and not l["closed"] and R.random()<.95])
             elif act=="send": go(who,"send",rev=r["rev"],handled=[])
-            elif act=="again": go(A[r["has"]],"report",rev=r["rev"],step=R.choice(["s1","s2"]),state=R.choice(["built","accepted","back"]),text="again",**R.choice([{},{"cause":"c"}]))
+            elif act=="again": go(A[r["has"]],"report",rev=r["rev"],step=R.choice(["s1","s2"]),state=R.choice(["built","accepted","back","started"]),text="again",**R.choice([{},{"cause":"c"},{"handled":[R.randint(1,len(r["lines"])+1)]}]))
             elif R.random()<.1: go(O,"drop")
     cnt["done"]=look()["stage"]=="done"; return cnt
 if __name__=="__main__":
