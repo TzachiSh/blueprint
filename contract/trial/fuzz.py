@@ -85,7 +85,7 @@ def play(seed,turns=60,often=False):
             if now["rev"]!=before["rev"]+(o is not None and not told): bad("the version")
             if o is None or not told: written[a["on"]]=False
             cnt["back, a line" if told else "back, none"]=cnt.get("back, a line" if told else "back, none",0)+(own_ and o is not None and not same)
-            if "n" not in r and took_.get(a["on"])!=a["choose"]: took_.pop(a["on"],None)          # the agent's own way is what they want now
+            if "n" not in r: took_[a["on"]]=a["choose"]          # the agent's own way is theirs from now on
             if "n" not in r and (len(now["lines"])!=len(before["lines"]) or now["stage"]!=before["stage"]): bad("the agent's own way gave it something to do")
         if do=="say" and "n" in r and ("words" in a or "choose" in a): said[r["n"]]=(a["on"],a.get("words") or a["choose"]); said_at[r["n"]]=clock[0]
         if do=="say" and "choose" in a and "n" in r and not same: ways[r["n"]]=[None] if own_ else [x["says"] for x in now["plan"]["contract"] if x["key"]=="n/p1"]
@@ -387,10 +387,10 @@ def took(seed,turns=90):
     for t in range(turns):
         v=see(); x=here(v); mine=[l for l in v["lines"] if l["by"]=="owner" and not l["closed"]]; agents=[l for l in v["lines"] if l["by"]=="agent" and not l["closed"]]; act=R.random(); choice=next((l for l in mine if l.get("chosen")),None)
         if x and theirs() and x!=theirs() and not mine and not agents and R.random()<.5:          # the agent goes back to their way, they take it once more, and it turns to the same as before
-            y=theirs(); writes(y); go(O,"say",on=D,choose=y,saw=see()["marks"][D]).get("n") and bad("there is nothing to do for it"); want=None; heard.clear(); ways[:]=[[*w[:2],why and why.strip()] for w in ways if w[0]==y]; writes(x); cnt["taken again"]+=1
+            y=theirs(); writes(y); go(O,"say",on=D,choose=y,saw=see()["marks"][D]).get("n") and bad("there is nothing to do for it"); want=None; heard.clear(); ways.append([y,True,why and why.strip()]); writes(x); cnt["taken again"]+=1
         elif act<.1 and x:
             y=R.choice("abc"); n=go(O,"say",on=D,choose=y,saw=v["marks"][D]).get("n"); cnt["took"]+=1; want=None
-            if not n: cnt["the agent's own"]+=1; ways and ways[-1][0]==y and heard.clear(); ways[:]=[[*w[:2],why and why.strip()] for w in ways if w[0]==y]; ways and heard.clear()
+            if not n: cnt["the agent's own"]+=1; ways.append([y,True,why and why.strip()]); heard.clear()          # it is theirs from now on, like any other
         elif act<.28 and not choice: writes(R.choice(["a","b","c",None]) if x else R.choice("abc"))
         elif act<.4 and not choice: why=R.choice([None,"r1","r2"," r1 ","r3"]); go(W,"write",rev=v["rev"],set={"short":{"was":[{"decision":"d","why":why}] if why else []}})
         elif act<.43 and (theirs() or approved):

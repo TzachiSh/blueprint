@@ -56,14 +56,7 @@ impl Plan {
                 }
                 self.rev += 1;
             }
-            let overruled = self.overruled_at(on);
-            for line in self.lines.iter_mut().filter(|line| line.said.on == on) {
-                match line.chose.as_mut() {
-                    Some(chose) if line.said.words == way => chose.overruled = overruled.clone(),
-                    Some(chose) => chose.is_over = true,
-                    None => {}
-                }
-            }
+            self.takes(on, way);
             return Ok(None);
         }
         let contract = self.entries("contract");
@@ -71,8 +64,6 @@ impl Plan {
             was: decision["decided"].as_str().unwrap_or_default().into(),
             settles: settles(&decision),
             contract: contract.map(|(key, x)| (key.into(), says(x))).collect(),
-            is_over: false,
-            overruled: None,
         };
         let line = self.line(SaidBy::Owner, on, way, by);
         line.chose = Some(chose);

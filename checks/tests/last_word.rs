@@ -38,6 +38,11 @@ async fn what_holds_doesnt_end_without_a_word() {
 }
 
 #[tokio::test]
+async fn the_way_that_counts_is_their_last() {
+    last_word::the_way_that_counts_is_their_last(|part| new(&format!("counts-{part}"))).await;
+}
+
+#[tokio::test]
 async fn back_to_the_way_that_they_took() {
     last_word::back_to_the_way_that_they_took(|part| new(&format!("way-{part}"))).await;
 }

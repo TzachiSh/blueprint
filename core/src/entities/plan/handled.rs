@@ -80,10 +80,6 @@ impl Plan {
                 wrote.told = now;
             }
         }
-        let overruled = self.overruled_at(on);
-        if let Some(chose) = self.lines[at].chose.as_mut().filter(|_| one.done) {
-            chose.overruled = overruled;
-        }
         let said = &mut self.lines[at].said;
         said.closed = true;
         said.did = Some(if one.done {
@@ -93,6 +89,9 @@ impl Plan {
         });
         said.how = Some(one.how.into());
         said.handled_rev = Some(self.rev);
+        if one.done && line.chose.is_some() {
+            self.takes(on, &line.said.words);
+        }
         if !one.done {
             self.wants.retain(|_, wish| wish.n != n);
             let words = format!("Not done, your line {n}: {}", one.how);

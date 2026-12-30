@@ -222,79 +222,79 @@ pub async fn a_decision_that_they_want_back<H: Harness>(on: impl Fn(&str) -> H) 
 
 /// They took a way, and then the agent turns to another one.
 pub async fn a_way_that_they_took_and_the_agent_turns_back<H: Harness>(on: impl Fn(&str) -> H) {
-    let took = async |name: &str, approve: bool| {
-        let plan = Plan::that_can_lose(&on(name)).await;
-        let n = plan.choose("b").await;
-        plan.write(json!({ D: way("b"), M: line("for b", "s1") }))
-            .await;
-        plan.send(&[done(&n, "-")]).await;
-        plan.told(&[]).await;
-        if approve {
+    for own in [false, true] {
+        let took = async |name: &str, approve: bool| {
+            let plan = Plan::that_can_lose(&on(&format!("{name}-{own}"))).await;
+            plan.takes(own, "b", "for b").await;
+            if approve {
+                plan.approve().await;
+            }
+            plan
+        };
+        let was = |of: &str, key: &str| json!({ "was": [{ of: key, "why": "r" }] });
+        let is_a = r#"You took "b", and now it says "a". The agent gave no reason"#;
+        let gone = r#"You took "b", and now it is taken out. The agent gave no reason"#;
+        for approve in [true, false] {
+            let plan = took(&format!("turned-{approve}"), approve).await;
+            plan.sends(json!({ D: way("a") })).await;
+            plan.told(&[is_a]).await;
+            plan.cant_approve().await;
+            let mut b = way("b");
+            b["why"] = json!("another reason");
+            assert_eq!(plan.sends(json!({ D: b })).await, []);
             plan.approve().await;
         }
-        plan
-    };
-    let was = |of: &str, key: &str| json!({ "was": [{ of: key, "why": "r" }] });
-    let is_a = r#"You took "b", and now it says "a". The agent gave no reason"#;
-    let gone = r#"You took "b", and now it is taken out. The agent gave no reason"#;
-    for approve in [true, false] {
-        let plan = took(&format!("turned-{approve}"), approve).await;
-        plan.sends(json!({ D: way("a") })).await;
+
+        // Each has a reason of its own, and one for a line of the contract isn't one for the decision.
+        let plan = took("reasons", true).await;
+        plan.write(json!({ D: way("a"), "short": was("line", "d") }))
+            .await;
+        plan.send(&[]).await;
         plan.told(&[is_a]).await;
-        plan.cant_approve().await;
-        let mut b = way("b");
-        b["why"] = json!("another reason");
-        assert_eq!(plan.sends(json!({ D: b })).await, []);
+        assert_eq!(
+            plan.sends(json!({ "short": was("decision", "d") })).await,
+            []
+        );
         plan.approve().await;
-    }
 
-    // Each has a reason of its own, and one for a line of the contract isn't one for the decision.
-    let plan = took("reasons", true).await;
-    plan.write(json!({ D: way("a"), "short": was("line", "d") }))
+        let plan = took("gone", true).await;
+        plan.remove(&[D]).await;
+        plan.send(&[]).await;
+        plan.told(&[gone]).await;
+
+        // They approved another way over it.
+        let plan = took("over", true).await;
+        plan.sends(json!({ D: way("a") })).await;
+        let told = plan.see().await["lines"].as_array().unwrap().len();
+        plan.ok(
+            OWNER,
+            "say",
+            json!({ "on": format!("line/{told}"), "taken": true }),
+        )
         .await;
-    plan.send(&[]).await;
-    plan.told(&[is_a]).await;
-    assert_eq!(
-        plan.sends(json!({ "short": was("decision", "d") })).await,
-        []
-    );
-    plan.approve().await;
+        plan.approve().await;
+        assert_eq!(plan.sends(json!({ D: way("c") })).await, []);
 
-    let plan = took("gone", true).await;
-    plan.remove(&[D]).await;
-    plan.send(&[]).await;
-    plan.told(&[gone]).await;
+        // They ask for it again before they heard that the agent turned.
+        let plan = took("again", true).await;
+        plan.write(json!({ D: way("a") })).await;
+        let n = plan.choose("b").await;
+        let not = json!({ "n": n, "did": "not", "how": "h" });
+        plan.send(&[not]).await;
+        let why = format!("Not done, your line {n}: h");
+        plan.told(&[&why, is_a]).await;
 
-    // They approved another way over it, or took the agent's own.
-    let plan = took("over", true).await;
-    plan.sends(json!({ D: way("a") })).await;
-    let told = plan.see().await["lines"].as_array().unwrap().len();
-    plan.ok(
-        OWNER,
-        "say",
-        json!({ "on": format!("line/{told}"), "taken": true }),
-    )
-    .await;
-    plan.approve().await;
-    assert_eq!(plan.sends(json!({ D: way("c") })).await, []);
-
-    // They ask for it again before they heard that the agent turned.
-    let plan = took("again", true).await;
-    plan.write(json!({ D: way("a") })).await;
-    let n = plan.choose("b").await;
-    let not = json!({ "n": n, "did": "not", "how": "h" });
-    plan.send(&[not]).await;
-    plan.told(&["Not done, your line 2: h", is_a]).await;
-
-    // With both of them in one entry, or none, nobody knows what the reason is for.
-    let plan = took("form", true).await;
-    for entry in [
-        json!({ "why": "x" }),
-        json!({ "why": "x", "line": "p", "decision": "d" }),
-        json!({ "why": "x", "line": "p", "step": "s1" }),
-    ] {
-        let set = json!({ "rev": plan.see().await["rev"], "set": { "short": { "was": [entry] } } });
-        plan.no(AGENT, "write", set).await;
+        // With both of them in one entry, or none, nobody knows what the reason is for.
+        let plan = took("form", true).await;
+        for entry in [
+            json!({ "why": "x" }),
+            json!({ "why": "x", "line": "p", "decision": "d" }),
+            json!({ "why": "x", "line": "p", "step": "s1" }),
+        ] {
+            let set =
+                json!({ "rev": plan.see().await["rev"], "set": { "short": { "was": [entry] } } });
+            plan.no(AGENT, "write", set).await;
+        }
     }
 }
 
@@ -308,12 +308,17 @@ fn turned(whys: &[&str]) -> Value {
 }
 
 impl<S: Store> Plan<S> {
-    /// They take "b", and the agent does it.
-    async fn takes_b(&self, says: &str) {
-        let n = self.choose("b").await;
-        self.write(json!({ D: way("b"), M: line(says, "s1") }))
-            .await;
-        self.done_and_told(&n, &[]).await;
+    /// They take a way. The agent does it, or the plan says so already and there is nothing to do.
+    async fn takes(&self, is_own: bool, what: &str, says: &str) {
+        let set = json!({ D: way(what), M: line(says, "s1") });
+        if is_own {
+            assert_eq!(self.sends(set).await, []);
+            assert!(self.choose(what).await.is_null());
+        } else {
+            let n = self.choose(what).await;
+            self.write(set).await;
+            self.done_and_told(&n, &[]).await;
+        }
     }
 
     async fn turns_to(&self, what: &str, told: &[&str]) {
@@ -407,90 +412,177 @@ pub async fn what_holds_doesnt_end_without_a_word<H: Harness>(on: impl Fn(&str) 
         .await;
 }
 
-/// What they want back at a decision is the way that they took, as the line says it.
-pub async fn back_to_the_way_that_they_took<H: Harness>(on: impl Fn(&str) -> H) {
-    for approve in [true, false] {
+/// Of all that they took, the last one that was done counts, at each decision by itself. A later wish counts before it.
+pub async fn the_way_that_counts_is_their_last<H: Harness>(on: impl Fn(&str) -> H) {
+    for own in [false, true] {
+        const E: &str = "decisions/e";
         let took = async |name: &str| {
-            let plan = Plan::that_can_lose(&on(&format!("{name}-{approve}"))).await;
-            if approve {
-                plan.approve().await;
-            }
-            plan.write(json!({ "short": turned(&[]) })).await;
-            plan.takes_b("for b").await;
+            let plan = Plan::that_can_lose(&on(&format!("{name}-{own}"))).await;
+            plan.takes(own, "b", "for b").await;
             plan
         };
-        let is_a = r#"You took "b" and want it back, and now it says "a""#;
-        let gone = r#"You took "b" and want it back, and now it is taken out"#;
+        let hears = async |plan: &Plan<H::Store>| {
+            plan.turns_to("a", &[TURNED]).await;
+            plan.take(&plan.todo(OWNER).await[0]["line"]).await;
+        };
+        let press = async |plan: &Plan<H::Store>, on: &str, way: &str| {
+            let say = json!({ "on": on, "choose": way, "saw": plan.see().await["marks"][on] });
+            plan.ok(OWNER, "say", say).await.get("n").cloned()
+        };
 
-        let plan = took("nothing-done").await;
-        plan.turns_to("a", &[TURNED]).await;
-        plan.done_and_told(&plan.that_back().await, &[is_a]).await;
-        plan.turns_to("b", &[]).await;
-        plan.approve().await;
-
-        let plan = took("done").await;
-        let is_c = r#"You took "b", and now it says "c". The agent gave no reason"#;
+        let plan = took("the-agents-own").await;
+        hears(&plan).await;
+        assert_eq!(press(&plan, D, "a").await, None);
+        let is_c = r#"You took "a", and now it says "c". The agent gave no reason"#;
         plan.turns_to("c", &[is_c]).await;
-        let n = plan.that_back().await;
-        plan.write(json!({ D: way("b") })).await;
-        plan.done_and_told(&n, &[]).await;
 
-        let plan = took("gone").await;
+        // They go back at once, and press it again and again. The agent has nothing to do, and the plan stays with them.
+        let plan = took("at-once").await;
+        plan.choose("c").await;
+        for _ in 0..3 {
+            assert_eq!(press(&plan, D, "b").await, None);
+            assert_eq!(plan.see().await["stage"], "with the owner");
+        }
         plan.turns_to("a", &[TURNED]).await;
-        plan.take(&plan.todo(OWNER).await[0]["line"]).await;
+
+        // They approved that it is gone, so nothing there is theirs any more.
+        let plan = took("gone").await;
         plan.remove(&[D]).await;
         plan.send(&[]).await;
-        plan.done_and_told(&plan.back(D).await, &[gone]).await;
-    }
+        plan.take(&plan.todo(OWNER).await[0]["line"]).await;
+        plan.approve().await;
+        plan.turns_to("a", &[]).await;
 
-    // They approved another one over it, so they want that one.
-    let plan = Plan::that_can_lose(&on("over")).await;
-    plan.takes_b("for b").await;
-    plan.turns_to("a", &[TURNED]).await;
-    plan.take(&plan.todo(OWNER).await[0]["line"]).await;
-    plan.approve().await;
-    plan.turns_to("c", &[]).await;
-    let is_c = r#"You approved "a" and want it back, and now it says "c""#;
-    plan.done_and_told(&plan.back(D).await, &[is_c]).await;
+        let plan = took("not-done").await;
+        plan.not_and_told(&plan.choose("c").await).await;
+        plan.take(&plan.todo(OWNER).await[0]["line"]).await;
+        plan.turns_to("a", &[TURNED]).await;
+
+        let plan = took("two").await;
+        let for_c = json!({ "was": [{ "decision": "d", "why": "c is theirs" }] });
+        plan.write(json!({ "short": for_c })).await;
+        plan.takes(own, "c", "for c").await;
+        let is_a = r#"You took "c", and now it says "a". The agent gave no reason"#;
+        plan.turns_to("a", &[is_a]).await;
+
+        // What they heard before the approval was for another change.
+        let plan = took("approved-since").await;
+        hears(&plan).await;
+        plan.turns_to("b", &[]).await;
+        plan.approve().await;
+        plan.turns_to("a", &[TURNED]).await;
+
+        // The agent's own way at one decision ends nothing at another one.
+        let plan = took("two-decisions").await;
+        plan.sends(json!({ E: way("a") })).await;
+        let n = press(&plan, E, "b").await.unwrap();
+        plan.write(json!({ E: way("b"), M: line("for both", "s1") }))
+            .await;
+        plan.done_and_told(&n, &[]).await;
+        plan.sends(json!({ E: way("a") })).await;
+        plan.take(&plan.todo(OWNER).await[0]["line"]).await;
+        assert_eq!(press(&plan, E, "a").await, None);
+        plan.turns_to("a", &[TURNED]).await;
+        assert_eq!(plan.asked().await[0].0, D);
+
+        // No reason is enough for a wish.
+        let plan = took("wish").await;
+        let n = plan.back(D).await;
+        let because = json!({ "was": [{ "decision": "d", "why": "r" }] });
+        plan.write(json!({ D: way("a"), "short": because })).await;
+        let is_a = r#"You took "b" and want it back, and now it says "a""#;
+        plan.done_and_told(&n, &[is_a]).await;
+    }
+}
+
+/// What they want back at a decision is the way that they took, as the line says it.
+pub async fn back_to_the_way_that_they_took<H: Harness>(on: impl Fn(&str) -> H) {
+    for own in [false, true] {
+        for approve in [true, false] {
+            let took = async |name: &str| {
+                let plan = Plan::that_can_lose(&on(&format!("{name}-{approve}-{own}"))).await;
+                if approve {
+                    plan.approve().await;
+                }
+                plan.write(json!({ "short": turned(&[]) })).await;
+                plan.takes(own, "b", "for b").await;
+                plan
+            };
+            let is_a = r#"You took "b" and want it back, and now it says "a""#;
+            let gone = r#"You took "b" and want it back, and now it is taken out"#;
+
+            let plan = took("nothing-done").await;
+            plan.turns_to("a", &[TURNED]).await;
+            plan.done_and_told(&plan.that_back().await, &[is_a]).await;
+            plan.turns_to("b", &[]).await;
+            plan.approve().await;
+
+            let plan = took("done").await;
+            let is_c = r#"You took "b", and now it says "c". The agent gave no reason"#;
+            plan.turns_to("c", &[is_c]).await;
+            let n = plan.that_back().await;
+            plan.write(json!({ D: way("b") })).await;
+            plan.done_and_told(&n, &[]).await;
+
+            let plan = took("gone").await;
+            plan.turns_to("a", &[TURNED]).await;
+            plan.take(&plan.todo(OWNER).await[0]["line"]).await;
+            plan.remove(&[D]).await;
+            plan.send(&[]).await;
+            plan.done_and_told(&plan.back(D).await, &[gone]).await;
+        }
+
+        // They approved another one over it, so they want that one.
+        let plan = Plan::that_can_lose(&on(&format!("over-{own}"))).await;
+        plan.takes(own, "b", "for b").await;
+        plan.turns_to("a", &[TURNED]).await;
+        plan.take(&plan.todo(OWNER).await[0]["line"]).await;
+        plan.approve().await;
+        plan.turns_to("c", &[]).await;
+        let is_c = r#"You approved "a" and want it back, and now it says "c""#;
+        plan.done_and_told(&plan.back(D).await, &[is_c]).await;
+    }
 }
 
 /// They took the way after that reason, so it is none for turning away from it.
 pub async fn a_reason_from_before_the_way<H: Harness>(on: impl Fn(&str) -> H) {
-    let short = |whys: &[&str]| json!({ "short": turned(whys) });
-    let because = |whys: &[&str]| json!({ D: way("a"), "short": turned(whys) });
+    for own in [false, true] {
+        let short = |whys: &[&str]| json!({ "short": turned(whys) });
+        let because = |whys: &[&str]| json!({ D: way("a"), "short": turned(whys) });
 
-    let plan = Plan::that_can_lose(&on("again")).await;
-    plan.takes_b("for b").await;
-    assert_eq!(plan.sends(because(&["r"])).await, []);
-    plan.takes_b("for b again").await;
-    plan.turns_to("a", &[TURNED]).await;
-    plan.sends(short(&[" r "])).await;
-    plan.told(&[TURNED]).await;
-    assert_eq!(plan.sends(short(&["r", "another one"])).await, []);
+        let plan = Plan::that_can_lose(&on(&format!("again-{own}"))).await;
+        plan.takes(own, "b", "for b").await;
+        assert_eq!(plan.sends(because(&["r"])).await, []);
+        plan.takes(own, "b", "for b again").await;
+        plan.turns_to("a", &[TURNED]).await;
+        plan.sends(short(&[" r "])).await;
+        plan.told(&[TURNED]).await;
+        assert_eq!(plan.sends(short(&["r", "another one"])).await, []);
 
-    let plan = Plan::that_can_lose(&on("with-it")).await;
-    plan.write(short(&["you took b"])).await;
-    plan.takes_b("for b").await;
-    plan.turns_to("a", &[TURNED]).await;
+        let plan = Plan::that_can_lose(&on(&format!("with-it-{own}"))).await;
+        plan.write(short(&["you took b"])).await;
+        plan.takes(own, "b", "for b").await;
+        plan.turns_to("a", &[TURNED]).await;
 
-    // The agent went back by itself, so it has nothing to do when they take it again.
-    let plan = Plan::that_can_lose(&on("nothing-to-do")).await;
-    plan.takes_b("for b").await;
-    assert_eq!(plan.sends(because(&["r"])).await, []);
-    plan.turns_to("b", &[]).await;
-    let say = json!({ "on": D, "choose": "b", "saw": plan.see().await["marks"][D] });
-    assert!(plan.ok(OWNER, "say", say).await.get("n").is_none());
-    plan.turns_to("a", &[TURNED]).await;
-
-    // The same for what they had heard. Once for each time that they take it, and no more.
-    for _ in 0..2 {
-        plan.take(&plan.todo(OWNER).await[0]["line"]).await;
-        plan.turns_to("b", &[]).await;
-        plan.turns_to("a", &[]).await;
+        // The agent went back by itself, so it has nothing to do when they take it again.
+        let plan = Plan::that_can_lose(&on(&format!("nothing-to-do-{own}"))).await;
+        plan.takes(own, "b", "for b").await;
+        assert_eq!(plan.sends(because(&["r"])).await, []);
         plan.turns_to("b", &[]).await;
         let say = json!({ "on": D, "choose": "b", "saw": plan.see().await["marks"][D] });
-        plan.ok(OWNER, "say", say).await;
+        assert!(plan.ok(OWNER, "say", say).await.get("n").is_none());
         plan.turns_to("a", &[TURNED]).await;
+
+        // The same for what they had heard. Once for each time that they take it, and no more.
+        for _ in 0..2 {
+            plan.take(&plan.todo(OWNER).await[0]["line"]).await;
+            plan.turns_to("b", &[]).await;
+            plan.turns_to("a", &[]).await;
+            plan.turns_to("b", &[]).await;
+            let say = json!({ "on": D, "choose": "b", "saw": plan.see().await["marks"][D] });
+            plan.ok(OWNER, "say", say).await;
+            plan.turns_to("a", &[TURNED]).await;
+        }
     }
 }
 
