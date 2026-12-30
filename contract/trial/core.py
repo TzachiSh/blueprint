@@ -489,6 +489,9 @@ add(NEEDS_,LOADS,IN,globals())
 NEEDS_='answer'
 LOADS={'say': 'plan!, project!'}
 IN={'say':{'oneOf':[{'type': 'object', 'additionalProperties': False, 'required': ['on', 'seen', 'saw'], 'properties': {'on': {'type': 'string', 'pattern': '^decisions/'}, 'seen': {'const': True}, 'saw': {'type': 'string', 'minLength': 1}}}, {'type': 'object', 'additionalProperties': False, 'required': ['on', 'choose', 'saw'], 'properties': {'on': {'type': 'string', 'pattern': '^decisions/'}, 'choose': {'type': 'string', 'minLength': 1}, 'saw': {'type': 'string', 'minLength': 1}}}, {'type': 'object', 'additionalProperties': False, 'required': ['on', 'words'], 'properties': {'on': {'type': 'string', 'minLength': 1}, 'words': {'type': 'string', 'minLength': 1}}}, shape(["on","words","back"],on=T,words=T,back=YES),{'type': 'object', 'additionalProperties': False, 'required': ['on', 'taken'], 'properties': {'on': {'type': 'string', 'pattern': '^line/[0-9]+$'}, 'taken': {'const': True}}},shape(["on","says","saw"],on={"type":"string","pattern":"^contract/"},says={"type":"string","pattern":"\\S"},saw=T),shape(["on","ready","saw"],on={"type":"string","pattern":"^setup/"},ready={"type":"boolean"},saw=T),shape(["on","stop"],on={"const":"plan"},stop=YES)]}}
+def say_anew(r,on):          # they say what has to stand there: a sentence, a way, or that they want something back. It takes the place of what they said so before and the agent didn't handle, and it answers what the agent said of that and is still open: that something else stands there, or why not. What the agent said of other words there stays open
+    r["wants"].pop(on,None); wish=lambda l: "lines" in l or "back" in l
+    for l in [l for l in r["lines"] if not l["closed"] and place_of(r,l["on"])==on and ("lines" in l or "rewritten" in l or "change" in l or "answers" in l and wish(r["lines"][l["answers"]-1]))]: l["closed"]=True; l["did"]="taken back"
 def say(r,p,a,who):
     pl,new=r['plan'],{}
     on=a.get("on","plan"); its=next((l for l in lines(r,"agent") if on==f"line/{l['n']}"),None); opens=False
@@ -501,9 +504,9 @@ def say(r,p,a,who):
     if "choose" in a:          # the newest choice counts. The agent writes another way into the contract. For its own there is nothing to do, unless somebody wrote something since they took one that is still open
         d=find(pl,"decisions",on[10:]); own=a["choose"]==d["decided"]
         if not own and a["choose"] not in [x["says"] for x in d.get("instead",[])]: no("way_unknown","choose")
-        o=next(iter(open_choice(r,on)),None); r["wants"].pop(on,None)
+        o=next(iter(open_choice(r,on)),None)
         if o and o["words"]==a["choose"]: return {"n":o["n"]}
-        if o: o["closed"]=True; o["did"]="taken back"
+        say_anew(r,on)
         if not own or o and o["rev"]!=r["rev"]:
             new["n"]=line(r,"owner",on,a["choose"],who,lines=settled(r),settles=d["settles"],was=d["decided"]); opens=True
             if o: r["lines"][-1]["rev"]=o["rev"]
@@ -513,22 +516,20 @@ def say(r,p,a,who):
             r["rev"]+=1
         if "n" not in new: takes(r,on,a["choose"])          # nothing to do for the agent's own way, and it is theirs now
     elif "words" in a:
-        if "back" in a:          # it takes the place of a sentence and of a way that the agent didn't handle yet, and an open line about a change is for what they said before
+        if "back" in a:
             q=place_of(r,on); x=q and was_there(p,r,q)
             if not x: no("nothing_to_want_back","back")
             if its: its["closed"]=True
-            for l in r["lines"]:
-                if l["on"]==q and not l["closed"] and ("rewritten" in l and l["by"]=="owner" or "lines" in l or "change" in l): l["closed"]=True; l["did"]="taken back"
+            say_anew(r,q)
             r["wants"][q]={"n":len(r["lines"])+1,"line":copy.deepcopy(x)}
         if its: its["closed"]=True
         new["n"]=line(r,"owner",on,a["words"],who,**({"back":True} if "back" in a else {})); opens=True
     elif "says" in a:          # their own sentence stands at once, and the agent looks whether the rest still fits
         x=find(pl,"contract",on[9:])
         if a["says"]==x["says"]: no("says_that_already","says")
-        for l in r["lines"]:
-            if l["on"]==on and not l["closed"] and "rewritten" in l: l["closed"]=True; l["did"]="taken back"
+        say_anew(r,on)
         x["says"]=a["says"]; x.pop("already",None); x.pop("ends",None); r["rev"]+=1
-        r["wrote"][x["key"]]={"says":a["says"],"by":who["name"],"at":who["at"],"mark":mark(x)}; last_written(r,x); r["wants"].pop(on,None)
+        r["wrote"][x["key"]]={"says":a["says"],"by":who["name"],"at":who["at"],"mark":mark(x)}; last_written(r,x)
         new["n"]=line(r,"owner",on,a["says"],who,rewritten=True); new["rev"]=r["rev"]; opens=True
     elif "ready" in a:
         if a["ready"]: r["ready"][on[6:]]={"saw":a["saw"],"by":who["name"],"at":who["at"]}

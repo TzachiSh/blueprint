@@ -267,7 +267,8 @@ def life(seed,turns=120):
         return {**{k:v for k,v in x.items() if k in("says","detail","later")},**{"setting/"+k:v for k,v in x.get("setting",{}).items()},**({"ends":True} if x.get("ends") else {})}
     here=lambda v: next((x for x in v["plan"]["contract"] if x["key"]=="n/p"),None); SENT=("says","ends","gone")
     def ending(x):          # they said nothing there, and the plan ends it: today's text counts
-        return {"line":{"says":see()["today"]["n/p"]["says"]},"own":False,"alone":True,"ending":True} if x and x.get("ends") and not(approved and "gone" not in approved) else None
+        if not x or not x.get("ends") or approved and "gone" not in approved: return None
+        v=see(); return {"line":{"says":(v["today"].get("n/p") or v["holds"]["n/p"])["says"]},"own":False,"alone":True,"ending":True}          # it may be left out by now, and then it is under `holds`
     def otherwise(last,x):          # what isn't as they said last: name, was, is
         if "ending" in last: return {"ends":(None,True)}
         if not x and "stays" in last: return {}

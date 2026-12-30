@@ -43,6 +43,12 @@ async fn the_way_that_counts_is_their_last() {
 }
 
 #[tokio::test]
+async fn what_they_want_there_answers_the_open_line() {
+    last_word::what_they_want_there_answers_the_open_line(|part| new(&format!("answers-{part}")))
+        .await;
+}
+
+#[tokio::test]
 async fn back_to_the_way_that_they_took() {
     last_word::back_to_the_way_that_they_took(|part| new(&format!("way-{part}"))).await;
 }
