@@ -546,10 +546,14 @@ where
             mark: String::new(),
             answer: json!({}),
         };
-        store
-            .add(done, vec![(place, kept.n, record).into()])
-            .await
-            .unwrap();
+        let mut record = Record::from((place, kept.n, record));
+        // One without a line, and one with a line that is made otherwise.
+        record.line = (field == "title").then(|| Line {
+            is_open: true,
+            short: json!({ "title": "made otherwise" }),
+            made_by: "another".into(),
+        });
+        store.add(done, vec![record]).await.unwrap();
     }
     let got = plan.list(OWNER, None, json!({})).await;
     assert_eq!(got["result"].as_array().unwrap().len(), 1, "{got}");
