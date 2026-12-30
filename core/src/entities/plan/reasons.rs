@@ -1,9 +1,9 @@
-//! What the owner said last at a line of the contract, and what stands there now. Where the two differ they hear it,
-//! before they can approve: in one line for each place, and once for each other content.
+//! What the owner said last at a place, and what stands there now. Where the two differ they hear it, before they can
+//! approve: in one line for each place, and once for each other content.
 
 use super::{Plan, answers::key};
 use crate::{clock::By, mark::mark};
-use blueprint_contract::asks::{Said, SaidBy, SaidDid};
+use blueprint_contract::asks::{Gone, Said, SaidBy, SaidDid};
 use serde_json::{Map, Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -11,15 +11,23 @@ use std::collections::{BTreeMap, BTreeSet};
 /// one day, does change it.
 const FREE: [&str; 5] = ["key", "step", "check", "no_check", "already"];
 
-/// What they said last at one line of the contract: with a sentence of their own, or with their approval.
-struct LastWord<'a> {
-    /// The line as it has to be by that.
+/// What they said last at one place: with `back`, with a sentence of their own, or with their approval.
+struct LastWord {
+    /// The place as it has to be by that.
     line: Value,
-    /// The version in which they said it.
+    /// The version from which on they heard of it.
     since: u64,
-    /// The text is a sentence of their own. A reason in the plan is not enough to change that.
-    is_theirs: bool,
-    approved: Option<&'a Value>,
+    said: Spoke,
+    /// As they approved it, when they did.
+    approved: Option<Value>,
+}
+
+/// How they said it. Only what they approved may change with a reason in the plan.
+#[derive(Clone, Copy, PartialEq)]
+enum Spoke {
+    Back,
+    Sentence,
+    Approval,
 }
 
 /// One thing that is otherwise.
@@ -75,79 +83,115 @@ impl Plan {
     /// What stands in place of the sentence that they wrote. Nothing when it still stands, or when they approved another
     /// one since.
     pub(super) fn instead_of_theirs(&self, line: &str) -> Option<String> {
-        let last = self.last_word(line).filter(|last| last.is_theirs)?;
-        of_the_sentence(&changes(&last.line, self.find("contract", line)))
+        let on = format!("contract/{line}");
+        let last = self.last_word(&on)?;
+        let is_theirs = last.said == Spoke::Sentence;
+        let all = is_theirs.then(|| changes(&last.line, at(&self.plan, &on).as_ref()))?;
+        of_the_sentence(&all)
     }
 
+    /// The newest of three counts: what they approved, a sentence of their own, and what they want back. A sentence is one
+    /// only when it is newer than the approval, and a wish ends with whatever they say after it.
     /// A stop takes nothing back: it ends the building, and what they approved last still counts.
-    fn last_word(&self, line: &str) -> Option<LastWord<'_>> {
+    fn last_word(&self, on: &str) -> Option<LastWord> {
+        let approved = self.as_approved(on);
         let since = self.approved_at();
-        let mut lines = self.approved_lines();
-        let approved = lines.find(|(k, _)| *k == line).map(|(_, one)| one);
-        let on = format!("contract/{line}");
-        let wrote = self.said_by(SaidBy::Owner, &on);
-        let wrote = wrote.filter(|x| x.rewritten.is_some() && x.rev > since);
-        if let Some(sentence) = wrote.last() {
-            // Around it all is as they approved it. Where they approved nothing yet, only the sentence counts.
-            let around = approved.or_else(|| self.find("contract", line));
-            let around = around.and_then(Value::as_object);
-            let mut line = around.cloned().unwrap_or_default();
-            line.insert("says".into(), json!(sentence.words));
+        // Around their text all is as they approved it. Where they approved nothing yet, only the text counts.
+        let with = |says: &str| {
+            let around = approved.clone().or_else(|| at(&self.plan, on));
+            let around = around.and_then(|x| x.as_object().cloned());
+            let mut line = around.unwrap_or_default();
+            line.insert("says".into(), json!(says));
             line.shift_remove("ends");
-            return Some(LastWord {
-                line: json!(line),
-                since: sentence.rev,
-                is_theirs: true,
-                approved,
-            });
-        }
-        let one = approved?;
-        let wrote = self.wrote.get(line);
-        let is_theirs = wrote.is_some_and(|wrote| one["says"] == wrote.sentence.says);
+            json!(line)
+        };
+        let (line, since, said) = if let Some(wish) = self.wants.get(on) {
+            let line = approved.clone().unwrap_or_else(|| with(&wish.says));
+            (line, since, Spoke::Back)
+        } else if let Some(sentence) = self.sentence_since(on, since) {
+            (with(&sentence.words), sentence.rev, Spoke::Sentence)
+        } else {
+            let one = approved.clone()?;
+            let wrote = self.wrote.get(key(on));
+            let is_theirs = wrote.is_some_and(|wrote| one["says"] == wrote.sentence.says);
+            let said = match is_theirs && one["ends"] != true {
+                true => Spoke::Sentence,
+                false => Spoke::Approval,
+            };
+            (one, since, said)
+        };
         Some(LastWord {
-            line: one.clone(),
+            line,
             since,
-            is_theirs: is_theirs && one["ends"] != true,
+            said,
             approved,
         })
+    }
+
+    fn sentence_since(&self, on: &str, since: u64) -> Option<&Said> {
+        let wrote = self.said_by(SaidBy::Owner, on);
+        wrote
+            .filter(|x| x.rewritten.is_some() && x.rev > since)
+            .last()
     }
 
     fn approved_at(&self) -> u64 {
         self.approved.as_ref().map_or(0, |approved| approved.rev)
     }
 
-    /// Each line of the contract in the approved plan, with its key.
-    fn approved_lines(&self) -> impl Iterator<Item = (&str, &Value)> {
-        let plan = self.approved.as_ref().map(|approved| &approved.plan);
-        let lines = plan.and_then(|plan| plan.get("contract")?.as_array());
-        let lines = lines.into_iter().flatten();
-        lines.filter_map(|one| Some((one["key"].as_str()?, one)))
+    fn as_approved(&self, on: &str) -> Option<Value> {
+        at(&self.approved.as_ref()?.plan, on)
     }
 
-    /// Each place of the contract that isn't as they said last, and that they have to hear of.
+    /// The text that they can want back at this place: what they approved there, and else what was taken out last.
+    pub(super) fn was(&self, on: &str) -> Option<String> {
+        if let Some(approved) = self.as_approved(on) {
+            return approved["says"].as_str().map(str::to_string);
+        }
+        let mut gone = self.gone.iter().rev();
+        gone.find_map(|gone| {
+            let (place, was) = match gone {
+                Gone::Decision(one) => (format!("decisions/{}", one.decision), &one.was),
+                Gone::Line(one) => (format!("contract/{}", one.line), &one.was),
+            };
+            (place == on).then(|| was.clone())
+        })
+    }
+
+    /// Each place that isn't as they said last, and that they have to hear of.
     fn news(&self) -> BTreeMap<String, News> {
         // A reason that they approved already was for another change.
         let old = self.approved.as_ref().map(|x| reasons(&x.plan));
         let (old, new) = (old.unwrap_or_default(), reasons(&self.plan));
-        let has_reason = |line: &str| new.difference(&old).any(|(of, _)| *of == line);
+        let has_reason = |on: &str| new.difference(&old).any(|(line, _)| *line == key(on));
         let approved_at = self.approved_at();
-        let lines = self.approved_lines().map(|(line, _)| line);
-        let lines: BTreeSet<&str> = lines.chain(self.wrote.keys().map(String::as_str)).collect();
-        let news = lines.into_iter().filter_map(|line| {
-            let on = format!("contract/{line}");
-            let last = self.last_word(line)?;
-            let mut all = changes(&last.line, self.find("contract", line));
-            if last.is_theirs && self.said_why_not(&on, last.since, &all) {
+        let approved = self.approved.iter();
+        let approved = approved.filter_map(|x| x.plan.get("contract")?.as_array());
+        let lines = approved.flatten().filter_map(|one| one["key"].as_str());
+        let lines = lines.chain(self.wrote.keys().map(String::as_str));
+        let places = lines.map(|line| format!("contract/{line}"));
+        let places: BTreeSet<String> = places.chain(self.wants.keys().cloned()).collect();
+        let news = places.into_iter().filter_map(|on| {
+            let last = self.last_word(&on)?;
+            let mut all = changes(&last.line, at(&self.plan, &on).as_ref());
+            let is_sentence = last.said == Spoke::Sentence;
+            if is_sentence && self.said_why_not(&on, last.since, &all) {
                 all.retain(|one| !one.is_of_the_sentence());
             }
-            let is_theirs = last.is_theirs && all.iter().any(Change::is_of_the_sentence);
-            let in_vain = !is_theirs && has_reason(line);
-            if all.is_empty() || in_vain && !self.want_it_back(&on, approved_at) {
+            let said = match last.said {
+                // Their sentence stands, and what is around it is as they approved it or not.
+                Spoke::Sentence if !all.iter().any(Change::is_of_the_sentence) => Spoke::Approval,
+                said => said,
+            };
+            if all.is_empty() || said == Spoke::Approval && has_reason(&on) {
                 return None;
             }
             // What the agent writes around a new sentence is no other matter than it was before that sentence.
-            let since = if is_theirs { last.since } else { approved_at };
-            Some((on, last.news(&all, is_theirs, in_vain, since)))
+            let since = match said {
+                Spoke::Sentence => last.since,
+                _ => approved_at,
+            };
+            Some((on, last.news(&all, said, since)))
         });
         news.collect()
     }
@@ -155,20 +199,6 @@ impl Plan {
     fn said_by(&self, side: SaidBy, on: &str) -> impl Iterator<Item = &Said> {
         let lines = self.lines.iter().map(|line| &line.said);
         lines.filter(move |x| x.by == side && x.on == on)
-    }
-
-    /// They want back what they approved, and the agent said `done`. Then a reason is not enough. They say it at the place
-    /// or at a line of the agent about it.
-    fn want_it_back(&self, on: &str, since: u64) -> bool {
-        let place = |x: &Said| match x.on.strip_prefix("line/") {
-            Some(n) => self
-                .said_by(SaidBy::Agent, on)
-                .any(|line| line.n.to_string() == n),
-            None => x.on == on,
-        };
-        let mut lines = self.lines.iter().map(|line| &line.said);
-        lines
-            .any(|x| x.back.is_some() && x.rev >= since && x.did == Some(SaidDid::Done) && place(x))
     }
 
     /// With `not` the agent said why their sentence doesn't stand. That is for what stood there then, and nothing else.
@@ -188,47 +218,66 @@ impl Plan {
         same.any(|x| !x.closed || x.rev >= news.since && self.counts(x))
     }
 
-    /// They have this line of the agent open, took it, or got an answer about it. When the agent said `done` to their
-    /// answer it doesn't count, because it is still so. Their words on that place are an answer too, once they had the
-    /// line.
+    /// They have this line of the agent open, took it, or got an answer about it. Whatever they say about that place once
+    /// they had the line is an answer to it. When the agent said `done` to one it doesn't count, because it is still so.
     fn counts(&self, line: &Said) -> bool {
-        let at_line = format!("line/{}", line.n);
-        let place = self.said_by(SaidBy::Owner, &line.on);
-        let later = place.filter(|x| x.n > line.n && x.rewritten.is_none());
-        let mut answers = self.said_by(SaidBy::Owner, &at_line).chain(later);
+        let mut answers = self.lines.iter().map(|x| &x.said).filter(|x| {
+            let is_later = x.by == SaidBy::Owner && x.n > line.n && x.rewritten.is_none();
+            is_later && self.place(&x.on) == Some(&line.on)
+        });
         let is_done = answers.any(|x| x.did == Some(SaidDid::Done));
         !line.closed || line.did.is_none() && !is_done
     }
 }
 
-impl LastWord<'_> {
-    /// `in_vain`: the agent gave a reason, and the owner wants it back all the same.
-    fn news(&self, all: &[Change], is_theirs: bool, in_vain: bool, since: u64) -> News {
-        let line = match is_theirs {
-            true => &self.line,
-            false => self.approved.unwrap_or(&self.line),
+impl LastWord {
+    fn news(&self, all: &[Change], said: Spoke, since: u64) -> News {
+        let approved = self.approved.as_ref();
+        let line = match said {
+            Spoke::Sentence => &self.line,
+            _ => approved.unwrap_or(&self.line),
         };
         let says = show(&line["says"]);
-        let last = match (is_theirs, line["ends"] == true) {
-            (true, _) => format!("You wrote {says}"),
-            (false, true) => format!("You approved that {says} ends"),
-            (false, false) => format!("You approved {says}"),
+        let that = match line["ends"] == true {
+            true => format!("that {says} ends"),
+            false => says.clone(),
+        };
+        let last = match said {
+            Spoke::Sentence => format!("You wrote {says}"),
+            Spoke::Approval => format!("You approved {that}"),
+            Spoke::Back if approved.is_some() => format!("You approved {that} and want it back"),
+            Spoke::Back => format!("You wanted {says} back"),
+        };
+        let why = match said {
+            Spoke::Approval => ". The agent gave no reason",
+            _ => "",
         };
         let what: Vec<String> = all.iter().map(in_words).collect();
         let what = what.join(", and ");
-        let (back, why) = match (is_theirs, in_vain) {
-            (true, _) => ("", ""),
-            (false, true) => (" and want it back", ""),
-            (false, false) => ("", ". The agent gave no reason"),
-        };
         let content = all.iter().map(|one| json!([one.of, one.was, one.now]));
         News {
             mark: mark(&content.collect()),
-            words: format!("{last}{back}, and now {what}{why}"),
+            words: format!("{last}, and now {what}{why}"),
             since,
-            is_about_their_sentence: is_theirs,
+            is_about_their_sentence: said == Spoke::Sentence,
         }
     }
+}
+
+/// What stands at a place that they can want back. A decision says what was decided, and nothing else of it counts.
+fn at(plan: &Map<String, Value>, on: &str) -> Option<Value> {
+    let (field, key) = on.split_once('/')?;
+    let text = match field {
+        "contract" => None,
+        "decisions" => Some("decided"),
+        _ => return None,
+    };
+    let one = plan.get(field)?.as_array()?;
+    let one = one.iter().find(|one| one["key"] == key)?;
+    Some(match text {
+        Some(text) => json!({ "says": one[text] }),
+        None => one.clone(),
+    })
 }
 
 fn of_the_sentence(all: &[Change]) -> Option<String> {

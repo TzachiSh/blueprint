@@ -18,10 +18,11 @@ pub fn say(got: &mut Loaded, args: &Value, who: &Who) -> Result<Map<String, Valu
     }
     let mut new = Map::new();
     if let Some(words) = text("words") {
-        new.insert(
-            "n".into(),
-            json!(plan.words(on, words, args["back"] == true, &who.by)),
-        );
+        let n = match args["back"] == true {
+            true => plan.want_back(on, words, &who.by)?,
+            false => plan.words(on, words, &who.by),
+        };
+        new.insert("n".into(), json!(n));
     } else if let Some(sentence) = text("says") {
         on_only("says", parts.rewrite)?;
         new.insert("n".into(), json!(plan.rewrite(on, sentence, &who.by)?));

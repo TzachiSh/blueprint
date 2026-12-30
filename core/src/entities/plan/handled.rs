@@ -95,6 +95,7 @@ impl Plan {
         said.how = Some(one.how.into());
         said.handled_rev = Some(self.rev);
         if !one.done {
+            self.wants.retain(|_, wish| wish.n != n);
             let words = format!("Not done, your line {n}: {}", one.how);
             let said = &mut self.line(SaidBy::Agent, on, &words, by).said;
             said.rewritten = line.said.rewritten;

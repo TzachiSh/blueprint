@@ -1,7 +1,7 @@
 //! The owner answers: a press, words, or a sentence of their own. And the one approval at the end.
 //! What they say is a line with a number. It never changes, and it is open until the agent handled exactly that number.
 
-use super::{Chose, Line, Plan, Wrote};
+use super::{Chose, Line, Plan, Wish, Wrote};
 use crate::{No, clock::By, mark::mark, no};
 use blueprint_contract::asks::{Approved, Look, Press, Said, SaidBy, SaidDid, Sentence, Stage};
 use serde_json::{Value, json};
@@ -40,6 +40,7 @@ impl Plan {
             let instead = "`decided`, one of `instead`, or words";
             return no("choose", "no such way there", instead);
         }
+        self.wants.remove(on);
         let mut lines = self.lines.iter_mut();
         let open = lines.find(|line| line.said.on == on && line.is_open_choice());
         let since = open.as_ref().map(|line| line.said.rev);
@@ -73,16 +74,34 @@ impl Plan {
         Ok(Some(n))
     }
 
-    /// Their own words, on any place. On a line of the agent they answer it. `back`: they want back what they approved.
-    pub fn words(&mut self, on: &str, words: &str, back: bool, by: &By) -> u64 {
+    /// Their own words, on any place. On a line of the agent they answer it.
+    pub fn words(&mut self, on: &str, words: &str, by: &By) -> u64 {
         if let Some(line) = self.asked(on) {
             line.said.closed = true;
         }
-        let said = &mut self.line(SaidBy::Owner, on, words, by).said;
-        said.back = back.then_some(true);
-        let n = said.n;
+        let n = self.line(SaidBy::Owner, on, words, by).said.n;
         self.opens();
         n
+    }
+
+    /// Words that want back what they approved there, or what was taken out. It takes the place of a sentence and of a
+    /// way that the agent didn't handle yet, and an open line about a change is for what they said before.
+    pub fn want_back(&mut self, on: &str, words: &str, by: &By) -> Result<u64, No> {
+        let place = self.place(on).map(str::to_string);
+        let wanted = place.and_then(|place| Some((self.was(&place)?, place)));
+        let Some((says, place)) = wanted else {
+            let says = "nothing that was approved or taken out stands behind this place";
+            return no("back", says, "the same words without `back`");
+        };
+        let n = self.words(on, words, by);
+        let before = self.lines.iter_mut().filter(|line| line.said.on == place);
+        take_back(before.filter(|line| {
+            let is_sentence = line.said.rewritten.is_some() && line.said.by == SaidBy::Owner;
+            is_sentence || line.chose.is_some() || line.said.change.is_some()
+        }));
+        self.lines[n as usize - 1].said.back = Some(true);
+        self.wants.insert(place, Wish { n, says });
+        Ok(n)
     }
 
     /// Their own sentence stands at once, and the agent looks whether the rest still fits.
@@ -112,6 +131,7 @@ impl Plan {
         };
         let told = None;
         self.wrote.insert(key(on).into(), Wrote { sentence, told });
+        self.wants.remove(on);
         self.opens();
         Ok(n)
     }
@@ -170,6 +190,7 @@ impl Plan {
         self.state = Stage::Approved;
         self.stopped = None;
         self.gone.clear();
+        self.wants.clear();
         self.approved = Some(Approved {
             rev: self.rev,
             by,

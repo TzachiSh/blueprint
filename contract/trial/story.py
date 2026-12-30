@@ -289,7 +289,61 @@ def wanted_back_and_it_isnt():          # a reason is not enough once they want 
     t,w,asks,h=g({"back":True}); w("q","shorter",h); no="You approved \"p\" and want it back, and now it says \"q\""; assert asks()==[no] and t.see()["lines"][0]["back"] and t.see()["lines"][1]["change"]; t.no(O,"approve",saw=t.see()["view"]); w("q","another reason"); assert asks()==[no]; w("p","-"); assert asks()==[]
     t,w,asks,h=g({"back":True}); w("p","-",h); assert asks()==[]; t,w,asks,h=g({"back":True}); w("q","shorter",{**h,"did":"not"}); assert len(asks())==1 and "Not done" in asks()[0]
     t,w,asks,h=g({"back":True}); w("r","shorter",h); assert asks()==[no.replace("\"q\"","\"r\"")]; t.ok(O,"say",on="line/2",taken=True); t.ok(A,"send",rev=t.see()["rev"]); assert asks()==[]; t.approve(); w("s","shorter still"); assert asks()==[]      # they took it, and an approval ends the wish
-    t.no(O,"say",on="plan",words="x",back=True)
+class Back:          # the owner and the agent about what they want back
+    def __init__(s,approved=True):
+        s.t=T(); s.t.ok(A,"write",rev=0,set={**FULL,"steps/s1":{**step(),"checks":[{"does":"d","gives":"g"}]},"steps/s2":{**step(["s1"]),"checks":[{"does":"d","gives":"g"}]},"decisions/d":{**dec("a","b","c"),"settles":["new-one/s"]},C+"s":L("s",step="s1")}); s.t.ok(A,"send",rev=1)
+        if approved: s.t.approve()
+    rev=lambda s: s.t.see()["rev"]
+    def w(s,x=None,**k): s.t.ok(A,"write",rev=s.rev(),**({"set":{P1:L(x)}} if x else {}),**k)
+    def send(s,*h): s.t.ok(A,"send",rev=s.rev(),handled=[{"n":n,"did":did,"how":"h"} for n,did in h]); return s.asks()
+    def asks(s): return [x["words"] for x in s.t.what(O) if "line" in x]
+    def say(s,on,**k): return s.t.ok(O,"say",on=on,words="Put it back",**k)["n"]
+    back=lambda s,on=P1: s.say(on,back=True)
+    take=lambda s: s.t.ok(O,"say",on=f"line/{s.t.what(O)[0]['line']}",taken=True)
+    own=lambda s,x: s.t.ok(O,"say",on=P1,says=x,saw=s.t.see()["marks"][P1])["n"]
+    def reason(s,line="new-one/p",y="shorter"): s.w(set=why(line,y))
+WANT="You approved \"p\" and want it back, and now it says \"q\""
+def a_false_done_is_heard_on_any_line():          # an answer to an answer is about the same place
+    for with_reason in(False,True):
+        b=Back(); b.w("q"); assert len(b.send())==1; b.back("line/1"); b.reason() if with_reason else None; assert "Not done" in b.send((2,"not"))[0]; b.back("line/3"); assert b.send((4,"done"))==[WANT]; b.t.cant()
+    b=Back(); b.w("q"); b.reason(); assert b.send()==[]; b.back(); assert b.send((1,"done"))==[WANT]; b.back("line/2"); assert "Not done" in b.send((3,"not"))[0]; b.back("line/4"); assert b.send((5,"done"))==[WANT]; b.t.cant()
+    b=Back(); b.w("q"); b.send(); b.say(P1); b.send((2,"not")); b.take(); b.back("line/3"); assert b.send((4,"done"))==[WANT]; b.t.cant()
+    b=Back(); b.w("q"); b.send(); b.say("line/1"); b.send((2,"not")); b.say("line/3"); assert b.t.what(A)[0]["about"]==P1; assert b.send((4,"done"))==["You approved \"p\", and now it says \"q\". The agent gave no reason"]; b.t.cant()
+def back_takes_the_place_of_their_sentence():          # what they said last is what they want
+    def theirs(): b=Back(); b.send((b.own("mine"),"done")); return b
+    b=theirs(); b.back(); assert b.send((2,"done"))==[WANT.replace("\"q\"","\"mine\"")]; b.t.cant()
+    b=theirs(); b.back(); b.w("p"); assert b.send((2,"done"))==[]; b.t.approve()
+    b=theirs(); b.back(); assert "Not done" in b.send((2,"not"))[0]; b.take(); b.w("q"); assert b.send()==["You wrote \"mine\", and now it says \"q\""]          # with `not` their sentence counts as before
+    b=theirs(); b.w(remove=[P1]); assert b.send()==["You wrote \"mine\", and now it is taken out"]; b.back(); assert b.send((3,"done"))==["You approved \"p\" and want it back, and now it is taken out"]          # the open line was about their sentence
+    b=theirs(); b.back(); b.w("p"); b.send((2,"done")); b.send((b.own("ours"),"done")); b.w("p"); assert b.send()==["You wrote \"ours\", and now it says \"p\""]
+    b=Back(); b.own("mine"); n=b.back(); assert b.t.what(A)==[{"line":n,"on":P1,"words":"Put it back","back":True}] and b.t.see()["lines"][0]["did"]=="taken back"; b.w("p"); assert b.send((n,"done"))==[]; b.t.approve()          # the agent didn't handle the sentence yet
+def a_decision_that_they_want_back():
+    D="decisions/d"; d=lambda x: {**dec(x,*{"a","b","c"}-{x}),"settles":["new-one/s"]}; no=lambda x: f"You approved \"a\" and want it back, and now {x}"
+    b=Back(); b.w(set={D:d("b")}); assert b.send()==[]; b.back(D); assert b.send((1,"done"))==[no("it says \"b\"")]; b.t.cant(); b.w(set={D:{**d("a"),"why":"other"}}); assert b.send()==[]; b.t.approve(); b.w(set={D:d("b")}); assert b.send()==[]
+    b=Back(); b.w(remove=[D]); b.send(); b.back(D); assert b.send((1,"done"))==[no("it is taken out")]; b.back("line/2"); assert b.send((3,"done"))==[no("it is taken out")]; b.t.cant()
+    b=Back(); b.w(set={D:d("b")}); b.send(); b.back(D); n=b.t.choose("c"); b.w(set={D:d("c"),C+"s":L("other",step="s1"),**why("new-one/s")}); assert b.send((1,"done"),(n,"done"))==[]          # they chose another way after it
+    b=Back(); b.t.choose("b"); n=b.back(D); assert [x["line"] for x in b.t.what(A)]==[n]; assert b.send((n,"done"))==[]          # and here before it
+    b=Back(False); b.w(remove=[D]); b.send(); b.back(D); assert b.send((1,"done"))==["You wanted \"a\" back, and now it is taken out"]; b.w(set={D:d("b")}); assert b.send()==["You wanted \"a\" back, and now it says \"b\""]; b.t.cant(); b.w(set={D:d("a")}); assert b.send()==[]
+def taken_out_before_an_approval_and_wanted_back():
+    no=lambda x,y: f"You wanted \"{x}\" back, and now {y}"; q=lambda x: f"it says \"{x}\""
+    def out(): b=Back(False); b.w(remove=[P1]); b.send(); return b
+    b=out(); b.back(); assert b.send((1,"done"))==[no("p","it is taken out")]; b.t.cant(); b.w("p"); assert b.send()==[]; b.t.approve()
+    b=out(); b.back(); b.w("q"); assert b.send((1,"done"))==[no("p",q("q"))]; b.w(remove=[P1]); assert b.send()==[no("p","it is taken out")]; b.w("q"); assert b.send()==[no("p",q("q"))]; b.t.cant()          # "q" was taken out last, and they wanted "p"
+    b.back(); assert b.t.what(A)[0]["back"]; assert b.send((b.t.see()["lines"][-1]["n"],"done"))==[]; b.w("p"); assert b.send()==[no("q",q("p"))]          # a later one counts: "q" was there last
+    b=out(); b.back(); b.w("q"); b.send((1,"done")); b.take(); b.t.approve(); b.w("r"); assert b.send()==["You approved \"q\", and now it says \"r\". The agent gave no reason"]; b.take(); b.back(); assert b.send((b.t.see()["lines"][-1]["n"],"done"))==[f"You approved \"q\" and want it back, and now {q('r')}"]          # they approved another one meanwhile
+def what_they_want_back_is_one_place():
+    b=Back(); b.w("q"); b.reason(); b.send(); b.back(); a=b.send((1,"not")); assert len(a)==1 and "Not done" in a[0]; b.take(); b.t.approve()          # `not` isn't `done`
+    b=Back(); b.back(); b.w("q"); b.reason(); assert b.send((1,"done"))==[WANT]          # right after the approval
+    b=Back(); b.w("q",); b.w(set={M1:L("mm",step="s1"),"short":{"was":[{"line":x,"why":"y"} for x in("new-one/p","new-one/m")]}}); assert b.send()==[]; b.back(); b.w("p"); assert b.send((1,"done"))==[]          # the other line has its reason
+    b=Back(); b.w("q"); b.reason(); b.w(set={M1:L("mm",step="s1")}); assert len(b.send())==1; b.back("line/1"); b.w(set={M1:L("m",step="s1")}); assert b.send((2,"done"))==[]
+    b=Back(); n=b.own("mine"); b.w("q"); b.send((n,"not")); b.say("line/2"); no=["You wrote \"mine\", and now it says \"q\""]; assert b.send((3,"done"))==no; assert b.send()==no; b.t.cant()          # that line is about the change, and says no why
+def nothing_to_want_back():
+    b=Back(False); n=b.say("steps/s1"); b.send((n,"not"))
+    for on in("plan","steps/s1","setup/x","contract/new-one/zz",P1,"decisions/d","line/99","line/2","line/1"):
+        was=b.t.see(); r=b.t.no(O,"say",on=on,words="secret words",back=True); assert r["field"]=="back" and "secret" not in str(r) and "without `back`" in r["instead"] and b.t.see()==was; b.say(on) if on=="plan" else None
+def wanted_back_on_a_plan_that_was_done():
+    t=T().approved(); t.built(); t.kept(); assert t.see()["stage"]=="done"; n=t.ok(O,"say",on=P1,words="Put it back",back=True)["n"]; assert t.see()["stage"]=="with the owner"; t.ok(A,"write",rev=2,set={P1:L("q"),**why("new-one/p")}); t.ok(A,"send",rev=3,handled=[{"n":n,"did":"done","how":"h"}]); assert [x["words"] for x in t.what(O)]==[WANT]; t.cant()
+    t.ok(A,"write",rev=3,set={P1:L("p")}); t.ok(A,"send",rev=4); t.approve(); assert t.what(A)==[{"rev":5,"have another agent review":["s2"],"accepted":["s1"]}]; t.step("s2","accepted"); t.kept(); assert t.see()["stage"]=="done"          # they wrote on its line, so that step is reviewed again
 def the_same_sentence_again_is_a_new_one():
     t=T().approved(); rev=lambda: t.see()["rev"]; s=lambda *h: t.ok(A,"send",rev=rev(),handled=list(h)); w=lambda x: (t.ok(A,"write",rev=rev(),set={P1:L(x)}),s()); own=lambda x: t.ok(O,"say",on=P1,says=x,saw=t.see()["marks"][P1])["n"]; asks=lambda: [x["words"] for x in t.what(O) if "line" in x]; take=lambda: t.ok(O,"say",on=f"line/{t.what(O)[0]['line']}",taken=True)
     for _ in range(2): n=own("mine"); s({"n":n,"did":"done","how":"-"}); assert asks()==[]; w("q"); assert asks()==["You wrote \"mine\", and now it says \"q\""]; take(); s(); assert asks()==[]
@@ -417,7 +471,7 @@ def killed_in_the_middle():
 if __name__=="__main__":
     n=0
     for k,f in list(globals().items()):
-        if callable(f) and getattr(f,"__module__","")=="__main__" and k not in("T","many","why","talk","dec","step","ans","thing","L","X","first","World","find"):
+        if callable(f) and getattr(f,"__module__","")=="__main__" and k not in("T","many","why","talk","dec","step","ans","thing","L","X","first","World","find","Back"):
             try: f(); print("ok  ",k)
             except Exception as e: n+=1; print("BROKE",k,repr(e)[:300],[x.lineno for x in traceback.extract_tb(e.__traceback__)][:3])
     print("PASS" if not n else f"{n} broke")

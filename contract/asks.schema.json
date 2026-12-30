@@ -585,7 +585,7 @@
        "properties": {
         "on": {
          "type": "string",
-         "pattern": "^(contract/|line/[0-9]+$)"
+         "minLength": 1
         },
         "words": {
          "type": "string",
@@ -1532,7 +1532,7 @@
     },
     "back": {
      "const": true,
-     "description": "On words of the owner: they want back what they approved there"
+     "description": "On words of the owner: they want back what they approved there, or what was taken out"
     },
     "answers": {
      "type": "integer",
@@ -2058,6 +2058,9 @@
      "const": true
     },
     "rewritten": {
+     "const": true
+    },
+    "back": {
      "const": true
     }
    }
