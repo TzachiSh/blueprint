@@ -973,6 +973,15 @@ s {
   align-content: start;
   gap: var(--gap-1);
 }
+/* The names that may come keep no room here: `.room` does that. */
+.one-of > :first-child b .swap {
+  position: relative;
+}
+.one-of > :first-child b .swap > [style*="hidden"] {
+  position: absolute;
+  inset: 0;
+  overflow: clip;
+}
 .one-of .room {
   visibility: hidden;
 }
@@ -1354,15 +1363,19 @@ p.stage {
   grid-template: "told told" "up up" "more side" / minmax(0, 1fr) auto;
   column-gap: var(--gap-3);
   align-items: center;
-  max-height: 14rem;
-  overflow: auto;
   background: var(--card);
   font-size: min(var(--bar-font-size), 4.4vw);
   font-weight: 500;
   line-height: 1.3;
 }
+.act [hidden] {
+  display: none;
+}
 .act .told {
   grid-area: told;
+  /* A long message scrolls by itself, so the links below it keep their place. */
+  max-height: min(8rem, 30svh);
+  overflow: auto;
 }
 .act .told > p {
   padding-block: var(--gap-2) var(--gap-1);
@@ -1398,6 +1411,9 @@ p.stage {
   min-height: var(--press);
   text-align: start;
   font-weight: 500;
+}
+.act .to-new .link {
+  white-space: nowrap;
 }
 .act :is(.ask, .to-end) {
   grid-area: 1 / 1;
@@ -1497,7 +1513,7 @@ p.stage {
   .pop.sure header h2 {
     font-size: min(1.375rem, 7.4vh);
   }
-  .before-yes :is(h3, h4, .n) {
+  .before-yes :is(h3, h4, .n, .quiet, .unfold) {
     font-size: min(var(--read-font-size), 7.4vh);
     line-height: 1.3;
   }
@@ -1827,7 +1843,7 @@ p.stage {
   .act .says {
     position: static;
     grid-area: 1 / 1;
-    grid-template: "more lost new" 100% / minmax(0, 1fr) 7.5rem 10rem;
+    grid-template: "more lost new" 100% / minmax(0, 1fr) 7.5rem 10.5rem;
     height: 100%;
     padding: 0;
     border: 0;
@@ -1904,7 +1920,7 @@ p.stage {
   .act .says {
     position: static;
     grid-area: 1 / 1;
-    grid-template: "more lost new" 100% / minmax(0, 1fr) 7.5rem 10rem;
+    grid-template: "more lost new" 100% / minmax(0, 1fr) 7.5rem 10.5rem;
     height: 100%;
     padding: 0;
     border: 0;

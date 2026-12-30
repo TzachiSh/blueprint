@@ -634,8 +634,8 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1440, height: 900
       await expect.poll(() => stage("steps")).toBe("with the owner");
     });
 
-    test("a yes that isn’t saved takes the progress away, is told in the bar, and can be pressed again", async ({ page }) => {
-      for (const [id, says] of [["store", "Not approved. Blueprint can’t save right now."], ["away", "Not approved. Your yes didn’t go out."]] as const) {
+    for (const [id, says] of [["store", "Not approved. Blueprint can’t save right now."], ["away", "Not approved. Your yes didn’t go out."]] as const) {
+      test(`a yes that isn’t saved, ${id}, takes the progress away, is told in the bar, and can be pressed again`, async ({ page }) => {
         const at = await agent.sends(id, example());
         await page.goto(`${at}/plan`);
         await page.route("**/ask", async (route) => {
@@ -646,7 +646,7 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1440, height: 900
         });
         await approves(page);
         const told = page.locator(".bar").getByRole("alert");
-        await expect(told).toContainText(says, { timeout: 45_000 });
+        await expect(told).toContainText(says, { timeout: 25_000 });
         await expect(told).toBeInViewport({ ratio: 1 });
         await expect(progress(page)).toHaveCount(0);
         expect(await stage(id)).toBe("with the owner");
@@ -655,9 +655,8 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1440, height: 900
         await page.waitForTimeout(800);
         await approves(page);
         await expect.poll(() => stage(id), { timeout: 15_000 }).toBe("approved");
-        await page.goto("about:blank");
-      }
-    });
+      });
+    }
 
     /** Their yes is under way, and fails when they say so. */
     const holdsYes = async (page: Page, id: string, more: object = {}) => {
@@ -761,7 +760,7 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1440, height: 900
         await expect(box.locator(".read").getByText(inside, { exact: true })).toBeVisible();
         expect(await places()).toEqual(before);
       }
-      await box.getByRole("button", { name: "Show all 9" }).click();
+      await box.getByRole("button", { name: "Show less" }).click();
       await expect(box.locator(".losses > li")).toHaveCount(3);
       expect(await places()).toEqual(before);
     });
@@ -862,7 +861,7 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1440, height: 900
       return () => void (isAway = false);
     };
     /** The link in the bar, and beside it how many. */
-    const unsaved = (page: Page) => page.locator(".act .to-lost");
+    const unsaved = (page: Page) => page.locator(".act .to-lost").filter({ visible: true });
     const NOT_SAVED = /^1\s*Not saved$/;
     const follows = async (page: Page) => {
       await unsaved(page).getByRole("button").click();
@@ -957,6 +956,55 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1440, height: 900
       await page.getByRole("dialog").getByRole("button", { name: "Discard" }).evaluate((one: HTMLElement) => one.click());
       await expect(page.getByRole("dialog").getByRole("button", { name: "Discard" })).toBeEnabled();
       await expect(page.getByRole("dialog")).toContainText("Couldn’t be saved");
+    });
+    test("a late press where “Not saved” stood meets the button for a newer plan, and changes nothing", async ({ page }) => {
+      const at = await kinds("late");
+      const saves = await refuses(page);
+      await page.goto(at);
+      // Something that they typed and didn't send.
+      await page.locator(".act .ask").click();
+      await pop(page).getByRole("textbox").fill("Not on a Friday");
+      await closes(page);
+      await page.getByRole("checkbox").click();
+      await expect(unsaved(page)).toHaveText(NOT_SAVED);
+      const { x, y, width, height } = (await unsaved(page).getByRole("button").boundingBox())!;
+      const place = { x: x + width / 2, y: y + height / 2 };
+      await follows(page);
+      saves();
+      await act(page, "Try again").click();
+      await expect(pop(page).getByText("Nothing is left here")).toBeVisible();
+      await closes(page);
+      await expect(unsaved(page)).toHaveCount(0);
+      const button = page.getByRole("button", { name: "Show the new one" });
+      const early = page.evaluate(({ x, y }) => new Promise<boolean>((done) => {
+        const look = () => {
+          const one = [...document.querySelectorAll<HTMLElement>(".act button")].find(({ textContent }) => textContent === "Show the new one");
+          if (!one?.checkVisibility()) return requestAnimationFrame(look);
+          const isOff = one.matches("[aria-disabled=true]");
+          (document.elementFromPoint(x, y) as HTMLElement).click();
+          done(isOff);
+        };
+        look();
+      }), place);
+      await again("late", { about: "Another one" });
+      const is = async () => {
+        const { stage, ready } = await agent.read("late");
+        expect(stage).toBe("with the owner");
+        expect(Object.keys(ready)).toEqual(["mail"]);
+        await expect(unsaved(page)).toHaveCount(0);
+      };
+      expect(await early, "it was off then").toBe(true);
+      await expect(button).toBeEnabled();
+      await is();
+      await page.mouse.click(place.x, place.y);
+      await page.waitForTimeout(500);
+      await is();
+      // On a phone it had that very place, so now the new plan is there.
+      if (name === "phone") await expect(button).toHaveCount(0);
+      if (await pop(page).count()) await closes(page);
+      await page.locator(".act .ask").click();
+      await expect(pop(page).getByText("Not on a Friday").or(pop(page).getByRole("textbox")).first()).toBeVisible();
+      expect(await pop(page).locator(".page:not([hidden])").evaluate((one) => one.textContent + [...one.querySelectorAll("textarea")].map(({ value }) => value).join(""))).toContain("Not on a Friday");
     });
     test("nothing can be sent again while Blueprint is away", async ({ page, context }) => {
       const at = await kinds("away");
@@ -1315,29 +1363,43 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1440, height: 900
       expect(asks[0]).toBe("approve");
     });
 
-    test("the button for a newer plan comes where nothing else can be pressed, wherever the page is scrolled to", async ({ page }) => {
+    test("the button for a newer plan waits for the end of a press, takes none at first, and keeps its place", async ({ page }) => {
       const at = await changed("newer");
       await page.goto(at);
       await expect(changes(page)).toHaveCount(8);
       const button = page.getByRole("button", { name: "Show the new one" });
-      const bar = page.locator(".act .says");
-      const place = (await bar.boundingBox())!;
-      const scrolls = async (does: (where: string) => Promise<void>) => {
-        for (let to = 0; to < 1500; to += 100) {
-          await page.evaluate((to) => scrollTo(0, to), to);
-          await does(`scrolled by ${to}`);
-        }
-      };
-      await scrolls(async (where) => expect(await bar.evaluate((one) => {
-        const { left, top, width, height } = one.getBoundingClientRect();
-        return [0.1, 0.5, 0.9].flatMap((x) => [0.1, 0.5, 0.9].map((y) => document.elementFromPoint(left + x * width, top + y * height)?.closest("a, button, input, label")?.textContent)).filter(Boolean);
-      }), where).toEqual([]));
+      const below = async () => [await page.locator(".act .ask").boundingBox(), await approve(page).boundingBox()];
+      const before = await below();
+      // Whatever is under the finger stays there until it is lifted.
+      const { x, y } = (await page.locator(".plan-title").boundingBox())!;
+      await page.mouse.move(x + 5, y + 5);
+      await page.mouse.down();
       await again("newer", { about: "Another one" });
-      await expect(button).toBeInViewport({ ratio: 1, timeout: 15_000 });
-      await scrolls(async (where) => {
-        const { x, y, width, height } = (await button.boundingBox())!;
-        expect(x >= place.x - 1 && y >= place.y - 1 && x + width <= place.x + place.width + 1 && y + height <= place.y + place.height + 1, where).toBe(true);
-      });
+      await page.waitForTimeout(3000);
+      await expect(button).toHaveCount(0);
+      // A press in the first moment, before anybody can have seen it.
+      const first = page.evaluate(() => new Promise<string>((done) => {
+        const look = () => {
+          const one = [...document.querySelectorAll<HTMLElement>(".act button")].find(({ textContent }) => textContent === "Show the new one");
+          if (!one?.checkVisibility()) return requestAnimationFrame(look);
+          one.click();
+          const from = performance.now();
+          const opens = () => (one.matches("[aria-disabled=true]") ? void requestAnimationFrame(opens) : done(`${one.isConnected} ${performance.now() - from > 250}`));
+          opens();
+        };
+        look();
+      }));
+      await page.mouse.up();
+      expect(await first, "it is there still, and was off for a moment").toBe("true true");
+      await expect(button).toBeInViewport({ ratio: 1 });
+      expect(await below()).toEqual(before);
+      const place = await button.boundingBox();
+      for (let to = 0; to < 1500; to += 100) {
+        await page.evaluate((to) => scrollTo(0, to), to);
+        expect(await button.boundingBox(), `scrolled by ${to}`).toEqual(place);
+      }
+      await button.click();
+      await expect(button).toHaveCount(0);
     });
 
     test("a press that fails in a popup is told in the popup", async ({ page }) => {
@@ -1374,9 +1436,15 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1440, height: 900
             const more = pop(page).getByRole("button", { name: "More" });
             // The part of a line that nothing covers.
             const sees = (n: number) => all.nth(n).evaluate((one) => {
-              const range = document.createRange();
-              range.selectNodeContents(one);
-              return [...range.getClientRects()].map(({ left, top, bottom }) => one.contains(document.elementFromPoint(left + 2, (top + bottom) / 2)));
+              // Each line of its text, and not the box around them.
+              const texts = document.createTreeWalker(one, NodeFilter.SHOW_TEXT);
+              const lines: DOMRect[] = [];
+              while (texts.nextNode()) {
+                const range = document.createRange();
+                range.selectNodeContents(texts.currentNode);
+                lines.push(...range.getClientRects());
+              }
+              return lines.map(({ left, top, bottom }) => one.contains(document.elementFromPoint(left + 2, (top + bottom) / 2)));
             });
             const first = await sees(0);
             expect(id === "nine" ? first.every(Boolean) : first[0], `${where}: the first one is in sight`).toBe(true);

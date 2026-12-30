@@ -614,7 +614,7 @@ export function ActBar({ says, jump, isOld, children }: { says?: string | undefi
             {way && <span className="jump"><Comes key={way} isAway={!jump || !more} isKnown={isFirst} onClick={() => jump?.()}>{way}</Comes></span>}
             {more && !jump && <p>{more}</p>}
           </div>
-          {hasLost && <div className={below === "new" ? "to-lost up" : "to-lost"} style={lost > 0 ? undefined : { visibility: "hidden" }}><span className="n">{lost}</span><Comes isKnown={isFirst} isAway={lost === 0} onClick={() => open("unsaved")}>{t("notSaved")}</Comes></div>}
+          <div className={below === "new" ? "to-lost up" : "to-lost"} hidden={!hasLost} style={lost > 0 ? undefined : { visibility: "hidden" }}><span className="n">{lost}</span><Comes isThere={hasLost} isKnown={isFirst} isAway={lost === 0} onClick={() => open("unsaved")}>{t("notSaved")}</Comes></div>
           {isOld && <div className={below === "lost" ? "to-new up" : "to-new"}><Comes isKnown={isFirst} onClick={show}>{t("showUpdate")}</Comes></div>}
         </div>
         {children}
@@ -685,7 +685,7 @@ function Lost({ all }: { all: Hard[] | undefined }) {
       <div className="head-of"><h3 className="warns"><Icon d={WARNS} />{t("danger")}</h3><span className="n">{all.length}</span></div>
       {list(few)}
       {/* The rest opens below it, as everywhere. So a second press of a quick double one finds the same line. */}
-      {turns.length > FEW && <Unfold className="link all" head={t("showAll", { n: turns.length })}>{list(turns.slice(FEW), few.at(-1)?.head)}</Unfold>}
+      {turns.length > FEW && <Unfold className="link all" head={(isOpen) => <Swap all={[t("showAll", { n: turns.length }), t("showLess")]} is={isOpen ? t("showLess") : t("showAll", { n: turns.length })} />}>{list(turns.slice(FEW), few.at(-1)?.head)}</Unfold>}
     </section>
   );
 }
@@ -702,7 +702,7 @@ function BeforeYes({ changes }: { changes: Change[] }) {
   return (
     <div className="before-yes">
       <Lost all={hard} />
-      {part("changes", changes.length, (
+      {part("changes", screen.approved ? changes.length : 0, (
         <ul className="read">
           {inTurn(screen, changes).map((one) => (
             <li key={one.on}>
@@ -714,7 +714,7 @@ function BeforeYes({ changes }: { changes: Change[] }) {
           ))}
         </ul>
       ))}
-      {/* The first time nothing else tells what the plan says. After that Changes does. */}
+      {/* In place of Changes the first time: then they approve all that the plan says. */}
       {!screen.approved && part("requirements", contract.length, <ul className="read">{contract.map((line) => <li key={line.key} dir="auto">{line.says}</li>)}</ul>)}
       {part("notReviewed", unseen.length, <ul className="read">{unseen.map((d) => <li key={d.key} dir="auto">{nameOf(d)}</li>)}</ul>)}
       {part("setup", waits.length, (
@@ -1027,7 +1027,7 @@ function DecisionRow({ decision, to, isShort }: { decision: Decision; to: string
       <span className="one-of">
         <span>
           {about}
-          <b dir="auto">{named(text)}</b>
+          <b><Swap all={names} is={named(text)} /></b>
           <span className="marks">
             {mayLose && <span style={loses ? undefined : { visibility: "hidden" }}><Danger /></span>}
             {isShort ? <Swap className="mark" all={marks} is={press ?? whose} /> : (

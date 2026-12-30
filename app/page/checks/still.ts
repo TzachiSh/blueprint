@@ -12,6 +12,8 @@ function look(CAN: string) {
   /** Since the owner went on: where each one stood, also one that is gone. */
   const places = new Map<Element, Place>();
   const layers = new WeakMap<Element, Element | null>();
+  /** Which of the two links in the bar it is. One that is gone has no place in the page that would tell. */
+  const isLink = new WeakMap<Element, string>();
   let last = { top: 0, height: 0 };
   let fonts = 0;
   /** What was pressed last in the bar, where the window had it, and whether it led to another screen. */
@@ -79,6 +81,7 @@ function look(CAN: string) {
     for (const one of document.querySelectorAll(CAN)) {
       if (!one.checkVisibility({ visibilityProperty: true })) continue;
       now.set(one, placeOf(one));
+      for (const link of [".to-new", ".to-lost"]) if (one.matches(`.act ${link} > button`)) isLink.set(one, link);
       // What covers the page may not grow over it.
       const layer = layerOf(one);
       if (layer && layer !== one) now.set(layer, { ...placeOf(layer), name: `the ${layer.className}`, layer });
@@ -96,6 +99,9 @@ function look(CAN: string) {
         for (const [other, stood] of places) {
           // Stop comes where Undo was. A late press there keeps the agent from building as well, and right then it takes none.
           if (one.matches(".undo-or-stop > .stop") && other.matches(".undo-or-stop > .undo")) continue;
+          // The two links of the bar share a place, one after the other. What comes there may open something, never change something.
+          const isLinkAfter = (after: string, before: string) => one.matches(`.act ${after} > button`) && isLink.get(other) === before && !now.has(other);
+          if (isLinkAfter(".to-new", ".to-lost") || isLinkAfter(".to-lost", ".to-new")) continue;
           if (other === one || other.contains(one) || one.contains(other) || !meet(is, stood) || (was && meet(was, stood))) continue;
           tell(`${is.name} stands where ${stood.name} stood`);
         }

@@ -30,8 +30,7 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
       if (open.length > 0 && !closes) return;
       await agent.run({ do: "send", plan: id, args: { rev: now, handled: open.map(({ n }: { n: number }) => ({ n, did: "not", how: "It is written otherwise" })) } });
     };
-    /** While the agent writes there is no yes, and the whole plan stands on the screen itself. */
-    const row = (page: Page) => page.locator('.pop .to-page[data-to="decisions/sort"]').filter({ visible: true }).or(page.locator(".go", { hasText: ABOUT }));
+    const row = (page: Page) => page.locator('.pop .to-page[data-to="decisions/sort"]').filter({ visible: true });
     /** All that somebody sees in the row, and nothing else. */
     const says = (page: Page, ...all: string[]) => expect(row(page)).toHaveText((all[0] === "Replaced" ? ["Replaced", ABOUT, ...all.slice(1)] : [ABOUT, ...all]).join(" "), { useInnerText: true, timeout: 15_000 });
     /** It stays like that: whatever else comes changes nothing in it. */
@@ -72,8 +71,8 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
       await way(page, says).click();
       await expect(page.getByRole("alert")).toContainText(`Not saved: “${says}”`);
     };
-    /** The row says only that a press isn't saved. The popup says which one. */
-    const names = (page: Page, says: string) => expect(page.locator(".pop").getByRole("alert")).toContainText(`Not saved: “${says}” for “${ABOUT}”`);
+    /** The row says only that a press isn't saved. The bar says which one. */
+    const names = (page: Page, says: string) => expect(page.locator(".bar").getByRole("alert")).toContainText(`Not saved: “${says}” for “${ABOUT}”`);
 
     for (const weight of ["small", "large"]) {
       test(`they take a way that a ${weight} decision didn't have on this screen`, async ({ page }) => {
@@ -109,13 +108,13 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
       await writes("gone", decision(OWN));
       await opens(page, at);
       await expect(row(page)).toContainText(`${DATE} `, { useInnerText: true });
-      await expect(row(page).getByText("Your way", { exact: true })).toBeVisible();
+      await expect(row(page).getByText("Your choice", { exact: true })).toBeVisible();
       await writes("gone", decision(OWN, [SIZE]));
       const other = await tab(page, at);
       await takes(other, SIZE);
       await expect(row(page)).toContainText("You took another way", { useInnerText: true, timeout: 15_000 });
       await expect(row(page)).not.toContainText(DATE, { useInnerText: true });
-      await expect(row(page).getByText("Your way", { exact: true })).toBeHidden();
+      await expect(row(page).getByText("Your choice", { exact: true })).toBeHidden();
       // In the tab with the old plan they press the agent's own way, and then the one that is gone.
       for (const says of [OWN, DATE]) {
         await isRefused(old, says);
@@ -438,7 +437,7 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
   });
 }
 
-// They see what they choose between without moving the page. The way back is cut there, and only for the eye.
+// They see what they choose between without moving the page.
 test("on a phone the first way of a short question is wholly in view", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   const agent = await trial.project("marks-first-way");
@@ -449,8 +448,9 @@ test("on a phone the first way of a short question is wholly in view", async ({ 
   const first = (await page.locator(".way").first().boundingBox())!;
   const bar = (await page.locator(".bar").boundingBox())!;
   expect(first.y + first.height).toBeLessThanOrEqual(bar.y);
-  const back = page.getByRole("navigation", { name: "Where you are" }).getByRole("link");
-  await expect(back).toHaveCount(3);
-  await expect(back.last()).toHaveAccessibleName(new RegExp(`${plan().title}$`));
-  for (const one of await back.all()) expect((await one.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  // The head has the way back and the whole plan, each large enough for a finger.
+  const head = page.locator(".plan-head").locator("a, button").filter({ visible: true });
+  await expect(head.first()).toHaveAccessibleName(/Plans/);
+  await expect(head.last()).toHaveAccessibleName(/Whole plan/);
+  for (const one of await head.all()) expect((await one.boundingBox())!.height).toBeGreaterThanOrEqual(44);
 });

@@ -156,6 +156,7 @@
   "stillGone": { "text": "The agent said it was done. Blueprint still doesn’t find it.", "description": "In the details, under Not restored" },
   "stillThere": { "text": "The agent said it was done. Blueprint still finds the change.", "description": "In the details, under Not reverted" },
   "showAll": { "text": "Show all {n}", "description": "Under the first three things that are lost, when there are more. Opens the rest below it, and folds it again" },
+  "showLess": { "text": "Show less", "description": "In its place while the rest is open" },
   "yourTurn": { "text": "Your turn", "description": "Title of the progress, while something waits for the owner" },
   "agentTurn": { "text": "Agent’s turn", "description": "Title of the progress, while nothing waits for the owner" },
   "approvedAt": { "text": "Approved {at}", "description": "Under the title of the progress" },

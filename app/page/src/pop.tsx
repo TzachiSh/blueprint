@@ -106,22 +106,28 @@ export function onceCalm(box: string, does: () => void, isFree = () => false): (
 }
 /**
  * A link that comes over the page, where something else could be pressed a moment before. It doesn't come during a press, and is off
- * for a third of a second after it came. `isKnown`: it stands there from the start.
+ * for a third of a second after it came. `isKnown`: it stands there from the start. When it goes and comes again it is the same one.
  */
-export function Comes({ isKnown, isAway = false, onClick, children }: { isKnown: boolean; isAway?: boolean; onClick: () => void; children: ReactNode }) {
-  const [is, setIs] = useState<"waits" | "came" | "on">(() => (isKnown ? "on" : isDown ? "waits" : "came"));
+export function Comes({ isThere = true, isKnown, isAway = false, onClick, children }: { isThere?: boolean; isKnown: boolean; isAway?: boolean; onClick: () => void; children: ReactNode }) {
+  const comes = () => (isDown ? "waits" : "came");
+  const [is, setIs] = useState<"gone" | "waits" | "came" | "on">(() => (!isThere ? "gone" : isKnown ? "on" : comes()));
+  const [was, setWas] = useState(isThere);
+  if (was !== isThere) {
+    setWas(isThere);
+    setIs(isThere ? comes() : "gone");
+  }
   useEffect(() => {
-    if (is === "on") return;
+    if (is === "on" || is === "gone") return;
     if (is === "came") {
       const soon = setTimeout(() => setIs("on"), 333);
       return () => clearTimeout(soon);
     }
-    const come = () => setTimeout(() => setIs("came"));
+    const come = () => setTimeout(() => setIs((now) => (now === "waits" ? "came" : now)));
     const ends = new AbortController();
     for (const type of ["pointerup", "pointercancel"]) addEventListener(type, come, { signal: ends.signal });
     return () => ends.abort();
   }, [is]);
-  return is === "waits" ? null : <Press className="link" isAway={isAway} isOff={is === "came"} onClick={onClick}>{children}</Press>;
+  return <Press className="link" hidden={is === "gone" || is === "waits"} isAway={isAway} isOff={is !== "on"} onClick={onClick}>{children}</Press>;
 }
 
 /** Leads to a page. */
@@ -138,11 +144,11 @@ export const Icon = ({ d, className = "i" }: { d: string; className?: string }) 
   <svg className={className} viewBox="0 0 24 24" aria-hidden="true"><path d={d} /></svg>
 );
 /** Opens what stands below it, in place. */
-export function Unfold({ head, children, className = "unfold", isAtFirst = false }: { head: ReactNode; children: ReactNode; className?: string; isAtFirst?: boolean }) {
+export function Unfold({ head, children, className = "unfold", isAtFirst = false }: { /** Or what it says when it is open, and when it isn't. */ head: ReactNode | ((isOpen: boolean) => ReactNode); children: ReactNode; className?: string; isAtFirst?: boolean }) {
   const [isOpen, setOpen] = useState(isAtFirst);
   return (
     <>
-      <Press className={className} aria-expanded={isOpen} onClick={() => setOpen(!isOpen)}><span>{head}</span><Icon className="i on" d={isOpen ? "M5 15l7-7 7 7" : "M5 9l7 7 7-7"} /></Press>
+      <Press className={className} aria-expanded={isOpen} onClick={() => setOpen(!isOpen)}><span>{typeof head === "function" ? head(isOpen) : head}</span><Icon className="i on" d={isOpen ? "M5 15l7-7 7 7" : "M5 9l7 7 7-7"} /></Press>
       {isOpen && children}
     </>
   );
@@ -349,20 +355,20 @@ function More({ of, isNow }: { of: RefObject<HTMLDivElement | null>; isNow: bool
     const { scrollTop, clientHeight, scrollHeight } = scroller(of.current);
     setMore(scrollTop + clientHeight < scrollHeight - 8);
   }, [of]);
-  // What stands in the box can change while the box keeps its size.
   useLayoutEffect(look);
   useEffect(() => {
     const box = of.current;
     if (!box || !isNow) return;
     const sees = new ResizeObserver(look);
-    sees.observe(box);
+    // What opens in place makes the text longer, and the box keeps its size. So each part of the text is watched too.
+    for (const one of [box, ...box.children]) sees.observe(one);
     for (const one of [box, box.parentElement]) one?.addEventListener("scroll", look, { passive: true });
     look();
     return () => {
       sees.disconnect();
       for (const one of [box, box.parentElement]) one?.removeEventListener("scroll", look);
     };
-  }, [of, isNow, look]);
+  });
   return (
     <div className="goes-on">
       <Press className="link" isAway={!isMore} onClick={() => of.current && scroller(of.current).scrollBy(0, scroller(of.current).clientHeight * 0.6)}>{t("more")}<Icon className="i on" d="M5 9l7 7 7-7" /></Press>
