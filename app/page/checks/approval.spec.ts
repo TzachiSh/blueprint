@@ -145,6 +145,60 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1440, height: 900
       await expect(approve(page)).toBeEnabled();
     });
 
+    /** They wrote line 7 themselves, and the agent did that or not. */
+    const theirs = async (plan: string, did: "done" | "not", set: object = {}) => {
+      await agent.sends(plan, plain({ "contract/orders/l7": line("Old 7"), short: { gets: "The first list", lost: [] } }));
+      await yes(plan);
+      const on = "contract/orders/l7";
+      await trial.ask("page", { do: "say", project: agent.project, plan, args: { on, says: "My own 7", saw: (await agent.read(plan)).marks[on] } });
+      const { n } = (await agent.read(plan)).lines.at(-1);
+      await again(plan, { build: "Middle. One agent", ...set }, { handled: [{ n, did, how: "Because of the law" }] });
+      return `${trial.page}/#/${agent.project}/${plan}/plan`;
+    };
+    const seven = (says: string, detail?: string) => ({ "contract/orders/l7": { ...line(says), ...(detail && { detail }) } });
+
+    test("their own sentence that reads differently has its own words, the reason, and an answer", async ({ page }) => {
+      const at = await theirs("wrote", "done");
+      await again("wrote", { ...seven("New 7", "Another detail"), short: { gets: "A list", lost: [], was: reasons([7]) } });
+      await page.goto(at);
+      const waits = page.locator("#waits");
+      await inSight(page, "You wrote \"My own 7\"");
+      await expect(waits.getByRole("article")).toHaveCount(1);
+      await expect(waits.getByText("Reason 7")).toBeVisible();
+      for (const name of ["Keep the change", "Leave it out", "Put it back"]) await expect(page.getByRole("button", { name })).toHaveCount(0);
+      await expect(waits.getByRole("button", { name: "Answer it" })).toBeVisible();
+      await expect(gone(page)).toHaveCount(0);
+      await expect(approve(page)).toBeDisabled();
+      await waits.getByRole("button", { name: "Take it" }).click();
+      await expect(approve(page)).toBeEnabled();
+    });
+
+    test("a text that they approved in place of their own sentence is what counts from then on", async ({ page }) => {
+      const at = await theirs("instead", "not", seven("Theirs 7"));
+      await page.goto(at);
+      await page.locator("#waits").getByRole("button", { name: "All right" }).click();
+      await expect(approve(page)).toBeEnabled();
+      await yes("instead");
+      await again("instead", seven("New 7"));
+      await page.reload();
+      const waits = page.locator("#waits");
+      await expect(waits.getByText("Theirs 7")).toBeVisible();
+      await expect(waits.getByText("New 7")).toBeVisible();
+      await waits.getByRole("button", { name: "Keep the change" }).click();
+      await expect(approve(page)).toBeEnabled();
+    });
+
+    test("a sentence that wasn’t done, and a change beside it, each have their own answer", async ({ page }) => {
+      await page.goto(await theirs("both", "not", seven("Theirs 7", "Another detail")));
+      const waits = page.locator("#waits");
+      await expect(waits.getByRole("article")).toHaveCount(2);
+      await waits.getByRole("button", { name: "Keep the change" }).click();
+      await expect(waits.getByRole("button", { name: "Keep the change" })).toHaveAttribute("aria-pressed", "true");
+      await expect(approve(page)).toBeDisabled();
+      await waits.getByRole("button", { name: "All right" }).click();
+      await expect(approve(page)).toBeEnabled();
+    });
+
     test("a reason that they approved before was for an earlier change", async ({ page }) => {
       const at = await changed("twice");
       await yes("twice");

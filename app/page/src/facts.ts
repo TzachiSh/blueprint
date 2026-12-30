@@ -28,17 +28,22 @@ export type Change = {
 const settingOf = ({ setting }: Line): string | undefined =>
   setting && [setting.name, setting.type, setting.secret ? "a secret" : setting.default !== undefined ? `at first ${setting.default}` : ""].filter(Boolean).join(", ");
 
-/** What isn't as they approved it. A sentence that they wrote themselves is theirs, so nothing is told of it. */
+/** The agent's reasons for what is gone or different. One that they approved already was for an earlier change. */
+export function reasonsOf(screen: Screen) {
+  const before = (screen.approved?.plan as unknown as Partial<Plan> | undefined)?.short?.was ?? [];
+  return (shortOf(screen).was ?? []).filter((one) => !before.some(({ line, why }) => line === one.line && why === one.why));
+}
+
+/** What isn't as they approved it. When their last word there is a sentence of their own, the agent's line tells what became of it. */
 export function changesOf(screen: Screen): Change[] {
   const old = screen.approved?.plan as unknown as Partial<Plan> | undefined;
   if (!old) return [];
   const { contract = [] } = planOf(screen);
-  // A reason that they approved already was for an earlier change.
-  const before = old.short?.was ?? [];
-  const reasons = (shortOf(screen).was ?? []).filter((one) => !before.some(({ line, why }) => line === one.line && why === one.why));
+  const reasons = reasonsOf(screen);
   return (old.contract ?? []).flatMap((was): Change[] => {
     const now = contract.find(({ key }) => key === was.key);
-    const isTheirs = was.key in screen.wrote;
+    const wrote = screen.wrote[was.key];
+    const isTheirs = !!wrote && (wrote.at > (screen.approved?.at ?? 0) || (wrote.says === was.says && !was.ends));
     const reason = reasons.findLast(({ line }) => line === was.key);
     const one = { key: was.key, on: `contract/${was.key}`, name: reason?.name, why: reason?.why };
     if (!now || !!now.ends !== !!was.ends) {

@@ -7,7 +7,7 @@ import { fields, places } from "./compare.ts";
 import { useBlueprint } from "./blueprint.ts";
 import { Changes, OneThing, Unsent } from "./contract.tsx";
 import { decisionsOf, TOOK, CHANGED } from "./decision.tsx";
-import { afterColon, type Change, changesOf, choseOf, day, hardOf, nameOf, namesOf, shortOf, whenOf } from "./facts.ts";
+import { afterColon, type Change, changesOf, choseOf, day, hardOf, nameOf, namesOf, reasonsOf, shortOf, whenOf } from "./facts.ts";
 import { type Decision, Field, type Here, type Line, link, many, markOf, NewsTag, OneLine, Pen, planOf, Rest, Swap, Text, useCan, useDraft, useHere, useNews, useOut, useSay, type Writes } from "./here.tsx";
 import { isText, kept, names, version, watch } from "./kept.ts";
 import { argsOf, goesOn, holds, hurry, isBefore, isInDoubt, isLost, isYes, leave, type Said, undo } from "./said.ts";
@@ -226,15 +226,16 @@ function PutBack({ to, isOff }: { to: string; isOff?: boolean }) {
   );
 }
 
-/** The open line of the agent that asks about a change without a reason. It is known by its place, because its words are for the terminal. */
-function askedAt(lines: ReturnType<typeof useHere>["screen"]["lines"], change: Change) {
-  if (change.why !== undefined) return undefined;
-  return lines.findLast((line) => line.by === "agent" && !line.closed && line.on === change.on && !NOT_DONE.test(line.words));
-}
+type Lines = Screen["lines"];
+/** A line of the agent about a change without a reason. It is known by its place, because its words are for the terminal. */
+const isAbout = ({ on, why }: Change) => (line: Lines[number]) => why === undefined && line.by === "agent" && line.on === on && !line.rewritten && !NOT_DONE.test(line.words);
+const askedAt = (lines: Lines, change: Change) => lines.findLast((line) => !line.closed && isAbout(change)(line));
+/** The open lines of the agent about a sentence that they wrote themselves, and that reads differently now. A reason doesn't spare them that. */
+const wroteAt = (lines: Lines) => lines.filter((line) => line.by === "agent" && !line.closed && line.rewritten && !NOT_DONE.test(line.words));
 
 /** Where "Put it back" goes: to the agent's line about this change when they took that already, or else to the place. */
 function backAt({ lines }: Screen, change: Change): string {
-  const line = change.why === undefined && lines.findLast((line) => line.by === "agent" && line.on === change.on && !NOT_DONE.test(line.words) && line.did !== "taken back");
+  const line = lines.findLast((line) => isAbout(change)(line) && line.did !== "taken back");
   return line ? `line/${line.n}` : change.on;
 }
 
@@ -249,6 +250,7 @@ function Waits({ changes }: { changes: Change[] }) {
     return line ? [{ change, line }] : [];
   });
   const others = lines.filter((line) => line.by === "agent" && !line.closed && !asks.some((one) => one.line === line));
+  const theirs = wroteAt(lines);
   const about = (words: string) => lines.find(({ n, by }) => by === "owner" && n === Number(NOT_DONE.exec(words)?.[1]));
   // Of what it did, only its last round.
   const round = Math.max(0, ...lines.map((line) => line.handled_rev ?? 0));
@@ -277,7 +279,21 @@ function Waits({ changes }: { changes: Change[] }) {
           })}
           {others.map((line) => {
             const mine = about(line.words);
-            return mine ? <NotDone key={line.n} n={line.n} asked={mine.words} how={mine.how ?? line.words.replace(NOT_DONE, "")} /> : <OneLine key={line.n} n={line.n} />;
+            if (mine) {
+              return (
+                <Answers key={line.n} n={line.n} take="All right">
+                  <p className="was" dir="auto"><span className="out">You: </span>{mine.words}</p>
+                  <p dir="auto" className="text"><b>Not done: </b>{mine.how ?? line.words.replace(NOT_DONE, "")}</p>
+                </Answers>
+              );
+            }
+            if (!theirs.includes(line)) return <OneLine key={line.n} n={line.n} />;
+            return (
+              <Answers key={line.n} n={line.n} take="Take it">
+                <p dir="auto" className="text">{line.words}</p>
+                <Why line={line.on.replace(/^contract\//, "")} />
+              </Answers>
+            );
           })}
         </section>
       )}
@@ -299,7 +315,8 @@ function LeaveOut({ name, to, isClosed, isOff, say }: { name: string; to: string
   const goes = useOut((one) => argsOf(one).on === to);
   return <Press className="ghost" aria-pressed={isClosed} isOff={isOff || goes} onClick={say}>{name}</Press>;
 }
-function NotDone({ n, asked, how }: { n: number; asked: string; how: string }) {
+/** A line of the agent that they take or answer. */
+function Answers({ n, take, children }: { n: number; take: string; children: ReactNode }) {
   const { now } = useHere();
   const can = useCan();
   const say = useSay();
@@ -309,11 +326,10 @@ function NotDone({ n, asked, how }: { n: number; asked: string; how: string }) {
   const isAnswered = now.screen.lines.some((one) => one.on === on);
   return (
     <article className="change" id={`line-${n}`}>
-      <p className="was" dir="auto"><span className="out">You: </span>{asked}</p>
-      <p dir="auto" className="text"><b>Not done: </b>{how}</p>
+      {children}
       {can && (
         <div className="row">
-          <Press className="ghost" aria-pressed={isClosed && !isAnswered} isOff={goes || isClosed} onClick={() => say({ on, taken: true })}>All right</Press>
+          <Press className="ghost" aria-pressed={isClosed && !isAnswered} isOff={goes || isClosed} onClick={() => say({ on, taken: true })}>{take}</Press>
           <Pen name={on} open="Answer it" label="Your answer" send="Send it" args={(words) => ({ on, words })} />
         </div>
       )}
@@ -325,7 +341,8 @@ function NotDone({ n, asked, how }: { n: number; asked: string; how: string }) {
 function Changed({ changes }: { changes: Change[] }) {
   const here = useHere();
   const { screen, news, at } = here;
-  const shown = changes.filter((change) => !askedAt(screen.lines, change));
+  const theirs = wroteAt(screen.lines);
+  const shown = changes.filter((change) => !askedAt(screen.lines, change) && !theirs.some(({ on }) => on === change.on));
   // What they never approved, and saw or wrote on before the agent took it out.
   const [seen] = useState(() => screen.gone.filter((one) => {
     const on = onOf(one);
@@ -339,7 +356,7 @@ function Changed({ changes }: { changes: Change[] }) {
         <article className="change" key={change.key} id={`was-${change.on}`}>
           <h3 dir="auto">{change.name ?? (change.isGone ? "Gone" : "Different")}</h3>
           <Differs change={change} />
-          <p className="why" dir="auto">{change.why ?? "The agent gave no reason. You left it like this."}</p>
+          <p className="why" dir="auto">{change.why ?? (screen.lines.some(isAbout(change)) ? "The agent gave no reason. You left it like this." : "You left it like this.")}</p>
           <PutBack to={backAt(screen, change)} />
         </article>
       ))}
@@ -357,9 +374,9 @@ function Changed({ changes }: { changes: Change[] }) {
   );
 }
 
-/** The agent's reason for what they had never approved. */
+/** The agent's reason, where nothing else on the card has it. */
 function Why({ line }: { line: string }) {
-  const reason = shortOf(useHere().screen).was?.findLast((one) => one.line === line);
+  const reason = reasonsOf(useHere().screen).findLast((one) => one.line === line);
   return reason ? <p className="why" dir="auto">{reason.why}</p> : null;
 }
 
