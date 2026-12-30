@@ -115,7 +115,8 @@ impl<S: Store, E: Events> Core<S, E> {
     /// The `id` for the answer to this ask, and for each line of the log.
     pub fn id(&self, key: &str, ask: &Value) -> Id {
         let id = ask.get("id").and_then(Value::as_str).filter(|id| {
-            id.chars().count() <= self.shapes.longest_id && !self.secrets.is_in(key, id)
+            (1..=self.shapes.longest_id).contains(&id.chars().count())
+                && !self.secrets.is_in(key, id)
         });
         id.map_or_else(Id::random, |id| Id {
             text: id.into(),

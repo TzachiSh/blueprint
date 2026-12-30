@@ -14,6 +14,7 @@ use asks::OneAsk;
 use blueprint_sdk::{
     Client, Failed, changes,
     contract::{HELLO, asks::Capability, code},
+    knows_only_itself,
 };
 use clap::{ArgMatches, FromArgMatches, Subcommand};
 use serde_json::{Map, Value, json};
@@ -236,16 +237,28 @@ fn in_json(id: &str) -> String {
     format!("put `\"id\":\"{id}\"` into its JSON")
 }
 
+/// The id of an ask that may have been saved, and how to begin to say so. An id that somebody gives is that of an ask
+/// that they sent before. A refusal that couldn't look it up says nothing about that one.
+fn in_doubt<'a>(ask: &'a Value, answer: &'a Value) -> Option<(&'a str, &'static str)> {
+    let given = ask["id"].as_str().filter(|_| knows_only_itself(answer));
+    let (id, begin) = match given {
+        Some(id) => (
+            id,
+            "What was sent with this id before may have been saved. Repeat",
+        ),
+        None if code!("maybe_saved").is_in(answer) => (answer["id"].as_str()?, "Repeat"),
+        None => return None,
+    };
+    changes(ask.get("do")).then_some((id, begin))
+}
+
 /// How to get what a refusal says is missing, or to repeat the ask.
 fn hint(ask: &Value, answer: &Value, repeat: Repeat) {
     if code!("nobody_in").is_in(answer) || code!("key_unknown").is_in(answer) {
         eprintln!("The owner lets the CLI in: `blueprint add`, in the folder of the project.");
-    } else if let Some(id) = answer["id"]
-        .as_str()
-        .filter(|_| code!("maybe_saved").is_in(answer) && changes(ask.get("do")))
-    {
+    } else if let Some((id, begin)) = in_doubt(ask, answer) {
         eprintln!(
-            "Repeat it exactly as it was, with the old `rev`, and {}: that gives its answer, and does nothing twice.",
+            "{begin} it exactly as it was, with the old `rev`, and {}: that gives its answer, and does nothing twice.",
             repeat(id)
         );
     } else if code!("window_missing").is_in(answer) {

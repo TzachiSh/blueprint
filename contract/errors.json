@@ -5,7 +5,7 @@
     "instead": "one JSON object, sent as application/json"
   },
   "ask_too_large": {
-    "when": "Over 2 MiB at the server, over 1 MB at the core",
+    "when": "More than `most`, counted as the bytes come, with their spaces",
     "says": "This is larger than {most} MB",
     "instead": "Send less at once",
     "details": {
@@ -57,7 +57,7 @@
     "says": "Too many asks came at once",
     "instead": "the same ask again",
     "owner": {
-      "instead": "Nothing was saved. Press again"
+      "instead": "Nothing was saved just now. Press again"
     }
   },
   "field_missing": {
@@ -561,17 +561,17 @@
   "store_away": {
     "when": "Nothing listens at its address",
     "says": "The database isn't running",
-    "instead": "nothing was saved. The same ask again, once somebody has started it",
+    "instead": "this try saved nothing. The same ask again, once somebody has started it",
     "owner": {
-      "instead": "Nothing was saved. Start it in Blueprint's folder: `docker compose up --detach --wait`. Then do the same again"
+      "instead": "Nothing was saved just now. Start it in Blueprint's folder: `docker compose up --detach --wait`. Then do the same again"
     }
   },
   "store_busy": {
     "when": "It gives no answer in time, or an error, before anything was saved",
     "says": "The database is busy",
-    "instead": "nothing was saved. The same ask again. If it stays so, somebody has to look whether the database is in order",
+    "instead": "this try saved nothing. The same ask again. If it stays so, somebody has to look whether the database is in order",
     "owner": {
-      "instead": "Nothing was saved. Press again. If it stays busy, look in Blueprint's folder whether the database is in order: `docker compose ps`"
+      "instead": "Nothing was saved just now. Press again. If it stays busy, look in Blueprint's folder whether the database is in order: `docker compose ps`"
     }
   },
   "maybe_saved": {

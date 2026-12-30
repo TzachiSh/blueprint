@@ -3,7 +3,7 @@
 use super::{Form, Plan};
 use crate::{
     No,
-    fault::{is_key, is_name, together},
+    fault::{is_key, is_name, place as place_of, together},
     no,
 };
 use blueprint_contract::{
@@ -212,7 +212,6 @@ impl Plan {
             };
             if let Some(from) = way.iter().position(|key| key == next) {
                 let circle = [&way[from..], &[*next]].concat().join(" > ");
-                let circle: String = circle.chars().take(300).collect();
                 return no(code!("circle"), "steps", [("way", circle.into())]);
             }
             way.push(next);
@@ -226,10 +225,9 @@ fn refuse<const N: usize>(
     details: [(&'static str, Value); N],
 ) -> Result<(), No> {
     let (field, key) = place.split_once('/').unwrap_or((place, ""));
-    let place = match (is_name(field), is_key(key)) {
-        (true, true) => place.chars().take(200).collect(),
-        (true, false) => field.to_string(),
-        (false, _) => "args/set".into(),
+    let place = match is_name(field) {
+        true => place_of([field, key]),
+        false => "args/set".into(),
     };
     no(code, place, details)
 }

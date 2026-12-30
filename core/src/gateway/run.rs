@@ -80,14 +80,13 @@ impl<S: Store, E: Events> Core<S, E> {
                 answer
             }
             Err(no) => {
+                let no = self.secrets.clean(key, no);
                 let field = no.field.split('/').next().unwrap_or_default();
                 let known = FIELDS.contains(&field) || self.form.knows(field);
                 let field = if known { field } else { "?" };
                 tracing::info!(id, ok = false, code = no.code.name(), field, "out");
                 let says = says(&no, self.reader(key));
-                let mut answer = refusal(id, no.code, &no.field, says, &no.details);
-                answer["why"] = self.secrets.hide_in(key, answer["why"].take());
-                answer
+                refusal(id, no.code, &no.field, says, &no.details)
             }
         }
     }

@@ -2,7 +2,7 @@
 
 use crate::{
     No,
-    fault::{faults, is_key},
+    fault::{faults, plain},
 };
 use jsonschema::Validator;
 use regex::Regex;
@@ -59,12 +59,9 @@ impl Form {
                 && let Ok(i) = i.parse::<usize>()
                 && let Some(key) = plan[field.as_str()][i]["key"].as_str()
             {
-                match is_key(key) {
-                    true => at[1] = key.into(),
-                    false => at.truncate(1),
-                }
+                at[1] = key.into();
             }
-            faults(&error, &at.join("/"))
+            faults(&error, &at)
         };
         let mut all: Vec<No> = self.whole.iter_errors(plan).flat_map(of).collect();
         all.sort_by(|a, b| (&a.field, a.code.name()).cmp(&(&b.field, b.code.name())));
@@ -94,11 +91,6 @@ fn names(list: &Value) -> Vec<String> {
 
 fn has_keys(of: &Value) -> bool {
     names(&of["items"]["required"]).iter().any(|k| k == "key")
-}
-
-/// One part of a JSON pointer, as it was written.
-fn plain(part: &str) -> String {
-    part.replace("~1", "/").replace("~0", "~")
 }
 
 fn show(of: &Value) -> String {

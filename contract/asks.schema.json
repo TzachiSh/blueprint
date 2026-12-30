@@ -1184,10 +1184,7 @@
    ],
    "properties": {
     "id": {
-     "type": [
-      "string",
-      "null"
-     ]
+     "$ref": "#/$defs/Id"
     },
     "ok": {
      "type": "boolean"

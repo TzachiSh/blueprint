@@ -72,7 +72,7 @@ impl fmt::Display for Failed {
 impl std::error::Error for Failed {}
 
 /// A refusal that says nothing about an earlier try of the same ask: Blueprint couldn't look it up.
-fn knows_only_itself(answer: &Value) -> bool {
+pub fn knows_only_itself(answer: &Value) -> bool {
     let codes = [
         code!("store_away"),
         code!("store_busy"),

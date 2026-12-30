@@ -9,6 +9,7 @@ use blueprint_core::{
 };
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
+use std::collections::HashSet;
 use std::sync::{
     Arc, Mutex,
     atomic::{AtomicU64, Ordering},
@@ -219,16 +220,15 @@ pub async fn the_other_limits<H: Harness>(h: &H) {
     // A project name over 100 characters, and an id over 200. The answer to such an id has one of its own.
     let answer = world.core.ask(owner, "", grant(&long(101), "2", "")).await;
     assert_eq!(field(answer), Some("project".into()));
-    let mut ids = Vec::new();
-    for _ in 0..2 {
-        let answer = world.core.ask(owner, "", grant("p", &long(201), "")).await;
+    let mut ids = HashSet::new();
+    for sent in [long(201), long(201), String::new(), String::new()] {
+        let answer = world.core.ask(owner, "", grant("p", &sent, "")).await;
         let id = answer["id"].as_str().expect("an id").to_string();
         assert!(!id.is_empty() && id.chars().count() <= 200, "{id}");
         assert!(!long(201).contains(&id), "a part of what was sent: {id}");
         assert_eq!(field(answer), Some("id".into()));
-        ids.push(id);
+        assert!(ids.insert(id), "two answers have the same id");
     }
-    assert_ne!(ids[0], ids[1]);
     // A window name over 200.
     let ask = json!({ "v": VERSION, "id": "3", "do": "connections" });
     let answer = world.core.ask(owner, &long(201), ask.clone()).await;
@@ -303,8 +303,7 @@ pub async fn a_refusal_names_the_field_and_not_what_was_written<H: Harness>(h: &
             "{answer}"
         );
     }
-    // A key that somebody wrote is no value, and still isn't repeated: not when it is written wrong,
-    // and not in full when it is long.
+    // A key that somebody wrote is no value, and still isn't repeated when it is written wrong or too long for a key.
     let report = |args: Value| {
         let ask = json!({ "v": VERSION, "id": "k", "do": "report", "project": "p", "plan": "x", "args": args });
         async { world.core.ask(CLI, "w1", ask).await }
@@ -319,12 +318,8 @@ pub async fn a_refusal_names_the_field_and_not_what_was_written<H: Harness>(h: &
     );
     let long = "hunter2".repeat(700);
     let answer = report(json!({ "rev": 1, "tried": { long: { "state": "kept" } } })).await;
-    let field = answer["why"]["field"].as_str().unwrap_or_default();
-    assert!(
-        field.starts_with("args/tried/hunter2") && field.ends_with("/text"),
-        "{answer}"
-    );
-    assert!(field.len() < 300, "{} characters", field.len());
+    assert_eq!(answer["why"]["field"], "args/tried/text", "{answer}");
+    assert!(!answer.to_string().contains("hunter2"), "{answer}");
     // `say` and `report` have several forms. The fields that are there pick one, and the refusal is about that one.
     // `report` is turned on by a later task: a well formed one is refused with `do` until then. There is no plan `x`.
     let say = |args: Value| {

@@ -4,7 +4,7 @@
 use crate::{
     No,
     entities::access::Need,
-    fault::{faults, together},
+    fault::{faults, plain, together},
     no,
 };
 use blueprint_contract::code;
@@ -240,10 +240,8 @@ fn all(validator: &Validator, ask: &Value) -> Result<(), No> {
         .iter()
         .filter(|error| !under(error.instance_path().as_str()));
     let of = |error: &ValidationError| {
-        faults(
-            error,
-            error.instance_path().as_str().trim_start_matches('/'),
-        )
+        let path = error.instance_path().as_str().split('/').skip(1);
+        faults(error, &path.map(plain).collect::<Vec<_>>())
     };
     together(named.flat_map(of).collect())
 }

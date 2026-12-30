@@ -18,16 +18,31 @@ pub fn is_name(name: &str) -> bool {
     (1..=40).contains(&name.len()) && name.bytes().all(is_letter)
 }
 
-/// Whether it is written as the contract writes a key of a step, a decision or the like. Such a one is named.
+/// Whether it is written as the contract writes a key of a step, a decision or the like, or of a line of the contract,
+/// which has two parts. Such a one is named, and none is too long to be named whole.
 pub fn is_key(key: &str) -> bool {
-    let fits = |one: u8| one.is_ascii_lowercase() || one.is_ascii_digit() || b"-/".contains(&one);
-    !key.is_empty() && key.bytes().all(fits)
+    let fits = |one: u8| one.is_ascii_lowercase() || one.is_ascii_digit() || one == b'-';
+    let is_part = |part: &str| (1..=64).contains(&part.len()) && part.bytes().all(fits);
+    key.split('/').count() <= 2 && key.split('/').all(is_part)
 }
 
-/// One for each field that is missing or that nobody knows, and else one for the place. `at` is the place, or empty for
-/// the whole. No key that somebody wrote wrong is in it, only that there is one.
-pub fn faults(error: &ValidationError, at: &str) -> Vec<No> {
-    let at: String = at.chars().take(200).collect();
+/// A place for a refusal: up to the first part of it that has the form of no name and no key. Every place that somebody
+/// can write goes through here.
+pub fn place<'a>(parts: impl IntoIterator<Item = &'a str>) -> String {
+    let parts = parts.into_iter();
+    let named = parts.take_while(|part| is_name(part) || is_key(part));
+    named.collect::<Vec<_>>().join("/")
+}
+
+/// One part of a JSON pointer, as it was written.
+pub fn plain(part: &str) -> String {
+    part.replace("~1", "/").replace("~0", "~")
+}
+
+/// One for each field that is missing or that nobody knows, and else one for the place. `at` is the place, part by part,
+/// and has none for the whole. No key that somebody wrote wrong is in what comes out, only that there is one.
+pub fn faults(error: &ValidationError, at: &[String]) -> Vec<No> {
+    let at = place(at.iter().map(String::as_str));
     let one = |code: Code, details: Details| No {
         code,
         field: if at.is_empty() {

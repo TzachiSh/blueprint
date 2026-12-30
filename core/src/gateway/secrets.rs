@@ -3,6 +3,7 @@
 //! One that belongs to something else can't be told from any other text. So whoever refuses gives back only what has the
 //! form of a name or a key: see fault.rs.
 
+use crate::No;
 use serde_json::Value;
 
 /// A shorter one would also hide parts of ordinary words.
@@ -29,15 +30,35 @@ impl Secrets {
             .fold(text.into(), |text: String, one| text.replace(one, "..."))
     }
 
-    /// In every text of it, and in the names of its fields.
-    pub fn hide_in(&self, key: &str, value: Value) -> Value {
-        match value {
-            Value::String(text) => self.hide(key, &text).into(),
-            Value::Array(all) => all.into_iter().map(|one| self.hide_in(key, one)).collect(),
-            Value::Object(all) => all
-                .into_iter()
-                .map(|(name, one)| (self.hide(key, &name), self.hide_in(key, one)))
+    /// A refusal on its way out, before anything is said of it. Each text that a client may have written comes here
+    /// whole, and only here one is made shorter: a secret that was cut can't be found any more.
+    pub fn clean(&self, key: &str, no: No) -> No {
+        let details = no.details.into_iter();
+        let others = no.others.into_iter();
+        No {
+            field: self.hide(key, &no.field),
+            details: details
+                .map(|(name, fact)| (name, self.shown(key, name, fact)))
                 .collect(),
+            others: others.map(|one| self.clean(key, one)).collect(),
+            code: no.code,
+        }
+    }
+
+    fn shown(&self, key: &str, name: &str, fact: Value) -> Value {
+        match fact {
+            Value::String(text) => short(name, &self.hide(key, &text)).into(),
+            Value::Array(all) => {
+                let all = all.into_iter().map(|one| self.shown(key, name, one));
+                all.collect()
+            }
+            Value::Object(all) => {
+                let all = all.into_iter().map(|(name, one)| {
+                    let one = self.shown(key, &name, one);
+                    (name, one)
+                });
+                all.collect()
+            }
             other => other,
         }
     }
@@ -45,5 +66,19 @@ impl Secrets {
     fn all<'a>(&'a self, key: &'a str) -> impl Iterator<Item = &'a str> {
         let sent = Some(key).filter(|key| key.chars().count() >= SHORTEST);
         sent.into_iter().chain(self.0.iter().map(String::as_str))
+    }
+}
+
+/// The words of a line and the way of a circle can be long.
+fn short(name: &str, text: &str) -> String {
+    let longest = match name {
+        "about" => 100,
+        "way" => 300,
+        _ => return text.into(),
+    };
+    let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    match text.char_indices().nth(longest) {
+        Some((at, _)) => format!("{}...", text[..at].trim_end()),
+        None => text,
     }
 }

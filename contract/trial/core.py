@@ -1,5 +1,5 @@
 """Throwaway, contract 0.9. Not product code. The parts, one after another: the contract, the plan, the table, what each ask does, a store, the way in."""
-import copy,hashlib,json,os,re,secrets,sqlite3,time
+import copy,hashlib,itertools,json,os,re,secrets,sqlite3,time
 from jsonschema import Draft202012Validator as V
 
 # What contract/ gives in code: shapes, limits and the refusal. In Rust: generated types.
@@ -16,13 +16,14 @@ def error(code,f,**facts):      # as a program reads it. What the owner reads in
 def no(code,f,**facts): raise No(error(code,f,**facts))
 def later(f,s,i="read it again"): raise No({"code":"later","field":f,"says":s,"instead":i})      # what the real core can't do yet: its codes come into the list with it
 # What somebody wrote comes back only when it has the form of a version, a field's name or a key. Anything else may be a password.
-is_name=lambda x: bool(re.fullmatch("[a-z_]{1,40}",x)); is_key=lambda x: bool(re.fullmatch("[a-z0-9/-]+",x))
+is_name=lambda x: bool(re.fullmatch("[a-z_]{1,40}",x)); is_key=lambda x: bool(re.fullmatch("[a-z0-9-]{1,64}(/[a-z0-9-]{1,64})?",x))
 theirs=lambda v: "none" if v is None else str(v) if re.fullmatch(r"\d{1,3}(\.\d{1,3}){0,2}",str(v)) else "something else"
-def place(k): f,_,key=k.partition("/"); return k[:200] if is_name(f) and is_key(key) else f if is_name(f) else "args/set"
+def place(k): f,_,key=k.partition("/"); return k if is_name(f) and is_key(key) else f if is_name(f) else "args/set"
+def named(q): return list(itertools.takewhile(lambda x: is_name(str(x)) or is_key(str(x)),q))
 def misfit(es,at=lambda p: p):      # what doesn't fit a schema: an error for each fault
     out=[]
     for e in es:
-        k,v,q=e.validator,e.validator_value,at(list(e.path)); one=lambda code,f=q,**facts: out.append(error(code,"/".join(map(str,f)) or "ask",**facts))
+        k,v,q=e.validator,e.validator_value,named(at(list(e.path))); one=lambda code,f=q,**facts: out.append(error(code,"/".join(map(str,f)) or "ask",**facts))
         if "propertyNames" in e.schema_path: one("wrong_key")
         elif k=="required": [one("field_missing",[*q,x]) for x in v if x not in e.instance and e.message.startswith(repr(x))]
         elif k=="additionalProperties": [one("field_unknown",[*q,x] if is_name(x) else q) for x in sorted(set(e.instance)-set(e.schema.get("properties",{})))]
@@ -584,7 +585,7 @@ class Core:
             except First: pass
     def handle(s,who,ask):
         i=ask.get("id") if isinstance(ask,dict) else None
-        of_ask=isinstance(i,str) and len(i)<=200; i=i if of_ask else secrets.token_hex(8)      # a random one belongs to the answer only
+        of_ask=isinstance(i,str) and 1<=len(i)<=200; i=i if of_ask else secrets.token_hex(8)      # a random one belongs to the answer only
         def refuse(why): return {"id":i,"ok":False,"why":why}
         def fail(code,f): return refuse(error(code,f,most=32))
         try:

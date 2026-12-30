@@ -249,15 +249,9 @@ pub(super) fn says(line: &Value) -> String {
     ]))
 }
 
-/// An open line for a refusal: its number and its first words.
+/// An open line for a refusal: its number and its words. The way out leaves only the first ones.
 fn in_short(said: &Said) -> Value {
-    const LONGEST: usize = 100;
-    let words = said.words.split_whitespace().collect::<Vec<_>>().join(" ");
-    let about = match words.char_indices().nth(LONGEST) {
-        Some((at, _)) => format!("{}...", words[..at].trim_end()),
-        None => words,
-    };
-    json!({ "line": said.n, "about": about })
+    json!({ "line": said.n, "about": said.words })
 }
 
 fn take_back<'a>(lines: impl Iterator<Item = &'a mut Line>) {

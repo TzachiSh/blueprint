@@ -311,15 +311,19 @@ pub async fn no_secret_is_repeated<H: Harness>(new: impl Fn(&str) -> H) {
         ("a code", "c0de00112233445566778899aabbccdd", false),
         ("a password", "pass-word-0f1e2d3c4b5a", false),
     ] {
-        let mut plan = Plan::sent(&new(what)).await;
-        let owner = plan.world.owner.clone();
-        match what {
-            "a key" => plan.world.core.knows(OWNER.0, AGENT.0, mark),
-            _ => plan.world.core.knows(OWNER.0, AGENT.0, &owner),
-        }
-        if !is_sent && what != "a key" {
-            plan.world.core.hides([mark.to_string()]);
-        }
+        let knowing = async |story: &str| {
+            let mut plan = Plan::sent(&new(story)).await;
+            let owner = plan.world.owner.clone();
+            match what {
+                "a key" => plan.world.core.knows(OWNER.0, AGENT.0, mark),
+                _ => plan.world.core.knows(OWNER.0, AGENT.0, &owner),
+            }
+            if !is_sent && what != "a key" {
+                plan.world.core.hides([mark.to_string()]);
+            }
+            plan
+        };
+        let plan = knowing(what).await;
         let mut answers = Vec::new();
         for ask in whole_asks(mark, true) {
             let key = if is_sent { mark } else { AGENT.0 };
@@ -332,10 +336,19 @@ pub async fn no_secret_is_repeated<H: Harness>(new: impl Fn(&str) -> H) {
         } else {
             answers.extend(refused_places(&plan, mark).await);
             answers.extend(of_the_plan(&plan, mark).await);
+            let plan = knowing(&format!("{what}, cut")).await;
+            // So much before it that whoever cuts at 100, 200 or 300 characters cuts it in the middle.
+            for before in [70, 80, 170, 180, 270, 280] {
+                let mark = format!("{}{mark}", "z".repeat(before));
+                answers.extend(refused_places(&plan, &mark).await);
+                for ask in whole_asks(&mark, true) {
+                    answers.push(plan.world.core.ask(AGENT.0, "w1", ask).await);
+                }
+            }
+            answers.extend(long_ones(&plan, mark).await);
         }
         for answer in &answers {
-            let text = answer.to_string().to_lowercase();
-            assert!(!text.contains(mark), "{what} is in {answer}");
+            has_nothing_of(what, mark, &answer.to_string());
         }
     }
     // A password that Blueprint doesn't know, and that has the form of no name. An `id` always comes back, so it isn't there.
@@ -353,9 +366,57 @@ pub async fn no_secret_is_repeated<H: Harness>(new: impl Fn(&str) -> H) {
         text.contains("window_missing") || text.contains("other_window"),
         "{text}"
     );
-    for mark in [KEY, "00ff11ee", "c0de0011", "pass-word", "passw0rd"] {
-        assert!(!text.contains(mark), "{mark} is in the trace");
+    let all = [
+        KEY,
+        "00ff11ee22dd33cc44bb55aa66997788",
+        "c0de00112233445566778899aabbccdd",
+        "pass-word-0f1e2d3c4b5a",
+        "passw0rd",
+    ];
+    for mark in all {
+        has_nothing_of("a secret", mark, &text);
     }
+}
+
+/// Not even eight characters of it.
+fn has_nothing_of(what: &str, mark: &str, text: &str) {
+    let text = text.to_lowercase();
+    for part in mark.as_bytes().windows(8) {
+        let part = std::str::from_utf8(part).expect("a mark is plain text");
+        assert!(
+            !text.contains(part),
+            "{part}, a part of {what}, is in {text}"
+        );
+    }
+}
+
+/// What a refusal makes shorter: the words of a line, and the way of a circle. The secret stands where they are cut.
+async fn long_ones<S: Store>(plan: &Plan<S>, mark: &str) -> Vec<Value> {
+    let mut all = Vec::new();
+    let mut rev = plan.see().await["rev"].clone();
+    for before in [70, 80, 90] {
+        let words = format!("{} {mark}", "z".repeat(before));
+        plan.ok(OWNER, "say", json!({ "on": "plan", "words": words }))
+            .await;
+    }
+    let saw = plan.see().await["view"].clone();
+    all.push(plan.ask(OWNER, "approve", json!({ "saw": saw })).await);
+    // Whatever step it begins with, one of these has the secret at the place of the cut.
+    for before in 0..12 {
+        let names: Vec<String> = (0..5)
+            .map(|n| format!("0-{n}{}", "z".repeat(51)))
+            .chain([format!("0-6{}", "z".repeat(before * 5 + 1)), mark.into()])
+            .collect();
+        let steps = names.iter().enumerate().map(|(n, name)| {
+            let on = names[(n + 1) % names.len()].as_str();
+            (format!("steps/{name}"), step(&[on]))
+        });
+        let write = json!({ "rev": rev, "set": steps.collect::<Value>() });
+        all.push(plan.ask(AGENT, "write", write).await);
+        rev = plan.see().await["rev"].clone();
+    }
+    came_up(&all, &["still_open", "circle"]);
+    all
 }
 
 /// With this in place of each part of an ask. Whoever sends its key in another place too is refused at the way in.
@@ -409,6 +470,12 @@ async fn refused_places<S: Store>(plan: &Plan<S>, mark: &str) -> Vec<Value> {
         plan.ask(AGENT, "send", json!({ "rev": 1, "handled": handled }))
             .await,
     );
+    // The one map of an ask whose keys have no form in the contract.
+    let tried = json!({ "rev": 1, "tried": { mark: { "state": "x", "text": "y" } } });
+    let why = plan.no(AGENT, "report", tried.clone()).await;
+    let at = why["field"].as_str().unwrap_or_default();
+    assert!(at.starts_with("args/tried"), "{why}");
+    all.push(plan.refused(AGENT, "report", tried).await);
     for args in [
         json!({ "on": place("decisions"), "seen": true, "saw": mark }),
         json!({ "on": place("line"), "taken": true }),

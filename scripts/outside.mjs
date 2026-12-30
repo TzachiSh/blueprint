@@ -739,6 +739,18 @@ const checks = {
         assert.match(lost.err, /may have been saved/, code);
         assert.ok(lost.err.includes(`--id ${got[0].id}`), lost.err);
       }
+      // Whoever gives an id repeats an ask. Such a refusal couldn't look it up, so what was sent before is still open.
+      const again = ["--id", "from-before"];
+      const whole = { do: "write", project, plan: "zebras", args: { rev: 0 }, id: "from-before" };
+      for (const code of ["store_busy", "store_away", "too_many", "broke", "maybe_saved"]) {
+        const { err } = await run([...change, ...again], why(code));
+        assert.match(err, /may have been saved|^Repeat/, code);
+        assert.ok(err.includes("--id from-before"), `${code}: ${err}`);
+        const json = await run(["ask", JSON.stringify(whole)], why(code));
+        assert.ok(json.err.includes('"id":"from-before"'), `${code}: ${json.err}`);
+      }
+      // It was looked up, and nothing is open.
+      assert.equal((await run([...change, ...again], why("id_used"))).err, "");
       // An ask that saves nothing just has its answer.
       assert.match((await run(["list"], undefined, why("store_busy"))).out, /Something happened/);
       // An error and a field that a newer Blueprint may have.
@@ -777,6 +789,12 @@ const away = {
       // Without the database it still knows by the key that the owner reads this.
       assert.doesNotMatch(why.instead, /same ask/);
     }
+    // One that was saved before Dolt stopped. Nobody can look that up now, so nobody says that it wasn't.
+    const { again } = JSON.parse(readFileSync(kept, "utf8"));
+    const repeated = await cli(["ask", JSON.stringify(again)]);
+    assert.match(repeated.out, /this try saved nothing/);
+    assert.match(repeated.err, /may have been saved/);
+    assert.ok(repeated.err.includes(`"id":"${again.id}"`), repeated.err);
     const write = await cli(["write", "fourth", JSON.stringify({ rev: 0, set: { title: sentence } })]);
     assert.match(write.out, /database/);
     assert.match(write.out, /The same ask again/);
