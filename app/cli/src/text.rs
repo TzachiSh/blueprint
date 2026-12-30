@@ -285,6 +285,39 @@ fn words(page: &mut Page, one: &Value) {
     one.rest(page, 2);
 }
 
+/// The last state of each step that somebody reported on, and who works on one now.
+fn how_they_stand(page: &mut Page, reports: &Value, started: &Value) {
+    if is_empty(reports) && is_empty(started) {
+        return;
+    }
+    page.part("How the steps stand");
+    for (place, how) in reports.as_object().into_iter().flatten() {
+        let step = place.strip_prefix("steps/").unwrap_or(place);
+        page.any(1, step, how);
+    }
+    for (step, one) in started.as_object().into_iter().flatten() {
+        page.any(1, &format!("{step}, somebody works on it"), &one["text"]);
+    }
+}
+
+/// One report on a step.
+fn told(page: &mut Page, one: &Value) {
+    let mut one = Fields::of(one);
+    for name in ["at", "by", "rev"] {
+        one.take(name);
+    }
+    let (step, state, text) = (one.word("step"), one.word("state"), one.word("text"));
+    page.line(1, &format!("- {step}, {state}: {text}"));
+    page.any(2, "Its cause", &one.take("cause"));
+    page.any(2, "Its change", &one.take("change"));
+    let handled = one.take("handled");
+    let lines = handled.as_array().into_iter().flatten();
+    let lines: Vec<String> = lines.map(Value::to_string).collect();
+    page.any(2, "It handled the lines", &json!(lines.join(", ")));
+    one.0.retain(|_, x| !is_empty(x));
+    one.rest(page, 2);
+}
+
 /// What else is agreed on the things of the plan. The build must not break it.
 fn holds(page: &mut Page, screen: &Value) {
     let all = screen["holds"].as_object();
@@ -424,6 +457,8 @@ pub fn plan(screen: &Value) -> String {
         page.part("Also in the plan");
         plan.rest(&mut page, 1);
     }
+    how_they_stand(&mut page, &left.take("reports"), &left.take("started"));
+    listed(&mut page, "What was reported", &left.take("told"), told);
     listed(&mut page, "What was said", &left.take("lines"), words);
     left.0.retain(|_, x| !is_empty(x));
     if !left.0.is_empty() {

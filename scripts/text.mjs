@@ -45,7 +45,7 @@ const head = (kind, places) => [kind, /^- (\S+?)(?: \((.*?)\))?: ([^]*)$/, ([, k
 }];
 const part = (title, kind, is = () => true) => ["top", new RegExp(`^${title}$`), (_, __, all) => is(all) && [kind, all]];
 const sameAsNow = (saw, S, place) => saw === S.marks[place];
-const work = ({ todo }) => todo.result.some(({ what }) => what.some((item) => ["line", "write and send", "build"].some((name) => name in item)));
+const work = ({ todo }) => todo.result.some(({ what }) => what.some((item) => ["line", "write and send", "build", "have another agent review"].some((name) => name in item)));
 const mine = ({ todo, list }) => list.result.filter((one) => one.has === "w1");
 const elsewhere = ({ todo, list }) => list.result.filter((one) => one.has !== "w1" && !isOver(one.stage)).length;
 const waits = (all) => mine(all).filter((one) => !isOver(one.stage) && !all.todo.result.some((x) => x.plan === one.plan)).map((one) => one.plan);
@@ -107,6 +107,14 @@ const rules = [
   part("It assumes", "assumes"),
   ["assumes", /^- ([^]*)$/, ([, text], { S }) => S.plan.assumes.includes(text)],
   ["top", /^Also in the plan$/, (_, __, { S }) => ["raw", { extensions: S.plan.extensions, odd: S.plan.odd }]],
+  part("How the steps stand", "stands", ({ S }) => Object.keys({ ...S.reports, ...S.started }).length > 0),
+  ["stands", /^(\S+): (built|stuck|accepted)$/, ([, step, state], { S }) => S.reports[`steps/${step}`] === state],
+  ["stands", /^(\S+), somebody works on it: ([^]*)$/, ([, step, text], { S }) => S.started[step].text === text],
+  part("What was reported", "told"),
+  ["told", /^- (\S+), (\S+): ([^]*)$/, ([, step, state, text], { S }) => ["report", S.told.find((one) => one.step === step && one.state === state && one.text === text)]],
+  field("report", "Its cause", (one) => one.cause),
+  field("report", "Its change", (one) => one.change),
+  field("report", "It handled the lines", (one) => one.handled.join(", ")),
   part("What was said", "said"),
   ["said", /^(\d+)\. The (owner|agent) on (.+?)(, a way that they took|, their own sentence|, where the owner wrote a sentence)?: ([^]*)$/, ([, n, by, on, how, words], { S }) => {
     const one = S.lines[n - 1];
@@ -263,6 +271,9 @@ function compare(kind, text, json, plan) {
     const { S } = all;
     for (const name of ["decisions", "contract", "steps", "setup", "things"]) for (const one of S.plan[name] ?? []) is(name, one);
     for (const one of S.lines) is("line", one);
+    for (const one of S.told) is("report", one);
+    for (const [place, state] of Object.entries(S.reports)) has(new RegExp(`^${place.slice(6)}: ${state}$`), `how ${place} stands`);
+    for (const step of Object.keys(S.started)) has(new RegExp(`^${step}, somebody works on it: `), `that somebody works on ${step}`);
     for (const place of S.changed) assert.ok(said.some((one) => one.under?.kind === "changed" && one.text.startsWith(`- ${place}`)), `It leaves out what was approved at ${place}`);
     if (S.stopped) has(/^The owner stopped/, "that they stopped it");
     if (S.dropped) has(/^The owner dropped/, "that they dropped it");
