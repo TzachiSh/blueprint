@@ -10,6 +10,7 @@ mod write;
 
 use crate::{
     No, Parts,
+    agents::Agents,
     clock::By,
     entities::{
         access::Table,
@@ -45,6 +46,8 @@ pub enum Load {
 pub struct Loaded<'a> {
     pub form: &'a Form,
     pub parts: &'a Parts,
+    /// Who of the agents is there.
+    pub agents: &'a Agents,
     /// The table of connections, when the ask loads it.
     pub access: Option<Table>,
     /// The plan that the ask names, when the ask loads it.

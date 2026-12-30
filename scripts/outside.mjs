@@ -480,6 +480,40 @@ const checks = {
     for (const one of [sentence, "Still open", "is not of type"]) assert.ok(!log.includes(one), one);
   },
 
+  async "an agent is there only as long as its connection"() {
+    const w7 = { CLAUDE_CODE_SESSION_ID: "w7" };
+    const wrote = await cli(["write", "there", "-"], JSON.stringify({ rev: 0, set: whole().ask.args.set }), w7);
+    assert.equal(wrote.code, 0, wrote.err);
+    const agent = async () => (await ok(key("page"), { do: "read", project, plan: "there" })).agent;
+    const becomes = async (is, within) => {
+      const began = Date.now();
+      while ((await agent()).is !== is) {
+        assert.ok(Date.now() - began < within, `after ${within} ms it isn't ${is}`);
+        await pause(50);
+      }
+      // It stays so now, and `list` says the same.
+      const { result } = await ok(key("page"), { do: "list", project });
+      assert.deepEqual(result.find((one) => one.plan === "there").agent, await agent());
+    };
+    await becomes("seen", 0);
+    const { mark } = JSON.parse((await cli(["todo", "--json"], "", w7)).out);
+    const waits = spawn(bin, ["todo", "--wait", "60", "--mark", mark], { cwd: folder, env: { ...process.env, ...w7 }, stdio: "ignore" });
+    await becomes("listening", 3000);
+    // It can't say goodbye.
+    waits.kill("SIGKILL");
+    await becomes("seen", 2000);
+    // A client that only stops waiting.
+    const stops = new AbortController();
+    const body = JSON.stringify({ v: "0.9", id: randomUUID(), do: "todo", project, args: { wait: 60, mark } });
+    const headers = { ...json, authorization: `Bearer ${key("cli")}`, "blueprint-window": "w7" };
+    const gone = fetch(`http://${address}/ask`, { method: "POST", headers, body, signal: stops.signal }).catch(() => {});
+    await becomes("listening", 3000);
+    stops.abort();
+    await gone;
+    await becomes("seen", 2000);
+    await ok(key("page"), { do: "drop", project, plan: "there" });
+  },
+
   async "todo --wait comes back when there is work, and not before"() {
     const waits = said(["todo", "--wait", "30"]);
     await pause(1500);

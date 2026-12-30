@@ -2,6 +2,7 @@
 
 use crate::{
     No,
+    entities::plan::Plan,
     features::{Loaded, Plans, Who, gives},
 };
 use blueprint_contract::{
@@ -26,20 +27,29 @@ pub fn list(got: &mut Loaded, _: &Value, who: &Who) -> Out {
         let projects = got.table()?.projects(who.by.name);
         return Ok(Map::from_iter([("projects".into(), json!(projects))]));
     }
+    let agents = got.agents;
+    let there = |plan: &Plan| agents.is(who.project.unwrap_or_default(), plan.has());
     let mut can = who.can.to_vec();
     can.sort_by_key(|one| one.to_string());
     gives(ListGives {
-        result: got.plans.all.iter().map(|plan| plan.listed()).collect(),
+        result: got
+            .plans
+            .all
+            .iter()
+            .map(|plan| plan.listed(there(plan)))
+            .collect(),
         can,
         parts: got.parts.on,
         unreadable: unreadable(&got.plans),
     })
 }
 
-pub fn read(got: &mut Loaded, _: &Value, _: &Who) -> Out {
-    let (form, waits) = (got.form, got.parts.on.setup);
-    let result = got.plan()?.screen(form, waits);
-    gives(ReadGives { result })
+pub fn read(got: &mut Loaded, _: &Value, who: &Who) -> Out {
+    let (form, waits, agents) = (got.form, got.parts.on.setup, got.agents);
+    let plan = got.plan()?;
+    let agent = agents.is(who.project.unwrap_or_default(), plan.has());
+    let result = plan.screen(form, waits);
+    gives(ReadGives { result, agent })
 }
 
 pub fn todo(got: &mut Loaded, _: &Value, who: &Who) -> Out {
