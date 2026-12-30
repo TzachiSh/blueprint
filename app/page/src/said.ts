@@ -31,7 +31,7 @@ export type Said = {
   /** Why it isn't saved. `past`: a yes, and something that they said before it isn't saved. `old`: they approved since. */
   why?: Refusal | "away" | "past" | "old";
 };
-type Args = { on?: string; saw?: string; choose?: string; words?: string; says?: string; ready?: boolean; taken?: true; stop?: true };
+type Args = { on?: string; saw?: string; choose?: string; words?: string; back?: true; says?: string; ready?: boolean; taken?: true; stop?: true };
 export const argsOf = ({ ask }: Said): Args => (ask.do === "say" ? ask.args : {});
 export const textOf = (one: Said) => argsOf(one).words ?? argsOf(one).says;
 export const isYes = ({ ask }: Said) => ask.do === "approve";
@@ -66,8 +66,8 @@ function stands(screen: Screen, one: Said): boolean {
   return isYes(one) && (screen.stage === "approved" || screen.stage === "done" || (!!screen.approved && screen.approved.at !== one.was));
 }
 const isSame = (a: Said, b: Said) => a.ask.do === b.ask.do && kindOf(a) === kindOf(b) && argsOf(a).on === argsOf(b).on;
-/** It isn't saved, and stands in the way of a yes until they press there again or leave it. The others are over with the next press. */
-export const isLost = (one: Said) => !!one.why && !isYes(one) && one.ask.do !== "drop" && !["seen", "stop"].includes(kindOf(one) ?? "");
+/** It isn't saved, and stands in the way of a yes until they press there again or discard it. The others are over with the next press. */
+export const isLost = (one: Said) => !!one.why && !isYes(one) && one.ask.do !== "drop" && kindOf(one) !== "seen";
 
 const isSaid = (x: unknown): x is Said =>
   isObject(x) && isText(x.id) && isText(x.by) && typeof x.turn === "number" && typeof x.rev === "number" && isObject(x.ask) &&
@@ -148,7 +148,24 @@ export function say(at: string, ask: Press, more: Pick<Said, "rev" | "was" | "ab
   }
   put(at, one);
 }
-/** They saw that it isn't saved, and leave it like that. */
+/** The plan has it, by its line or as it stands there. */
+export const isIn = (screen: Screen, one: Said) => isLine(screen, one) || stands(screen, one);
+/** The same press once more, for the text that they saw then. What else isn't saved stays as it is. */
+export function again(at: string, old: Said, rev: number): string {
+  const { isOut: _, ended: __, why, ...one } = old;
+  // Words count once, also when only their answer got lost. Every other press sets how something stands now.
+  const id = argsOf(old).words !== undefined && why !== "old" ? old.id : crypto.randomUUID();
+  undo(at);
+  forget(at, old);
+  put(at, { ...one, id, rev, by: ME, turn: tick() });
+  return id;
+}
+/** They don't want it any more. What they typed since stays in its field. */
+export function discard(at: string, one: Said): void {
+  if (one.field !== undefined && kept(draftOf(at, one), isText)?.trim() === textOf(one)) keep(draftOf(at, one), undefined);
+  forget(at, one);
+}
+/** They saw what became of it, and nothing is lost with it. What isn't saved goes only with `discard` or another press on its place. */
 export const leave = (at: string, fits: (one: Said) => boolean) => saidOn(at).filter((one) => one.why && fits(one)).forEach((one) => forget(at, one));
 export const undo = (at: string) => saidOn(at).filter(isWaiting).forEach((one) => forget(at, one));
 /** Something covers the Undo, so the five seconds wait. After that they begin again. A page that closes meanwhile sends the yes. */

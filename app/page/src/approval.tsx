@@ -12,11 +12,12 @@ import { type Decision, Field, type Here, type Line, link, markOf, Pen, planOf, 
 import { aboutPages, Head } from "./head.tsx";
 import { IdRow } from "./id.tsx";
 import { isText, kept, names, version, watch } from "./kept.ts";
-import { argsOf, goesOn, holds, hurry, isBefore, isInDoubt, isLost, isYes, leave, type Said as Pressed, undo } from "./said.ts";
+import { argsOf, goesOn, holds, hurry, isBefore, isInDoubt, isLost, isYes, leave, undo } from "./said.ts";
 import { hasChanged } from "./saw.ts";
 import { back, Comes, Danger, type Does, Go, Icon, open, type Page, Pop, rest, Row, Unfold, WARNS } from "./pop.tsx";
 import { Progress, Stopped } from "./progress.tsx";
 import { Press } from "./shell.tsx";
+import { Unsaved } from "./unsaved.tsx";
 import { SHORT } from "./short.tsx";
 import { type Label, t } from "./texts.ts";
 
@@ -68,7 +69,7 @@ export function Approval({ path }: { path: string[] }) {
     const { led, looked, small } = decisionsOf(here);
     return [...led.filter((d) => !looked(d)), ...small];
   });
-  const pages = usePages(chose, changes, path[0] === "approve");
+  const pages = usePages(chose, changes, path.at(-1));
   const { label } = useNow();
   const isGiven = label !== t("approve");
   const isAsked = path[0] === "approve";
@@ -125,7 +126,7 @@ export function Approval({ path }: { path: string[] }) {
         {approved && overview}
       </main>
       <ApprovalBar />
-      <Pop pages={pages} path={isThere ? path : []} told={useTrouble()} />
+      <Pop pages={pages} path={isThere ? path : []} told={useTold(path)} />
     </>
   );
 }
@@ -243,7 +244,7 @@ type Lines = Screen["lines"];
 /** A line of the agent about a change of what they approved: without a reason, or they want it back and it isn't. */
 const isAbout = ({ on }: Change) => (line: Lines[number]) => line.change !== undefined && !line.rewritten && line.on === on;
 /** What stands at a place, by its own words: also one that is gone. An answer of theirs is about the place of the line that it answers. */
-function nameAt(here: Here, on: string): string | undefined {
+export function nameAt(here: Here, on: string): string | undefined {
   const { screen } = here;
   const line = screen.lines.find(({ n }) => on === `line/${n}`);
   if (line) return nameAt(here, line.on);
@@ -470,23 +471,12 @@ export function useNow(): Now & { mayApprove: boolean; mayUndo: boolean; label: 
   const { stage, lines } = now.screen;
   // Once a Stop is saved they may approve again, also when that hasn't come back yet.
   const goes = said.some((one) => !one.why && !isYes(one) && (stage === "approved" || !argsOf(one).stop) && !("seen" in argsOf(one)));
-  const lost = said.findLast(isLost);
+  const isUnsaved = said.some(isLost);
   const yes = said.findLast((one) => isYes(one) && (!one.why || isInDoubt(one, now.began)));
   const open_ = lines.filter((line) => line.by === "agent" && !line.closed);
   const [unsent] = names(`draft/${at}/`);
   const mayUndo = !!yes && !yes.isOut && yes.ended === undefined;
   const to = (id: string) => document.getElementById(id)?.scrollIntoView({ block: "center" });
-  const toLost = (one: Pressed) => {
-    const { on = "" } = argsOf(one);
-    const decision = !goneAt(screen, on) && on.startsWith("decisions/") && on.slice("decisions/".length);
-    // They see there that it isn't so, and press again if they want it.
-    if (one.field === undefined && !decision) leave(at, ({ id }) => id === one.id);
-    if (decision && !planOf(screen).decisions?.some((d) => d.key === decision && one.field !== undefined)) return void (location.hash = link(project, plan, "decide", decision));
-    const place = screen.lines.find(({ n }) => on === `line/${n}`)?.on ?? on;
-    const card = one.field === undefined && (document.getElementById(on.replace("/", "-")) ?? document.getElementById(`was-${place}`));
-    if (card) card.scrollIntoView({ block: "center" });
-    else toUnsent(one.field ?? on);
-  };
   /** Where the words are: under what has no field on this screen, in the popup with their field, or at the line of the agent that they answer. */
   const toUnsent = (name: string) => {
     if (typed.includes(name)) return document.querySelector(`.approval [data-name="${CSS.escape(name)}"]`)?.scrollIntoView({ block: "center" });
@@ -508,7 +498,6 @@ export function useNow(): Now & { mayApprove: boolean; mayUndo: boolean; label: 
   if (mayUndo) return is("", { label: t("approving") });
   if (yes) return is(yes.why ? t("unknownYet") : t("sending"), { label: t("approving") });
   if (goes) return is(t("sending"));
-  if (lost) return lost.field === "plan" ? is(`${t("notSaved")}: ${t("change")}`) : is(t("notSaved"), { jump: () => toLost(lost) });
   const asked = lines.filter((line) => line.by === "owner" && !line.closed);
   if (asked.length > 0) return is(`${t(asked.every((line) => isBack(line) || line.chosen) ? "changeRequested" : "sent")} · ${t("waitsAgent")}`);
   const [first] = open_;
@@ -519,6 +508,8 @@ export function useNow(): Now & { mayApprove: boolean; mayUndo: boolean; label: 
   }
   if (unsent !== undefined) return is(notSent, { jump: toIt });
   if (!can.includes("approve")) return is(t("mayNot"));
+  // The bar itself says that.
+  if (isUnsaved) return is("");
   return is("", { mayApprove: true });
 }
 
@@ -528,9 +519,10 @@ function useAway(): string | undefined {
     : health !== undefined && !health.store ? t("storeAway") : undefined;
 }
 /** The bar is behind a popup, so that says it too. */
-function useTrouble(): string | undefined {
+function useTold(path: string[]): string | undefined {
   const { trouble } = useHere();
-  return useAway() ?? trouble;
+  // The window of what isn't saved names each by itself.
+  return useAway() ?? (path.at(-1) === "unsaved" ? undefined : trouble);
 }
 
 let restsUntil = 0;
@@ -539,12 +531,20 @@ export const barRests = () => void (restsUntil = performance.now() + 333);
 
 /**
  * The two buttons of a plan, on every screen in the same place, and what has to be told. On a phone that lies over the page above the
- * two, so they never move. The way to it stands on the left, and to a newer plan on the right, so neither comes where the other one was.
+ * two, so they never move. Each link has a place of its own: to what keeps them from approving, to what isn't saved, and to a newer plan.
  */
 export function ActBar({ says, jump, isOld, children }: { says?: string | undefined; jump?: (() => void) | undefined; isOld: boolean; children: ReactNode }) {
-  const { trouble, show } = useHere();
+  const { trouble, show, said } = useHere();
   const away = useAway();
+  const lost = said.filter(isLost).length;
+  // While one of them goes out again, the link keeps its place.
+  const isGoing = said.some((one) => !one.why && !("seen" in argsOf(one)));
+  const [hasLost, setHasLost] = useState(false);
+  if (hasLost !== (lost > 0 || (hasLost && isGoing))) setHasLost(!hasLost);
   const [no, more] = away || trouble ? [away ?? trouble, jump ? says : undefined] : [undefined, says];
+  // It stays the same link while something is on its way.
+  const [way, setWay] = useState<string>();
+  if (jump && more && way !== more) setWay(more);
   // What is there when the page opens stands there from the start.
   const [isFirst, setFirst] = useState(true);
   useEffect(() => setFirst(false), []);
@@ -556,12 +556,14 @@ export function ActBar({ says, jump, isOld, children }: { says?: string | undefi
   return (
     <footer className="bar yes-bar" onClickCapture={stops}>
       <div className="box act">
-        <div className={no || more || isOld ? "says" : "says none"}>
-          <div role="status" tabIndex={no ? 0 : undefined}>
-            {no && <p role={away ? undefined : "alert"} className="trouble">{no}</p>}
-            {more && (jump ? <span className="jump"><Comes key={more} isKnown={isFirst} onClick={jump}>{more}</Comes></span> : <p>{more}</p>)}
+        <div className={["says", ...(no || more || isOld || lost > 0 ? [] : ["none"]), ...(hasLost ? ["lost-too"] : [])].join(" ")}>
+          <div className="told" role="status" tabIndex={no ? 0 : undefined}>{no && <p role={away ? undefined : "alert"} className="trouble">{no}</p>}</div>
+          <div className="more-of" role="status">
+            {way && <span className="jump"><Comes key={way} isAway={!jump || !more} isKnown={isFirst} onClick={() => jump?.()}>{way}</Comes></span>}
+            {more && !jump && <p>{more}</p>}
           </div>
-          {isOld && <Comes isKnown={isFirst} onClick={show}>{t("showUpdate")}</Comes>}
+          {hasLost && <div className="to-lost" style={lost > 0 ? undefined : { visibility: "hidden" }}><Comes isKnown={isFirst} isAway={lost === 0} onClick={() => open("unsaved")}>{t("notSaved")}</Comes><span className="n">{lost}</span></div>}
+          {isOld && <div className="to-new"><Comes isKnown={isFirst} onClick={show}>{t("showUpdate")}</Comes></div>}
         </div>
         {children}
       </div>
@@ -673,12 +675,12 @@ function BeforeYes({ changes }: { changes: Change[] }) {
 /** The whole plan and the window of the "i" on the other screens of a plan. */
 export function ToRead({ path }: { path: string[] }) {
   const { project, plan } = useHere();
-  const pages = usePages([], [], false).filter(({ id }) => id !== "approve");
+  const pages = usePages([], [], path.at(-1)).filter(({ id }) => id !== "approve");
   const isThere = path.every((id) => pages.some((page) => page.id === id));
   useEffect(() => {
     if (!isThere) location.replace(link(project, plan, "plan"));
   }, [isThere, project, plan]);
-  return <Pop pages={pages} path={isThere ? path : []} told={useTrouble()} />;
+  return <Pop pages={pages} path={isThere ? path : []} told={useTold(path)} />;
 }
 
 // ---- What opens ----
@@ -724,7 +726,7 @@ function Typed({ name, children }: { name: string; children: string }) {
 const writes = (at: string) => (open: string, field: Writes): Does => ({ typed: kept(`draft/${at}/${field.name}`, isText), name: <Typed name={field.name}>{open}</Typed>, opens: <Field {...field} /> });
 const abouts = (at: string) => (on: string) => writes(at)(t("change"), { name: on, label: t("changeField"), send: t("send"), args: (words) => ({ on, words }) });
 
-function usePages(chose: Decision[], changes: Change[], isAsked: boolean): Page[] {
+function usePages(chose: Decision[], changes: Change[], page: string | undefined): Page[] {
   const here = useHere();
   const { screen, can, now } = here;
   const say = useSay();
@@ -904,12 +906,14 @@ function usePages(chose: Decision[], changes: Change[], isAsked: boolean): Page[
       note: <></>,
       body: <><p className="beside">{t("changeNote")}</p>{(now.screen.stage === "approved" || now.screen.stopped) && <p><b>{t("changeStops")}</b></p>}<Words on="plan" /><Field name="plan" label={t("changeField")} send={t("send")} args={(words) => ({ on: "plan", words })} /></>,
     },
+    // It lists what isn't saved when it opens.
+    { id: "unsaved", isApart: true, title: t("notSaved"), body: <Unsaved key={String(page === "unsaved")} isAway={!!away} /> },
     {
       id: "approve",
       isSure: true,
       title: t("approveTitle"),
       // It opens each time as it is at first.
-      body: <BeforeYes key={String(isAsked)} changes={changes} />,
+      body: <BeforeYes key={String(page === "approve")} changes={changes} />,
       note: label === t("approve") && says,
       does: [
         { name: t("cancel"), onClick: () => back(1) },

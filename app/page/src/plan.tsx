@@ -10,7 +10,8 @@ import { type Decision, type Here, Keeps, link, many, planOf, Stays, type Still,
 import { Head } from "./head.tsx";
 import { isText, kept as keptAt, names, version, watch } from "./kept.ts";
 import { arrive, hasChanged, look as looked, newsOf, see } from "./saw.ts";
-import { argsOf, hurry, isInDoubt, isLost, isYes, leave, type Said, textOf, undo, useSaid } from "./said.ts";
+import { argsOf, hurry, isInDoubt, isLost, isYes, type Said, textOf, undo, useSaid } from "./said.ts";
+import { open } from "./pop.tsx";
 import { Bar, NotLetIn, Press, Problem, State, Top, Waiting } from "./shell.tsx";
 
 /** A plan that is built is shown with where its steps stand. */
@@ -123,7 +124,7 @@ function Inside({ view, turn }: { view: string[]; turn: number }) {
   // An address may name a part of the whole plan, such as plan/setup. It leads there once, and then it is the address of the
   // whole plan: a reload and Back don't move the owner again.
   const isApproval = view[0] === "plan" && isForAYes(screen);
-  const opens = view[1] === "whole" || view[1] === "about";
+  const opens = ["whole", "about", "unsaved"].includes(view[1] ?? "");
   const part = view[0] === "plan" && !isApproval && !opens ? view[1] : undefined;
   useEffect(() => {
     if (!part) return;
@@ -225,7 +226,7 @@ function PlanBar({ children, ...others }: { children: ReactNode; jump?: (() => v
 /** Next leaves the decision as it is, and waits for nothing. When something is typed, it is sent first. One that is gone is left in the same way. */
 function NextBar({ on, decision }: { on: string; decision: Decision | undefined }) {
   const here = useHere();
-  const { project, plan, at: name, screen, can, now } = here;
+  const { project, plan, screen, can, now } = here;
   const { led, looked, chosen, sends } = decisionsOf(here);
   const say = useSay();
   const [draft] = useDraft(on);
@@ -238,7 +239,6 @@ function NextBar({ on, decision }: { on: string; decision: Decision | undefined 
   const next = [...led.slice(at + 1), ...led.slice(0, Math.max(at, 0))].find((d) => !looked(d));
   const whole = link(project, plan, "plan");
   const go = () => {
-    leave(name, (one) => argsOf(one).on === on && !!argsOf(one).choose);
     if (decision && can.length > 0 && now.screen.stage !== "dropped") {
       if (isNew) say({ on, words }, on);
       if (!looked(decision)) say({ on, seen: true, saw: screen.marks[on] ?? "" });
@@ -272,7 +272,7 @@ function ApproveBar() {
 
   const missing = now.screen.not_ready.length > 0;
   const theirs = agentHas(now.screen);
-  const open = now.screen.lines.filter((line) => line.by === "agent" && !line.closed).length;
+  const asks = now.screen.lines.filter((line) => line.by === "agent" && !line.closed).length;
   const unsent = names(`draft/${at}/`).length;
   const isGoing = said.some((one) => !one.why && !isYes(one));
   const lost = said.findLast(isLost);
@@ -284,7 +284,7 @@ function ApproveBar() {
     : isGoing ? "What you said is on its way. You approve when it is saved."
     : lost ? "Something that you said isn’t saved. You approve after you looked at it again."
     : theirs > 0 ? `The agent still works on ${many(theirs, "thing")} you said. You approve after that.`
-    : open > 0 ? "The agent says something that waits for you."
+    : asks > 0 ? "The agent says something that waits for you."
     : unsent > 0 ? "You wrote something and didn’t send it."
     : undefined;
   const mayApprove = can.includes("approve");
@@ -319,18 +319,10 @@ function ApproveBar() {
     );
   };
   const isTheirs = stage === "with the owner";
-  const toLost = ({ field, ...one }: Said) => {
-    const { on = "" } = argsOf(one);
-    if (field !== undefined) return jump(document.querySelector(".unsent"), show);
-    if (on.startsWith("decisions/")) return void (location.hash = link(project, plan, "decide", on.slice("decisions/".length)));
-    // They see there that it isn't so, and press again if they want it.
-    leave(at, ({ id }) => id === one.id);
-    jump(document.getElementById(on.replace("line/", "line-")), show);
-  };
   const jumps =
-    !isTheirs || !why || yes || isGoing ? undefined
-    : lost ? () => toLost(lost)
-    : theirs === 0 ? () => jump(document.querySelector(open > 0 ? "#waits" : ".unsent"), show)
+    lost && !isGoing ? () => open("unsaved")
+    : !isTheirs || !why || yes || isGoing ? undefined
+    : theirs === 0 ? () => jump(document.querySelector(asks > 0 ? "#waits" : ".unsent"), show)
     : undefined;
   return (
     <PlanBar

@@ -647,6 +647,8 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1440, height: 900
         await expect(progress(page)).toHaveCount(0);
         expect(await stage(id)).toBe("with the owner");
         await page.unroute("**/ask");
+        // Another page stands under the finger, so for a moment no press counts.
+        await page.waitForTimeout(800);
         await approves(page);
         await expect.poll(() => stage(id), { timeout: 15_000 }).toBe("approved");
       }
@@ -784,19 +786,165 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1440, height: 900
       await expect.poll(async () => (await agent.read("typed")).lines.map(({ on, words }: { on: string; words: string }) => [on, words])).toEqual([["contract/orders/export", "As a table, please"]]);
     });
 
-    test("a Restore that isn’t saved leads to its button, also on a line that is gone", async ({ page }) => {
-      const at = await changed("lost");
-      await page.route("**/ask", (route) => (route.request().postDataJSON().do === "say" ? route.abort() : route.continue()));
+    /** Nothing that they say is saved, until they call what this gives. */
+    const refuses = async (page: Page) => {
+      let isAway = true;
+      await page.route("**/ask", async (route) => {
+        const ask = route.request().postDataJSON();
+        if (!isAway || ask.do !== "say" || ask.args.seen) return route.continue();
+        await route.fulfill({ json: { id: ask.id, ok: false, why: { field: "store", says: "it is away", instead: "again" } } });
+      });
+      return () => void (isAway = false);
+    };
+    /** The link in the bar, and beside it how many. */
+    const unsaved = (page: Page) => page.locator(".act .to-lost");
+    const NOT_SAVED = /^Not saved\s*1$/;
+    const follows = async (page: Page) => {
+      await unsaved(page).getByRole("button").click();
+      await expect(pop(page)).toBeVisible();
+    };
+    const closes = (page: Page) => page.getByRole("button", { name: "Close" }).click();
+    /** A plan on which each kind of press can be made. */
+    const kinds = async (plan: string, without = [7]) => {
+      const at = await changed(plan, without);
+      await again(plan, { "setup/mail": { what: "Switch it on", how: "In its settings", name: "the switch" }, "decisions/sort": { ...small(1), weight: "large" } });
+      return at;
+    };
+    type Got = { lines: { on: string; words: string; closed: boolean; by: string }[]; ready: object; wrote: Record<string, { says: string }>; stage: string };
+    const said = ({ lines }: Got, words: string) => lines.some((line) => line.by === "owner" && line.words === words);
+    const KINDS: { name: string; at: string; says: string; about: string; press: (page: Page) => Promise<unknown>; has: (got: Got) => boolean }[] = [
+      { name: "another way", at: "decide/sort", says: "“Other 1”", about: "Small thing 1", press: (page) => page.getByRole("button", { name: "Other 1" }).click(), has: (got) => said(got, "Other 1") },
+      { name: "a sentence", at: `plan/whole/${encodeURIComponent("contract/orders/list")}`, says: "“All of them”", about: "All orders stand in one list", has: (got) => got.wrote["orders/list"]?.says === "All of them", press: async (page) => {
+        await act(page, "Rewrite").click();
+        await pop(page).getByRole("textbox").fill("All of them");
+        await act(page, "This is how it should be").click();
+      } },
+      { name: "a box under Setup", at: "plan", says: "Marked as done", about: "Switch it on", press: (page) => page.getByRole("checkbox").click(), has: (got) => "mail" in got.ready },
+      { name: "Accept", at: "plan", says: "Accept", about: "New 7", press: (page) => asks(page).getByRole("button", { name: "Accept" }).click(), has: (got) => got.lines.every((line) => line.by !== "agent" || line.closed) },
+      { name: "Restore", at: "plan", says: "Restore", about: "Old 2", press: (page) => changes(page).filter({ hasText: "Old 2" }).getByRole("button", { name: "Restore" }).click(), has: (got) => said(got, "Restore it") },
+      { name: "Revert", at: "plan", says: "Revert", about: "New 8", press: (page) => changes(page).filter({ hasText: "New 8" }).getByRole("button", { name: "Revert", exact: true }).click(), has: (got) => said(got, "Revert it") },
+    ];
+    for (const { name, at: screen, says, about, press, has } of KINDS) {
+      test(`${name} that isn’t saved stays known until they send it again`, async ({ page }) => {
+        const at = await kinds("kept");
+        const back = await refuses(page);
+        await page.goto(at.replace(/plan$/, screen));
+        await press(page);
+        await expect(page.getByRole("alert").filter({ visible: true }).first()).toContainText("Not saved", { timeout: 15_000 });
+        if (screen.startsWith("decide")) await page.getByRole("button", { name: "Next", exact: true }).click();
+        if (screen.startsWith("plan/")) await closes(page);
+        else await page.goto(at);
+        await page.reload();
+        // Whoever follows the link and goes away again has decided nothing.
+        for (const _ of [1, 2]) {
+          await follows(page);
+          await closes(page);
+          await expect(approve(page)).toBeDisabled();
+          await expect(unsaved(page)).toHaveText(NOT_SAVED);
+        }
+        expect(has(await agent.read("kept"))).toBe(false);
+        await follows(page);
+        const row = pop(page).locator(".not-saved li");
+        await expect(row).toHaveCount(1);
+        await expect(row.locator("b")).toHaveText(says);
+        await expect(row.locator("p").first()).toHaveText(about);
+        back();
+        // Nothing goes out by itself.
+        await page.waitForTimeout(500);
+        expect(has(await agent.read("kept"))).toBe(false);
+        await row.getByRole("button", { name: "Try again" }).click();
+        await expect.poll(async () => has(await agent.read("kept"))).toBe(true);
+        await expect(row.getByText("Saved", { exact: true })).toBeVisible();
+        await expect(pop(page).getByText("Nothing is left here")).toBeVisible();
+        await closes(page);
+        await expect(unsaved(page)).toHaveCount(0);
+      });
+    }
+
+    test("each answer that isn’t saved is discarded by itself, and nothing in the window moves", async ({ page }) => {
+      const at = await kinds("discard");
+      const back = await refuses(page);
       await page.goto(at);
-      const card = changes(page).filter({ hasText: "Old 2" });
-      await card.getByRole("button", { name: PUT_BACK }).click();
-      await expect(page.locator(".bar")).toContainText("Not saved");
-      await page.evaluate(() => scrollTo(0, 0));
-      await page.unroute("**/ask");
-      await jump(page).click();
-      await expect(card.getByRole("button", { name: PUT_BACK })).toBeInViewport({ ratio: 1 });
-      await card.getByRole("button", { name: PUT_BACK }).click();
-      await expect.poll(async () => (await agent.read("lost")).lines.map(({ on, words }: { on: string; words: string }) => [on, words])).toEqual([["contract/orders/l2", "Restore it"]]);
+      for (const { at: screen, press } of KINDS) if (screen === "plan") await press(page);
+      await expect(unsaved(page)).toHaveText(/4$/);
+      await follows(page);
+      const rows = pop(page).locator(".not-saved li");
+      await expect(rows).toHaveCount(4);
+      const before = (await agent.read("discard")).lines;
+      for (const n of [1, 0, 2]) await rows.nth(n).getByRole("button", { name: "Discard" }).click();
+      await expect(rows.getByText("Discarded", { exact: true }).filter({ visible: true })).toHaveCount(3);
+      await expect(pop(page).getByText("Nothing is left here")).toBeHidden();
+      back();
+      await rows.nth(3).getByRole("button", { name: "Try again" }).click();
+      await expect(pop(page).getByText("Nothing is left here")).toBeVisible();
+      await expect.poll(async () => (await agent.read("discard")).lines.length).toBe(before.length + 1);
+    });
+
+    test("nothing can be sent again while Blueprint is away", async ({ page, context }) => {
+      const at = await kinds("away");
+      await page.goto(at);
+      await expect(approve(page)).toBeVisible();
+      await context.setOffline(true);
+      await page.getByRole("checkbox").click();
+      await expect(unsaved(page)).toHaveText(NOT_SAVED, { timeout: 25_000 });
+      await follows(page);
+      await expect(act(page, "Try again")).toBeDisabled({ timeout: 25_000 });
+      await expect(pop(page).getByRole("alert")).toContainText("Blueprint doesn’t answer");
+      await context.setOffline(false);
+      await expect(act(page, "Try again")).toBeEnabled({ timeout: 25_000 });
+    });
+
+    for (const [how, state, set] of [
+      ["wrote the question anew", "The agent changed this", { why: "Another reason" }],
+      ["took the way out", "Not in the plan any more", { instead: [{ says: "A third", name: "A third", means: "Longer" }] }],
+      ["took the question out", "Not in the plan any more", undefined],
+    ] as const) {
+      test(`an answer that isn’t saved, after the agent ${how}, can only be discarded`, async ({ page }) => {
+        const at = await kinds("since");
+        const back = await refuses(page);
+        await page.goto(at.replace(/plan$/, "decide/sort"));
+        await page.getByRole("button", { name: "Other 1" }).click();
+        await expect(page.getByRole("alert")).toContainText("Not saved", { timeout: 15_000 });
+        await again("since", set ? { "decisions/sort": { ...small(1), weight: "large", ...set } } : {}, set ? {} : { remove: ["decisions/sort"] });
+        back();
+        await page.goto(at);
+        await page.reload();
+        await follows(page);
+        const has = (name: string) => act(page, name);
+        if (state === "The agent changed this") await has("Try again").click();
+        await expect(pop(page).getByText(state, { exact: true })).toBeVisible();
+        await expect(has("Try again")).toHaveCount(0);
+        await expect(has("Discard")).toBeVisible();
+        await expect(has("Go to it")).toHaveCount(set ? 1 : 0);
+        expect(said(await agent.read("since"), "Other 1")).toBe(false);
+        if (set) {
+          await has("Go to it").click();
+          await expect(page.locator(".card.one")).toContainText("why" in set ? "Another reason" : "A third");
+          await expect(unsaved(page)).toHaveText(NOT_SAVED);
+        } else {
+          await has("Discard").click();
+          await closes(page);
+          await expect(unsaved(page)).toHaveCount(0);
+        }
+      });
+    }
+
+    test("a Stop that isn’t saved is told beside Stop, and another press doesn’t hide it", async ({ page }) => {
+      const at = await kinds("runs", []);
+      await yes("runs");
+      const back = await refuses(page);
+      await page.goto(at);
+      await stop(page).click();
+      const told = progress(page).getByRole("alert");
+      await expect(told).toHaveText("Not stopped. Press again");
+      await page.getByRole("checkbox").click();
+      await expect(unsaved(page)).toHaveText(/2$/);
+      await expect(told).toBeVisible();
+      expect(await stage("runs")).toBe("approved");
+      back();
+      await stop(page).click();
+      await expect.poll(() => stage("runs")).toBe("with the owner");
+      await expect(told).toHaveCount(0);
     });
 
     test("only what was shown counts as seen, and what is taken out has its place", async ({ page }) => {

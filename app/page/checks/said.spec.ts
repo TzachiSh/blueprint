@@ -789,9 +789,11 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
       // It is still told, with its decision and the choice.
       await expect(page.getByRole("alert")).toContainText("Not saved: “Whoever works here” for “Who may delete”.");
       await expect(approve(page)).toBeDisabled();
-      await page.locator(".act .jump button").click();
-      // The card of what the agent took out has it.
-      await expect(page.getByRole("article").filter({ has: page.getByRole("heading", { name: "Taken out" }) }).filter({ hasText: "Who may delete" }).last()).toBeInViewport({ ratio: 1 });
+      await page.locator(".act .to-lost button").click();
+      await expect(pop(page).getByText("Not in the plan any more")).toBeVisible();
+      await expect(approve(page)).toBeDisabled();
+      await pop(page).getByRole("button", { name: "Discard" }).click();
+      await closesPop(page);
       await expect(page.getByRole("alert")).toHaveCount(0);
       await expect(approve(page)).toBeEnabled();
     });

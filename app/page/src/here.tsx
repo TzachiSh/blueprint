@@ -8,6 +8,7 @@ import { isText, keep, kept, names, version, watch } from "./kept.ts";
 import { argsOf, isBefore, isInDoubt, isYes, leave as leaveUnsaved, type Press as Pressed, type Said, say, textOf, undo } from "./said.ts";
 import { isTheirs } from "./saw.ts";
 import { Press } from "./shell.tsx";
+import { t } from "./texts.ts";
 
 /** What is on the screen. It stays as it is until the owner goes on, so nothing in it moves by itself. */
 export type Still = {
@@ -61,6 +62,16 @@ export function told(no: Refusal | "away" | "old"): string {
   if (no.field === "store") return "Blueprint can’t save right now. Press again in a moment.";
   if (no.field === "connection") return "Blueprint doesn’t know this page any more. Start it again: blueprint up.";
   return `This was refused: ${no.says}.`;
+}
+/** What they pressed or wrote, by itself. */
+export function pressed(one: Said): string {
+  const { choose, ready, taken, stop } = argsOf(one);
+  if (stop) return t("stop");
+  if (taken) return one.about ?? t("allRight");
+  if (ready !== undefined) return t(ready ? "markSet" : "markTaken");
+  const words = textOf(one);
+  if (words === t("restoreWords") || words === t("revertWords")) return t(words === t("restoreWords") ? "restore" : "revert");
+  return `“${choose ?? words ?? ""}”`;
 }
 function named(one: Said): string | undefined {
   const { choose, ready, taken, stop } = argsOf(one);

@@ -3,7 +3,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { SetupRows, useNow } from "./approval.tsx";
 import { planOf, useHere, useSay } from "./here.tsx";
 import { Icon, rest, Row, Unfold } from "./pop.tsx";
-import { argsOf, isYes, undo } from "./said.ts";
+import { argsOf, isLost, isYes, undo } from "./said.ts";
 import { Press } from "./shell.tsx";
 import { type Label, t } from "./texts.ts";
 
@@ -13,8 +13,10 @@ const Dot = ({ is }: { is: Is }) => <span className={`dot ${is}`}>{is === "done"
 const dayAndTime = (at: number) => new Date(at).toLocaleString("en", { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", hour12: false });
 
 export function Progress() {
-  const { screen, now } = useHere();
+  const { screen, now, said } = useHere();
   const { label, mayUndo } = useNow();
+  // They think that nobody builds.
+  const isNotStopped = said.some((one) => isLost(one) && argsOf(one).stop);
   const { approved, not_ready, reports } = now.screen;
   const { setup = [], steps = [] } = planOf(screen);
   const isApproved = label === t("approved");
@@ -33,7 +35,9 @@ export function Progress() {
       <div className="turn">
         <h2>{!isApproved ? t("approving") : missing > 0 || isStuck ? t("yourTurn") : t("agentTurn")}</h2>
         <UndoOrStop mayUndo={mayUndo} />
-        <p className="quiet" style={isApproved && approved ? undefined : { visibility: "hidden" }}>{t("approvedAt", { at: dayAndTime(approved?.at ?? 0) })}</p>
+        {isNotStopped ? <p role="alert" className="trouble">{t("notStopped")}</p> : (
+          <p className="quiet" style={isApproved && approved ? undefined : { visibility: "hidden" }}>{t("approvedAt", { at: dayAndTime(approved?.at ?? 0) })}</p>
+        )}
       </div>
       <ol className="way-on">
         {setup.length > 0 && (

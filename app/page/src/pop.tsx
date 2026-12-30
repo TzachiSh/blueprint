@@ -64,19 +64,23 @@ export const Danger = () => <span className="mark danger"><Icon d={WARNS} />{t("
 let isDown = false;
 for (const [type, is] of [["pointerdown", true], ["pointerup", false], ["pointercancel", false]] as const) addEventListener(type, () => void (isDown = is), true);
 /**
- * A link that comes over the page, where something else could be pressed a moment before. It doesn't come during a press, and takes
- * none for a third of a second after it came. `isKnown`: it stands there from the start.
+ * A link that comes over the page, where something else could be pressed a moment before. It doesn't come during a press, and is off
+ * for a third of a second after it came. `isKnown`: it stands there from the start.
  */
-export function Comes({ isKnown, onClick, children }: { isKnown: boolean; onClick: () => void; children: ReactNode }) {
-  const [since, setSince] = useState<number | undefined>(() => (isKnown ? -Infinity : isDown ? undefined : performance.now()));
+export function Comes({ isKnown, isAway = false, onClick, children }: { isKnown: boolean; isAway?: boolean; onClick: () => void; children: ReactNode }) {
+  const [is, setIs] = useState<"waits" | "came" | "on">(() => (isKnown ? "on" : isDown ? "waits" : "came"));
   useEffect(() => {
-    if (since !== undefined) return;
-    const come = () => setTimeout(() => setSince(performance.now()));
+    if (is === "on") return;
+    if (is === "came") {
+      const soon = setTimeout(() => setIs("on"), 333);
+      return () => clearTimeout(soon);
+    }
+    const come = () => setTimeout(() => setIs("came"));
     const ends = new AbortController();
     for (const type of ["pointerup", "pointercancel"]) addEventListener(type, come, { signal: ends.signal });
     return () => ends.abort();
-  }, [since]);
-  return since === undefined ? null : <Press className="link" onClick={() => performance.now() > since + 333 && onClick()}>{children}</Press>;
+  }, [is]);
+  return is === "waits" ? null : <Press className="link" isAway={isAway} isOff={is === "came"} onClick={onClick}>{children}</Press>;
 }
 
 /** Leads to a page. */

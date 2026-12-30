@@ -647,7 +647,7 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
           // Pressed again, it is saved.
           await page.unrouteAll({ behavior: "wait" });
           await closes(page);
-          await page.locator(".act .jump button").click();
+          await page.goto(`${at}/decide/orders`);
           await expect(card(page).getByText("isn’t saved")).toBeVisible();
           await page.getByRole("button", { name: way }).click();
           await expect(card(page).getByText("You take this one")).toBeVisible();

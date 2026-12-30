@@ -1,0 +1,92 @@
+// What the owner said and Blueprint didn't save, all kinds in one window. Nothing goes out again and nothing is forgotten without a
+// press of theirs here, or on the place itself.
+import { useState } from "react";
+import { nameAt } from "./approval.tsx";
+import { places } from "./compare.ts";
+import { type Decision, type Here, link, pressed, Swap, useCan, useHere } from "./here.tsx";
+import { again, argsOf, discard, isIn, isLost, type Said } from "./said.ts";
+import { Press } from "./shell.tsx";
+import { type Label, t } from "./texts.ts";
+
+/** The place that it was about. An answer to a line of the agent is about the place of that line. */
+function placeOf({ screen, now }: Here, on: string): string {
+  const line = [...now.screen.lines, ...screen.lines].find(({ n }) => on === `line/${n}`);
+  return line ? line.on : on;
+}
+/** Only the store or the connection was away. Any other answer stays the same, however often they press. */
+const isForNow = ({ why }: Said) => typeof why !== "object" || why.field === "store" || why.field === "connection";
+/** Whether what they said still has somewhere to go. Words can be said on what is gone, and Restore is about that. */
+function isThere({ now: { screen } }: Here, one: Said): boolean {
+  const { on = "", choose, words } = argsOf(one);
+  if (on === "plan") return true;
+  if (on.startsWith("line/")) return screen.lines.some(({ n }) => on === `line/${n}`);
+  if (words !== undefined && screen.gone.some((gone) => on === ("decision" in gone ? `decisions/${gone.decision}` : `contract/${gone.line}`))) return true;
+  const place = places(screen.plan)[on] as unknown as Decision | undefined;
+  return !!place && (choose === undefined || place.decided === choose || !!place.instead?.some(({ says }) => says === choose));
+}
+function stateOf(here: Here, one: Said): Label {
+  if (!isThere(here, one)) return "goneSince";
+  if (one.why === "old") return "approvedSince";
+  if (isForNow(one)) return "couldNotSave";
+  return typeof one.why === "object" && one.why.field === "saw" ? "changedSince" : "refused";
+}
+
+const STATES: Label[] = ["couldNotSave", "changedSince", "goneSince", "approvedSince", "sending", "saved", "discarded"];
+type Row = { key: string; one: Said; isSaved?: boolean };
+/** Each keeps its place for as long as the window is open, also when it is over. So nothing comes under a finger. */
+export function Unsaved({ isAway }: { /** Nothing can be saved now. */ isAway: boolean }) {
+  const here = useHere();
+  const { at, said, now, project, plan, show } = here;
+  const can = useCan();
+  const lost = said.filter(isLost);
+  const [rows, setRows] = useState<Row[]>(() => lost.map((one) => ({ key: one.id, one })));
+  const next = rows.map((row) => {
+    const is = said.find(({ id }) => id === row.one.id);
+    const isSaved = !!row.isSaved || (is ? is.ended !== undefined && !is.why : isIn(now.screen, row.one));
+    return isSaved === !!row.isSaved ? row : { ...row, isSaved };
+  });
+  const more = lost.filter((one) => !rows.some((row) => row.one.id === one.id)).map((one): Row => ({ key: one.id, one }));
+  if (more.length > 0 || next.some((row, n) => row !== rows[n])) setRows([...next, ...more]);
+  const tries = (row: Row, one: Said) => {
+    const id = again(at, one, now.screen.rev);
+    setRows(rows.map((other) => (other === row ? { key: row.key, one: { ...one, id } } : other)));
+  };
+  const goTo = (on: string) => {
+    const place = placeOf(here, on);
+    if (place.startsWith("decisions/")) return void (location.hash = link(project, plan, "decide", place.slice("decisions/".length)));
+    // The same screen with another window: what is new there comes with it.
+    addEventListener("hashchange", show, { once: true });
+    location.hash = place === "plan" ? link(project, plan, "plan") : link(project, plan, "plan", "whole", place);
+  };
+  const isOver = rows.every((row) => row.isSaved || !said.some(({ id }) => id === row.one.id));
+  return (
+    <div className="not-saved">
+      <ul>
+        {rows.map((row) => {
+          const one = said.find(({ id }) => id === row.one.id);
+          const state: Label = row.isSaved ? "saved" : !one ? "discarded" : one.why ? stateOf(here, one) : "sending";
+          const isFailed = !!one?.why && !row.isSaved;
+          const isFinal = isFailed && ["goneSince", "changedSince", "refused"].includes(state);
+          const on = argsOf(row.one).on ?? "";
+          // Of an answer to the agent, `about` is the name of its button.
+          const about = (argsOf(row.one).taken ? undefined : row.one.about) ?? nameAt(here, on);
+          return (
+            <li key={row.key}>
+              <b dir="auto">{pressed(row.one)}</b>
+              {about && <p className="quiet" dir="auto">{about}</p>}
+              <div className="state">
+                <small role="status" className={isFailed ? "trouble" : undefined}><Swap all={STATES.map((label) => t(label))} is={t(state)} /></small>
+                <Press className="link" isAway={!isFinal || !(placeOf(here, on) in places(now.screen.plan))} onClick={() => goTo(on)}>{t("goTo")}</Press>
+              </div>
+              <div className="row">
+                <Press className="ghost" isAway={!can || isFinal || (!isFailed && state !== "sending")} isOff={isAway || !isFailed} onClick={() => one && tries(row, one)}>{t("tryAgain")}</Press>
+                <Press className="ghost" isAway={!isFailed && state !== "sending"} isOff={!isFailed} onClick={() => one && discard(at, one)}>{t("discard")}</Press>
+              </div>
+            </li>
+          );
+        })}
+      </ul>
+      <p role="status" style={isOver ? undefined : { visibility: "hidden" }}><b>{t("nothingUnsaved")}</b></p>
+    </div>
+  );
+}
