@@ -37,10 +37,18 @@ function look(CAN: string) {
   /** The page that a row or “Go to it” of a window opens may have the Copy of its ID where that was. It changes nothing in the plan. */
   const isCopy = (by: Element, one: Element) => by.matches(".pop .to-page, .not-saved .state .link") && one.matches(".pop .id-row > button");
   /**
-   * The way of a decision, where the row or “Go to it” before stood. It takes no press at first, and after a late one the way back stands above it:
-   * approval.spec.ts looks at both.
+   * The way of a decision, in the text of the page that a row or “Go to it” opened. After a late press Undo stands beside it for five
+   * seconds, before anything goes out: approval.spec.ts looks at that.
    */
-  const isWay = (by: Element, one: Element) => (by.matches(".pop .to-page") && one.matches(".pop .use")) || (by.matches(".not-saved .state .link") && one.matches(".card.one .way"));
+  const hasUndo = (one: Element) => one.matches(".pop .uses > .use");
+  /**
+   * Undo of one press, and what stood in its place: the head of its card, Change or Answer. Those only open something. Whatever sends
+   * may never stand there.
+   */
+  const isUndo = (one: Element, other: Element) => {
+    const opens = (it: Element) => it.matches(".one > .cover, .shares > [aria-expanded]");
+    return (one.matches(".undo-one") && opens(other)) || (other.matches(".undo-one") && opens(one));
+  };
   /** The one box in a layer that scrolls, when this stands in it. */
   const boxOf = (one: Element, layer: Element): Element | undefined => {
     for (let at = one.parentElement; at && layer.contains(at); at = at.parentElement) {
@@ -104,12 +112,15 @@ function look(CAN: string) {
       if (!isOff && does !== undefined && was?.does !== undefined && !isSame(was.does, does)) tell(`"${was.does}" turned into "${does}"`);
       is.does = isOff ? was?.does : does;
       const by = was && [Math.round(is.x - was.x), Math.round(is.y - was.y)];
+      // What stays in sight inside its card goes along while they scroll.
+      if (by && scrollY !== last.top && layers.get(one) === one && getComputedStyle(one).position === "sticky") continue;
       if (by && by.some((n) => Math.abs(n) > 1)) away.set(`${by}`, [...(away.get(`${by}`) ?? []), was.name]);
       else if (was && layers.get(one) === one && Math.abs(is.height - was.height) > 1) tell(`${was.name} is ${is.height - was.height} higher`);
       else {
         for (const [other, stood] of places) {
           // Stop comes where Undo was. A late press there keeps the agent from building as well, and right then it takes none.
           if (one.matches(".undo-or-stop > .stop") && other.matches(".undo-or-stop > .undo")) continue;
+          if (isUndo(one, other)) continue;
           // The two links of the bar share a place, one after the other. What comes there may open something, never change something.
           const isLinkAfter = (after: string, before: string) => one.matches(`.act ${after} > button`) && isLink.get(other) === before && !now.has(other);
           if (isLinkAfter(".to-new", ".to-lost") || isLinkAfter(".to-lost", ".to-new")) continue;
@@ -127,7 +138,7 @@ function look(CAN: string) {
       for (const one of now.keys()) {
         const [a, b] = [left.box, one.getBoundingClientRect()];
         const [x, right, y, bottom] = [Math.max(a.x, b.x), Math.min(a.right, b.right), Math.max(a.y, b.y), Math.min(a.bottom, b.bottom)];
-        if (!one.matches(CAN) || right - x <= 1 || bottom - y <= 1 || isSame(left.name, nameOf(one)) || onlyOpens(left.by, one) || isCopy(left.by, one) || isWay(left.by, one)) continue;
+        if (!one.matches(CAN) || right - x <= 1 || bottom - y <= 1 || isSame(left.name, nameOf(one)) || onlyOpens(left.by, one) || isCopy(left.by, one) || hasUndo(one)) continue;
         // What the bar covers can't be pressed.
         if (one.contains(document.elementFromPoint((x + right) / 2, (y + bottom) / 2))) tell(`"${nameOf(one)}" stands where "${left.name}" stood on the screen before`);
       }

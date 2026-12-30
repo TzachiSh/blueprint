@@ -5,7 +5,7 @@ import { nameAt } from "./approval.tsx";
 import { places } from "./compare.ts";
 import { hasPlace, type Here, link, pressed, Swap, useCan, useHere } from "./here.tsx";
 import { again, argsOf, discard, isIn, isLost, passes, type Said } from "./said.ts";
-import { rest, useCame } from "./pop.tsx";
+import { useCame } from "./pop.tsx";
 import { Press } from "./shell.tsx";
 import { type Label, t } from "./texts.ts";
 
@@ -54,8 +54,6 @@ export function Unsaved({ isAway }: { /** Nothing can be saved now. */ isAway: b
   };
   const goTo = (on: string) => {
     const place = placeOf(here, on);
-    // The ways of the question come where this button is, so they take no press at first.
-    if (place.startsWith("decisions/")) return rest(), void (location.hash = link(project, plan, "decide", place.slice("decisions/".length)));
     // The same screen with another window: what is new there comes with it.
     addEventListener("hashchange", show, { once: true });
     location.hash = place === "plan" ? link(project, plan, "plan") : link(project, plan, "plan", "whole", place);

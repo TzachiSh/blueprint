@@ -12,9 +12,10 @@ import { type Decision, Field, type Here, type Line, link, markOf, Pen, planOf, 
 import { aboutPages, Head } from "./head.tsx";
 import { IdRow } from "./id.tsx";
 import { isText, kept, names, version, watch } from "./kept.ts";
-import { argsOf, goesOn, holds, hurry, isBefore, isInDoubt, isLost, isYes, leave, type Said } from "./said.ts";
+import { argsOf, goesOn, holds, hurry, isBefore, isInDoubt, isLost, isWaiting as isWaitingNow, isYes, leave, type Said } from "./said.ts";
+import { Undo } from "./undo.tsx";
 import { hasChanged } from "./saw.ts";
-import { back, Comes, Danger, type Does, Go, Icon, onceCalm, open, type Page, Pop, rest, Row, Unfold, useCame, WARNS } from "./pop.tsx";
+import { back, Comes, Danger, type Does, Go, Icon, onceCalm, open, type Page, Pop, rest, Row, Unfold, WARNS } from "./pop.tsx";
 import { Progress, Stopped } from "./progress.tsx";
 import { Press } from "./shell.tsx";
 import { Unsaved } from "./unsaved.tsx";
@@ -355,7 +356,7 @@ function asksBack({ now, said }: Here, to: string) {
 /** The button that asks for what stood there. `to` is where the words go. */
 function useBack(to: string, isGone: boolean, isNarrow: boolean): Does {
   const here = useHere();
-  const say = useSay();
+  const say = useSay(true);
   const { has, goes } = asksBack(here, to);
   const does = t(isGone ? "restore" : "revert");
   const asked = isNarrow ? t("sent") : t(isGone ? "restoreAsked" : "revertAsked");
@@ -375,6 +376,10 @@ function PutBack({ to, isGone, isOff, isNarrow = false }: { to: string; isGone: 
   if (!useCan() || !wasOpen) return null;
   return <Press className="ghost" aria-pressed={does.isPressed} isOff={!isOpen || (isOff ?? false) || (does.isOff ?? false)} onClick={does.onClick}>{does.name}</Press>;
 }
+
+/** The Undo of Restore, Revert and Accept at a place. */
+const isAt = (to: string) => (one: Said) => argsOf(one).on === to && (isBack(argsOf(one)) || !!argsOf(one).taken);
+const undoAt = (said: Said[], to: string) => ({ is: <Undo fits={isAt(to)} />, isThere: said.some((one) => isWaitingNow(one) && isAt(to)(one)) });
 
 type Lines = Screen["lines"];
 /** A line of the agent about a change of what they approved: without a reason, or they want it back and it isn't. */
@@ -507,9 +512,9 @@ function Waits({ changes }: { changes: Change[] }) {
 }
 /** A line of the agent that they take or answer. */
 function Answers({ n, take, children }: { n: number; take: string; children: ReactNode }) {
-  const { now } = useHere();
+  const { now, said } = useHere();
   const can = useCan();
-  const say = useSay();
+  const say = useSay(true);
   const on = `line/${n}`;
   const goes = useOut((one) => argsOf(one).on === on);
   const isClosed = !!now.screen.lines.find((one) => one.n === n)?.closed;
@@ -520,7 +525,7 @@ function Answers({ n, take, children }: { n: number; take: string; children: Rea
       {can && (
         <div className="row">
           <Press className="ghost" aria-pressed={isClosed && !isAnswered} isOff={goes || isClosed} onClick={() => say({ on, taken: true }, undefined, take)}>{take}</Press>
-          <Pen name={on} open={t("answer")} label={t("answer")} send={t("send")} args={(words) => ({ on, words })} />
+          <Pen name={on} open={t("answer")} label={t("answer")} send={t("send")} args={(words) => ({ on, words })} undo={undoAt(said, on)} />
         </div>
       )}
     </article>
@@ -554,7 +559,7 @@ function inTurn({ lines }: Screen, all: Change[][]): Change[][] {
 function OneChange({ change }: { change: Change }) {
   const { screen, now } = useHere();
   const can = useCan();
-  const say = useSay();
+  const say = useSay(true);
   const { on, isGone, isNew, isExample, isStep, isFree } = change;
   const mayGoBack = !isNew && !isExample && !isFree;
   const line = askedAt(screen.lines, change);
@@ -567,10 +572,16 @@ function OneChange({ change }: { change: Change }) {
     // All of the card opens the details. Its button reaches to the edges, and the two others lie above it.
     <div className={line ? "one asks" : "one"} id={`was-${on}`}>
       <Press className="cover" data-to={on} onClick={() => open(on)}><span className="marks">{!(change.isAlready && change.isFree) && <Mark is={isMarked(change)} />}{change.isAlready && <span className="mark">{t("already")}</span>}{change.isMine && <span className="mark mine">{t("yourWords")}</span>}</span><Go /></Press>
-      {inVain && <Missed isGone={isGone} />}
-      {isStep && <p className="quiet">{t("step")}</p>}
-      <Differs change={change} />
-      <Whys change={change} />
+      <div className="beside-undo">
+        <div>
+          {inVain && <Missed isGone={isGone} />}
+          {isStep && <p className="quiet">{t("step")}</p>}
+          <Differs change={change} />
+          <Whys change={change} />
+        </div>
+        {/* In the head of the card, or as far up as it is in sight. It stays above the buttons, over what only opens the details. */}
+        {can && (mayGoBack || line) && <div className="rail"><Undo fits={isAt(to)} /></div>}
+      </div>
       {(mayGoBack || (line && can)) && (
         <div className="row">
           {mayGoBack && <PutBack to={to} isGone={isGone} isOff={isTaken} />}
@@ -937,7 +948,10 @@ function usePages(chose: Decision[], { changes, cards, others, all }: Changes, p
   ));
   const backOf = (on: string) => {
     const change = changes.find((one) => one.on === on && !one.isNew && !one.isExample && !one.isFree);
-    return change && isWaiting ? { change, does: <PutBack to={askedAt(screen.lines, change) ? `line/${askedAt(screen.lines, change)?.n}` : backAt(screen, change)} isGone={change.isGone} isNarrow /> } : undefined;
+    if (!change || !isWaiting) return undefined;
+    const line = askedAt(screen.lines, change);
+    const to = line ? `line/${line.n}` : backAt(screen, change);
+    return { change, does: <PutBack to={to} isGone={change.isGone} isNarrow />, undo: undoAt(here.said, to) };
   };
   const whole: Page = {
     id: "whole",
@@ -1004,7 +1018,7 @@ function usePages(chose: Decision[], { changes, cards, others, all }: Changes, p
     body: <OneDecision decision={d} at={id} change={changes.find((one) => one.on === `decisions/${d.key}`)} />,
     note: backOf(`decisions/${d.key}`) && t("backNote"),
     first: backOf(`decisions/${d.key}`)?.does,
-    does: pen([about(`decisions/${d.key}`)]),
+    does: pen([{ ...about(`decisions/${d.key}`), undo: backOf(`decisions/${d.key}`)?.undo }]),
   });
   return [
     whole,
@@ -1021,7 +1035,7 @@ function usePages(chose: Decision[], { changes, cards, others, all }: Changes, p
         note: its && t("backNote"),
         first: its?.does,
         does: pen([
-          about(on),
+          { ...about(on), undo: its?.undo },
           ...(now.parts.rewrite ? [write(t("rewrite"), {
             name: `says ${on}`, label: t("rewriteField"), hint: t("rewriteHint"),
             first: line.says, send: t("rewriteSend"), args: (says) => ({ on, says, saw: markOf(here, on) }),
@@ -1048,7 +1062,7 @@ function usePages(chose: Decision[], { changes, cards, others, all }: Changes, p
         ),
         note: isWaiting && t("backNote"),
         first: backOf(on)?.does ?? <PutBack to={on} isGone isNarrow />,
-        does: pen([about(on)]),
+        does: pen([{ ...about(on), undo: backOf(on)?.undo ?? undoAt(here.said, on) }]),
       };
     }),
     ...setup.map((one): Page => ({
@@ -1320,10 +1334,10 @@ function Decided({ decision, uses, first }: { decision: Decision; uses?: (way: s
   );
 }
 /** Takes this way. At the agent's own it can be pressed once they took another one, so that they can go back. */
-function Use({ decision, way, isNew }: { decision: Decision; way: string; /** It stands in the text, where the row before may have been. */ isNew: boolean }) {
+function Use({ decision, way }: { decision: Decision; way: string }) {
   const here = useHere();
   const { standing, sends, fails } = decisionsOf(here);
-  const say = useSay();
+  const say = useSay(true);
   const on = `decisions/${decision.key}`;
   const { stands } = standing(decision);
   const going = sends(decision).at(-1);
@@ -1333,14 +1347,17 @@ function Use({ decision, way, isNew }: { decision: Decision; way: string; /** It
   const taken = t(isOwn ? "inPlan" : "requested");
   const says = going === way ? t("sending") : isTaken ? taken : t("useThis");
   return (
+    <div className="uses">
     <Press
       className="ghost use"
-      isOff={isTaken || isNew}
+      isOff={isTaken}
       aria-pressed={stands === way}
       onClick={() => say({ on, choose: way, saw: here.screen.marks[on] ?? "" })}
     >
       <Swap all={[t("useThis"), t("sending"), taken]} is={says} />
     </Press>
+    <Undo fits={(one) => argsOf(one).on === on && argsOf(one).choose === way} />
+    </div>
   );
 }
 /** `at`: the page that it stands on. */
@@ -1356,7 +1373,6 @@ function OneDecision({ decision, at, change }: { decision: Decision; at: string;
   const isElse = stands !== decision.decided;
   // They looked at it once they go on from it. To open it isn't enough: a late second press on the row before can do that.
   const isOpen = location.hash.split("/").at(-1) === encodeURIComponent(at);
-  const isNew = useCame(isOpen, true);
   // Their own way comes first when the window opens. It doesn't go there under their finger.
   const first = isElse ? stands : undefined;
   const [turn, setTurn] = useState({ isOpen, first });
@@ -1380,7 +1396,7 @@ function OneDecision({ decision, at, change }: { decision: Decision; at: string;
       <Decided
         decision={decision}
         first={turn.first}
-        {...(can && isWaiting && { uses: (way: string) => <Use decision={decision} way={way} isNew={isNew} /> })}
+        {...(can && isWaiting && { uses: (way: string) => <Use decision={decision} way={way} /> })}
       />
       {(lines.length > 0 || lost.length > 0) && (
         <Part title={<Swap all={[t("inPlan"), t("inPlanUntil")]} is={t(isElse ? "inPlanUntil" : "inPlan")} />}>{lines.map((line) => <Text key={line.key}>{line.says}</Text>)}{lost.map((key) => <p key={key}><code>{key}</code> {t("lineMissing")}</p>)}</Part>

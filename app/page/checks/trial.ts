@@ -197,6 +197,12 @@ export const whole = (page: Page) => page.locator("#page:has(.bar .yes) .plan-he
 export const marked = (page: Page) => page.locator(".pop > .page .mark[data-on]").filter({ visible: true });
 /** What the page says of a yes that arrived. */
 export const approved = (page: Page) => progress(page).getByText(/^Approved \w+ \d+, \d\d:\d\d$/);
+/** The five seconds are over, of every press on this page that can be taken back. From then on it is as if it had gone out at once. */
+export async function undone(page: Page): Promise<void> {
+  const all = page.locator(".undo-one").filter({ visible: true });
+  await expect(all.first()).toBeVisible();
+  await expect(all).toHaveCount(0, { timeout: 10_000 });
+}
 /** The size of letters that somebody sets in the browser. While no page is open: what is open takes it at once, and all of it moves. */
 export async function letters(page: Page, percent: number): Promise<void> {
   await page.goto("about:blank");

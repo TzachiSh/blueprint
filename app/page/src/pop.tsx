@@ -3,12 +3,12 @@
 // a page stands at its top or its bottom, and never where a row of the page before stood: a late second press meets only text.
 import { type MouseEvent, type ReactNode, type RefObject, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
-import { link, Told } from "./here.tsx";
+import { link, Shares, Told } from "./here.tsx";
 import { Press } from "./shell.tsx";
 import { t } from "./texts.ts";
 
 /** What one can do on a page. With `opens` it opens in the page, at its end, until they leave the page. */
-export type Does = { name: ReactNode; is?: string; isOff?: boolean; isAway?: boolean; isPressed?: boolean; onClick?: () => void; opens?: ReactNode; /** What they typed there and didn't send. */ typed?: string | undefined };
+export type Does = { name: ReactNode; is?: string; isOff?: boolean; isAway?: boolean; isPressed?: boolean; onClick?: () => void; opens?: ReactNode; /** What they typed there and didn't send. */ typed?: string | undefined; /** The Undo of what stands beside it, in the place of this one while it is there. It only `opens` something. */ undo?: { is: ReactNode; isThere: boolean } | undefined };
 export type Page = {
   id: string;
   /** The page with the row that leads here. */
@@ -88,7 +88,7 @@ export function useCame(is: boolean, isFirst = false): boolean {
 }
 addEventListener("click", (e) => {
   const one = e.target as Element;
-  if (performance.now() >= rests || !one.closest(".approval, .card.one") || still.has(one.closest(PRESSES) ?? one)) return;
+  if (performance.now() >= rests || !one.closest(".approval") || still.has(one.closest(PRESSES) ?? one)) return;
   e.preventDefault();
   e.stopPropagation();
 }, true);
@@ -327,17 +327,16 @@ function OnePage({ page: { id, title, body, note, first, does = [], isSure, ahea
             {/* What stood under "Show it" may not be this one either. */}
             {first && <div className="first" style={unsent >= 0 ? { visibility: "hidden" } : undefined}>{first}</div>}
             {does.map((one, n) => (
-              <Press
-                key={n}
+              <Shares key={n} undo={one.undo}><Press
                 className={`${one.is ?? "ghost"}${n === unsent ? " only" : ""}`}
-                isAway={one.isAway || (unsent >= 0 && n !== unsent)}
+                isAway={one.isAway || !!one.undo?.isThere || (unsent >= 0 && n !== unsent)}
                 isOff={one.isOff || opened.includes(n)}
                 aria-expanded={one.opens ? opened.includes(n) : undefined}
                 aria-pressed={one.isPressed}
                 onClick={() => (one.opens ? setOpened([...opened, n]) : one.onClick?.())}
               >
                 {one.name}
-              </Press>
+              </Press></Shares>
             ))}
           </div>
         )}

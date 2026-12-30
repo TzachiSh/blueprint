@@ -14,8 +14,10 @@ export type Said = {
   ask: Press;
   /** The version of the plan that they pressed on. */
   rev: number;
-  /** When its turn is. That of a yes comes five seconds after the press. */
+  /** When its turn is. With an Undo that comes five seconds after the press. */
   turn: number;
+  /** Beside its button stands an Undo. A yes always has one. */
+  hasUndo?: boolean;
   /** The page where they pressed. */
   by: string;
   /** Of a yes: when the plan was approved before it. An approval from another time is one that came after the press. */
@@ -97,7 +99,10 @@ const saidOn = (at: string): Said[] =>
 const ME = crypto.randomUUID();
 void navigator.locks.request(ME, () => new Promise(() => {}));
 
-const isWaiting = (one: Said) => isYes(one) && one.by === ME && !one.isOut && one.ended === undefined;
+const hasUndo = (one: Said) => isYes(one) || !!one.hasUndo;
+/** It has its Undo now, in this page. */
+export const isWaiting = (one: Said) => hasUndo(one) && one.by === ME && !one.isOut && one.ended === undefined;
+const isYesWaiting = (one: Said) => isYes(one) && isWaiting(one);
 
 /** What is so now, from a look that began then. */
 type Now = { screen: Screen; began: number };
@@ -139,7 +144,7 @@ export function useSaid(at: string, now: Now | undefined): [Said[], boolean] {
   return [all.filter((one) => !over.includes(one) && (!isYes(one) || one.by === ME || one.why)), over.length === 0];
 }
 
-/** So long the owner can take an approval back. */
+/** So long the owner can take back a yes, and whatever else has an Undo. */
 const UNDO = 5000;
 /** Longer than anybody reads, and not longer than a timer can wait. */
 const HOLDS = 1e9;
@@ -147,11 +152,11 @@ let last = 0;
 /** No two presses of a page have the same. */
 const tick = () => (last = Math.max(Date.now(), last + 1));
 
-export function say(at: string, ask: Press, more: Pick<Said, "rev" | "was" | "about" | "field">): void {
+export function say(at: string, ask: Press, more: Pick<Said, "rev" | "was" | "about" | "field" | "hasUndo">): void {
   const one: Said = { id: crypto.randomUUID(), ask, by: ME, turn: tick(), ...more };
-  // What gives the agent something to do takes back a yes: that was for the plan as it is.
-  if (textOf(one) !== undefined || argsOf(one).choose !== undefined) undo(at);
-  if (isYes(one)) one.turn += UNDO;
+  // What gives the agent something to do takes back a yes, also that of another tab: it was for the plan as it is.
+  if (textOf(one) !== undefined || argsOf(one).choose !== undefined) saidOn(at).filter((old) => isYes(old) && !old.isOut && old.ended === undefined).forEach((old) => forget(at, old));
+  if (hasUndo(one)) one.turn += UNDO;
   for (const old of saidOn(at)) {
     if (!old.why || (isLost(old) && !isSame(old, one))) continue;
     // Other words don't take the place of those that never came back to their field.
@@ -167,7 +172,7 @@ export function say(at: string, ask: Press, more: Pick<Said, "rev" | "was" | "ab
 export const isIn = (screen: Screen, one: Said) => isLine(screen, one) || stands(screen, one);
 /** The same press once more, for the text that they saw then. What else isn't saved stays as it is. */
 export function again(at: string, old: Said, rev: number): string {
-  const { isOut: _, ended: __, isInField: ___, why, ...one } = old;
+  const { isOut: _, ended: __, isInField: ___, hasUndo: ____, why, ...one } = old;
   // Words count once, also when only their answer got lost. Every other press sets how something stands now.
   const id = argsOf(old).words !== undefined && why !== "old" ? old.id : crypto.randomUUID();
   undo(at);
@@ -182,35 +187,64 @@ export function discard(at: string, one: Said): void {
 }
 /** They saw what became of it, and nothing is lost with it. What isn't saved goes only with `discard` or another press on its place. */
 export const leave = (at: string, fits: (one: Said) => boolean) => saidOn(at).filter((one) => one.why && fits(one)).forEach((one) => forget(at, one));
-export const undo = (at: string) => saidOn(at).filter(isWaiting).forEach((one) => forget(at, one));
+/** Takes back the yes. */
+export const undo = (at: string) => saidOn(at).filter(isYesWaiting).forEach((one) => forget(at, one));
+/** Takes back this press and no other. */
+export const takeBack = (at: string, { id }: Said) => saidOn(at).filter((one) => one.id === id && isWaiting(one)).forEach((one) => forget(at, one));
 /** Something covers the Undo, so the five seconds wait. After that they begin again. A page that closes meanwhile sends the yes. */
-export const holds = (at: string) => saidOn(at).filter(isWaiting).forEach((one) => put(at, { ...one, turn: tick() + HOLDS }));
+export const holds = (at: string) => saidOn(at).filter(isYesWaiting).forEach((one) => put(at, { ...one, turn: tick() + HOLDS }));
 export function goesOn(at: string): void {
-  for (const one of saidOn(at).filter(isWaiting)) put(at, { ...one, turn: tick() + UNDO });
+  for (const one of saidOn(at).filter(isYesWaiting)) put(at, { ...one, turn: tick() + UNDO });
   void run(at);
 }
-/** They leave the screen with the Undo, so the yes takes its turn at once. */
+/** They leave the screen with the Undo, so whatever has one takes its turn at once. */
 export function hurry(at: string): void {
   for (const one of saidOn(at).filter(isWaiting)) put(at, { ...one, turn: tick() });
   void run(at);
 }
 
-/** Sends all of a plan, one after the other. One tab at a time does that for all of them. */
+/** What is under way from this page. The same press never goes out twice at a time. */
+const under = new Map<string, Promise<void>>();
+/** `isLast`: the browser finishes it, also when the page closes. */
+function goesOut(at: string, one: Said, isLast = false): Promise<void> {
+  const is = under.get(one.id);
+  if (is) return is;
+  const out = { ...one, isOut: true };
+  put(at, out);
+  const goes = send({ ...one.ask, id: one.id }, isLast).then(refusal, () => "away" as const).then((why) => end(at, out, why)).finally(() => under.delete(one.id));
+  under.set(one.id, goes);
+  return goes;
+}
+const lookedAfter = new Set<string>();
+/** Only the page with the Undo sends it. When that page is gone, what isn't in the plan by then didn't go out. */
+function looksAfter(at: string, one: Said): void {
+  if (lookedAfter.has(one.id)) return;
+  lookedAfter.add(one.id);
+  void navigator.locks.request(one.by, async () => {
+    const { project, plan } = one.ask;
+    const got = isYes(one) ? undefined : await send({ do: "read", project, plan }).catch(() => undefined);
+    const screen = got && !refusal(got) ? (got.result as Screen) : undefined;
+    end(at, one, screen && isIn(screen, one) ? undefined : (screen?.approved?.rev ?? 0) > one.rev ? "old" : "away");
+    void run(at);
+  });
+}
+/** Sends all of a plan, one after the other, and a yes behind all others. One tab at a time does that for all of them. */
 const run = (at: string): Promise<void> =>
   navigator.locks.request(`said/${at}`, async () => {
     for (;;) {
-      const one = saidOn(at).find((one) => one.ended === undefined);
+      const all = saidOn(at).filter((one) => one.ended === undefined);
+      const isTheirs = (one: Said) => hasUndo(one) && one.by !== ME;
+      for (const one of all.filter(isTheirs)) looksAfter(at, one);
+      const mine = all.filter((one) => !isTheirs(one));
+      const one = mine.find((one) => !isYes(one)) ?? mine[0];
       if (!one) return;
-      if (isYes(one) && one.by !== ME) {
-        // Only the page with the Undo sends a yes. When that page is gone, the yes didn't go out.
-        void navigator.locks.request(one.by, () => {
-          end(at, one, "away");
-          void run(at);
-        });
+      const wait = one.turn - Date.now();
+      if (hasUndo(one) && !one.isOut && wait > 0) return void setTimeout(run, wait, at);
+      if (isYes(one) && all.some((other) => !isYes(other))) {
+        // Another tab has something with its Undo. The yes goes when that is over.
+        const stop = watch(() => (stop(), void run(at)));
         return;
       }
-      const wait = one.turn - Date.now();
-      if (isYes(one) && wait > 0) return void setTimeout(run, wait, at);
       if (isYes(one) && saidOn(at).some(isLost)) {
         end(at, one, "past");
         continue;
@@ -226,9 +260,7 @@ const run = (at: string): Promise<void> =>
           continue;
         }
       }
-      const out = { ...one, isOut: true };
-      put(at, out);
-      end(at, out, await send({ ...one.ask, id: one.id }).then(refusal, () => "away" as const));
+      await goesOut(at, one);
     }
   });
 
@@ -304,16 +336,32 @@ export async function fates(): Promise<{ all: Record<string, Fate>; open: Promis
 }
 /** Whatever an earlier page didn't get to send. */
 export const resume = () => plans().forEach((at) => void run(at));
+/**
+ * All that this page didn't send yet, at the same time: there may be none for one after the other. They are about different places,
+ * so their order says nothing. Of several on one place only the last counts, and only words are all kept.
+ */
+function sendAll(at: string): void {
+  const mine = saidOn(at).filter((one) => one.by === ME && one.ended === undefined && !isYes(one));
+  for (const [n, one] of mine.entries()) {
+    const isWords = ["words", "says"].includes(kindOf(one) ?? "");
+    if (!one.isOut && !isWords && mine.slice(n + 1).some((later) => isSame(later, one))) forget(at, one);
+    else void goesOut(at, one, true);
+  }
+}
 // Another app, or the screen turned off: nobody sees the Undo, and a phone may end the browser before the five seconds are over.
-// Then not even what is kept here would be left of the yes.
+// Then not even what is kept here would be left of it.
 document.addEventListener("visibilitychange", () => {
-  if (document.visibilityState === "hidden") plans().forEach(hurry);
+  if (document.visibilityState !== "hidden") return;
+  plans().forEach(sendAll);
+  plans().forEach(hurry);
 });
-// They did press Approve. When nothing stands in its way, it still goes out while the page closes.
+// They did press Approve. When nothing stands in its way, it still goes out while the page closes. What else has to go before it
+// may not have arrived, so then it waits here, and is told.
 addEventListener("pagehide", () => {
   for (const at of plans()) {
+    sendAll(at);
     const all = saidOn(at);
-    const one = all.find((one) => one.ended === undefined);
-    if (one && isWaiting(one) && !all.some(isLost)) void send({ ...one.ask, id: one.id }, true).catch(() => {});
+    const [one, ...others] = all.filter((one) => one.ended === undefined);
+    if (one && isYesWaiting(one) && others.length === 0 && !all.some(isLost)) void goesOut(at, one, true);
   }
 });

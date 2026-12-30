@@ -1,9 +1,10 @@
 // After the yes: whose turn it is, and how far the plan is. It says only what Blueprint knows.
-import { useEffect, useLayoutEffect, useState } from "react";
+import { useLayoutEffect, useState } from "react";
 import { SetupRows, useNow } from "./approval.tsx";
 import { planOf, Swap, useHere, useSay } from "./here.tsx";
 import { Icon, onceCalm, rest, Row, Unfold, useCame } from "./pop.tsx";
 import { argsOf, isLost, isYes, undo } from "./said.ts";
+import { useLeft } from "./undo.tsx";
 import { Press } from "./shell.tsx";
 import { type Label, t } from "./texts.ts";
 
@@ -107,14 +108,7 @@ function UndoOrStop({ mayUndo, onEnd }: { mayUndo: boolean; onEnd: () => void })
   const mayStop = now.screen.stage === "approved" && now.parts.stop && can.length > 0;
   const goes = said.some((one) => !one.why && !isYes(one) && argsOf(one).stop);
   const ends = said.findLast((one) => isYes(one) && one.ended === undefined)?.turn ?? 0;
-  const [left, setLeft] = useState(5);
-  useEffect(() => {
-    if (!mayUndo) return;
-    const look = () => setLeft(Math.min(5, Math.max(1, Math.ceil((ends - Date.now()) / 1000))));
-    look();
-    const every = setInterval(look, 200);
-    return () => clearInterval(every);
-  }, [mayUndo, ends]);
+  const left = useLeft(mayUndo ? ends : undefined);
   // A late press on Undo. Not when the page opens with Stop: nothing else stood there.
   const isNew = useCame(mayStop && !mayUndo);
   return (

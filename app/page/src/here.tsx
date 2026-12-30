@@ -125,8 +125,11 @@ export function markOf({ screen, now }: Pick<Here, "screen" | "now">, on: string
 }
 
 export type SayArgs = Say["args"];
-/** Says something to Blueprint. What becomes of it is in `said`. `field` is where its words stand, and `button` its name, where others do the same. */
-export function useSay(): (args: SayArgs | "approve" | "drop", field?: string, button?: string) => void {
+/**
+ * Says something to Blueprint. What becomes of it is in `said`. `field` is where its words stand, and `button` its name, where others do the same.
+ * `hasUndo`: it goes out after five seconds, and an Undo stands at it until then.
+ */
+export function useSay(hasUndo = false): (args: SayArgs | "approve" | "drop", field?: string, button?: string) => void {
   const { project, plan, at, screen, now } = useHere();
   return (args, field, button) => {
     const ask: Pressed =
@@ -136,7 +139,7 @@ export function useSay(): (args: SayArgs | "approve" | "drop", field?: string, b
     const on = typeof args === "object" ? args.on : "";
     const { decisions, setup } = planOf(screen);
     const about = button ?? decisions?.find((one) => on === `decisions/${one.key}`)?.about ?? setup?.find((one) => on === `setup/${one.key}`)?.what;
-    say(at, ask, { rev: now.screen.rev, ...(args === "approve" && { was: now.screen.approved?.at }), about, field });
+    say(at, ask, { rev: now.screen.rev, ...(args === "approve" && { was: now.screen.approved?.at }), about, field, ...(hasUndo && { hasUndo }) });
   };
 }
 /** Whether something like this is on its way. */
@@ -307,8 +310,10 @@ export function Field({ field, ...props }: Writes & { field?: Ref<HTMLTextAreaEl
 }
 /** What went wrong with a press in this window. A field gives it a part of its own room, so that it covers nothing. */
 export const Told = createContext<string | undefined>(undefined);
+/** One place for a button that only opens something, and for an Undo. */
+export const Shares = ({ undo, children }: { undo: { is: ReactNode } | undefined; children: ReactNode }) => (undo ? <span className="shares">{children}{undo.is}</span> : children);
 /** It opens below its button, and is open when something stands in it already. */
-export function Pen({ open: opens, ...props }: Writes & { open: string }) {
+export function Pen({ open: opens, undo, ...props }: Writes & { open: string; /** The Undo of the button beside it, in the place of this one while it is there. */ undo?: { is: ReactNode; isThere: boolean } }) {
   const { draft } = useTyped(props.name);
   const [isOpen, setOpen] = useState(!!draft);
   const field = useRef<HTMLTextAreaElement>(null);
@@ -318,7 +323,7 @@ export function Pen({ open: opens, ...props }: Writes & { open: string }) {
   };
   return (
     <>
-      <Press className="link" aria-expanded={isOpen} isOff={isOpen} onClick={open}>{opens}</Press>
+      <Shares undo={undo}><Press className="link" aria-expanded={isOpen} isAway={!!undo?.isThere} isOff={isOpen} onClick={open}>{opens}</Press></Shares>
       {isOpen && <Field {...props} field={field} />}
     </>
   );
