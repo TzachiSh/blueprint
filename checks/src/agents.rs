@@ -163,7 +163,13 @@ pub async fn it_waits_through_what_isnt_for_it<H: Harness>(h: &H) {
     );
     assert_eq!(answer["stages"]["z"], "dropped", "it has the newest");
     plan.is("seen").await;
-    // The end of its plan is news too.
+    // The end of its plan is news too, also when there is nothing else to do.
+    let handled =
+        json!([{ "n": answer["result"][0]["what"][0]["line"], "did": "not", "how": "Not now" }]);
+    let rev = plan.see().await["rev"].clone();
+    plan.ok(AGENT, "send", json!({ "rev": rev, "handled": handled }))
+        .await;
+    assert_eq!(plan.ok(AGENT, "todo", json!({})).await["result"], json!([]));
     let drop = async { drop(plan.ok(OWNER, "drop", json!({})).await) };
     let mark = plan.ok(AGENT, "todo", json!({})).await["mark"].clone();
     let wait = plan.ask(AGENT, "todo", json!({ "wait": 60, "mark": mark }));

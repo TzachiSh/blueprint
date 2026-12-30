@@ -226,7 +226,7 @@ They stay until two real plans show that they matter.
 - That one plan needs another one first is only words, in `assumes`.
 - Search is in one project at a time.
 - An agent whose program is frozen keeps its connection, and is `listening` until its `wait` is over.
-- An agent that was killed hard can leave its waiting command behind. So can Claude Code when its session was sent to the background and then stopped there. Until that command ends, it is `listening`.
+- After a hard kill of an agent, or `claude stop` of a session in the background, it stays `listening` up to the end of its `wait`.
 - When `write` is taken from a connection in the middle of a plan, its window hears that only at its next ask. The approval stays, and another window takes the plan.
 - With `answer` and `approve` on two connections, the agent's answers to words are named only beside `approve`.
 - Whoever has `answer` can stop a build, or open an approved plan again with words. That only ever stops a build. With `ready` it lets an approved one begin.
