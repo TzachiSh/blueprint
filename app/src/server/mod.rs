@@ -5,12 +5,12 @@
 
 use axum::{
     Json, Router,
-    body::{Body, HttpBody},
-    extract::{DefaultBodyLimit, Request, State, rejection::JsonRejection},
+    body::{Body, Bytes, HttpBody},
+    extract::{Request, State, rejection::JsonRejection},
     http::{
         HeaderMap, HeaderName, HeaderValue, StatusCode,
         header::{
-            AUTHORIZATION, CACHE_CONTROL, CONTENT_LENGTH, CONTENT_SECURITY_POLICY, HOST, ORIGIN,
+            AUTHORIZATION, CACHE_CONTROL, CONNECTION, CONTENT_SECURITY_POLICY, HOST, ORIGIN,
             X_FRAME_OPTIONS,
         },
     },
@@ -38,7 +38,7 @@ use tokio::{
     net::TcpListener,
     signal::unix::{SignalKind, signal},
     sync::oneshot,
-    time::{sleep, timeout},
+    time::{self, sleep, timeout_at},
 };
 use tower_http::services::ServeDir;
 use tracing::Instrument;
@@ -51,6 +51,13 @@ const END: Duration = Duration::from_secs(5);
 
 /// So many bytes an ask can have: the limit of the core, so that nobody is told two.
 const MOST: usize = LARGEST_MB * 1_000_000;
+
+/// So long somebody may take to send all of it. Less than the 30 seconds that the page and the CLI wait for an answer
+/// (`longest` in sdk/ts and `LONGEST` in sdk/rust): with as many they give up first, and never hear that nothing was saved.
+const SENDS: Duration = Duration::from_secs(20);
+
+/// So many bytes over the limit are still read, so that whoever sends them gets the answer. None of them is kept.
+const THROWN: usize = 100 * MOST;
 
 /// What the page gets for the code, once.
 pub struct Enter {
@@ -87,7 +94,6 @@ where
         .route(ENTER_PATH, post(open).with_state(door))
         .route(HEALTH_PATH, get(health))
         .fallback_service(ServeDir::new(page))
-        .layer(DefaultBodyLimit::max(MOST))
         // Around every route, also one that isn't there.
         .layer(middleware::from_fn_with_state(address.clone(), ours));
     let mut ended = signal(SignalKind::terminate())?;
@@ -134,12 +140,51 @@ fn only(headers: &HeaderMap, name: &HeaderName, right: &str) -> bool {
     all.all(|one| one.as_bytes() == right.as_bytes())
 }
 
+/// The next piece of what is sent. It ends after `SENDS` from `began`, whether more would come or not.
+async fn piece(body: &mut Body, began: time::Instant) -> Result<Option<Bytes>, Ends> {
+    let next = poll_fn(|cx| Pin::new(&mut *body).poll_frame(cx));
+    match timeout_at(began + SENDS, next).await {
+        // What isn't data stands after it, and nobody here asks for that.
+        Ok(Some(Ok(frame))) => Ok(Some(frame.into_data().unwrap_or_default())),
+        Ok(None) => Ok(None),
+        Ok(Some(Err(_))) => Err(Ends::Gone),
+        Err(_) => Err(Ends::Slow),
+    }
+}
+
+/// Why there is no whole ask.
+enum Ends {
+    /// And whether it was read to its end.
+    Large(bool),
+    Slow,
+    /// Whoever sent it is gone.
+    Gone,
+}
+
 /// Reads what is refused to its end, and throws it away. Otherwise the connection closes while somebody still sends, and
-/// the next ask on it gets lost.
-async fn throw_away(mut body: Body) {
-    let all =
-        async { while let Some(Ok(_)) = poll_fn(|cx| Pin::new(&mut body).poll_frame(cx)).await {} };
-    let _ = timeout(END, all).await;
+/// they lose the answer or the next ask on it. False when somebody sends for ever, or very slowly: they do lose it.
+async fn throw_away(mut body: Body, began: time::Instant) -> bool {
+    let mut left = THROWN;
+    while let Ok(next) = piece(&mut body, began).await {
+        let Some(piece) = next else { return true };
+        let Some(less) = left.checked_sub(piece.len()) else {
+            return false;
+        };
+        left = less;
+    }
+    false
+}
+
+/// All that is sent, before anybody decides on it, whether its length was said or not.
+async fn whole(mut body: Body, began: time::Instant) -> Result<Bytes, Ends> {
+    let mut all = Vec::new();
+    while let Some(piece) = piece(&mut body, began).await? {
+        if all.len() + piece.len() > MOST {
+            return Err(Ends::Large(throw_away(body, began).await));
+        }
+        all.extend_from_slice(&piece);
+    }
+    Ok(all.into())
 }
 
 /// Only what is meant for this address, and comes from no other page. A program says no `Origin`, and may ask.
@@ -148,15 +193,27 @@ async fn ours(State(address): State<Arc<str>>, request: Request, next: Next) -> 
     let host = request.headers().contains_key(HOST) && only(request.headers(), &HOST, &address);
     let origin = only(request.headers(), &ORIGIN, &page);
     let is_asset = request.uri().path().starts_with("/assets/");
-    let long = request.headers().get(CONTENT_LENGTH);
-    let long = long.and_then(|long| long.to_str().ok()?.parse::<usize>().ok());
-    let mut response = if host && origin && long.is_none_or(|long| long <= MOST) {
-        next.run(request).await
-    } else if host && origin {
-        throw_away(request.into_body()).await;
-        too_large()
+    let began = time::Instant::now();
+    let mut is_read = true;
+    let mut response = if host && origin {
+        let (head, body) = request.into_parts();
+        match whole(body, began).await {
+            Ok(all) => next.run(Request::from_parts(head, all.into())).await,
+            Err(Ends::Large(to_its_end)) => {
+                is_read = to_its_end;
+                let (status, most) = (StatusCode::PAYLOAD_TOO_LARGE, LARGEST_MB as u64);
+                not_whole(status, code!("ask_too_large"), most)
+            }
+            Err(Ends::Slow) => {
+                is_read = false;
+                let (status, most) = (StatusCode::REQUEST_TIMEOUT, SENDS.as_secs());
+                not_whole(status, code!("ask_too_slow"), most)
+            }
+            // Nobody hears this. By half it is no ask.
+            Err(Ends::Gone) => not_whole(StatusCode::BAD_REQUEST, code!("not_json"), None),
+        }
     } else {
-        throw_away(request.into_body()).await;
+        is_read = throw_away(request.into_body(), began).await;
         let (code, details) = (code!("other_address"), vec![("page", page.into())]);
         let status = StatusCode::FORBIDDEN;
         refusal(
@@ -177,6 +234,10 @@ async fn ours(State(address): State<Arc<str>>, request: Request, next: Next) -> 
         "no-cache"
     };
     let headers = response.headers_mut();
+    if !is_read {
+        // The server closes it now, so nobody sends the next ask on it.
+        headers.insert(CONNECTION, HeaderValue::from_static("close"));
+    }
     headers.insert(CACHE_CONTROL, HeaderValue::from_static(kept));
     // No other page shows this one in a frame, to have somebody press Approve without knowing.
     let none = HeaderValue::from_static("frame-ancestors 'none'");
@@ -185,28 +246,18 @@ async fn ours(State(address): State<Arc<str>>, request: Request, next: Next) -> 
     response
 }
 
-fn too_large() -> Response {
-    let status = StatusCode::PAYLOAD_TOO_LARGE;
-    let most = vec![("most", LARGEST_MB.into())];
-    refusal(
-        status,
-        &Id::random(),
-        code!("ask_too_large"),
-        "ask",
-        most,
-        Reader::Program,
-    )
+/// Before anybody looked into it, so nothing of it was done. `most` is the limit that it went over.
+fn not_whole(status: StatusCode, code: Code, most: impl Into<Option<u64>>) -> Response {
+    let most = most.into().map(|most| ("most", most.into()));
+    let details = most.into_iter().collect();
+    refusal(status, &Id::random(), code, "ask", details, Reader::Program)
 }
 
 fn body(body: Result<Json<Value>, JsonRejection>) -> Result<Value, Box<Response>> {
     body.map(|Json(body)| body).map_err(|e| {
-        let status = e.status();
-        if status == StatusCode::PAYLOAD_TOO_LARGE {
-            return Box::new(too_large());
-        }
         let code = code!("not_json");
         Box::new(refusal(
-            status,
+            e.status(),
             &Id::random(),
             code,
             "ask",

@@ -24,6 +24,8 @@ const sentence = "Forty-one zebras asked for it";
 const project = "made-up";
 const folder = join(home, "a folder", "of it");
 const kept = join(home, "before.json");
+/** What came of the ask that is sent a byte a second. */
+let slow;
 
 /** One request, with these headers as they are. */
 function http(method, path, headers = {}, body = undefined) {
@@ -265,6 +267,51 @@ const checks = {
       assert.deepEqual([why.code, why.says, why.details], ["ask_too_large", "This is larger than 1 MB", { most: 1 }], `${n}`);
     }
     assert.equal(JSON.parse((await http("POST", "/ask", json, list(999_000))).text).why.code, "field_unknown");
+    // Whoever is refused still gets the answer, however much they send and also when nobody reads it as an ask.
+    for (const headers of [chunked, { "transfer-encoding": "chunked" }, { "content-type": "text/plain" }]) {
+      for (let n = 0; n < 30; n++) assert.equal(JSON.parse((await http("POST", "/ask", headers, list(6_000_000))).text).why.code, "ask_too_large");
+    }
+    // Whoever never stops is cut off.
+    const [host, port] = address.split(":");
+    const began = Date.now();
+    await new Promise((gone) => {
+      const ever = connect(port, host).on("error", () => {}).on("close", gone);
+      const more = () => {
+        while (!ever.destroyed && ever.write(`10000\r\n${"x".repeat(65_536)}\r\n`));
+      };
+      ever.on("drain", more).write(`POST /ask HTTP/1.1\r\nhost: ${address}\r\ntransfer-encoding: chunked\r\n\r\n`);
+      more();
+    });
+    assert.ok(Date.now() - began < 25_000, "it goes on listening");
+  },
+
+  async "the next ask on a connection arrives, whatever the one before was refused for"() {
+    const [host, port] = address.split(":");
+    const head = (path, type, length) => `POST ${path} HTTP/1.1\r\nhost: ${address}\r\ncontent-type: ${type}\r\n${length}\r\n\r\n`;
+    const next = JSON.stringify({ v: "0.9", id: "next", do: "list" });
+    const x = (n) => "x".repeat(n);
+    const piece = (n) => `${n.toString(16)}\r\n${x(n)}\r\n`;
+    const pieces = "transfer-encoding: chunked";
+    // The server has the first part, and can refuse it, before the rest comes.
+    for (const [what, status, first, rest] of [
+      ["too large, in pieces", 413, head("/ask", "application/json", pieces) + piece(1_200_000), `${piece(300_000)}0\r\n\r\n`],
+      ["too large, with its length", 413, head("/ask", "application/json", "content-length: 1500000") + x(1_200_000), x(300_000)],
+      ["another type, in pieces", 415, head("/ask", "text/plain", pieces) + piece(200_000), `${piece(300_000)}0\r\n\r\n`],
+      ["another type, with its length", 415, head("/ask", "text/plain", "content-length: 500000") + x(200_000), x(300_000)],
+      ["a path that isn't there", 405, head("/nothing", "application/json", "content-length: 500000") + x(200_000), x(300_000)],
+      ["another address", 403, head("/ask", "application/json", "origin: http://example\r\ncontent-length: 500000") + x(200_000), x(300_000)],
+    ]) {
+      const got = await new Promise((resolve, reject) => {
+        const one = connect(port, host);
+        let text = "";
+        const late = setTimeout(() => one.destroy(new Error(`${what}: no answer`)), 10_000);
+        one.on("data", (more) => (text += more).includes('"id":"next"') && one.end()).on("error", reject);
+        one.on("close", () => (clearTimeout(late), resolve(text)));
+        one.write(first);
+        setTimeout(() => one.writable && one.write(rest + head("/ask", "application/json", `content-length: ${next.length}`) + next), 50);
+      });
+      assert.deepEqual(got.match(/(?<=HTTP\/1\.1 )\d+/g), [String(status), "200"], what);
+    }
   },
 
   async "what the server refuses repeats no key and no code, and is one line in the log"() {
@@ -734,7 +781,7 @@ const checks = {
       assert.match((await run(change, why("window_missing"))).err, /CLAUDE_CODE_SESSION_ID/);
       assert.equal((await run(change, why("store_busy"))).err, "");
       // The first try may have been saved, and only the second one is refused.
-      for (const code of ["store_busy", "store_away", "too_many"]) {
+      for (const code of ["ask_too_slow", "store_busy", "store_away", "too_many"]) {
         const lost = await run(change, undefined, why(code));
         assert.equal(got.length, 2, code);
         assert.match(lost.err, /may have been saved/, code);
@@ -743,7 +790,7 @@ const checks = {
       // Whoever gives an id repeats an ask. Such a refusal couldn't look it up, so what was sent before is still open.
       const again = ["--id", "from-before"];
       const whole = { do: "write", project, plan: "zebras", args: { rev: 0 }, id: "from-before" };
-      for (const code of ["store_busy", "store_away", "too_many", "broke", "maybe_saved"]) {
+      for (const code of ["ask_too_slow", "store_busy", "store_away", "too_many", "broke", "maybe_saved"]) {
         const { err } = await run([...change, ...again], why(code));
         assert.match(err, /may have been saved|^Repeat/, code);
         assert.ok(err.includes("--id from-before"), `${code}: ${err}`);
@@ -766,6 +813,24 @@ const checks = {
       server.close();
       server.closeAllConnections();
     }
+  },
+
+  /** It takes 20 seconds, so it goes on beside the next check. */
+  async "somebody begins to send an ask, a byte a second"() {
+    const all = JSON.stringify({ v: "0.9", id: randomUUID(), do: "write", project, plan: "too-slow", args: { rev: 0, set: { title: "Slow" } } });
+    const [host, port] = address.split(":");
+    const began = Date.now();
+    slow = new Promise((resolve, reject) => {
+      const sends = connect(port, host);
+      let text = "";
+      const each = setInterval(() => sends.write(" "), 1000);
+      const late = setTimeout(() => sends.destroy(new Error("it goes on listening")), 60_000);
+      sends.on("data", (more) => (text += more)).on("error", reject);
+      sends.on("close", () => (clearInterval(each), clearTimeout(late), resolve({ text, took: Date.now() - began })));
+      // All but its last character, and then only spaces.
+      sends.write(`POST /ask HTTP/1.1\r\nhost: ${address}\r\ncontent-type: application/json\r\nauthorization: Bearer ${key("cli")}\r\nblueprint-window: w1\r\ncontent-length: ${all.length + 200}\r\n\r\n${all.slice(0, -1)}`);
+    });
+    slow.catch(() => {});
   },
 
   /** Something between Blueprint and its store swallows answers, as when a connection dies and nobody hears of it. */
@@ -890,6 +955,15 @@ const checks = {
       }
       between.close();
     }
+  },
+
+  async "it hears that it was too slow, and nothing was saved"() {
+    const { text, took } = await slow;
+    const { why } = JSON.parse(text.slice(text.indexOf("\r\n\r\n")));
+    assert.deepEqual([why.code, why.says, why.details], ["ask_too_slow", "This didn't arrive whole within 20 seconds", { most: 20 }], text);
+    assert.match(text, /connection: close/i);
+    assert.ok(took > 19_000 && took < 29_000, `${took} ms`);
+    assert.equal((await ask(key("page"), { do: "read", project, plan: "too-slow" })).why?.code, "plan_unknown");
   },
 
   async "what is kept for after the restart"() {

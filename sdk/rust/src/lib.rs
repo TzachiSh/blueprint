@@ -74,6 +74,7 @@ impl std::error::Error for Failed {}
 /// A refusal that says nothing about an earlier try of the same ask: Blueprint couldn't look it up.
 pub fn knows_only_itself(answer: &Value) -> bool {
     let codes = [
+        code!("ask_too_slow"),
         code!("store_away"),
         code!("store_busy"),
         code!("too_many"),
