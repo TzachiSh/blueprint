@@ -3,26 +3,16 @@
 //! In and out: `Store` in core/src/ports.rs. What it has to hold to is tried by checks/.
 //! Check: scripts/up.sh
 
+mod connections;
+
 use blueprint_core::ports::{Done, Place, Refused, Store, Version};
+use connections::{ALIVE, ANSWER, Connections, HEALTH, within};
 use serde_json::{Value, json};
 use sqlx::{
-    Connection, MySql, MySqlConnection, MySqlPool,
-    mysql::{MySqlArguments, MySqlDatabaseError, MySqlPoolOptions},
+    Connection, MySql, MySqlConnection,
+    mysql::{MySqlArguments, MySqlDatabaseError},
     query::QueryAs,
 };
-use std::{future::Future, time::Duration};
-use tokio::time::timeout;
-
-/// So long a statement may take once it has its connection. The longest took half a second, with 200 large plans, a backup
-/// and a slow Dolt. Only an old version takes longer, the more was saved since: 3.4 s after 7700 saves, and nobody asks for it yet.
-const ANSWER: Duration = Duration::from_secs(5);
-
-/// So long a connection may take to show that it works, before it is lent and when it comes back.
-const ALIVE: Duration = Duration::from_secs(1);
-
-/// So long an ask waits for a connection: longer than the other two together, so it gets one after statements that hang.
-/// Whoever asks while Dolt is away hears it after this time.
-const FREE: Duration = Duration::from_secs(7);
 
 /// A statement in a file of its own under sql/. It says there what it is for.
 macro_rules! sql {
@@ -33,52 +23,33 @@ macro_rules! sql {
 
 #[derive(Clone)]
 pub struct Dolt {
-    pool: MySqlPool,
+    connections: Connections,
 }
 
 impl Dolt {
     pub async fn open(address: &str) -> anyhow::Result<Self> {
-        let pool = MySqlPoolOptions::new()
-            .max_connections(5)
-            .acquire_timeout(FREE)
-            // Its own test has no time limit. One that was given up in the middle of an answer would wait there for
-            // the rest of it, and never be free again.
-            .test_before_acquire(false)
-            .before_acquire(|one, _| Box::pin(alive(one)))
-            .after_release(|one, _| Box::pin(alive(one)));
-        let pool = pool.connect(address).await;
-        let pool = pool.map_err(|e| anyhow::anyhow!("Dolt: {e}. {}", hint(&e)))?;
-        tables(&pool).await?;
-        Ok(Self { pool })
+        let connections = Connections::new(address);
+        let one = connections.lend().await;
+        let one = one.map_err(|e| anyhow::anyhow!("Dolt: {e}. {}", hint(&e)))?;
+        tables(one.alone()).await?;
+        Ok(Self { connections })
     }
 
-    /// In all it takes less than the page waits for it (`quick` in app/page/src/blueprint.ts).
     pub async fn up(&self) -> bool {
-        let version = sqlx::query_scalar::<_, String>(sql!("queries/version"));
-        within(FREE + ALIVE, version.fetch_one(&self.pool))
-            .await
-            .is_ok()
+        let version = async {
+            let mut on = self.connections.lend().await?;
+            let version = sqlx::query_scalar::<_, String>(sql!("queries/version"));
+            version.fetch_one(&mut *on).await?;
+            on.back();
+            Ok(())
+        };
+        within(HEALTH, version).await.is_ok()
     }
-}
-
-/// Every statement of an ask goes through here, so that none keeps its connection for ever.
-async fn within<T>(
-    limit: Duration,
-    answer: impl Future<Output = Result<T, sqlx::Error>>,
-) -> Result<T, sqlx::Error> {
-    let late = |_| std::io::Error::new(std::io::ErrorKind::TimedOut, "Dolt gave no answer");
-    timeout(limit, answer).await.map_err(late)?
-}
-
-/// Whether this connection can be used. After an error the pool closes it and opens another one.
-async fn alive(one: &mut MySqlConnection) -> Result<bool, sqlx::Error> {
-    within(ALIVE, one.ping()).await.map(|()| true)
 }
 
 /// All that has to be there before the first save. Each file is sent alone: Dolt ends the transaction at a `create`.
-async fn tables(pool: &MySqlPool) -> anyhow::Result<()> {
+async fn tables(mut one: MySqlConnection) -> anyhow::Result<()> {
     // Of several starts at once, one does this. Its lock ends with its connection, however that comes about.
-    let mut one = pool.acquire().await?.detach();
     let lock = sqlx::query_scalar::<_, Option<i64>>(sql!("tables/lock"));
     let got = lock.fetch_one(&mut one).await?;
     anyhow::ensure!(got == Some(1), "Dolt: another start didn't end in a minute");
@@ -263,64 +234,84 @@ fn message(done: &Done, records: &[(Place, u64, Value)]) -> String {
     lines.join("\n")
 }
 
+async fn get(
+    on: &mut MySqlConnection,
+    place: &Place,
+    at: Option<u64>,
+) -> Result<Option<Version>, sqlx::Error> {
+    if !is_plan(place.kind) {
+        let row = placed(sql!("queries/connection"), place).bind(at).bind(at);
+        return one(row, on).await;
+    }
+    let newest = one(placed(sql!("queries/plan"), place), on).await?;
+    let Some(at) = at else { return Ok(newest) };
+    if newest.as_ref().is_none_or(|newest| newest.n == at) {
+        return Ok(newest);
+    }
+    for file in [sql!("queries/plan_old"), sql!("queries/plan_older")] {
+        let old = one(placed(file, place).bind(at), on).await?;
+        if old.is_some() {
+            return Ok(old);
+        }
+    }
+    Ok(None)
+}
+
+/// All of it, up to the commit, which ends the transaction. When it returns before that, nothing was saved.
+async fn save(
+    all: &mut MySqlConnection,
+    done: Done,
+    records: Vec<(Place, u64, Value)>,
+) -> Result<(), Refused> {
+    if let Some(first) = known(all, &done.who, &done.id).await? {
+        return Err(Refused::Known(Box::new(first)));
+    }
+    for (place, on, value) in &records {
+        write(all, &done, place, *on, value).await?;
+    }
+    let ask = sqlx::query(sql!("queries/done"))
+        .bind(done.who.as_bytes())
+        .bind(done.id.as_bytes())
+        .bind(&done.mark)
+        .bind(done.answer.to_string());
+    within(ANSWER, ask.execute(&mut *all))
+        .await
+        .map_err(before)?;
+    let connection = done.who.split('/').next().unwrap_or_default();
+    let commit = sqlx::query(sql!("queries/commit"))
+        .bind(message(&done, &records))
+        .bind(format!("{connection} <{connection}@blueprint>"));
+    // It ends the transaction, so nothing is left to roll back after it.
+    within(ANSWER, commit.execute(&mut *all))
+        .await
+        .map_err(|e| {
+            if first(&e) {
+                Refused::First
+            } else {
+                Refused::Unknown(e.to_string())
+            }
+        })?;
+    Ok(())
+}
+
 impl Store for Dolt {
     async fn add(&self, done: Done, records: Vec<(Place, u64, Value)>) -> Result<(), Refused> {
-        // When this returns before the commit, the transaction is dropped, and that rolls it back.
-        let mut on = self.pool.acquire().await.map_err(busy)?;
+        let mut on = self.connections.lend().await.map_err(busy)?;
         let mut all = within(ANSWER, on.begin()).await.map_err(busy)?;
-        if let Some(first) = known(&mut all, &done.who, &done.id).await? {
-            return Err(Refused::Known(Box::new(first)));
+        let saved = save(&mut all, done, records).await;
+        // When a statement failed, the connection is closed, and that rolls it back too. After the commit nothing is left of it.
+        let works = !matches!(saved, Err(Refused::Busy(_) | Refused::Unknown(_)));
+        if works && within(ALIVE, all.rollback()).await.is_ok() {
+            on.back();
         }
-        for (place, on, value) in &records {
-            write(&mut all, &done, place, *on, value).await?;
-        }
-        let ask = sqlx::query(sql!("queries/done"))
-            .bind(done.who.as_bytes())
-            .bind(done.id.as_bytes())
-            .bind(&done.mark)
-            .bind(done.answer.to_string());
-        within(ANSWER, ask.execute(&mut *all))
-            .await
-            .map_err(before)?;
-        let connection = done.who.split('/').next().unwrap_or_default();
-        let commit = sqlx::query(sql!("queries/commit"))
-            .bind(message(&done, &records))
-            .bind(format!("{connection} <{connection}@blueprint>"));
-        // It ends the transaction, so nothing is left to roll back after it.
-        within(ANSWER, commit.execute(&mut *all))
-            .await
-            .map_err(|e| {
-                if first(&e) {
-                    Refused::First
-                } else {
-                    Refused::Unknown(e.to_string())
-                }
-            })?;
-        Ok(())
+        saved
     }
 
     async fn get(&self, place: &Place, at: Option<u64>) -> Result<Option<Version>, Refused> {
-        let mut on = self.pool.acquire().await.map_err(busy)?;
-        if !is_plan(place.kind) {
-            let row = placed(sql!("queries/connection"), place).bind(at).bind(at);
-            return one(row, &mut on).await.map_err(busy);
-        }
-        let newest = one(placed(sql!("queries/plan"), place), &mut on)
-            .await
-            .map_err(busy)?;
-        let Some(at) = at else { return Ok(newest) };
-        if newest.as_ref().is_none_or(|newest| newest.n == at) {
-            return Ok(newest);
-        }
-        for file in [sql!("queries/plan_old"), sql!("queries/plan_older")] {
-            let old = one(placed(file, place).bind(at), &mut on)
-                .await
-                .map_err(busy)?;
-            if old.is_some() {
-                return Ok(old);
-            }
-        }
-        Ok(None)
+        let mut on = self.connections.lend().await.map_err(busy)?;
+        let got = get(&mut on, place, at).await.map_err(busy)?;
+        on.back();
+        Ok(got)
     }
 
     async fn list(
@@ -328,7 +319,7 @@ impl Store for Dolt {
         kind: &'static str,
         project: &str,
     ) -> Result<Vec<(String, Version)>, Refused> {
-        let mut on = self.pool.acquire().await.map_err(busy)?;
+        let mut on = self.connections.lend().await.map_err(busy)?;
         let file = match is_plan(kind) {
             true => sql!("queries/plans"),
             false => sql!("queries/connections"),
@@ -338,6 +329,7 @@ impl Store for Dolt {
         let rows = within(ANSWER, rows.fetch_all(&mut *on))
             .await
             .map_err(busy)?;
+        on.back();
         let newest = rows.into_iter().map(|(name, n, text)| {
             let name = String::from_utf8_lossy(&name).into_owned();
             (name, version(n, &text))
@@ -346,7 +338,9 @@ impl Store for Dolt {
     }
 
     async fn find(&self, who: &str, id: &str) -> Result<Option<Done>, Refused> {
-        let mut on = self.pool.acquire().await.map_err(busy)?;
-        known(&mut on, who, id).await
+        let mut on = self.connections.lend().await.map_err(busy)?;
+        let known = known(&mut on, who, id).await?;
+        on.back();
+        Ok(known)
     }
 }

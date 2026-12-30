@@ -617,9 +617,13 @@ const checks = {
     // What becomes of a connection that is sent this: its answers get lost, or also what is sent. Nothing: all goes through.
     let swallow = () => undefined;
     const [, there] = /^store = .+@.+:(\d+)\//m.exec(file("config.toml"));
+    const open = new Set();
     const between = createTcp((from) => {
       const to = connect(there, "127.0.0.1");
       let silent;
+      const dies = () => (silent = "both");
+      open.add(dies);
+      from.on("close", () => open.delete(dies));
       from.on("data", (sent) => (silent ??= swallow(sent)) === "both" || to.write(sent));
       to.on("data", (got) => silent || from.write(got));
       for (const [one, other] of [[from, to], [to, from]]) one.on("error", () => {}).on("close", () => other.destroy());
@@ -643,7 +647,7 @@ const checks = {
       const [healthy, health] = await Promise.all([timed(send({ do: "list", project }, AbortSignal.timeout(20_000))), fetch(`http://${here}/health`, { signal: AbortSignal.timeout(20_000) }).then((got) => got.json())]);
       assert.equal(healthy.got.ok, true, `${when}: ${JSON.stringify(healthy.got)}`);
       assert.equal(health.store, true, when);
-      assert.ok(healthy.took < 9000, `${when}: ${healthy.took} ms`);
+      assert.ok(healthy.took < 11_000, `${when}: ${healthy.took} ms`);
     };
     await add("swallowed", at);
     const runs = spawn(bin, ["up", "--no-open"], { env: { ...process.env, BLUEPRINT_HOME: at }, stdio: "ignore" });
@@ -655,11 +659,12 @@ const checks = {
       const hangs = { do: "list", project: "swallowed" };
       swallow = (sent) => (sent.includes("swallowed") ? "answers" : undefined);
       const reads = six(() => timed(send(hangs)));
+      reads.catch(() => {});
       await pause(300);
       await good("six reads hang");
       for (const { got, took } of await reads) {
         assert.equal(got.why?.field, "store", JSON.stringify(got));
-        assert.ok(took < 15_000, `${took} ms`);
+        assert.ok(took < 20_000, `${took} ms`);
       }
       // Whoever asked is gone.
       await six(() => send(hangs, AbortSignal.timeout(300)).catch(() => {}));
@@ -677,6 +682,7 @@ const checks = {
         const saves = Array.from({ length: 6 }, () => randomUUID()).map((id) => ({ id, do: "write", project, plan: `at-${id.slice(0, 8)}`, args: { rev: 0, set: { title: `Once ${id}` } } }));
         swallow = (sent) => (saves.some(({ id }) => sent.includes(words(id))) ? goes : undefined);
         const saved = Promise.all(saves.map(write));
+        saved.catch(() => {});
         await pause(300);
         await good(`six lose ${what}`);
         for (const got of await saved) assert.match(JSON.stringify(got.why), says, what);
@@ -698,6 +704,27 @@ const checks = {
       await six(() => send({ do: "list", project }, AbortSignal.timeout(300)).catch(() => {}));
       swallow = () => undefined;
       await good("after all of them died");
+
+      // They die at any moment, again and again, while others ask and save. New ones work at once.
+      const until = Date.now() + 40_000;
+      const load = Array.from({ length: 8 }, async (_, n) => {
+        while (Date.now() < until) {
+          const one = n < 6 ? send({ do: "list", project }, AbortSignal.timeout(20_000)) : write({ id: randomUUID(), do: "write", project, plan: `load-${randomUUID().slice(0, 8)}`, args: { rev: 0, set: { title: "Load" } } });
+          await one.catch(() => {});
+        }
+      });
+      while (Date.now() < until) {
+        await pause(100 + Math.random() * 900);
+        for (const dies of open) dies();
+      }
+      await Promise.all(load);
+      // All five are free: four hang, and there is one more for somebody else, who doesn't wait for theirs.
+      swallow = (sent) => (sent.includes("swallowed") ? "answers" : undefined);
+      const four = Array.from({ length: 4 }, () => send(hangs).catch(() => {}));
+      await pause(1000);
+      const { got, took } = await timed(send({ do: "list", project }, AbortSignal.timeout(20_000)));
+      assert.ok(got.ok && took < 2500, `after many died, one was held: ${took} ms, ${JSON.stringify(got).slice(0, 200)}`);
+      await Promise.all(four);
     } finally {
       if (runs.exitCode === null && runs.signalCode === null) {
         const ended = new Promise((resolve) => runs.once("exit", resolve));
