@@ -147,10 +147,11 @@
   },
   "Read": {
    "type": "object",
-   "description": "All there is on a plan",
+   "description": "All there is on a plan, or one part of it",
    "x-needs": "read",
    "x-gives": [
-    "ReadGives"
+    "ReadGives",
+    "PartGives"
    ],
    "additionalProperties": false,
    "required": [
@@ -181,7 +182,13 @@
      "type": "object",
      "additionalProperties": false,
      "required": [],
-     "properties": {}
+     "properties": {
+      "part": {
+       "type": "string",
+       "pattern": "^(title|about|why|today|build|assumes|(decisions|things|steps|setup)/[a-z0-9-]{1,64}|contract/[a-z0-9-]{1,64}/[a-z0-9-]{1,64}|extensions/[a-z0-9][a-z0-9-]{0,40}|line/[1-9][0-9]{0,8})$",
+       "description": "The place of one part, as `write` names it, or `line/<n>`"
+      }
+     }
     }
    }
   },
@@ -1699,6 +1706,17 @@
     }
    }
   },
+  "How": {
+   "description": "How a step or a line of the contract stands, by the last report that says it",
+   "enum": [
+    "built",
+    "stuck",
+    "accepted",
+    "kept",
+    "not",
+    "looked"
+   ]
+  },
   "Started": {
    "type": "object",
    "additionalProperties": false,
@@ -1997,14 +2015,7 @@
     "reports": {
      "type": "object",
      "additionalProperties": {
-      "enum": [
-       "built",
-       "stuck",
-       "accepted",
-       "kept",
-       "not",
-       "looked"
-      ]
+      "$ref": "#/$defs/How"
      },
      "description": "By `steps/<key>`, `contract/<thing>/<line>`, and `noticed`"
     },
@@ -2032,6 +2043,101 @@
      "items": {
       "type": "string"
      }
+    }
+   }
+  },
+  "PartGives": {
+   "type": "object",
+   "description": "What `read` gives with `part`",
+   "additionalProperties": false,
+   "required": [
+    "result",
+    "agent"
+   ],
+   "properties": {
+    "agent": {
+     "$ref": "#/$defs/Agent"
+    },
+    "result": {
+     "$ref": "#/$defs/Part"
+    }
+   }
+  },
+  "Part": {
+   "type": "object",
+   "description": "One part of a plan. messages.md, \"One part of a plan\", says what each field is",
+   "additionalProperties": false,
+   "required": [
+    "project",
+    "plan",
+    "rev",
+    "stage",
+    "part",
+    "is",
+    "lines",
+    "around"
+   ],
+   "properties": {
+    "project": {
+     "type": "string"
+    },
+    "plan": {
+     "type": "string"
+    },
+    "title": {
+     "type": "string"
+    },
+    "why": {
+     "type": "string"
+    },
+    "rev": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "stage": {
+     "$ref": "#/$defs/Stage"
+    },
+    "part": {
+     "type": "string"
+    },
+    "is": {
+     "description": "As in plan.schema.json, or a line"
+    },
+    "gone": {
+     "const": true
+    },
+    "saw": {
+     "type": "string"
+    },
+    "lines": {
+     "type": "array",
+     "items": {
+      "$ref": "#/$defs/Said"
+     }
+    },
+    "around": {
+     "type": "object",
+     "additionalProperties": {},
+     "description": "By their places"
+    },
+    "reports": {
+     "type": "object",
+     "additionalProperties": {
+      "$ref": "#/$defs/How"
+     },
+     "description": "By `steps/<key>`"
+    },
+    "told": {
+     "type": "array",
+     "items": {
+      "$ref": "#/$defs/Told"
+     }
+    },
+    "was": {
+     "description": "As in plan.schema.json"
+    },
+    "ready": {
+     "type": "boolean"
     }
    }
   },

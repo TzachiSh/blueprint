@@ -468,6 +468,99 @@ pub fn plan(screen: &Value) -> String {
     page.0
 }
 
+/// What `read` gives of one part: that part, and what it needs to be understood.
+pub fn part(one: &Value) -> String {
+    let mut page = Page::default();
+    let mut left = Fields::of(one);
+    // The mark is for whoever answers on it.
+    left.take("saw");
+    let (project, plan, title) = (left.word("project"), left.word("plan"), left.text("title"));
+    page.named(
+        0,
+        &format!("{project}, plan {plan}"),
+        Some(title.unwrap_or_default()),
+    );
+    page.line(
+        0,
+        &format!("It is {}, rev {}.", left.word("stage"), left.take("rev")),
+    );
+    page.named(0, "Why", left.text("why"));
+
+    let (on, is, around) = (left.word("part"), left.take("is"), left.take("around"));
+    let (field, key) = on.split_once('/').unwrap_or((&on, &on));
+    let around: Vec<(&String, &Value)> = around.as_object().into_iter().flatten().collect();
+    page.part(&on);
+    if left.is("gone") {
+        page.line(1, "It was taken out. The last that it said:");
+        page.any(1, key, &is);
+    } else if field == "line" {
+        words(&mut page, &is);
+    } else {
+        let saw = &one["saw"];
+        let ready = if left.is("ready") { saw } else { &Value::Null };
+        let mut parts = Map::new();
+        for (place, x) in around.iter().copied().chain([(&on, &is)]) {
+            match place.split_once('/') {
+                Some(("extensions", client)) => {
+                    parts.insert("extensions".into(), json!({ client: x }));
+                }
+                Some((field, _)) => {
+                    let all = parts.entry(field).or_insert_with(|| json!([]));
+                    all.as_array_mut()
+                        .into_iter()
+                        .for_each(|all| all.push(x.clone()));
+                }
+                None => _ = parts.insert(place.clone(), x.clone()),
+            }
+        }
+        let screen = json!({ "plan": parts, "marks": { on.as_str(): saw }, "ready": { key: { "saw": ready } } });
+        place(&mut page, &on, &screen);
+        if field == "contract" {
+            page.any(2, "Its step", &is["step"]);
+        }
+    }
+    left.take("ready");
+    let was = left.take("was");
+    if !was.is_null() {
+        page.line(1, "It isn't as approved. There it said:");
+        line(&mut page, 2, &was, &Value::Null);
+    }
+    // The lines of a decision and of a step stand under them already.
+    let more = around
+        .into_iter()
+        .filter(|(place, _)| field == "line" || !place.starts_with("contract/"));
+    let more: Vec<_> = more.collect();
+    if !more.is_empty() {
+        page.part("Around it");
+    }
+    for (place, one) in more {
+        let (field, key) = place.split_once('/').unwrap_or((place, place));
+        match field {
+            "decisions" => decision(&mut page, one),
+            "contract" => line(&mut page, 1, one, &Value::Null),
+            "steps" => step(&mut page, one, &Value::Null),
+            "things" => thing(&mut page, one),
+            "line" => words(&mut page, one),
+            // Whether something is set up isn't said here.
+            _ => page.any(1, key, one),
+        }
+    }
+    how_they_stand(&mut page, &left.take("reports"), &Value::Null);
+    listed(&mut page, "What was reported", &left.take("told"), told);
+    let title = if field == "line" {
+        "What was said on it"
+    } else {
+        "Open words on it"
+    };
+    listed(&mut page, title, &left.take("lines"), words);
+    left.0.retain(|_, x| !is_empty(x));
+    if !left.0.is_empty() {
+        page.part("Also known");
+        left.rest(&mut page, 1);
+    }
+    page.0
+}
+
 /// What `todo` says when something changed each time while it read the plans of this window.
 pub fn restless() -> String {
     "Something changed each time while this read, so it can't say how your plans stand. Ask `blueprint todo` again.\n"

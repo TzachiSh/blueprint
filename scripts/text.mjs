@@ -52,6 +52,12 @@ const waits = (all) => mine(all).filter((one) => !isOver(one.stage) && !all.todo
 const living = (all) => mine(all).some((one) => one.stage !== "dropped");
 const openLines = ({ todo, S }) => todo.result.find((one) => one.plan === S.plan.id).what.filter((item) => "line" in item);
 
+const words = (kind) => [kind, /^(\d+)\. The (owner|agent) on (.+?)(, a way that they took|, their own sentence|, where the owner wrote a sentence)?: ([^]*)$/, ([, n, by, on, how, words], _, { S }) => {
+  const one = S.lines[n - 1];
+  const was = one.chosen ? ", a way that they took" : !one.rewritten ? undefined : one.by === "owner" ? ", their own sentence" : ", where the owner wrote a sentence";
+  return one.by === by && one.on === on && one.words === words && how === was && ["line", one];
+}];
+
 const rules = [
   // An entry of the plan, wherever it stands.
   field("decisions", "Decided", (one) => one.decided),
@@ -116,12 +122,25 @@ const rules = [
   field("report", "Its change", (one) => one.change),
   field("report", "It handled the lines", (one) => one.handled.join(", ")),
   part("What was said", "said"),
-  ["said", /^(\d+)\. The (owner|agent) on (.+?)(, a way that they took|, their own sentence|, where the owner wrote a sentence)?: ([^]*)$/, ([, n, by, on, how, words], { S }) => {
-    const one = S.lines[n - 1];
-    const was = one.chosen ? ", a way that they took" : !one.rewritten ? undefined : one.by === "owner" ? ", their own sentence" : ", where the owner wrote a sentence";
-    return one.by === by && one.on === on && one.words === words && how === was && ["line", one];
-  }],
+  words("said"),
   ["line", /^(open|closed|done|not|taken back)(?:: ([^]*))?$/, ([, did, how], one) => (one.did ?? (one.closed ? "closed" : "open")) === did && one.how === how],
+
+  // `read` with a part, `P`. Under its place stands what `todo` shows of a place that the owner wrote on.
+  ["part", /^(.+?), plan (\S+): ([^]*)$/, ([, project, plan, title], _, { P }) => P.project === project && P.plan === plan && (P.title ?? "") === title],
+  ["part", /^It is (.+), rev (\d+)\.$/, ([, stage, rev], _, { P }) => P.stage === stage && P.rev === +rev],
+  ["part", /^Why: ([^]*)$/, ([, why], _, { P }) => P.why === why],
+  ["part", /^(\S+)$/, ([, on], _, { P }) => P.part === on && ["owner", on]],
+  ["owner", /^It was taken out\. The last that it said:$/, (_, __, { P }) => P.gone === true],
+  ["owner", /^(\S+):(?: [^]*)?$/, ([, key], _, { P }) => P.gone === true && P.part.endsWith(key) && ["raw", P.is]],
+  ["owner", /^It isn't as approved\. There it said:$/, (_, __, { P }) => P.was !== undefined && ["was", P.was]],
+  ["was", /^- (\S+): ([^]*)$/, ([, key, says], one) => one.key === key && one.says === says && ["contract", one]],
+  words("owner"),
+  part("Around it", "around", ({ P }) => Object.keys(P.around).length > 0),
+  head("around", ["decisions", "contract", "steps", "things"]),
+  ["around", /^(\S+):(?: [^]*)?$/, ([, key], _, { P }) => ["raw", Object.entries(P.around).find(([on]) => on === key || on.endsWith(`/${key}`))[1]]],
+  words("around"),
+  part("What was said on it", "said", ({ P }) => P.part.startsWith("line/")),
+  part("Open words on it", "said", ({ P }) => !P.part.startsWith("line/")),
 
   // `list`
   ["lists", /^- (\S+) \((.+), with window (\S+), (\d+) of (\d+) steps accepted\): (.*)$/, ([, id, stage, has, accepted, steps, title], _, { list }) => {
@@ -259,10 +278,24 @@ function sentences(kind, text, all) {
   return said;
 }
 
+/** One part and what is around it, in the form of the whole plan, so that the same rules hold for both. */
+function asScreen(P) {
+  const S = { plan: {}, lines: [], told: P.told ?? [], reports: P.reports ?? {}, started: {}, wrote: {}, today: {}, marks: { [P.part]: P.saw }, ready: P.ready ? { [P.part.slice(6)]: { saw: P.saw } } : {}, stage: P.stage };
+  for (const [on, one] of [...Object.entries(P.around), ...(P.gone ? [] : [[P.part, P.is]])]) {
+    const [, field, key] = /^(.+?)(?:\/(.*))?$/.exec(on);
+    if (field === "line") S.lines[key - 1] = one;
+    else if (field === "extensions") S.plan.extensions = { [key]: one };
+    else if (key) (S.plan[field] ??= []).push(one);
+    else S.plan[field] = one;
+  }
+  for (const one of P.lines) S.lines[one.n - 1] = one;
+  return S;
+}
+
 /** The text and the JSON of the same moment. `plan` is the one that `read` was asked for. */
 function compare(kind, text, json, plan) {
   const all = asPrinted(json);
-  all.S = all.screens[plan];
+  all.S = kind === "part" ? asScreen(all.P) : all.screens[plan];
   if (json.isRestless) return assert.equal(sentences(kind, text, all).length, 1);
   const said = sentences(kind, text, all);
   const has = (re, what) => assert.ok(said.some((one) => re.test(one.text)), `It doesn't say ${what}`);
@@ -277,6 +310,14 @@ function compare(kind, text, json, plan) {
     for (const place of S.changed) assert.ok(said.some((one) => one.under?.kind === "changed" && one.text.startsWith(`- ${place}`)), `It leaves out what was approved at ${place}`);
     if (S.stopped) has(/^The owner stopped/, "that they stopped it");
     if (S.dropped) has(/^The owner dropped/, "that they dropped it");
+  }
+  if (kind === "part") {
+    const { P } = all;
+    for (const [on, one] of [[P.part, P.is], ...Object.entries(P.around)]) if (!isEmpty(one)) assert.ok(said.some((x) => x.of === one || x.under?.kind === "owner" && x.text.startsWith("It says now: ")), `It leaves out ${on}`);
+    for (const one of P.lines) is("line", one);
+    for (const one of P.told ?? []) is("report", one);
+    if (P.was) is("contract", P.was);
+    for (const [place, state] of Object.entries(P.reports ?? {})) has(new RegExp(`^${place.slice(6)}: ${state}$`), `how ${place} stands`);
   }
   if (kind === "lists") {
     for (const one of all.list.result) assert.ok(text.includes(`- ${one.plan} (`), one.plan);
@@ -382,7 +423,7 @@ function sides(outside, project, home) {
 export async function game(outside, project, seed, turns) {
   const { chance, pick } = dice(seed);
   const proxy = await between(outside, `${project} proxy`);
-  const { text, agent, owner, screen, all } = sides(outside, project, proxy.home);
+  const { json, text, agent, owner, screen, all } = sides(outside, project, proxy.home);
   const log = [];
   let n = 0;
   const word = () => `Z${++n}${pick(["", " it's \"so\"", " a: b", "\nmore of it", " \\ \u007f"])}`;
@@ -538,6 +579,13 @@ export async function game(outside, project, seed, turns) {
         said.read = await text("read", id);
         log.push(said.read);
         compare("read", said.read, now, id);
+        log[log.length - 1] = "";
+        // One part of it, by the id that the page copies.
+        const { plan, lines, gone } = now.screens[id];
+        const on = pick([...places.filter((place) => place !== "odd" && !isEmpty(at(plan, place))), ...lines.map((one) => `line/${one.n}`), ...gone.map((one) => (one.line ? `contract/${one.line}` : `decisions/${one.decision}`)), "title"]);
+        said.part = await text("read", `${project}/${id}#${on}`);
+        log.push(said.part);
+        compare("part", said.part, { ...now, P: (await json("read", id, "--part", on)).result });
         log[log.length - 1] = "";
       }
       proxy.twist = undefined;

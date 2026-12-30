@@ -3,7 +3,10 @@
 
 use crate::{CLI_MAY, object};
 use anyhow::Context;
-use blueprint_sdk::contract::{ASKS, CLI, EXAMPLES, asks::Capability};
+use blueprint_sdk::contract::{
+    ASKS, CLI, EXAMPLES,
+    asks::{Capability, ReadArgsPart},
+};
 use clap::{Arg, ArgAction, ArgMatches, value_parser};
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
@@ -97,6 +100,10 @@ impl Shape {
             .collect()
     }
 
+    fn takes_a_part(&self) -> bool {
+        self.schema["properties"]["args"]["properties"]["part"].is_object()
+    }
+
     /// It is done once for each `id`.
     fn changes(&self) -> bool {
         self.schema["x-needs"] == json!(Capability::Write)
@@ -121,7 +128,14 @@ impl Shape {
             );
         }
         if self.has("plan") {
-            let help = "The id of the plan, such as delete-user";
+            let help = match self.takes_a_part() {
+                true => {
+                    "The id of the plan, such as delete-user. Or the full id of a part, as the page copies it: \
+                     shop/delete-user#decisions/orders. In quotes when the project has a space or another sign \
+                     of the shell in its name"
+                }
+                false => "The id of the plan, such as delete-user",
+            };
             command = command.arg(
                 Arg::new("plan")
                     .value_name("PLAN")
@@ -312,6 +326,35 @@ pub fn all_forms() -> String {
     all
 }
 
+/// `<project>/<plan>#<place>`, as the page copies it. Without the project, or without the place, it is one too.
+struct FullId<'a> {
+    project: Option<&'a str>,
+    plan: &'a str,
+    part: Option<&'a str>,
+}
+
+impl<'a> FullId<'a> {
+    /// From its end, because the name of a project can have any sign. What stands after the last `#` and is no place
+    /// belongs to that name.
+    fn of(id: &'a str) -> Self {
+        let cut = id.rsplit_once('#');
+        let cut = cut.filter(|(_, place)| ReadArgsPart::try_from(*place).is_ok());
+        let (whole, part) = match cut {
+            Some((whole, place)) => (whole, Some(place)),
+            None => (id, None),
+        };
+        let (project, plan) = match whole.rsplit_once('/') {
+            Some((project, plan)) => (Some(project), plan),
+            None => (None, whole),
+        };
+        Self {
+            project,
+            plan,
+            part,
+        }
+    }
+}
+
 /// What somebody typed for one ask.
 pub struct OneAsk {
     pub name: String,
@@ -359,7 +402,24 @@ impl OneAsk {
             None => Map::new(),
         };
         args.extend(self.flags);
-        let project = self.project.as_deref().or(here);
+        let id = self.plan.as_deref().filter(|_| shape.takes_a_part());
+        let id = id.map(FullId::of);
+        let (mut project, mut plan) = (self.project.as_deref(), self.plan.as_deref());
+        if let Some(id) = id {
+            anyhow::ensure!(
+                id.project.is_none() || project.is_none() || id.project == project,
+                "The id names another project than --project. Leave out one of the two"
+            );
+            (project, plan) = (id.project.or(project), Some(id.plan));
+            if let Some(part) = id.part {
+                let there = args.insert("part".into(), json!(part));
+                anyhow::ensure!(
+                    there.is_none(),
+                    "The part stands there twice. Leave out one of the two"
+                );
+            }
+        }
+        let project = project.or(here);
         anyhow::ensure!(
             project.is_some() || !shape.needs("project"),
             "This folder is in no project of Blueprint. The owner runs `blueprint add` in it, or name one with --project"
@@ -371,7 +431,7 @@ impl OneAsk {
         if let Some(project) = project.filter(|_| shape.has("project")) {
             ask.insert("project".into(), json!(project));
         }
-        if let Some(plan) = self.plan {
+        if let Some(plan) = plan {
             ask.insert("plan".into(), json!(plan));
         }
         // What is longer than it can be goes to the core as it is, which refuses it.

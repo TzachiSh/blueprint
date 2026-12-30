@@ -43,7 +43,7 @@ Below, **the agent** is whoever has `write`, and **the owner** whoever has `answ
 | `guide` | | Without `project`. How to write a plan, as `text`: [guide.md](guide.md), and under it the form of a plan, made from the schema |
 | `things` | `{ thing? }` | What is known about the project, or one thing with its contract. See "The blueprint" |
 | `list` | | A line for each plan: its stage, which window has it and as `agent` whether that one is there, how many `steps` it has and how many are `accepted`, and how many `bugs` are open on it. `can`, what this connection may do here. And `parts`, how the parts to try are set. Without `project`: the projects that it sees, with `can` for each |
-| `read` | | All there is on a plan, as `result`. See "What `read` gives". And `agent`, as in `list` |
+| `read` | `{ part? }` | All there is on a plan, as `result`. See "What `read` gives". And `agent`, as in `list`. With `part`, only that part and what it needs to be understood: see "One part of a plan" |
 | `todo` | `{ wait?, mark? }` | What this connection can do now, the `stages` of the plans, and a `mark` that is another one after every change. With `wait`, in seconds, it comes back at once when a plan of the project changed since `mark`. Else it comes back when one changes, or when the seconds are over. With `write` it hears only what is for its window: it can do something else than before, or can no longer do what it could, or a plan that it has is done or dropped. Whatever else changes doesn't end its wait. If nothing in `result` is new to you, wait again |
 | `search` | `{ words }` | The places in this project whose texts hold all the words, in the newest plans, the lines and the bugs: `plan`, `title`, `stage`, `at` (the place in the plan) and the start of the `text`. 50 at most, and `more` says that there are others |
 | `write` | `{ rev, set, remove }` | The agent's part, by place. A place that is named is written whole, and the others stay: `why`, `build` and the like, and one by one `decisions/<key>`, `things/<key>`, `contract/<thing>/<line>`, `steps/<key>`, `setup/<key>`, `extensions/<client>`. `rev` is the newest, 0 for a new plan. Gives the new `rev`, and `words`, how long the plan is. A refusal about the form names up to 20 faults at once |
@@ -122,6 +122,34 @@ What the owner approves is the contract: how a feature will work, line by line. 
 | `reports`, `told` | Where each step and line stands, and every report and bug, with who and when |
 | `started` | By the key of a step: `at` and `text` of an agent that said it works on it, as long as that holds |
 | `bugs` | The open ones |
+
+## One part of a plan
+The full id of a part is `<project>/<plan>#<place>`, such as `shop/delete-user#decisions/orders`. The page copies it so. The name of a project can have `/` and `#` in it, and a plan or a place can't have a `#`, nor a plan a `/`. So whoever takes an id apart reads it from its end: the place after the last `#`, and the plan after the last `/` before it. When what stands after the last `#` is no place, it belongs to the name of the project, and the id is that of a whole plan.
+
+`part` is the place: one that `write` can name, such as `decisions/orders`, `contract/orders/kept`, `steps/s1`, `setup/mail` or `why`, or `line/<n>` for a numbered line. `result` then has:
+
+| Field | What it is |
+| --- | --- |
+| `project`, `plan`, `title`, `why` | Where the part stands, and what the plan is for. `plan` is its id |
+| `rev`, `stage` | As for the whole plan |
+| `part`, `is` | The place, and what stands there now. For `line/<n>` it is that line, as in `lines` |
+| `gone` | `true` when the part was taken out. `is` then has its newest text |
+| `saw` | The mark of a decision, a line of the contract or something to set up, for whoever answers on it. The others have none, and neither has a part that is gone |
+| `lines` | The words on this part that are still open. For `line/<n>`, all that was said on that line. Those on a line about the part stand at that line |
+| `around` | By their places, the other parts that it needs, from the table below |
+| `reports`, `told` | How the steps in this answer stand, and the last report on the part when it is a step |
+| `was` | A line of the contract as it was approved, when it is different now |
+| `ready` | Whether the owner said that it is set up |
+
+| Part | What stands under `around` |
+| --- | --- |
+| A decision | The lines of the contract that it `settles` |
+| A line of the contract | Its thing, the step that builds it, and the decisions that settle it |
+| A step | Its lines of the contract, and the steps that it depends on |
+| `line/<n>` | The part that it is about |
+| Any other | Nothing |
+
+A field that has nothing to say for this part isn't there. A part that was taken out can be read as long as `gone` or the last approved plan has it. After the next approval it is refused with `part_unknown`.
 
 ## Whether the agent is there
 Blueprint hears from an agent only when it asks something. `agent` says what it knows of the window that has the plan now, and never guesses. After `take` it is about the new one at once.

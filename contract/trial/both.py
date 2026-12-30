@@ -38,6 +38,7 @@ class Other:
         elif x!=y: raise Differs(f"{where}: here {x!r}, there {y!r}")
     def place(s,path):
         if path in(("mark",),("result","view")): return path[-1]
+        if path==("result","saw"): return LOG[-1]["args"]["part"]
         if path[:2]==("result","marks"): return path[2]
         if len(path)==4 and path[1]=="wrote" and path[3]=="mark": return "contract/"+path[2]
         if len(path)==4 and path[1] in("seen","ready") and path[3]=="saw": return {"seen":"decisions/","ready":"setup/"}[path[1]]+path[2]

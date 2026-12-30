@@ -1968,5 +1968,67 @@
     "instead": "the owner adds it, or list without a project"
    }
   }
+ },
+ {
+  "who": "page",
+  "what": "One part of a plan, and what it needs to be understood",
+  "ask": {
+   "v": "0.9",
+   "id": "r55",
+   "do": "read",
+   "project": "shop",
+   "plan": "delete-user",
+   "args": {
+    "part": "decisions/orders"
+   }
+  },
+  "answer": {
+   "id": "r55",
+   "ok": true,
+   "agent": {
+    "is": "seen",
+    "at": 1767225600042
+   },
+   "result": {
+    "project": "shop",
+    "plan": "delete-user",
+    "title": "An admin can delete a user",
+    "why": "People ask for it",
+    "rev": 7,
+    "stage": "dropped",
+    "part": "decisions/orders",
+    "is": {
+     "about": "The orders of a deleted user",
+     "decided": "They are deleted too",
+     "why": "You want nothing of the person to be left. The sums in the reports change",
+     "today": "Every order shows a name",
+     "instead": [
+      {
+       "says": "They stay, without the name",
+       "means": "The sums stay right"
+      }
+     ],
+     "weight": "large",
+     "lasting": true,
+     "settles": [
+      "delete-user/orders"
+     ],
+     "key": "orders"
+    },
+    "lines": [],
+    "around": {
+     "contract/delete-user/orders": {
+      "says": "The orders of a deleted user are deleted too",
+      "step": "list",
+      "check": {
+       "does": "Delete Dana, who has two orders",
+       "gives": "No order of Dana is left"
+      },
+      "key": "delete-user/orders"
+     }
+    },
+    "saw": "c4da5f2116"
+   }
+  }
  }
 ]

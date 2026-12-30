@@ -8,10 +8,20 @@ from core import OUTSIDE
 O={"name":"page","can":{"p":["read","search","answer","approve"]}}; A={x:{"name":"cli","can":{"p":["read","search","write"]},"session":x} for x in("w1","w2")}
 CANT=set()          # the asks that are left out, set by both.py. Nobody asks them
 def play(seed,turns=60,often=False):
-    R=random.Random(seed); b=Core(Sql(tempfile.mkdtemp()+"/x.db")); i=[0]; log=[]; cnt={}
+    R=random.Random(seed); P=random.Random(seed); b=Core(Sql(tempfile.mkdtemp()+"/x.db")); i=[0]; log=[]; cnt={}
     said={}; ways={}; saw={}; wrote={}; t_step={}; t_kept=[-1]; approved=[None]; was=[None]; since=[0]; said_at={}; clock=[0]; named=set(); own={}; there=[False]; came=set(); lines_of=[{}]; mk=[None]; ever=[False]; written={}          # did anybody write anything since they began to choose there
     def bad(w): raise AssertionError(f"seed {seed}: {w}\n"+"\n".join(map(str,log[-9:])))
     def raw(who,do,**a): i[0]+=1; return b.handle(who,{"v":VER,"id":str(i[0]),"do":do,"project":"p",**({"plan":"x"} if "plan" in OUTSIDE[do] else {}),"args":a})
+    def one_part(now):          # any part, beside the whole plan of the same moment
+        whole={**core.flat(now["plan"]),**{f"line/{l['n']}":l for l in now["lines"]}}; whole={k:x for k,x in whole.items() if k not in("v","id")}; ap=core.flat((now["approved"] or {"plan":{}})["plan"])
+        took={**{k:x for k,x in ap.items() if k not in("v","id")},**{"decisions/"+g["decision"] if "decision" in g else "contract/"+g["line"]:g for g in now["gone"]}}; at=P.choice([*whole,*took,"line/999","steps/never","contract/n/never"]); r=raw(O,"read",part=at)
+        if r["ok"]!=(at in whole or at in took): bad(f"{at}: it can be read when it isn't there, or the other way round")
+        if not r["ok"]: return
+        x=r["result"]
+        if x.get("gone",False)==(at in whole) or at in whole and x["is"]!=whole[at]: bad(f"{at}: the part isn't as in the whole plan")
+        if any(whole.get(k)!=y for k,y in x["around"].items()): bad(f"{at}: what stands around it isn't as in the whole plan")
+        if x["lines"]!=[l for l in now["lines"] if l["on"]==at and (at.startswith("line/") or not l["closed"])]: bad(f"{at}: other words than in the whole plan")
+        if x.get("saw")!=now["marks"].get(at) or any(now["reports"].get(k)!=y for k,y in x.get("reports",{}).items()): bad(f"{at}: another mark or state than in the whole plan")
     def go(who,do,must=False,**a):
         nonlocal came
         if do in CANT: return {"ok":False}
@@ -19,7 +29,7 @@ def play(seed,turns=60,often=False):
         if must and not r["ok"]: bad("todo told to do it, and it was refused")
         if not r["ok"]: return r
         cnt[do]=cnt.get(do,0)+1; now=raw(O,"read")["result"]
-        m=raw(O,"todo")["mark"]
+        one_part(now); m=raw(O,"todo")["mark"]
         if now!=before and m==mk[0]: bad("something changed, and a waiting side isn't woken")
         mk[0]=m
         for k in a.get("remove",[]):

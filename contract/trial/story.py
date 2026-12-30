@@ -81,6 +81,23 @@ def stuck_and_an_answer():
     code=lambda st,**a: t.step("s1",st,"no",**a)["code"]; t.ok(O,"say",on="line/1",words="and not the new one"); assert t.see()["stage"]=="approved"; assert code("built")==code("built",handled=[2])=="answer_open" and code("built",handled=[2,2])=="line_twice" and code("built",handled=[1])==code("built",handled=[2,3,4])=="line_not_open" and code("started",handled=[2])=="started_handles_nothing"
     t.step("s1","started"); assert [x["line"] for x in t.what(A)[:2]]==[2,3]; t.step("s1",handled=[2,3]); assert t.what(A)==[{"rev":2,"have another agent review":["s1"]}] and [(x.get("did"),x.get("how"),x["closed"]) for x in t.see()["lines"][1:]]==[("done","x",True)]*2 and t.see()["told"][-1]["handled"]==[2,3]
     r=t.ok(O,"say",on="line/1",words="wait, another key"); assert r["stage"]=="with the owner" and t.what(A)[0]["words"]=="wait, another key"; t.ok(A,"send",rev=2,handled=[{"n":4,"did":"done","how":"used"}]); t.approve(); assert t.what(A)==[{"rev":3,"have another agent review":["s1"]}]      # it was built already, so that opens the plan, and `say` tells it
+def one_part_of_a_plan():
+    t=T().start(); part=lambda at,who=A: t.ok(who,"read",part=at)["result"]; no=lambda at: t.no(A,"read",part=at); see=t.see(); by=lambda at: core.flat(see["plan"])[at]
+    r=part("decisions/d"); assert (r["project"],r["plan"],r["title"],r["why"],r["rev"],r["stage"])==("p","x","t","w",1,"with the owner") and r["is"]==by("decisions/d") and r["around"]=={P1:by(P1)} and r["saw"]==see["marks"]["decisions/d"] and r["lines"]==[] and "gone" not in r
+    r=part(P1); assert set(r["around"])=={"things/new-one","steps/s2","decisions/d"} and r["around"]["steps/s2"]==by("steps/s2") and "was" not in r
+    r=part("steps/s2"); assert set(r["around"])=={P1,"steps/s1"} and "saw" not in r and "reports" not in r; assert part("why")["is"]=="w" and part("things/new-one")["around"]=={}
+    t.ok(O,"say",on="decisions/d",words="why?"); t.ok(O,"say",on="line/1",words="and how?"); assert [l["words"] for l in part("decisions/d")["lines"]]==["why?"]; r=part("line/1"); assert r["is"]["words"]=="why?" and [l["words"] for l in r["lines"]]==["and how?"] and set(r["around"])=={"decisions/d"}
+    t.ok(A,"send",rev=1,handled=[{"n":n,"did":"done","how":"so"} for n in(1,2)]); assert part("decisions/d")["lines"]==[] and part("line/2")["is"]["how"]=="so"; t.seen(); t.approve()      # what is handled isn't open any more
+    t.step("s1"); t.step("s1","accepted"); t.step("s2","started"); r=part("steps/s2"); assert r["reports"]=={"steps/s1":"accepted"} and [x["state"] for x in r["told"]]==["started"]
+    assert no("decisions/never")["details"]=={"kind":"decisions"} and no("line/9")["code"]==no("setup/mail")["code"]=="part_unknown" and no("foo/bar")["code"]==no("plan")["code"]==no("line/0")["code"]=="wrong_pattern"
+    t.ok(A,"write",rev=t.see()["rev"],set={P1:L("other"),"setup/mail":{"what":"a","how":"b"}}); r=part(P1); assert r["is"]["says"]=="other" and r["was"]["says"]=="p"; assert part("setup/mail")["ready"] is False
+    t.ok(O,"say",on="setup/mail",ready=True,saw=t.see()["marks"]["setup/mail"]); assert part("setup/mail")["ready"] is True
+def a_part_that_was_taken_out():
+    t=T().approved(); part=lambda at: t.ok(A,"read",part=at)["result"]; rev=lambda: t.see()["rev"]
+    t.ok(A,"write",rev=rev(),set={"decisions/e":dec()}); t.ok(A,"write",rev=rev(),remove=["decisions/d","decisions/e","steps/s2"],set={P1:L(step="s1")})
+    for k in("d","e"): r=part("decisions/"+k); assert r["gone"] and r["is"]=={"key":k,"decided":dec()["decided"]} and r["around"]=={} and "saw" not in r
+    r=part("steps/s2"); assert r["gone"] and r["is"]=={**step(["s1"]),"key":"s2"} and r["around"]=={}      # the last approved plan has it
+    t.ok(A,"send",rev=rev(),handled=[]); t.approve(); assert t.no(A,"read",part="decisions/d")["code"]==t.no(A,"read",part="steps/s2")["code"]=="part_unknown"
 def an_answer_that_changes_the_plan():
     t=T().approved(); t.step("s1","stuck"); assert t.ok(O,"say",on="line/1",words="delete them all")["stage"]=="approved"; t.step("s1","stuck"); assert t.step("s1",f="no",handled=[2])["code"]=="not_answered"; t.ok(O,"say",on="line/3",taken=True)      # it asked again. The first answer stays until it is handled
     t.ok(A,"write",rev=2,set={M1:L("all are deleted",step="s1")}); assert t.see()["stage"]=="writing" and t.step("s1",f="no",handled=[2])["code"]=="not_approved_now"; assert t.no(A,"send",rev=3)["code"]=="not_handled"; t.ok(A,"send",rev=3,handled=[{"n":2,"did":"done","how":"written"}]); t.approve(); t.step("s1")

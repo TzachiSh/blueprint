@@ -662,6 +662,30 @@ const checks = {
     await waiting({ cli, ask, key, address, home }, "waiting");
   },
 
+  async "read takes the id of one part, as the page copies it"() {
+    const odd = "my #1 shop/eu";
+    await add(odd, join(home, "odd"));
+    const { set } = whole().ask.args;
+    const { v, id, ...answer } = await ask(key("cli"), { do: "write", project: odd, plan: "delete-user", args: { rev: 0, set } }, { "blueprint-window": "w1" });
+    assert.equal(answer.ok, true, JSON.stringify(answer));
+    const on = Object.keys(set).find((place) => place.startsWith("decisions/"));
+    const read = async (...how) => {
+      const got = await cli(["read", ...how, "--json"]);
+      return got.code === 0 ? JSON.parse(got.out).result : `${got.out}${got.err}`;
+    };
+    const part = await read(`${odd}/delete-user#${on}`);
+    assert.deepEqual([part.project, part.plan, part.part, part.is.about], [odd, "delete-user", on, set[on].about]);
+    // The same, said in the other ways.
+    for (const how of [["delete-user", "--part", on], ["delete-user", JSON.stringify({ part: on })], [`delete-user#${on}`]]) assert.deepEqual(await read(...how, "--project", odd), part);
+    assert.deepEqual(await read(`${odd}/delete-user#${on}`, "--project", odd), part);
+    // Without a place it is the whole plan.
+    const plan = await read(`${odd}/delete-user`);
+    assert.equal(plan.plan.id, "delete-user");
+    assert.match(await read(`${odd}/delete-user#${on}`, "--project", project), /names another project than --project/);
+    assert.match(await read(`${odd}/delete-user#${on}`, "--part", on), /stands there twice/);
+    assert.match(await read(`${odd}/delete-user#decisions/never-was`), /"part_unknown"/);
+  },
+
   async "each command has an example in its help"() {
     const all = (await cli(["--help"])).out;
     const names = ["guide", "list", "read", "todo", "things", "search", "write", "send", "take", "report"];

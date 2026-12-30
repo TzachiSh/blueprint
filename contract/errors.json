@@ -255,6 +255,14 @@
       "instead": "Start a newer Blueprint, if there is one. Until then nothing writes over this plan"
     }
   },
+  "part_unknown": {
+    "when": "`read` with a `part` that is neither in the plan, nor taken out since the last approval",
+    "says": "This plan has no such part under `{kind}` now. It may have been taken out before the last approval",
+    "instead": "`read` the plan without `part`",
+    "details": {
+      "kind": "the first word of the place, such as `decisions` or `line`"
+    }
+  },
   "plan_dropped": {
     "when": "Any change after `drop`",
     "says": "This is over: the owner dropped it",

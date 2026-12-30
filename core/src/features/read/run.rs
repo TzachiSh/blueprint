@@ -7,7 +7,9 @@ use crate::{
 };
 use blueprint_contract::{
     FORM,
-    asks::{Capability, ListGives, ReadGives, TodoGives, TodoGivesResultItem, Unreadable},
+    asks::{
+        Capability, ListGives, PartGives, ReadGives, TodoGives, TodoGivesResultItem, Unreadable,
+    },
 };
 use serde_json::{Map, Value, json};
 
@@ -44,10 +46,15 @@ pub fn list(got: &mut Loaded, _: &Value, who: &Who) -> Out {
     })
 }
 
-pub fn read(got: &mut Loaded, _: &Value, who: &Who) -> Out {
+/// The whole plan, or with `part` that one.
+pub fn read(got: &mut Loaded, args: &Value, who: &Who) -> Out {
     let (form, waits, agents) = (got.form, got.parts.on.setup, got.agents);
     let plan = got.plan()?;
     let agent = agents.is(who.project.unwrap_or_default(), plan.has());
+    if let Some(part) = args["part"].as_str() {
+        let result = plan.part(who.project.unwrap_or_default(), part, form)?;
+        return gives(PartGives { result, agent });
+    }
     let result = plan.screen(form, waits);
     gives(ReadGives { result, agent })
 }

@@ -155,6 +155,7 @@ async fn in_text(
         }
         // Only a whole plan comes like this.
         _ if answer["result"]["plan"].is_object() => text::plan(&answer["result"]),
+        _ if answer["result"]["part"].is_string() => text::part(&answer["result"]),
         "list" if answer["result"].is_array() => text::list(&answer),
         "todo" => todo_in_text(client, window, &ask["project"], answer).await?,
         _ => text::other(&answer),

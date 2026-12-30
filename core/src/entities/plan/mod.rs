@@ -8,6 +8,7 @@ mod answers;
 mod change;
 mod form;
 mod handled;
+mod part;
 mod reports;
 
 pub use form::Form;
@@ -17,9 +18,9 @@ pub use reports::{Report, Rules};
 use crate::{No, clock::By, fault::together, mark::mark, no};
 use blueprint_contract::{
     asks::{
-        Agent, Approved, Capability, Gone, Item, ItemApprove, ItemBuild, ItemElsewhere, ItemLine,
-        ItemSetUp, ItemWrite, Listed, Look, Press, Said, SaidBy, Screen, ScreenReportsValue as How,
-        Sentence, Stage, Started, Told,
+        Agent, Approved, Capability, Gone, How, Item, ItemApprove, ItemBuild, ItemElsewhere,
+        ItemLine, ItemSetUp, ItemWrite, Listed, Look, Press, Said, SaidBy, Screen, Sentence, Stage,
+        Started, Told,
     },
     code,
     plan::{self, PlanThingsItemState as State},
@@ -492,10 +493,6 @@ impl Plan {
     /// with #11. `waits`: as in `unready`.
     pub fn screen(&self, form: &Form, waits: bool) -> Screen {
         let lines = self.entries("contract");
-        let said = |line: &Line| Said {
-            chosen: line.chose.is_some().then_some(true),
-            ..line.said.clone()
-        };
         let not_ready = self.unready(waits);
         let wrote = self.wrote.iter();
         Screen {
@@ -508,7 +505,7 @@ impl Plan {
             gone: self.taken_out(),
             today: lines.map(|(key, _)| (key.to_string(), None)).collect(),
             holds: Default::default(),
-            lines: self.lines.iter().map(said).collect(),
+            lines: self.lines.iter().map(Line::shown).collect(),
             seen: self.seen.clone(),
             ready: self.ready.clone(),
             wrote: wrote

@@ -268,11 +268,26 @@ def add(needs,on,asks,g):
 # read: list, read, todo, guide
 NEEDS_='read'
 LOADS={'guide': 'nothing', 'list': 'plans, project', 'read': 'plan, project', 'todo': 'plans, project, waits'}
-IN={"guide":shape([]),"list":shape([]),"read":shape([]),"todo":shape([],wait={"type":"integer","minimum":0,"maximum":3600},mark=T)}
+PART=json.load(open(os.path.dirname(os.path.abspath(__file__))+"/../asks.schema.json"))["$defs"]["Read"]["properties"]["args"]["properties"]["part"]
+IN={"guide":shape([]),"list":shape([]),"read":shape([],part=PART),"todo":shape([],wait={"type":"integer","minimum":0,"maximum":3600},mark=T)}
 def guide(a,who): return {"text":GUIDE().split("<!--")[0].rstrip()+"\n\n## The form\n`write` takes `rev`, 0 for a new plan and else the newest, and `set`: one object with any of these places. A place that you name is written whole, and the others stay. `remove` is a list of places. The id of a new plan and every key are yours to choose, of a-z, 0-9 and `-`. With `?` only when it is needed. `step` and `depends_on` name the key of a step, and `uses` the keys of other things. `settles` names the lines of the contract that say what you decided.\n\n```\n"+form()+"\n```\n"}
 def list_(rs,a,who): return {"result":[{"plan":r["plan"]["id"],"title":r["plan"].get("title"),"stage":stage(r),"has":r["has"],"agent":who["agent"](r["has"]),"steps":len(r["plan"].get("steps",[])),"accepted":len(steps(r,"accepted")),"bugs":len(bugs(r))} for r in rs],"can":sorted(who["can"]),"parts":PARTS}
 def without(x,*ks): return {k:v for k,v in x.items() if k not in ks}
-def read(r,p,a,who): return {"agent":who["agent"](r["has"]),"result":{**without(r,"state","came_back","counted","done","outdated"),"started":r["started"] if r["state"]=="approved" else {},"gone":gone(r),"lines":[{**without(l,"lines","settles","was"),**({"chosen":True} if "lines" in l else {})} for l in r["lines"]],"not_looked_at":unseen(r),"not_ready":unready(r),"next":nexts(r),"wrote":{k:without(x,"told") for k,x in r["wrote"].items()},"approved":r["approved"] and without(r["approved"],"today","known"),"view":view(r,[today(p,r),holds(p,r)]),"marks":marks(r),"stage":stage(r),"changed":changed(r),"bugs":bugs(r),"today":today(p,r),"holds":holds(p,r),**({"outdated":r["outdated"]} if stage(r)=="writing" and r["outdated"] else {})}}
+def said(l): return {**without(l,"lines","settles","was"),**({"chosen":True} if "lines" in l else {})}
+def part(r,at,pj):          # one part, and what it needs to be understood
+    h,_,k=at.partition("/"); pl=r["plan"]; ap=flat(r["approved"]["plan"]) if r["approved"] else {}; all_={**flat(pl),**{f"line/{l['n']}":said(l) for l in r["lines"]}}
+    took=next(({"key":k,"decided":g["was"]} if "decision" in g else {"key":k,"says":g["was"]} for g in gone(r) if at in("decisions/"+g.get("decision",""),"contract/"+g.get("line",""))),None) or ap.get(at)
+    if at not in all_ and took is None: no("part_unknown","args/part",kind=h)
+    x=all_.get(at,took); around=[]
+    if at in all_:
+        if h=="decisions": around=["contract/"+l for l in x.get("settles",[])]
+        if h=="contract": around=["things/"+k.split("/")[0],"steps/"+x.get("step","")]+["decisions/"+d["key"] for d in pl.get("decisions",[]) if k in d.get("settles",[])]
+        if h=="steps": around=["contract/"+l["key"] for l in pl.get("contract",[]) if l.get("step")==k]+["steps/"+d for d in x.get("depends_on",[])]
+        if h=="line": around=[x["on"]]
+    around={q:all_[q] for q in around if q in all_}; how={q:s for q,s in r["reports"].items() if q.startswith("steps/") and (q==at or q in around)}; told=[x for x in r["told"] if h=="steps" and x.get("step")==k][-1:]; m=marks(r)
+    return {"project":pj,"plan":pl["id"],**{f:pl[f] for f in("title","why") if f in pl},"rev":r["rev"],"stage":stage(r),"part":at,"is":x,"lines":[said(l) for l in r["lines"] if l["on"]==at and (h=="line" or not l["closed"])],"around":around,
+        **({"gone":True} if at not in all_ else {}),**({"saw":m[at]} if at in m else {}),**({"reports":how} if how else {}),**({"told":told} if told else {}),**({"was":ap[at]} if h=="contract" and at in all_ and ap.get(at,x)!=x else {}),**({"ready":r["ready"].get(k,{}).get("saw")==m[at]} if h=="setup" and at in m else {})}
+def read(r,p,a,who): return {"agent":who["agent"](r["has"]),"result":part(r,a["part"],who["project"])} if "part" in a else {"agent":who["agent"](r["has"]),"result":{**without(r,"state","came_back","counted","done","outdated"),"started":r["started"] if r["state"]=="approved" else {},"gone":gone(r),"lines":[said(l) for l in r["lines"]],"not_looked_at":unseen(r),"not_ready":unready(r),"next":nexts(r),"wrote":{k:without(x,"told") for k,x in r["wrote"].items()},"approved":r["approved"] and without(r["approved"],"today","known"),"view":view(r,[today(p,r),holds(p,r)]),"marks":marks(r),"stage":stage(r),"changed":changed(r),"bugs":bugs(r),"today":today(p,r),"holds":holds(p,r),**({"outdated":r["outdated"]} if stage(r)=="writing" and r["outdated"] else {})}}
 def bugs(r): t=[x for x in r["told"] if "bug" in x]; return [x["bug"] for i,x in enumerate(t) if "harm" in x["bug"] and not any(y["bug"].get("issue")==x["bug"]["issue"] and "fix" in y["bug"] for y in t[i:])]      # open ones
 def todos(rs,a,who): return {"result":[{"plan":r["plan"]["id"],"what":x} for r in rs if (x:=todo(r,who))],"stages":{r["plan"]["id"]:stage(r) for r in rs}}
 def todo(r,who):
