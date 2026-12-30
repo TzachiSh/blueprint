@@ -963,9 +963,21 @@ s {
   border-radius: 6px;
   background: var(--danger-soft);
 }
-/* A name that may come can be longer. The room for it lies above, and not between the name and its marks. */
-.to-page > b .swap > * {
-  align-self: end;
+.one-of {
+  display: grid;
+}
+.one-of > * {
+  grid-area: 1 / 1;
+  min-width: 0;
+  display: grid;
+  align-content: start;
+  gap: var(--gap-1);
+}
+.one-of .room {
+  visibility: hidden;
+}
+[data-says]::before {
+  content: attr(data-says);
 }
 .marks {
   display: flex;
@@ -1513,7 +1525,7 @@ p.stage {
     inset: auto calc(50% - min(6rem, 13vw)) 8px;
     height: 48px;
   }
-  .goes-on button {
+  .sure .goes-on button {
     border: 0;
     height: 100%;
     font-size: min(var(--read-font-size), 7.4vh);

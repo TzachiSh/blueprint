@@ -1018,19 +1018,35 @@ function DecisionRow({ decision, to, isShort }: { decision: Decision; to: string
   const loses = !!useHard()?.some(({ by }) => by?.includes(decision.key));
   const mayLose = ways.some(({ says }) => lostWith(decision, says).length > 0);
   const press = sends(decision).length > 0 ? t("sending") : fails(decision) !== undefined ? t("notSaved") : undefined;
+  const names = [...new Set([...known, t("tookElse"), t("changedHere")].map(named))];
+  const marks = isShort ? [t("yourChoice"), t("notReviewed"), t("sending"), t("notSaved")] : [t("yourChoice"), t("sending"), t("notSaved")];
+  const about = !(isShort && decision.name) && <small dir="auto">{decision.about}</small>;
   return (
     <Row to={to}>
       {!isShort && <NewsMark on={`decisions/${decision.key}`} />}
-      {!(isShort && decision.name) && <small dir="auto">{decision.about}</small>}
-      <b><Swap all={[...known, t("tookElse"), t("changedHere")].map(named)} is={named(text)} /></b>
-      <span className="marks">
-        {mayLose && <span style={loses ? undefined : { visibility: "hidden" }}><Danger /></span>}
-        {isShort ? <Swap className="mark" all={[t("yourChoice"), t("notReviewed"), t("sending"), t("notSaved")]} is={press ?? whose} /> : (
-          <>
-            <Swap className="mark" all={[t("yourChoice")]} is={mine} />
-            <Swap className="mark" all={[t("sending"), t("notSaved")]} is={press} />
-          </>
-        )}
+      <span className="one-of">
+        <span>
+          {about}
+          <b dir="auto">{named(text)}</b>
+          <span className="marks">
+            {mayLose && <span style={loses ? undefined : { visibility: "hidden" }}><Danger /></span>}
+            {isShort ? <Swap className="mark" all={marks} is={press ?? whose} /> : (
+              <>
+                <Swap className="mark" all={[t("yourChoice")]} is={mine} />
+                <Swap className="mark" all={[t("sending"), t("notSaved")]} is={press} />
+              </>
+            )}
+          </span>
+        </span>
+        {/* A name that may come can be longer. This keeps its room below the marks, and has no words of its own. */}
+        <span className="room" aria-hidden="true">
+          {decision.about && about && <small data-says={decision.about} />}
+          <b className="swap">{names.map((name) => <span key={name} data-says={name} />)}</b>
+          <span className="marks">
+            {mayLose && <span><span className="mark danger"><Icon d={WARNS} /><span data-says={t("danger")} /></span></span>}
+            {(isShort ? [marks] : [marks.slice(0, 1), marks.slice(1)]).map((some) => <span key={some[0]} className="mark"><span className="swap">{some.map((one) => <span key={one} data-says={one} />)}</span></span>)}
+          </span>
+        </span>
       </span>
     </Row>
   );
