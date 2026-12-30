@@ -7,13 +7,13 @@ use crate::{
     clock::By,
     entities::{
         access::{Need, Table, who_is},
-        plan::Plan,
+        plan::{Plan, line},
     },
     fault::says,
-    features::{Ask, Load, Loaded, ON, Plans, Who, whole},
+    features::{Ask, Lines, Load, Loaded, ON, Page, Plans, Who, whole},
     mark::mark,
     no,
-    ports::{Done, Events, Place, Refused, Store},
+    ports::{Done, Events, Line, Lined, Place, Record, Refused, Store, Which},
 };
 use blueprint_contract::{asks::Capability, code, errors::refusal};
 use serde_json::{Map, Value, json};
@@ -95,7 +95,16 @@ impl<S: Store, E: Events> Core<S, E> {
         gone: impl Future<Output = ()> + Send,
     ) -> Value {
         let id = its.text.as_str();
-        match self.answer(key, window, &ask, its, gone).await {
+        let limit = feature(ask["do"].as_str()).and_then(|one| one.limit);
+        let answer = self.answer(key, window, &ask, its, gone);
+        let answer = match limit {
+            // Its connection to the store goes with it, and the next ask gets another one.
+            Some(limit) => timeout(limit, answer)
+                .await
+                .unwrap_or_else(|_| no(code!("store_busy"), "store", [])),
+            None => answer.await,
+        };
+        match answer {
             Ok(answer) => {
                 tracing::info!(id, ok = true, "out");
                 answer
@@ -146,7 +155,7 @@ impl<S: Store, E: Events> Core<S, E> {
             window,
             name,
             shape,
-            feature: ON.iter().copied().flatten().find(|ask| ask.name == name),
+            feature: feature(Some(name)),
             project: field("project"),
             plan: field("plan"),
             args: fields.get("args").cloned().unwrap_or_else(|| json!({})),
@@ -198,6 +207,16 @@ impl<S: Store, E: Events> Core<S, E> {
             if !is_as_before {
                 let (mut got, _) = self.load(asked, feature, Some(&table)).await?;
                 let now = feature.news.map(|news| news(&got, &asks));
+                if feature.loads.contains(&Load::Lines) {
+                    // It is about many projects, and what may be read there can be another by now.
+                    let newest = self.table().await.map_err(refused)?.1;
+                    if newest.as_ref() != Some(&table) {
+                        who = who_is(newest.as_ref(), asked.key, &self.made)?;
+                        table = newest.unwrap_or(table);
+                        may(asked, &table, &who)?;
+                        continue;
+                    }
+                }
                 let same = match &before {
                     None => asked.args["mark"] == got.plans.mark.as_str(),
                     Some(before) => before.news == now,
@@ -268,11 +287,19 @@ impl<S: Store, E: Events> Core<S, E> {
                 answer: answer.clone(),
             };
             let records = on.into_iter().map(|(place, n)| {
-                let record = match place.kind {
-                    PLANS => json!(got.plan),
-                    _ => json!(got.access),
+                let (value, line) = match place.kind {
+                    PLANS => (
+                        json!(got.plan),
+                        Some(line(got.plan.as_ref(), &self.made_by)),
+                    ),
+                    _ => (json!(got.access), None),
                 };
-                (place, n, record)
+                Record {
+                    place,
+                    on: n,
+                    value,
+                    line,
+                }
             });
             match self.store.add(done, records.collect()).await {
                 Ok(()) => {
@@ -330,6 +357,7 @@ impl<S: Store, E: Events> Core<S, E> {
             access: None,
             plan: None,
             plans: Plans::default(),
+            lines: Lines::default(),
         };
         for load in feature.loads {
             match *load {
@@ -351,6 +379,11 @@ impl<S: Store, E: Events> Core<S, E> {
                     on.push((place, n));
                 }
                 Load::Plans => got.plans = self.plans(asked.project).await.map_err(refused)?,
+                Load::Lines => {
+                    let table = table.cloned();
+                    got.lines = self.lines(asked, table.as_ref()).await?;
+                    got.access = table;
+                }
                 Load::Project | Load::ChangeProject => return not_built_yet(),
             }
         }
@@ -375,6 +408,56 @@ impl<S: Store, E: Events> Core<S, E> {
             Some(plan) => Ok((place, version.n, plan)),
             None => no(code!("plan_unreadable"), "plan", []),
         }
+    }
+
+    /// The lines for one page, only of projects where whoever asks may do what the ask needs.
+    async fn lines(&self, asked: &Asked<'_>, table: Option<&Table>) -> Result<Lines, No> {
+        let page = Page::read(&asked.args, asked.project)?;
+        let projects = match (asked.project, table) {
+            (Some(project), _) => vec![project.to_string()],
+            (None, Some(table)) => {
+                let who = who_is(Some(table), asked.key, &self.made)?;
+                let all = table.projects(&who).into_iter();
+                let all = all
+                    .filter(|(_, can)| asked.shape.needs.is_some_and(|needs| can.contains(&needs)));
+                all.map(|(project, _)| project.to_string()).collect()
+            }
+            (None, None) => Vec::new(),
+        };
+        if projects.is_empty() {
+            return Ok(Lines::default());
+        }
+        let open = self.lined(&projects, Which::Open).await?;
+        let done = match page.done_ones() {
+            Some((after, most)) => self.lined(&projects, Which::Done { after, most }).await?,
+            None => Vec::new(),
+        };
+        Ok(Lines { open, done })
+    }
+
+    /// Where another version of Blueprint saved a plan meanwhile, its line is made here from the whole plan.
+    async fn lined(&self, projects: &[String], which: Which) -> Result<Vec<Lined>, No> {
+        let is_open = matches!(which, Which::Open);
+        let mut all = self.store.lines(projects, which).await.map_err(refused)?;
+        for one in &mut all {
+            let is_ours = |line: &Line| line.made_by == self.made_by;
+            if one.line.as_ref().is_some_and(is_ours) {
+                continue;
+            }
+            let place = plan_place(&one.project, &one.key);
+            let Some(version) = self.store.get(&place, None).await.map_err(refused)? else {
+                continue;
+            };
+            let plan = version.value.as_ref();
+            let plan = plan.and_then(|plan| Plan::read(plan, &self.form));
+            one.line = Some(line(plan.as_ref(), &self.made_by));
+        }
+        // One without a line may be done all the same. A page of the done ones stays as long as the store gave it: by its
+        // length it is known whether others follow.
+        if is_open {
+            all.retain(|one| one.line.as_ref().is_some_and(|line| line.is_open));
+        }
+        Ok(all)
     }
 
     /// All plans of a project. One that can't be read is named, and hides no other.
@@ -416,6 +499,13 @@ impl<S: Store, E: Events> Core<S, E> {
             None => (0, None),
         })
     }
+}
+
+fn feature(name: Option<&str>) -> Option<&'static Ask> {
+    ON.iter()
+        .copied()
+        .flatten()
+        .find(|ask| Some(ask.name) == name)
 }
 
 /// Of the plans of a project, by their id, each with its number.

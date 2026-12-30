@@ -194,6 +194,14 @@
       "instead": "Go to all projects. If it isn't there, run `blueprint add` in its folder"
     }
   },
+  "project_not_read": {
+    "when": "In the answer of `list` for all projects: this one couldn't be given, and others could",
+    "says": "This project couldn't be read just now",
+    "instead": "the same ask again",
+    "owner": {
+      "instead": "The other projects are up to date. Look at this one again in a moment"
+    }
+  },
   "may_not": {
     "when": "The capability is missing",
     "says": "this connection may not {need}",
@@ -253,6 +261,14 @@
     "instead": "list",
     "owner": {
       "instead": "Start a newer Blueprint, if there is one. Until then nothing writes over this plan"
+    }
+  },
+  "page_token_unknown": {
+    "when": "A `page_token` that this Blueprint didn't give for this ask",
+    "says": "This isn't a token of this ask",
+    "instead": "the same ask without `page_token`, for the first page",
+    "owner": {
+      "instead": "Load the list again"
     }
   },
   "plan_dropped": {

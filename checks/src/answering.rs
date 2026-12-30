@@ -9,7 +9,7 @@ use crate::{
 };
 use blueprint_core::{
     Core, Parts, VERSION,
-    ports::{Done, Place, Refused, Store, Version},
+    ports::{Done, Line, Lined, Place, Record, Refused, Store, Version, Which},
 };
 use serde_json::{Value, json};
 use std::{
@@ -456,8 +456,11 @@ pub async fn one_plan_that_cant_be_read<H: Harness>(h: &H) {
     let world = world.again(h, spoil).await;
     let plan = Plan { world, n };
     let list = plan.ok(OWNER, "list", json!({})).await;
-    assert_eq!(list["unreadable"], json!(["bad"]));
+    // Its line was saved before it broke, so only `read` finds it. And it hides no other.
     assert_eq!(list["result"][0]["plan"], "x");
+    assert_eq!(list["result"][1]["plan"], "bad");
+    let todo = plan.ok(OWNER, "todo", json!({})).await;
+    assert_eq!(todo["unreadable"], json!(["bad"]));
     assert!(is_approve(&plan.todo(OWNER).await));
     let core = &plan.world.core;
     let answer = core.ask(PAGE, "", ask("read", "b2")).await;
@@ -510,7 +513,7 @@ pub async fn order_of_fields_doesnt_matter<H: Harness>(h: &H) {
 /// Saves, and then breaks, once.
 struct Breaks<S>(S, AtomicBool);
 impl<S: Store> Store for Breaks<S> {
-    async fn add(&self, done: Done, records: Vec<(Place, u64, Value)>) -> Result<(), Refused> {
+    async fn add(&self, done: Done, records: Vec<Record>) -> Result<(), Refused> {
         self.0.add(done, records).await?;
         match self.1.swap(false, Ordering::SeqCst) {
             true => Err(Refused::Unknown("the line was cut".into())),
@@ -533,6 +536,15 @@ impl<S: Store> Store for Breaks<S> {
         project: &str,
     ) -> Result<Vec<(String, u64)>, Refused> {
         self.0.numbers(kind, project).await
+    }
+    async fn lines(&self, projects: &[String], which: Which) -> Result<Vec<Lined>, Refused> {
+        self.0.lines(projects, which).await
+    }
+    async fn unlined(&self, made_by: &str, most: usize) -> Result<Vec<(Place, Version)>, Refused> {
+        self.0.unlined(made_by, most).await
+    }
+    async fn line(&self, lines: Vec<(Place, u64, Line)>) -> Result<(), Refused> {
+        self.0.line(lines).await
     }
     async fn find(&self, who: &str, id: &str) -> Result<Option<Done>, Refused> {
         self.0.find(who, id).await
@@ -1003,7 +1015,7 @@ pub(crate) async fn behind<H: Harness>(h: &H, kind: &'static str, change: impl F
         answer: json!({}),
     };
     store
-        .add(done, vec![(place, kept.n, record)])
+        .add(done, vec![(place, kept.n, record).into()])
         .await
         .unwrap();
 }

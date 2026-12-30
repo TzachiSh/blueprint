@@ -82,14 +82,14 @@ impl Shape {
         forms.into_iter().filter(some).collect()
     }
 
-    /// The arguments that are a word or a number also go as `--name`, where there is one form.
+    /// The arguments that are a word, a number or only `true` also go as `--name`, where there is one form.
     fn flags(&self) -> Vec<(&String, &Value)> {
         let forms = self.forms();
         let [form] = forms[..] else {
             return Vec::new();
         };
         let all = form["properties"].as_object().into_iter().flatten();
-        all.filter(|(_, of)| of["type"] == "string" || of["type"] == "integer")
+        all.filter(|(_, of)| of["type"] == "string" || of["type"] == "integer" || is_switch(of))
             .collect()
     }
 
@@ -143,6 +143,11 @@ impl Shape {
         for (name, of) in self.flags() {
             let arg = Arg::new(format!("--{name}")).long(name.clone());
             let help = "The same as in ARGS";
+            if is_switch(of) {
+                let what = of["description"].as_str().unwrap_or(help).to_string();
+                command = command.arg(arg.action(ArgAction::SetTrue).help(what));
+                continue;
+            }
             command = command.arg(match of["type"] == "integer" {
                 true => {
                     let most = of["maximum"].as_u64().unwrap_or(u64::MAX);
@@ -225,6 +230,11 @@ impl Shape {
     }
 }
 
+/// It can only be `true`.
+fn is_switch(of: &Value) -> bool {
+    of["const"] == true
+}
+
 /// A form in few words: `{ rev: number, step: text, change?: text }`.
 fn show(of: &Value) -> String {
     let list = |of: &Value, between: &str| -> String {
@@ -302,8 +312,7 @@ pub fn all_forms() -> String {
         let later = later.join(", ");
         all += &format!("- This Blueprint can't do these yet: {later}\n");
     }
-    all +=
-        "\nWhat has `?` can be left out. What is a number or a text also goes as `--wait 3600`. ";
+    all += "\nWhat has `?` can be left out. What is a number or a text also goes as `--wait 3600`, and `true` as `--done`. ";
     all += "`blueprint --help` has them too, each with an example in its own.\n";
     all
 }

@@ -7,7 +7,7 @@ use crate::{
 };
 use blueprint_core::{
     VERSION,
-    ports::{Done, Place, Refused, Store, Version},
+    ports::{Done, Line, Lined, Place, Record, Refused, Store, Version, Which},
 };
 use serde_json::{Value, json};
 use std::{
@@ -198,7 +198,7 @@ struct Reads {
     numbers: AtomicU64,
 }
 impl<S: Store> Store for Counts<S> {
-    async fn add(&self, done: Done, records: Vec<(Place, u64, Value)>) -> Result<(), Refused> {
+    async fn add(&self, done: Done, records: Vec<Record>) -> Result<(), Refused> {
         self.0.add(done, records).await
     }
     async fn get(&self, place: &Place, at: Option<u64>) -> Result<Option<Version>, Refused> {
@@ -219,6 +219,15 @@ impl<S: Store> Store for Counts<S> {
     ) -> Result<Vec<(String, u64)>, Refused> {
         self.1.numbers.fetch_add(1, Ordering::SeqCst);
         self.0.numbers(kind, project).await
+    }
+    async fn lines(&self, projects: &[String], which: Which) -> Result<Vec<Lined>, Refused> {
+        self.0.lines(projects, which).await
+    }
+    async fn unlined(&self, made_by: &str, most: usize) -> Result<Vec<(Place, Version)>, Refused> {
+        self.0.unlined(made_by, most).await
+    }
+    async fn line(&self, lines: Vec<(Place, u64, Line)>) -> Result<(), Refused> {
+        self.0.line(lines).await
     }
     async fn find(&self, who: &str, id: &str) -> Result<Option<Done>, Refused> {
         self.0.find(who, id).await

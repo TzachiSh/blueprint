@@ -2,12 +2,11 @@
 
 use crate::{
     No,
-    entities::plan::Plan,
     features::{Loaded, Plans, Who, gives},
 };
 use blueprint_contract::{
     FORM,
-    asks::{Capability, ListGives, ReadGives, TodoGives, TodoGivesResultItem, Unreadable},
+    asks::{Capability, ReadGives, TodoGives, TodoGivesResultItem, Unreadable},
 };
 use serde_json::{Map, Value, json};
 
@@ -19,29 +18,6 @@ pub fn guide(got: &mut Loaded, _: &Value, _: &Who) -> Out {
     let (guide, how, form) = (guide.trim_end(), FORM.trim_end(), got.form.text());
     let text = format!("{guide}\n\n{how}\n\n```\n{form}\n```\n");
     Ok(Map::from_iter([("text".into(), json!(text))]))
-}
-
-/// The plans of a project. Without one, the projects that this connection sees.
-pub fn list(got: &mut Loaded, _: &Value, who: &Who) -> Out {
-    if who.project.is_none() {
-        let projects = got.table()?.projects(who.by.name);
-        return Ok(Map::from_iter([("projects".into(), json!(projects))]));
-    }
-    let agents = got.agents;
-    let there = |plan: &Plan| agents.is(who.project.unwrap_or_default(), plan.has());
-    let mut can = who.can.to_vec();
-    can.sort_by_key(|one| one.to_string());
-    gives(ListGives {
-        result: got
-            .plans
-            .all
-            .iter()
-            .map(|plan| plan.listed(there(plan)))
-            .collect(),
-        can,
-        parts: got.parts.on,
-        unreadable: unreadable(&got.plans),
-    })
 }
 
 pub fn read(got: &mut Loaded, _: &Value, who: &Who) -> Out {

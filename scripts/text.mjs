@@ -120,8 +120,8 @@ const rules = [
     const one = list.result.find((one) => one.plan === id);
     return one.stage === stage && one.has === has && one.accepted === +accepted && one.steps === +steps && (one.title ?? "").split(/\s+/).join(" ").trim() === title;
   }],
-  ["lists", /^There is no plan yet\.$/, (_, __, { list }) => list.result.length === 0 && !list.unreadable],
-  ["lists", /^These can't be read: (.*)$/, ([, ids], _, { list }) => list.unreadable.join(", ") === ids],
+  ["lists", /^There is no plan here\. Those that are done or dropped come with `--done`, and only they\.$/, (_, __, { list }) => list.result.length === 0],
+  ["lists", /^- (\S+): this plan can't be read$/, ([, id], _, { list }) => list.result.some((one) => one.plan === id && one.unreadable)],
 
   // `todo`
   ["todos", /^(\S+) is (done|dropped) now\.$/, ([, id, stage], _, all) => mine(all).some((one) => one.plan === id && one.stage === stage)],
@@ -257,8 +257,7 @@ function compare(kind, text, json, plan) {
     if (S.dropped) has(/^The owner dropped/, "that they dropped it");
   }
   if (kind === "lists") {
-    for (const one of all.list.result) assert.ok(text.includes(`- ${one.plan} (`), one.plan);
-    if (all.list.unreadable) has(/^These can't be read/, "what can't be read");
+    for (const one of all.list.result) assert.ok(text.includes(one.unreadable ? `- ${one.plan}: this` : `- ${one.plan} (`), one.plan);
   }
   if (kind === "todos") {
     for (const { plan, what } of all.todo.result) {

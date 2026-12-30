@@ -448,11 +448,16 @@ fn is_empty(value: &Value) -> bool {
     }
 }
 
-/// What `list` gives: a line for each plan.
-pub fn list(answer: &Value) -> String {
+/// What `list` gives: a line for each plan. `more`: so many stand on the pages after this one.
+pub fn list(answer: &Value, more: usize) -> String {
     let mut page = Page::default();
     for one in answer["result"].as_array().into_iter().flatten() {
         let mut one = Fields::of(one);
+        if one.is("unreadable") {
+            let id = one.word("plan");
+            page.line(0, &format!("- {id}: this plan can't be read"));
+            continue;
+        }
         let (id, title) = (one.word("plan"), one.word("title"));
         let (stage, has) = (one.word("stage"), one.word("has"));
         let [steps, accepted, bugs] = ["steps", "accepted", "bugs"].map(|name| one.take(name));
@@ -460,17 +465,22 @@ pub fn list(answer: &Value) -> String {
         one.take("agent");
         let title: Vec<&str> = title.split_whitespace().collect();
         let title = title.join(" ");
-        let mut more = format!("{stage}, with window {has}, {accepted} of {steps} steps accepted");
+        let mut about = format!("{stage}, with window {has}, {accepted} of {steps} steps accepted");
         if bugs != 0 {
-            more += &format!(", open bugs: {bugs}");
+            about += &format!(", open bugs: {bugs}");
         }
-        page.line(0, &format!("- {id} ({more}): {title}"));
+        page.line(0, &format!("- {id} ({about}): {title}"));
         one.rest(&mut page, 2);
     }
-    if page.0.is_empty() && is_empty(&answer["unreadable"]) {
-        page.line(0, "There is no plan yet.");
+    if page.0.is_empty() {
+        page.line(0, "There is no plan here. Those that are done or dropped come with `--done`, and only they.");
     }
-    page.any(0, "These can't be read", &answer["unreadable"]);
+    if let Some(token) = answer["next_page_token"].as_str().filter(|_| more > 0) {
+        page.line(
+            0,
+            &format!("And {more} more. The next ones: the same with `--page_token {token}`"),
+        );
+    }
     page.0
 }
 

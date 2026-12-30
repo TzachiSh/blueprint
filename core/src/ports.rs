@@ -1,6 +1,7 @@
 //! What the core needs from outside, and nothing on who gives it.
 //! What a store has to pass is in docs/architecture.md, and checks/ tries it.
 
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::{fmt, future::Future};
 
@@ -17,6 +18,58 @@ pub struct Place {
 pub struct Version {
     pub n: u64,
     pub value: Option<Value>,
+}
+
+/// What a save writes at a place, on top of the version `on`.
+#[derive(Clone, Debug)]
+pub struct Record {
+    pub place: Place,
+    pub on: u64,
+    pub value: Value,
+    /// Only a plan has one.
+    pub line: Option<Line>,
+}
+
+impl From<(Place, u64, Value)> for Record {
+    fn from((place, on, value): (Place, u64, Value)) -> Self {
+        Self {
+            place,
+            on,
+            value,
+            line: None,
+        }
+    }
+}
+
+/// A plan in short, for the list. The core makes it, and a store only keeps it beside the plan.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Line {
+    /// Whether it is in the list without `done`.
+    pub is_open: bool,
+    pub short: Value,
+    /// Another one when a later Blueprint makes it otherwise.
+    pub made_by: String,
+}
+
+/// The line of a plan. Nothing where it wasn't made from version `n`: an older Blueprint saved that one.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Lined {
+    pub project: String,
+    pub key: String,
+    pub n: u64,
+    pub line: Option<Line>,
+}
+
+/// The project and the plan of the last line that somebody has already.
+pub type After = Option<(String, String)>;
+
+/// Which lines of these projects.
+#[derive(Clone, Debug)]
+pub enum Which {
+    /// All that are open, and all without a line, in no order.
+    Open,
+    /// So many of the others at most, by project and plan.
+    Done { after: After, most: usize },
 }
 
 /// An ask that was done, so that the same one again gets the same answer.
@@ -56,7 +109,7 @@ pub trait Store: Send + Sync + 'static {
     fn add(
         &self,
         done: Done,
-        records: Vec<(Place, u64, Value)>,
+        records: Vec<Record>,
     ) -> impl Future<Output = Result<(), Refused>> + Send;
     /// The newest, or the one numbered `at`.
     fn get(
@@ -76,6 +129,24 @@ pub trait Store: Send + Sync + 'static {
         kind: &'static str,
         project: &str,
     ) -> impl Future<Output = Result<Vec<(String, u64)>, Refused>> + Send;
+    /// The lines of the plans in these projects, from one moment. Reads no plan.
+    fn lines(
+        &self,
+        projects: &[String],
+        which: Which,
+    ) -> impl Future<Output = Result<Vec<Lined>, Refused>> + Send;
+    /// So many plans at most, of all projects, that have no line made by this from the version that they have.
+    fn unlined(
+        &self,
+        made_by: &str,
+        most: usize,
+    ) -> impl Future<Output = Result<Vec<(Place, Version)>, Refused>> + Send;
+    /// Lines for plans that are there. Where another version is the newest by now, nothing changes.
+    /// It makes no new version, and no save has to wait for it.
+    fn line(
+        &self,
+        lines: Vec<(Place, u64, Line)>,
+    ) -> impl Future<Output = Result<(), Refused>> + Send;
     fn find(
         &self,
         who: &str,
