@@ -125,6 +125,9 @@ struct Wish {
     n: u64,
     /// The text that they want back, as it was when they said so.
     says: String,
+    /// The plan ended it. So it is back also when the plan leaves it out: then it holds as before.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    stays: bool,
 }
 
 impl Plan {

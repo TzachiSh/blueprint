@@ -417,9 +417,12 @@ def last_written(r,x):          # the rest of the line is as they approved it, o
     was=find((r["approved"] or {"plan":{}})["plan"],"contract",x["key"]); r["last"][x["key"]]={"line":{**without(was or {},"ends"),"key":x["key"],"says":x["says"]},"rev":r["rev"],"own":True,"alone":was is None}
 # r["wants"] has what they want back, by its place, and that is newer than both. It is over with whatever they say after it there, an approval, or a `not` of the agent. A decision counts by its `decided`, and nothing else of it
 def stands(pl,on): h,_,k=on.partition("/"); x=find(pl,h,k) if h in("contract","decisions") else None; return x and ({"key":k,"says":x["decided"]} if h=="decisions" else x)
-def was_there(r,on):          # what they can want back: at a decision the way that they took last, then what they approved there, and else the text that was taken out last
+def ending(p,r,on):          # what holds today and this plan ends, when they approved nothing there. A line that isn't in the contract can't end, so `send` refuses it. Until then its own words count
+    x=stands(r["plan"],on) if on.startswith("contract/") and not stands((r["approved"] or {"plan":{}})["plan"],on) else None; return x["says"] if (x or {}).get("ends") and not now(p,on[9:]) else now(p,on[9:])["says"] if (x or {}).get("ends") else None
+def was_there(p,r,on):          # what they can want back: at a decision the way that they took last, then what they approved there, a line that the plan ends, and else the text that was taken out last
     a=stands((r["approved"] or {"plan":{}})["plan"],on); l=their_way(r,on)
     if l and (a or {}).get("says")!=l["words"]: return {"key":on.partition("/")[2],"says":l["words"],"way":True}
+    if e:=ending(p,r,on): return {"key":on.partition("/")[2],"says":e,"alone":True,"stays":True}
     return a or next(({"key":on.partition("/")[2],"says":g["was"],"alone":True} for g in reversed(r["gone"]) if on==("decisions/"+g["decision"] if "decision" in g else "contract/"+g["line"])),None)
 def sentence(ds): return [d for d in ds if d[0] in("says","ends","gone")]
 def content(ds): return mark([d[:3] for d in ds])
@@ -435,8 +438,9 @@ def tell(p,r,who):          # what isn't as they said last. One line of the agen
     old=(r["approved"] or {"plan":{}})["plan"]; approved=(r["approved"] or {"rev":0})["rev"]; given={k for k,w in whys(r["plan"])-whys(old) if w not in overruled(r,k)["reasons"]}; news={}
     def counts(l): return not l["closed"] or "did" not in l and not any(a["by"]=="owner" and a.get("did")=="done" and a["n"]>l["n"] and "rewritten" not in a and place_of(r,a["on"])==l["on"] for a in r["lines"])          # open, or taken, or answered. Not when the agent said `done` to that answer, because it is still so
     for on,z in r["wants"].items():
-        k=on.partition("/")[2]; x=z["line"]; ds=otherwise(without(x,"alone","way"),stands(r["plan"],on),now(p,k) if on.startswith("contract/") else None); ds=sentence(ds) if "alone" in x else ds; q=f"\"{x['says']}\""
-        if ds: news[on]=(content(ds),(f"You wanted {q} back" if "alone" in x else f"You took {q} and want it back" if "way" in x else "You approved "+(f"that {q} ends" if x.get("ends") else q)+" and want it back")+", and now "+", and ".join(d[3] for d in ds),approved,False)          # a reason is not enough then
+        if "stays" in z["line"] and not stands(r["plan"],on): continue          # left out, it holds as before
+        k=on.partition("/")[2]; x=z["line"]; ds=otherwise(without(x,"alone","way","stays"),stands(r["plan"],on),now(p,k) if on.startswith("contract/") else None); ds=sentence(ds) if "alone" in x else ds; ds="stays" in x and [d for d in ds if d[0]=="ends"] or ds; q=f"\"{x['says']}\""
+        if ds: news[on]=(content(ds),(f"You wanted {q} to stay" if "stays" in x else f"You wanted {q} back" if "alone" in x else f"You took {q} and want it back" if "way" in x else "You approved "+(f"that {q} ends" if x.get("ends") else q)+" and want it back")+", and now "+", and ".join(d[3] for d in ds),approved,False)          # a reason is not enough then
     for k,z in sorted(r["last"].items()):
         if "contract/"+k in r["wants"]: continue
         ds=differs_from_last(p,r,k); s=sentence(ds); n=z.get("not")
@@ -448,6 +452,10 @@ def tell(p,r,who):          # what isn't as they said last. One line of the agen
         news["contract/"+k]=(content(ds),head+", and now "+", and ".join(d[3] for d in ds)+("" if own else ". The agent gave no reason"),z["rev"] if own else approved,own)
     for on in {l["on"] for l in r["lines"] if "lines" in l}-{*r["wants"],*given}:
         if (w:=their_way(r,on)) and (ds:=otherwise({"says":w["words"]},stands(r["plan"],on),None)): news[on]=(content(ds),f"You took \"{w['words']}\", and now {ds[0][3]}. The agent gave no reason",approved,False)
+    for x in r["plan"]["contract"]:          # they said nothing there, and the plan ends it
+        k=x["key"]; on="contract/"+k
+        if k in r["last"] or on in r["wants"] or on in given or not(e:=ending(p,r,on)): continue
+        news[on]=(content([("ends",False,True,""),("says",e,None,"")]),(f'"{e}" holds today, and now it ends' if now(p,k) else f'The plan ends "{e}"')+". The agent gave no reason",approved,False)
     for l in lines(r,"agent"):
         if "change" in l and news.get(l["on"],("",))[0]!=l["change"]: l["closed"]=True; l["did"]="taken back"
     for on,(m,w,since,own) in sorted(news.items()):
@@ -506,7 +514,7 @@ def say(r,p,a,who):
                 if l["on"]==on and "lines" in l: l.update({"over":True} if l["words"]!=a["choose"] else {"overruled":overruled_at(r,on)})
     elif "words" in a:
         if "back" in a:          # it takes the place of a sentence and of a way that the agent didn't handle yet, and an open line about a change is for what they said before
-            q=place_of(r,on); x=q and was_there(r,q)
+            q=place_of(r,on); x=q and was_there(p,r,q)
             if not x: no("nothing_to_want_back","back")
             if its: its["closed"]=True
             for l in r["lines"]:

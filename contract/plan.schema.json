@@ -551,12 +551,12 @@
        "why": {
         "type": "string",
         "pattern": "\\S",
-        "description": "Why it is gone or different"
+        "description": "Why it is gone or different, or ends"
        }
       },
       "additionalProperties": {}
      },
-     "description": "For each line of the contract that the owner approved, and each decision where they took a way, that is gone or different now: the reason. One without it asks the owner before they can approve. For a step that they approved and that is taken out, a reason too, and nothing waits for it"
+     "description": "For each line of the contract that the owner approved, and each decision where they took a way, that is gone or different now: the reason. Also for each line with `ends` that they haven't approved so, in a first plan too. One without it asks the owner before they can approve. For a step that they approved and that is taken out, a reason too, and nothing waits for it"
     }
    },
    "additionalProperties": {}

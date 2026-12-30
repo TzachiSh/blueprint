@@ -330,6 +330,83 @@ impl<S: Store> Plan<S> {
 
 const TURNED: &str = r#"You took "b", and now it says "a". The agent gave no reason"#;
 
+/// The plan ends a line that they never approved here. They hear it, or there is a reason. And `back` lets it stay.
+pub async fn what_holds_doesnt_end_without_a_word<H: Harness>(on: impl Fn(&str) -> H) {
+    let ends = |says: &str| with(says, json!({ "ends": true }));
+    let first = async |name: &str, set: Value| {
+        let plan = Plan::that_can_lose(&on(name)).await;
+        plan.sends(set).await;
+        plan
+    };
+    let told = r#"The plan ends "p". The agent gave no reason"#;
+    let still = r#"You wanted "p" to stay, and now it ends"#;
+    let reason = json!({ "short": because("nobody needs it")["short"] });
+    let mut with_reason = ends("p");
+    with_reason["short"] = reason["short"].clone();
+
+    let plan = first("reason", ends("p")).await;
+    plan.told(&[told]).await;
+    assert_eq!(plan.asked().await[0].0, P);
+    assert_eq!(plan.sends(reason.clone()).await, []);
+    plan.approve().await;
+    let plan = first("reason-at-once", with_reason.clone()).await;
+    plan.told(&[]).await;
+
+    // Another text that ends is another change. Once they approved it, it isn't asked again, also after a stop.
+    let plan = first("once", ends("p")).await;
+    plan.take(&plan.todo(OWNER).await[0]["line"]).await;
+    plan.sends(ends("p")).await;
+    plan.told(&[]).await;
+    plan.sends(ends("q")).await;
+    plan.told(&[r#"The plan ends "q". The agent gave no reason"#])
+        .await;
+    plan.take(&plan.todo(OWNER).await[0]["line"]).await;
+    plan.approve().await;
+    let stop = json!({ "on": "plan", "stop": true });
+    plan.ok(OWNER, "say", stop).await;
+    assert_eq!(plan.sends(json!({ "title": "another" })).await, []);
+
+    for place in [P, "line/1"] {
+        let plan = first(&format!("left-out-{}", place.len()), ends("p")).await;
+        plan.done_and_told(&plan.back(place).await, &[still]).await;
+        plan.sends(reason.clone()).await;
+        plan.told(&[still]).await;
+        plan.remove(&[P]).await;
+        plan.send(&[]).await;
+        plan.told(&[]).await;
+        plan.approve().await;
+
+        let plan = first(&format!("stays-{}", place.len()), ends("p")).await;
+        let n = plan.back(place).await;
+        plan.write(with("q", json!({}))).await;
+        let is_q = r#"You wanted "p" to stay, and now it says "q""#;
+        plan.done_and_told(&n, &[is_q]).await;
+        assert_eq!(plan.sends(with("p", json!({}))).await, []);
+        plan.approve().await;
+    }
+
+    let plan = first("reason-and-back", with_reason).await;
+    plan.done_and_told(&plan.back(P).await, &[still]).await;
+    let plan = first("not", ends("p")).await;
+    plan.not_and_told(&plan.back("line/1").await).await;
+
+    // Their own sentence, before any approval. No reason is enough there.
+    let plan = first("theirs", with("p", json!({}))).await;
+    let n = plan.rewrite("mine").await;
+    plan.send(&[done(&n, "it fits")]).await;
+    for set in [ends("mine"), reason] {
+        plan.sends(set).await;
+        plan.told(&[r#"You wrote "mine", and now it ends"#]).await;
+    }
+
+    // Approved without its end first, it is the line that they approved.
+    let plan = first("approved", with("p", json!({}))).await;
+    plan.approve().await;
+    plan.sends(ends("p")).await;
+    plan.told(&[r#"You approved "p", and now it ends. The agent gave no reason"#])
+        .await;
+}
+
 /// What they want back at a decision is the way that they took, as the line says it.
 pub async fn back_to_the_way_that_they_took<H: Harness>(on: impl Fn(&str) -> H) {
     for approve in [true, false] {
@@ -823,7 +900,11 @@ pub async fn the_next_change_is_another_one<H: Harness>(on: impl Fn(&str) -> H) 
     ];
     for (name, first, second, third, words) in all {
         let plan = Plan::sent(&on(name)).await;
-        plan.sends(with("p", first)).await;
+        let mut first = with("p", first);
+        if name == "stays" {
+            first["short"] = because("nobody needs it")["short"].clone();
+        }
+        plan.sends(first).await;
         plan.approve().await;
         plan.hears(with("p", second)).await;
         let heard = plan.hears(with("p", third)).await;
@@ -895,6 +976,8 @@ struct Last {
     is_alone: bool,
     /// They want it back, so no reason is enough.
     is_wish: bool,
+    /// They never approved it, and the plan ends it. Then what it says counts until it ends.
+    is_ending: bool,
 }
 
 impl Last {
@@ -908,6 +991,18 @@ impl Last {
                 words,
             }
         };
+        let ends = now.contains_key("ends");
+        match self.is_ending {
+            // Left out, it holds as before.
+            true if now.is_empty() => return Vec::new(),
+            true if ends && self.is_wish => return vec![one("ends", "it ends".into())],
+            true if ends => {
+                let mut ends = one("ends", "The plan ends ".into());
+                ends.was = self.line["says"].to_string();
+                return vec![ends];
+            }
+            _ => {}
+        }
         if now.is_empty() {
             return vec![one("", "it is taken out".into())];
         }
@@ -950,6 +1045,8 @@ pub struct Seen {
     /// The agent said `done` to a wish, and of these: it wasn't back.
     pub wanted: u64,
     pub in_vain: u64,
+    /// They approved that a line ends which they never approved before.
+    pub unsaid: u64,
 }
 
 fn any_line(dice: &mut Dice, life: &Life) -> Value {
@@ -1045,9 +1142,24 @@ struct Life {
 }
 
 impl Life {
+    /// What they said last. Where they said nothing and the plan ends the line, what it says.
+    fn last(&self, now: &Flat) -> Option<Last> {
+        self.last.clone().or_else(|| self.ending(now))
+    }
+
+    fn ending(&self, now: &Flat) -> Option<Last> {
+        let is_new = self.approved.is_empty() && now.contains_key("ends");
+        is_new.then(|| Last {
+            line: Flat::from([("says".into(), now["says"].clone())]),
+            is_theirs: false,
+            is_alone: true,
+            is_wish: false,
+            is_ending: true,
+        })
+    }
+
     fn otherwise(&self, now: &Flat) -> Vec<Otherwise> {
-        self.last
-            .as_ref()
+        self.last(now)
             .map_or(Vec::new(), |last| last.otherwise(now))
     }
 
@@ -1065,6 +1177,7 @@ impl Life {
             is_theirs: true,
             is_alone,
             is_wish: false,
+            is_ending: false,
         });
         self.before = self.last.clone();
         self.wish = None;
@@ -1080,6 +1193,7 @@ impl Life {
             is_theirs: is_mine && !line.contains_key("ends"),
             is_alone: false,
             is_wish: false,
+            is_ending: false,
         });
         self.before = self.last.clone();
         self.wish = None;
@@ -1089,8 +1203,14 @@ impl Life {
         self.old_why = self.why;
     }
 
-    /// What they can want back: what they approved, and else what was taken out last.
-    fn wanted(&self) -> Option<Last> {
+    /// What they can want back: what they approved, a line that the plan ends, and else what was taken out last.
+    fn wanted(&self, now: &Flat) -> Option<Last> {
+        if let Some(ending) = self.ending(now) {
+            return Some(Last {
+                is_wish: true,
+                ..ending
+            });
+        }
         let is_alone = self.approved.is_empty();
         let line = match is_alone {
             true => Flat::from([("says".into(), self.out.clone()?)]),
@@ -1101,6 +1221,7 @@ impl Life {
             is_theirs: false,
             is_alone,
             is_wish: true,
+            is_ending: false,
         })
     }
 
@@ -1126,7 +1247,9 @@ impl Life {
                 true => own && line["rewritten"] == true,
                 false => {
                     let is_theirs = words(line).starts_with("You wrote");
-                    let is_wish = words(line).contains(" back, and now ");
+                    let is_wish = [" back, and now ", " to stay, and now "]
+                        .iter()
+                        .any(|wish| words(line).contains(wish));
                     words(line).contains(&one.words) && (!own || is_theirs || is_wish)
                 }
             };
@@ -1155,7 +1278,7 @@ impl Life {
             [one] => words(one),
             _ => return Some("two lines about one change"),
         };
-        let Some(last) = self.last.as_ref().filter(|_| !all.is_empty()) else {
+        let Some(last) = self.last(now).filter(|_| !all.is_empty()) else {
             return Some("a line, and all is as they said last");
         };
         let texts = [last.line.get("says"), self.approved.get("says")];
@@ -1170,9 +1293,9 @@ impl Life {
     /// What they approve now in silence.
     fn silent(&self, now: &Flat, seen: &mut Seen) -> Option<Otherwise> {
         let is_new = |why: &str| self.old_why.map(str::trim) != Some(why.trim());
-        let is_wish = self.last.as_ref().is_some_and(|last| last.is_wish);
+        let last = self.last(now)?;
+        let is_wish = last.is_wish;
         let has_reason = !is_wish && self.why.is_some_and(is_new);
-        let last = self.last.as_ref()?;
         let with_secret = is_secret(&last.line) || is_secret(now);
         for one in self.otherwise(now) {
             let own = self.is_theirs() && one.is_of_the_sentence();
@@ -1181,6 +1304,7 @@ impl Life {
             seen.theirs += u64::from(own);
             seen.older += u64::from(is_older);
             seen.ends += u64::from(one.name == "ends");
+            seen.unsaid += u64::from(last.is_ending && !is_wish);
             seen.gone += u64::from(one.name.is_empty());
             seen.secret += u64::from(with_secret && one.name.starts_with("setting/"));
             if has_reason && !own {
@@ -1240,6 +1364,10 @@ pub async fn a_lines_whole_life<H: Harness>(h: &H, seed: u64) -> Seen {
         why: None,
         old_why: None,
     };
+    // One life in three begins with a line that the plan ends.
+    if seed % 3 == 1 {
+        plan.write(with("p", json!({ "ends": true }))).await;
+    }
     let mut seen = Seen::default();
     let mut log: Vec<String> = Vec::new();
     for turn in 0..120 {
@@ -1299,7 +1427,7 @@ pub async fn a_lines_whole_life<H: Harness>(h: &H, seed: u64) -> Seen {
                 let on = dice.one(&["", "", "", &at, P]);
                 log.push(format!("{at}, answered on {on:?}: {}", words(line)));
                 let is_here = on == P || place(line, lines) == P;
-                let wanted = life.wanted().filter(|_| is_here && dice.below(2) == 0);
+                let wanted = life.wanted(&now).filter(|_| is_here && dice.below(2) == 0);
                 match (on, wanted) {
                     ("", _) => plan.take(&line["n"]).await,
                     (on, Some(wanted)) => {
@@ -1312,7 +1440,7 @@ pub async fn a_lines_whole_life<H: Harness>(h: &H, seed: u64) -> Seen {
                     life.hears(line);
                 }
             }
-            75..79 => match life.wanted().filter(|_| dice.below(3) > 0) {
+            75..79 => match life.wanted(&now).filter(|_| dice.below(3) > 0) {
                 Some(wanted) => {
                     log.push(format!("they want it back: {:?}", wanted.line));
                     life.wish = Some((plan.back(P).await.as_u64().unwrap(), wanted));

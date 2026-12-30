@@ -33,6 +33,11 @@ async fn a_way_that_they_took_and_the_agent_turns_back() {
 }
 
 #[tokio::test]
+async fn what_holds_doesnt_end_without_a_word() {
+    last_word::what_holds_doesnt_end_without_a_word(|part| new(&format!("ends-{part}"))).await;
+}
+
+#[tokio::test]
 async fn back_to_the_way_that_they_took() {
     last_word::back_to_the_way_that_they_took(|part| new(&format!("way-{part}"))).await;
 }
@@ -131,6 +136,7 @@ async fn a_lines_whole_life() {
         all.secret += seen.secret;
         all.wanted += seen.wanted;
         all.in_vain += seen.in_vain;
+        all.unsaid += seen.unsaid;
     }
     println!("{all:?}");
     let each = [
@@ -144,6 +150,7 @@ async fn a_lines_whole_life() {
         all.secret,
         all.wanted - all.in_vain,
         all.in_vain,
+        all.unsaid,
     ];
     assert!(each.iter().all(|n| *n > 0), "{all:?}");
 }

@@ -97,7 +97,7 @@ impl Plan {
     pub fn want_back(&mut self, on: &str, words: &str, by: &By) -> Result<u64, No> {
         let place = self.place(on).map(str::to_string);
         let wanted = place.and_then(|place| Some((self.was(&place)?, place)));
-        let Some((says, place)) = wanted else {
+        let Some(((says, stays), place)) = wanted else {
             return no(code!("nothing_to_want_back"), "back", []);
         };
         let n = self.words(on, words, by);
@@ -107,7 +107,7 @@ impl Plan {
             is_sentence || line.chose.is_some() || line.said.change.is_some()
         }));
         self.lines[n as usize - 1].said.back = Some(true);
-        self.wants.insert(place, Wish { n, says });
+        self.wants.insert(place, Wish { n, says, stays });
         Ok(n)
     }
 
