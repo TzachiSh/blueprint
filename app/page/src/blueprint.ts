@@ -12,7 +12,7 @@ declare global {
 
 let key = kept("key", isText) ?? "";
 let client = new Client("", key);
-/** The owner hears soon of a server that hangs. The store may need five seconds to say that it is away. */
+/** The owner hears soon of a server that hangs. Blueprint may need eight seconds to say that its store is away. */
 const quick = new Client("", "", { longest: 9_000 });
 
 /** What everybody on the page looks at. */
@@ -133,20 +133,28 @@ class Refused extends Error {
   }
 }
 /** The answers to all of these, or the first thing that went wrong. */
-const answers = (asks: Asked[]): Promise<Answer[]> =>
+const answers = (asks: Asked[], ends: AbortController[]): Promise<Answer[]> =>
   Promise.all(asks.map(async (ask) => {
-    const got = await client.ask(ask);
+    const mine = new AbortController();
+    ends.push(mine);
+    const got = await client.ask(ask, { ends: mine.signal });
     const no = refusal(got);
     if (no) throw new Refused(no);
     return got;
   }));
 
 /**
+ * Nobody waits for these any more. The browser sends only six at a time, and what is asked next would stand behind them. The last ones end
+ * first: they still wait in the browser, and each would go out in the place of one that ended before it.
+ */
+const over = (ends: AbortController[]) => ends.toReversed().forEach((one) => one.abort());
+
+/**
  * Asks all of these together, once `before` gave its `first`, then what `more` makes of their answers, and again whenever there is news. All that is one look: it is good
  * when every answer is, and what became of it stays until the next one ends. What a component asks first is what it asks for as long as it is
  * there, and other asks later are ignored: give it a `key` of what it asks about, as `PlanPage` has. While Blueprint is away the last answer
  * stays. News that comes during a look waits for its end: when each one began the look anew, many of them at once would leave the page
- * without any.
+ * without any. When the look is over, or the component goes, what it still asks ends.
  */
 export function useLook<First = undefined>(asks: Asked[], more?: (got: Answer[]) => Asked[], before?: () => Promise<First>): Look & { first?: First | undefined } {
   const { news, entered, aways } = useBlueprint();
@@ -154,9 +162,12 @@ export function useLook<First = undefined>(asks: Asked[], more?: (got: Answer[])
   const [look, setLook] = useState<Omit<Look, "again" | "isOld"> & { aways: number; first?: First | undefined }>({ hadKey: hasKey(), away: false, began: 0, aways: 0 });
   const [what] = useState({ asks, more, before });
   /** The look that is under way, and whether there was news since it began. */
-  const now = useRef<{ hasNews: boolean }>(undefined);
+  const now = useRef<{ hasNews: boolean; ends: AbortController[] }>(undefined);
   const again = useCallback(() => setMine((n) => n + 1), []);
-  useEffect(() => () => void (now.current = undefined), []);
+  useEffect(() => () => {
+    if (now.current) over(now.current.ends);
+    now.current = undefined;
+  }, []);
   useEffect(() => {
     if (entered === "not yet") return;
     if (now.current) {
@@ -166,18 +177,21 @@ export function useLook<First = undefined>(asks: Asked[], more?: (got: Answer[])
     let began = Date.now();
     const { aways } = state;
     const hadKey = hasKey();
-    const me = { hasNews: false };
+    const me = { hasNews: false, ends: [] as AbortController[] };
     now.current = me;
     const end = (isAway: boolean) => {
+      over(me.ends);
       now.current = undefined;
       if (isAway) setTimeout(again, 3000);
       else if (me.hasNews) again();
     };
     const whole = async () => {
       const first = await what.before?.();
+      // They left in the meantime, and nobody would end what is asked now.
+      if (now.current !== me) return { first, got: [] };
       if (what.before) began = Date.now();
-      const got = await answers(what.asks);
-      return { first, got: what.more ? [...got, ...(await answers(what.more(got)))] : got };
+      const got = await answers(what.asks, me.ends);
+      return { first, got: what.more ? [...got, ...(await answers(what.more(got), me.ends))] : got };
     };
     whole().then(
       ({ first, got }) => {
@@ -215,4 +229,4 @@ export function useSteps({ hadKey, no, away }: Look, isEmpty: boolean, hasMore: 
 }
 
 /** Something that the owner says. It throws when Blueprint is away. */
-export const ask = (ask: Asked, last?: boolean): Promise<Answer> => client.ask(ask, last);
+export const ask = (ask: Asked, last?: boolean): Promise<Answer> => client.ask(ask, { last });
