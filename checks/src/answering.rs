@@ -9,7 +9,7 @@ use crate::{
 };
 use blueprint_core::{
     Core, Parts, VERSION,
-    ports::{Done, Line, Lined, Place, Record, Refused, Store, Version, Which},
+    ports::{After, Done, Line, Lined, Place, Record, Refused, Store, Version, Which},
 };
 use serde_json::{Value, json};
 use std::{
@@ -540,8 +540,13 @@ impl<S: Store> Store for Breaks<S> {
     async fn lines(&self, projects: &[String], which: Which) -> Result<Vec<Lined>, Refused> {
         self.0.lines(projects, which).await
     }
-    async fn unlined(&self, made_by: &str, most: usize) -> Result<Vec<(Place, Version)>, Refused> {
-        self.0.unlined(made_by, most).await
+    async fn unlined(
+        &self,
+        made_by: &str,
+        after: After,
+        most: usize,
+    ) -> Result<Vec<(Place, Version)>, Refused> {
+        self.0.unlined(made_by, after, most).await
     }
     async fn line(&self, lines: Vec<(Place, u64, Line)>) -> Result<(), Refused> {
         self.0.line(lines).await

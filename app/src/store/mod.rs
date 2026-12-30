@@ -5,7 +5,9 @@
 
 mod connections;
 
-use blueprint_core::ports::{Done, Line, Lined, Place, Record, Refused, Store, Version, Which};
+use blueprint_core::ports::{
+    After, Done, Line, Lined, Place, Record, Refused, Store, Version, Which,
+};
 use connections::{ALIVE, ANSWER, Connections, HEALTH, within};
 use serde_json::json;
 use sqlx::{
@@ -422,10 +424,21 @@ impl Store for Dolt {
         Ok(rows.into_iter().map(lined).collect())
     }
 
-    async fn unlined(&self, made_by: &str, most: usize) -> Result<Vec<(Place, Version)>, Refused> {
+    async fn unlined(
+        &self,
+        made_by: &str,
+        after: After,
+        most: usize,
+    ) -> Result<Vec<(Place, Version)>, Refused> {
         let mut on = self.connections.lend().await.map_err(busy)?;
         let rows = sqlx::query_as::<_, (Vec<u8>, Vec<u8>, u64, String)>(sql!("queries/unlined"));
-        let rows = rows.bind(made_by).bind(most as u64);
+        let (project, name) = after.unwrap_or_default();
+        let rows = rows
+            .bind(project.clone().into_bytes())
+            .bind(project.into_bytes())
+            .bind(name.into_bytes())
+            .bind(made_by)
+            .bind(most as u64);
         let rows = within(ANSWER, rows.fetch_all(&mut *on))
             .await
             .map_err(busy)?;

@@ -34,3 +34,8 @@ async fn after_another_blueprint() {
 async fn beside_another_blueprint() {
     list::beside_another_blueprint(&new("beside_another_blueprint")).await;
 }
+
+#[tokio::test]
+async fn a_start_goes_on_with_the_lines() {
+    list::a_start_goes_on_with_the_lines(&new("a_start_goes_on_with_the_lines")).await;
+}

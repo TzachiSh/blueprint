@@ -3,7 +3,7 @@
 //! A save is one line, so all of it is there or none. A line cut off by a kill comes with #14.
 
 use blueprint_core::ports::{
-    Done, Line as Short, Lined, Place, Record as Saves, Refused, Store, Version, Which,
+    After, Done, Line as Short, Lined, Place, Record as Saves, Refused, Store, Version, Which,
 };
 use serde_json::Value;
 use std::collections::{BTreeMap, HashMap};
@@ -227,13 +227,22 @@ impl Store for Small {
         })
     }
 
-    async fn unlined(&self, made_by: &str, most: usize) -> Result<Vec<(Place, Version)>, Refused> {
+    async fn unlined(
+        &self,
+        made_by: &str,
+        after: After,
+        most: usize,
+    ) -> Result<Vec<(Place, Version)>, Refused> {
         let kept = self.kept()?;
+        let is_after = |(_, project, name): &Key| {
+            let after = after.as_ref();
+            after.is_none_or(|(p, n)| (project, name) > (p, n))
+        };
         let plans = kept.records.iter().filter(|(key, versions)| {
             let line = kept.lines.get(*key);
             let is_right =
                 |(n, line): &(u64, Short)| *n == versions.len() as u64 && line.made_by == made_by;
-            key.0 == "plan" && !line.is_some_and(is_right)
+            key.0 == "plan" && is_after(key) && !line.is_some_and(is_right)
         });
         let plans = plans.filter_map(|((_, project, key), versions)| {
             let place = Place {

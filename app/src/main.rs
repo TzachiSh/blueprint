@@ -186,15 +186,10 @@ async fn up(config: Config, keys: &Keys, open: bool, new_owner_key: bool) -> any
         let (store, events) = (store.clone(), events.clone());
         async move { (store.up().await, events.up().await) }
     };
-    let ran = server::run(
-        listener,
-        &config.page,
-        config.bell,
-        enter,
-        Arc::new(core),
-        up,
-    )
-    .await;
+    let core = Arc::new(core);
+    let lines = core.clone();
+    tokio::spawn(async move { lines.make_lines().await });
+    let ran = server::run(listener, &config.page, config.bell, enter, core, up).await;
     let _ = fs::remove_file(door);
     ran
 }

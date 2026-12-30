@@ -5,7 +5,7 @@
 use crate::passes::Harness;
 use blueprint_core::{
     Core, Parts, VERSION,
-    ports::{Done, Events, Line, Lined, Place, Record, Refused, Store, Version, Which},
+    ports::{After, Done, Events, Line, Lined, Place, Record, Refused, Store, Version, Which},
 };
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -61,7 +61,9 @@ pub(crate) async fn open<H: Harness>(h: &H) -> H::Store {
 /// A start on the harness's data. The key is there only at the first one.
 async fn start<H: Harness>(h: &H) -> (Core<H::Store, Quiet>, Option<String>) {
     let start = Core::open(open(h).await, Quiet, Parts::default()).await;
-    start.unwrap_or_else(|said| panic!("it doesn't start: {said}"))
+    let start = start.unwrap_or_else(|said| panic!("it doesn't start: {said}"));
+    start.0.make_lines().await;
+    start
 }
 
 impl<S: Store> World<S> {
@@ -819,8 +821,13 @@ impl<S: Store> Store for Slow<S> {
     async fn lines(&self, projects: &[String], which: Which) -> Result<Vec<Lined>, Refused> {
         self.0.lines(projects, which).await
     }
-    async fn unlined(&self, made_by: &str, most: usize) -> Result<Vec<(Place, Version)>, Refused> {
-        self.0.unlined(made_by, most).await
+    async fn unlined(
+        &self,
+        made_by: &str,
+        after: After,
+        most: usize,
+    ) -> Result<Vec<(Place, Version)>, Refused> {
+        self.0.unlined(made_by, after, most).await
     }
     async fn line(&self, lines: Vec<(Place, u64, Line)>) -> Result<(), Refused> {
         self.0.line(lines).await
@@ -911,8 +918,13 @@ impl<S: Store> Store for Busy<S> {
     async fn lines(&self, projects: &[String], which: Which) -> Result<Vec<Lined>, Refused> {
         self.0.lines(projects, which).await
     }
-    async fn unlined(&self, made_by: &str, most: usize) -> Result<Vec<(Place, Version)>, Refused> {
-        self.0.unlined(made_by, most).await
+    async fn unlined(
+        &self,
+        made_by: &str,
+        after: After,
+        most: usize,
+    ) -> Result<Vec<(Place, Version)>, Refused> {
+        self.0.unlined(made_by, after, most).await
     }
     async fn line(&self, lines: Vec<(Place, u64, Line)>) -> Result<(), Refused> {
         self.0.line(lines).await
@@ -944,8 +956,13 @@ impl<S: Store> Store for NoPlans<S> {
     async fn lines(&self, projects: &[String], which: Which) -> Result<Vec<Lined>, Refused> {
         self.0.lines(projects, which).await
     }
-    async fn unlined(&self, made_by: &str, most: usize) -> Result<Vec<(Place, Version)>, Refused> {
-        self.0.unlined(made_by, most).await
+    async fn unlined(
+        &self,
+        made_by: &str,
+        after: After,
+        most: usize,
+    ) -> Result<Vec<(Place, Version)>, Refused> {
+        self.0.unlined(made_by, after, most).await
     }
     async fn line(&self, lines: Vec<(Place, u64, Line)>) -> Result<(), Refused> {
         self.0.line(lines).await

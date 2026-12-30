@@ -3,11 +3,11 @@
 use crate::{
     passes::Harness,
     planning::{AGENT, ANOTHER, By, OWNER, Plan, full},
-    way_in::{CLI, PAGE, World, open, seal},
+    way_in::{CLI, PAGE, Quiet, World, open, seal},
 };
 use blueprint_core::{
-    VERSION,
-    ports::{Done, Line, Lined, Place, Record, Refused, Store, Version, Which},
+    Core, Parts, VERSION,
+    ports::{After, Done, Line, Lined, Place, Record, Refused, Store, Version, Which},
 };
 use serde_json::{Value, json};
 use std::{
@@ -317,7 +317,7 @@ pub async fn done_ones_and_tokens<H: Harness>(h: &H) {
 }
 
 /// Counts what is read whole, and can hold up or change what happens while the lines are read.
-struct Watched<S>(S, Arc<Watch>);
+struct Watched<S>(Arc<S>, Arc<Watch>);
 #[derive(Default)]
 struct Watch {
     whole: AtomicU64,
@@ -326,6 +326,10 @@ struct Watch {
     holds: AtomicU64,
     begins: Notify,
     ends: Notify,
+    /// How many lines came to be saved beside the asks, and at which of these portions the store refuses.
+    made: AtomicU64,
+    portions: AtomicU64,
+    refuses_at: AtomicU64,
 }
 impl<S: Store> Store for Watched<S> {
     async fn add(&self, done: Done, records: Vec<Record>) -> Result<(), Refused> {
@@ -362,11 +366,23 @@ impl<S: Store> Store for Watched<S> {
         }
         got
     }
-    async fn unlined(&self, made_by: &str, most: usize) -> Result<Vec<(Place, Version)>, Refused> {
-        self.0.unlined(made_by, most).await
+    async fn unlined(
+        &self,
+        made_by: &str,
+        after: After,
+        most: usize,
+    ) -> Result<Vec<(Place, Version)>, Refused> {
+        self.0.unlined(made_by, after, most).await
     }
     async fn line(&self, lines: Vec<(Place, u64, Line)>) -> Result<(), Refused> {
-        self.0.line(lines).await
+        let portion = self.1.portions.fetch_add(1, Ordering::SeqCst) + 1;
+        if portion == self.1.refuses_at.load(Ordering::SeqCst) {
+            return Err(Refused::Busy("it is away".into()));
+        }
+        let many = lines.len() as u64;
+        self.0.line(lines).await?;
+        self.1.made.fetch_add(many, Ordering::SeqCst);
+        Ok(())
     }
     async fn find(&self, who: &str, id: &str) -> Result<Option<Done>, Refused> {
         self.0.find(who, id).await
@@ -377,7 +393,7 @@ struct Watching<'a, H>(&'a H, Arc<Watch>);
 impl<H: Harness> Harness for Watching<'_, H> {
     type Store = Watched<H::Store>;
     async fn open(&self) -> Result<Self::Store, String> {
-        Ok(Watched(self.0.open().await?, self.1.clone()))
+        Ok(Watched(Arc::new(self.0.open().await?), self.1.clone()))
     }
     async fn spoil(&self, place: &Place) -> Result<(), String> {
         self.0.spoil(place).await
@@ -442,6 +458,69 @@ pub async fn it_reads_no_whole_plan_and_ends<H: Harness>(h: &H) {
     );
     let next = plan.list((CLI, "w1"), None, json!({})).await;
     assert_eq!(next["ok"], true, "the next one isn't held up: {next}");
+}
+
+/// The start doesn't wait for the lines that are missing. When it is broken off among them, or the store refuses some, it
+/// goes on where it stood, and makes none twice.
+pub async fn a_start_goes_on_with_the_lines<H: Harness>(h: &H) {
+    const ALL: u64 = 1200;
+    let plan = Plan::sent(h).await;
+    let store = open(h).await;
+    let place = |n: Option<u64>| Place {
+        kind: "plan",
+        project: "p".into(),
+        key: n.map_or("x".into(), |n| format!("old-{n:04}")),
+    };
+    let kept = store.get(&place(None), None).await.unwrap().unwrap();
+    let old = (0..ALL).map(|n| {
+        let mut value = kept.value.clone().unwrap();
+        value["plan"]["id"] = json!(format!("old-{n:04}"));
+        Record::from((place(Some(n)), 0, value))
+    });
+    let done = Done {
+        who: "another/".into(),
+        id: "many".into(),
+        mark: String::new(),
+        answer: json!({}),
+    };
+    store.add(done, old.collect()).await.unwrap();
+    // Both starts are on this one: the smallest store forgets such lines when it is opened again.
+    let store = Arc::new(store);
+    let watch = Arc::new(Watch::default());
+    let made = || watch.made.load(Ordering::SeqCst);
+    let opens = async || {
+        let store = Watched(store.clone(), watch.clone());
+        let start = Core::open(store, Quiet, Parts::default()).await;
+        start
+            .unwrap_or_else(|said| panic!("it doesn't start: {said}"))
+            .0
+    };
+    let core = opens().await;
+    assert_eq!(made(), 0, "the start waited for the lines");
+    // The second portion is refused, and there it ends: Blueprint stops before it tries again.
+    watch.refuses_at.store(2, Ordering::SeqCst);
+    let ends = tokio::time::timeout(Duration::from_secs(1), core.make_lines()).await;
+    assert!(ends.is_err(), "it said that all were made");
+    let first = made();
+    assert!(first > 0 && first < ALL, "{first}");
+    drop(core);
+    // Then it is refused once more, and this time it tries that portion again.
+    let core = opens().await;
+    let next = watch.portions.load(Ordering::SeqCst) + 1;
+    watch.refuses_at.store(next, Ordering::SeqCst);
+    let ends = tokio::time::timeout(Duration::from_secs(20), core.make_lines()).await;
+    ends.expect("it doesn't come to an end");
+    assert_eq!(made(), ALL, "each one once");
+    let whole = watch.whole.load(Ordering::SeqCst);
+    let ask = json!({ "v": VERSION, "id": "all", "do": "list", "project": "p", "args": {} });
+    let got = core.ask(OWNER.0, OWNER.1, ask).await;
+    assert_eq!(got["waiting"], json!(ALL + 1), "{}", got["why"]);
+    assert_eq!(
+        watch.whole.load(Ordering::SeqCst),
+        whole,
+        "a line was missing"
+    );
+    drop(plan);
 }
 
 /// What a Blueprint without the list saved, or a newer one: it is right at once, and after a start nothing is left to make.

@@ -785,7 +785,7 @@ async fn lines<H: Harness>(h: &H) -> Says {
         }
     }
     // What has no line, or one of another make, is found, and a line changes no version.
-    let mut without = s.unlined("one", 1000).await.map_err(told)?;
+    let mut without = s.unlined("one", None, 1000).await.map_err(told)?;
     without.retain(|(place, _)| place.project == p || place.project == q);
     let mut names: Vec<String> = without
         .iter()
@@ -802,7 +802,7 @@ async fn lines<H: Harness>(h: &H) -> Says {
         ));
     }
     // For another make every line is an old one, also of those that aren't open.
-    let mut others = s.unlined("two", 1000).await.map_err(told)?;
+    let mut others = s.unlined("two", None, 1000).await.map_err(told)?;
     others.retain(|(place, _)| place.project == p);
     let mut others: Vec<&str> = others.iter().map(|(place, _)| place.key.as_str()).collect();
     others.sort();
@@ -811,8 +811,14 @@ async fn lines<H: Harness>(h: &H) -> Says {
             "made by another are {others:?}, and it should be all four"
         ));
     }
-    if s.unlined("one", 1).await.map_err(told)?.len() != 1 {
-        return Err("it gives another number of plans than was asked for".into());
+    // One after the other, by project and name.
+    let (mut after, mut found) = (None, Vec::new());
+    while let [(place, _)] = &s.unlined("two", after, 1).await.map_err(told)?[..] {
+        found.push((place.project.clone(), place.key.clone()));
+        after = found.last().cloned();
+    }
+    if !found.is_sorted() || found.iter().filter(|(project, _)| *project == p).count() != 4 {
+        return Err(format!("one after the other are {found:?}"));
     }
     let new = |place, n| (place, n, its_line(true, "made"));
     // The second is for a version that isn't the newest any more.

@@ -135,10 +135,12 @@ pub trait Store: Send + Sync + 'static {
         projects: &[String],
         which: Which,
     ) -> impl Future<Output = Result<Vec<Lined>, Refused>> + Send;
-    /// So many plans at most, of all projects, that have no line made by this from the version that they have.
+    /// The next plans, of all projects by project and name, that have no line made by this from the version that they
+    /// have, and so many at most.
     fn unlined(
         &self,
         made_by: &str,
+        after: After,
         most: usize,
     ) -> impl Future<Output = Result<Vec<(Place, Version)>, Refused>> + Send;
     /// Lines for plans that are there. Where another version is the newest by now, nothing changes.
