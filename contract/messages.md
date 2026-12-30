@@ -44,7 +44,7 @@ Below, **the agent** is whoever has `write`, and **the owner** whoever has `answ
 | `things` | `{ thing? }` | What is known about the project, or one thing with its contract. See "The blueprint" |
 | `list` | | A line for each plan: its stage, which window has it and as `agent` whether that one is there, how many `steps` it has and how many are `accepted`, and how many `bugs` are open on it. `can`, what this connection may do here. And `parts`, how the parts to try are set. Without `project`: the projects that it sees, with `can` for each |
 | `read` | | All there is on a plan, as `result`. See "What `read` gives". And `agent`, as in `list` |
-| `todo` | `{ wait?, mark? }` | What this connection can do now, the `stages` of the plans, and a `mark` that is another one after every change. With `wait`, in seconds, it comes back when any plan of the project changed since `mark`, or when the seconds are over. If nothing in `result` is new to you, wait again |
+| `todo` | `{ wait?, mark? }` | What this connection can do now, the `stages` of the plans, and a `mark` that is another one after every change. With `wait`, in seconds, it comes back when any plan of the project changed since `mark`, or when the seconds are over. If nothing in `result` is new to you, wait again. Without `project`: all projects at once, see "All projects in one ask" |
 | `search` | `{ words }` | The places in this project whose texts hold all the words, in the newest plans, the lines and the bugs: `plan`, `title`, `stage`, `at` (the place in the plan) and the start of the `text`. 50 at most, and `more` says that there are others |
 | `write` | `{ rev, set, remove }` | The agent's part, by place. A place that is named is written whole, and the others stay: `why`, `build` and the like, and one by one `decisions/<key>`, `things/<key>`, `contract/<thing>/<line>`, `steps/<key>`, `setup/<key>`, `extensions/<client>`. `rev` is the newest, 0 for a new plan. Gives the new `rev`, and `words`, how long the plan is. A refusal about the form names up to 20 faults at once |
 | `send` | `{ rev, handled: [{ n, did: done or not, how }] }` | To the owner. What a plan needs for it is `x-to-send` in the schema. What is missing is refused with a list. A `done` to a way that they took makes a new `rev`, so that a `write` begun before it is refused. Gives the `stage`, the new `rev` when there is one, and which lines are `new`, `changes` and `ends` |
@@ -136,6 +136,14 @@ Blueprint hears from an agent only when it asks something. `agent` says what it 
 - **A wait ends with its connection.** When a client hangs up, that is at once. When its computer sleeps or lost its network, it is after about half a minute.
 - **It is only in memory,** changes no mark, ends no `wait` and rings no bell. Whoever shows it hears of it with the next look: when something is saved, such as an approval, and at least once a minute.
 
+## All projects in one ask
+`todo` without `project` is for whoever shows all projects, such as the first page. It gives `projects`: by its name each one that this connection may `read`, with `{ list, todo }`. These are the answers that `list` and `todo` give for that project, both from the same moment.
+
+- **One project never holds up another.** One that couldn't be read just now has `{ why }` in its place, with the code `project_not_read`, and the answer goes out with the others. How long it waits is in "Limits". Only when none could be read is the whole ask refused.
+- **Whoever shows a project that has a `why` marks it,** and it alone. What they still have of it from before may only stand there as old, never as if it were new.
+- **It takes no `wait` and no `mark`:** both are for one project.
+- **It is no sign of an agent.** It is about no project, so `agent` doesn't change by it. In a project where a connection may `write` it still needs its window, and has `window_missing` as the `why` there without one.
+
 ## How an agent learns to write a plan
 Only [guide.md](guide.md) says it, and `guide` hands it out, so every client gives the same text. One sentence in each session sends the agent there: [hello.txt](hello.txt). The plugin puts it at the start of a session, and an MCP server later puts it into its instructions. An agent that nobody tells just writes code. A project without either has the sentence in its AGENTS.md.
 
@@ -211,7 +219,7 @@ Each item is one act. A connection gets only the items that its capabilities all
 ## Limits
 These are refused like any other ask: one of more than 1 MB (1,000,000 bytes as they come, with their spaces), one more than 32 levels deep, a whole number above 2^53 (write it as text), a project name over 100 characters, a window name or an `id` over 200, another `v` than Blueprint's own, and any ask while the store is busy. An ask of a wrong shape never crashes anything.
 
-When something broke after the saving, the answer says that it may have been saved. The same ask with the same `id` tells. A refusal of a later try speaks of that try alone: with `store_busy`, `store_away`, `too_many` or `broke` it doesn't tell whether an earlier one with this `id` was saved. A plan that can't be read doesn't hide the others: `list`, `todo` and `search` name it under `unreadable`. The whole record is looked at, not only the plan in it. `wait` is at most 3600 seconds.
+When something broke after the saving, the answer says that it may have been saved. The same ask with the same `id` tells. A refusal of a later try speaks of that try alone: with `store_busy`, `store_away`, `too_many` or `broke` it doesn't tell whether an earlier one with this `id` was saved. A plan that can't be read doesn't hide the others: `list`, `todo` and `search` name it under `unreadable`. The whole record is looked at, not only the plan in it. `wait` is at most 3600 seconds. `todo` for all projects reads them for at most 8 seconds. Once the others are there, one that is late has 2 more seconds.
 
 ## Versions
 - **A new field in a plan, which may be missing, needs no new `v`.** Whoever doesn't know it keeps it and passes it on. A new field in an ask needs one, because an ask with a field that nobody knows is refused. A new field in an answer needs no new `v` either. Whoever doesn't know it leaves it. Until the first release this is a draft, and 0.9 stays 0.9.

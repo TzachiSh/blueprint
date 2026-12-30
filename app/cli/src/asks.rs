@@ -356,8 +356,10 @@ impl OneAsk {
         };
         args.extend(self.flags);
         let project = self.project.as_deref().or(here);
+        // An agent works in one project, so `todo` for all of them isn't for a folder that is in none. `ask` gives it.
+        let in_one = shape.needs("project") || shape.longest_wait().is_some();
         anyhow::ensure!(
-            project.is_some() || !shape.needs("project"),
+            project.is_some() || !in_one,
             "This folder is in no project of Blueprint. The owner runs `blueprint add` in it, or name one with --project"
         );
         let mut ask = Map::from_iter([("do".to_string(), json!(self.name))]);

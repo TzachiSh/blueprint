@@ -173,6 +173,22 @@ impl Store for Small {
         Ok(newest.collect())
     }
 
+    async fn lists(
+        &self,
+        kind: &'static str,
+        projects: &[&str],
+    ) -> Result<Vec<(Place, Version)>, Refused> {
+        let mut all = Vec::new();
+        for project in projects {
+            let found = self.list(kind, project).await?;
+            all.extend(found.into_iter().map(|(key, version)| {
+                let project = project.to_string();
+                (Place { kind, project, key }, version)
+            }));
+        }
+        Ok(all)
+    }
+
     async fn find(&self, who: &str, id: &str) -> Result<Option<Done>, Refused> {
         let kept = self.kept()?;
         Ok(kept.done.get(&(who.to_owned(), id.to_owned())).cloned())

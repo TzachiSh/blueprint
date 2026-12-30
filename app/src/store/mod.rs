@@ -338,6 +338,39 @@ impl Store for Dolt {
         Ok(newest.collect())
     }
 
+    async fn lists(
+        &self,
+        kind: &'static str,
+        projects: &[&str],
+    ) -> Result<Vec<(Place, Version)>, Refused> {
+        if projects.is_empty() {
+            return Ok(Vec::new());
+        }
+        let mut on = self.connections.lend().await.map_err(busy)?;
+        let file = match is_plan(kind) {
+            true => sql!("queries/plans_of"),
+            false => sql!("queries/connections_of"),
+        };
+        // A statement takes one value for each `?`, so there is one for each project.
+        let each = vec!["?"; projects.len()].join(", ");
+        let file = file.replace("in (?)", &format!("in ({each})"));
+        let rows = sqlx::query_as::<_, (Vec<u8>, Vec<u8>, u64, String)>(sqlx::AssertSqlSafe(file));
+        let rows = rows.bind(kind.as_bytes());
+        let rows = projects
+            .iter()
+            .fold(rows, |rows, one| rows.bind(one.as_bytes()));
+        let rows = within(ANSWER, rows.fetch_all(&mut *on))
+            .await
+            .map_err(busy)?;
+        on.back();
+        let text = |bytes: Vec<u8>| String::from_utf8_lossy(&bytes).into_owned();
+        let newest = rows.into_iter().map(|(project, name, n, value)| {
+            let (project, key) = (text(project), text(name));
+            (Place { kind, project, key }, version(n, &value))
+        });
+        Ok(newest.collect())
+    }
+
     async fn find(&self, who: &str, id: &str) -> Result<Option<Done>, Refused> {
         let mut on = self.connections.lend().await.map_err(busy)?;
         let known = known(&mut on, who, id).await?;

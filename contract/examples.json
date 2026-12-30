@@ -375,16 +375,108 @@
  },
  {
   "who": "page",
-  "what": "The screen",
+  "what": "All projects in one ask, for the first page",
   "ask": {
    "v": "0.9",
    "id": "r11",
+   "do": "todo"
+  },
+  "answer": {
+   "id": "r11",
+   "ok": true,
+   "projects": {
+    "blog": {
+     "list": {
+      "result": [],
+      "can": [
+       "read"
+      ],
+      "parts": {
+       "review": true,
+       "noticed": true,
+       "setup": true,
+       "stop": true,
+       "rewrite": true,
+       "cause": true,
+       "small_decisions": false
+      }
+     },
+     "todo": {
+      "result": [],
+      "stages": {},
+      "mark": "4f53cda18c"
+     }
+    },
+    "shop": {
+     "list": {
+      "result": [
+       {
+        "plan": "delete-user",
+        "title": "An admin can delete a user",
+        "stage": "with the owner",
+        "has": "w1",
+        "agent": {
+         "is": "seen",
+         "at": 1767225600008
+        },
+        "steps": 1,
+        "accepted": 0,
+        "bugs": 0
+       }
+      ],
+      "can": [
+       "answer",
+       "approve",
+       "read",
+       "search"
+      ],
+      "parts": {
+       "review": true,
+       "noticed": true,
+       "setup": true,
+       "stop": true,
+       "rewrite": true,
+       "cause": true,
+       "small_decisions": false
+      }
+     },
+     "todo": {
+      "result": [
+       {
+        "plan": "delete-user",
+        "what": [
+         {
+          "approve": 2,
+          "handled": [],
+          "not looked at": [
+           "orders",
+           "ask"
+          ]
+         }
+        ]
+       }
+      ],
+      "stages": {
+       "delete-user": "with the owner"
+      },
+      "mark": "4be27ff108"
+     }
+    }
+   }
+  }
+ },
+ {
+  "who": "page",
+  "what": "The screen",
+  "ask": {
+   "v": "0.9",
+   "id": "r12",
    "do": "read",
    "project": "shop",
    "plan": "delete-user"
   },
   "answer": {
-   "id": "r11",
+   "id": "r12",
    "ok": true,
    "agent": {
     "is": "seen",
@@ -592,7 +684,7 @@
   "what": "Next: they looked at it",
   "ask": {
    "v": "0.9",
-   "id": "r12",
+   "id": "r13",
    "do": "say",
    "project": "shop",
    "plan": "delete-user",
@@ -603,7 +695,7 @@
    }
   },
   "answer": {
-   "id": "r12",
+   "id": "r13",
    "ok": true
   }
  },
@@ -612,7 +704,7 @@
   "what": "They take another way",
   "ask": {
    "v": "0.9",
-   "id": "r13",
+   "id": "r14",
    "do": "say",
    "project": "shop",
    "plan": "delete-user",
@@ -623,7 +715,7 @@
    }
   },
   "answer": {
-   "id": "r13",
+   "id": "r14",
    "ok": true,
    "n": 1
   }
@@ -633,7 +725,7 @@
   "what": "Own words",
   "ask": {
    "v": "0.9",
-   "id": "r14",
+   "id": "r15",
    "do": "say",
    "project": "shop",
    "plan": "delete-user",
@@ -643,7 +735,7 @@
    }
   },
   "answer": {
-   "id": "r14",
+   "id": "r15",
    "ok": true,
    "n": 2
   }
@@ -653,7 +745,7 @@
   "what": "They write a line of the contract themselves",
   "ask": {
    "v": "0.9",
-   "id": "r15",
+   "id": "r16",
    "do": "say",
    "project": "shop",
    "plan": "delete-user",
@@ -664,7 +756,7 @@
    }
   },
   "answer": {
-   "id": "r15",
+   "id": "r16",
    "ok": true,
    "n": 3,
    "rev": 3
@@ -675,7 +767,7 @@
   "what": "What waits for the agent",
   "ask": {
    "v": "0.9",
-   "id": "r16",
+   "id": "r17",
    "do": "todo",
    "project": "shop",
    "args": {
@@ -684,7 +776,7 @@
    }
   },
   "answer": {
-   "id": "r16",
+   "id": "r17",
    "ok": true,
    "result": [
     {
@@ -721,7 +813,7 @@
   "what": "The decision and its line are written for that way, and the example for the sentence of the owner",
   "ask": {
    "v": "0.9",
-   "id": "r17",
+   "id": "r18",
    "do": "write",
    "project": "shop",
    "plan": "delete-user",
@@ -765,7 +857,7 @@
    }
   },
   "answer": {
-   "id": "r17",
+   "id": "r18",
    "ok": true,
    "rev": 4,
    "words": 264
@@ -776,7 +868,7 @@
   "what": "How each line was handled",
   "ask": {
    "v": "0.9",
-   "id": "r18",
+   "id": "r19",
    "do": "send",
    "project": "shop",
    "plan": "delete-user",
@@ -802,7 +894,7 @@
    }
   },
   "answer": {
-   "id": "r18",
+   "id": "r19",
    "ok": true,
    "rev": 5,
    "stage": "with the owner",
@@ -820,12 +912,12 @@
   "what": "What the agent handled, and the decision that was written anew",
   "ask": {
    "v": "0.9",
-   "id": "r19",
+   "id": "r20",
    "do": "todo",
    "project": "shop"
   },
   "answer": {
-   "id": "r19",
+   "id": "r20",
    "ok": true,
    "result": [
     {
@@ -856,16 +948,16 @@
   "what": "Of what is on the screen",
   "ask": {
    "v": "0.9",
-   "id": "r20",
+   "id": "r21",
    "do": "approve",
    "project": "shop",
    "plan": "delete-user",
    "args": {
-    "saw": "4ff97b6a80"
+    "saw": "fd363c949f"
    }
   },
   "answer": {
-   "id": "r20",
+   "id": "r21",
    "ok": true,
    "rev": 6
   }
@@ -875,12 +967,12 @@
   "what": "Approved, and it waits for what only the owner can set up",
   "ask": {
    "v": "0.9",
-   "id": "r21",
+   "id": "r22",
    "do": "todo",
    "project": "shop"
   },
   "answer": {
-   "id": "r21",
+   "id": "r22",
    "ok": true,
    "result": [
     {
@@ -906,12 +998,12 @@
   "what": "The owner sees that",
   "ask": {
    "v": "0.9",
-   "id": "r22",
+   "id": "r23",
    "do": "todo",
    "project": "shop"
   },
   "answer": {
-   "id": "r22",
+   "id": "r23",
    "ok": true,
    "result": [
     {
@@ -936,7 +1028,7 @@
   "what": "They did it",
   "ask": {
    "v": "0.9",
-   "id": "r23",
+   "id": "r24",
    "do": "say",
    "project": "shop",
    "plan": "delete-user",
@@ -947,7 +1039,7 @@
    }
   },
   "answer": {
-   "id": "r23",
+   "id": "r24",
    "ok": true
   }
  },
@@ -956,12 +1048,12 @@
   "what": "What to build",
   "ask": {
    "v": "0.9",
-   "id": "r24",
+   "id": "r25",
    "do": "todo",
    "project": "shop"
   },
   "answer": {
-   "id": "r24",
+   "id": "r25",
    "ok": true,
    "result": [
     {
@@ -987,7 +1079,7 @@
   "what": "Stop, without a word",
   "ask": {
    "v": "0.9",
-   "id": "r25",
+   "id": "r26",
    "do": "say",
    "project": "shop",
    "plan": "delete-user",
@@ -997,7 +1089,7 @@
    }
   },
   "answer": {
-   "id": "r25",
+   "id": "r26",
    "ok": true
   }
  },
@@ -1006,16 +1098,16 @@
   "what": "It goes on where it was",
   "ask": {
    "v": "0.9",
-   "id": "r26",
+   "id": "r27",
    "do": "approve",
    "project": "shop",
    "plan": "delete-user",
    "args": {
-    "saw": "7cbf8ffb0b"
+    "saw": "30259286e2"
    }
   },
   "answer": {
-   "id": "r26",
+   "id": "r27",
    "ok": true,
    "rev": 7
   }
@@ -1025,12 +1117,12 @@
   "what": "What Blueprint knows about the project now",
   "ask": {
    "v": "0.9",
-   "id": "r27",
+   "id": "r28",
    "do": "things",
    "project": "shop"
   },
   "answer": {
-   "id": "r27",
+   "id": "r28",
    "ok": true,
    "result": {
     "user": {
@@ -1086,12 +1178,12 @@
   "what": "The same, for another window",
   "ask": {
    "v": "0.9",
-   "id": "r28",
+   "id": "r29",
    "do": "todo",
    "project": "shop"
   },
   "answer": {
-   "id": "r28",
+   "id": "r29",
    "ok": true,
    "result": [
     {
@@ -1114,13 +1206,13 @@
   "what": "The other window takes it, when the owner asks",
   "ask": {
    "v": "0.9",
-   "id": "r29",
+   "id": "r30",
    "do": "take",
    "project": "shop",
    "plan": "delete-user"
   },
   "answer": {
-   "id": "r29",
+   "id": "r30",
    "ok": true
   }
  },
@@ -1129,7 +1221,7 @@
   "what": "A step is built",
   "ask": {
    "v": "0.9",
-   "id": "r30",
+   "id": "r31",
    "do": "report",
    "project": "shop",
    "plan": "delete-user",
@@ -1142,7 +1234,7 @@
    }
   },
   "answer": {
-   "id": "r30",
+   "id": "r31",
    "ok": true
   }
  },
@@ -1151,12 +1243,12 @@
   "what": "Another agent reviews it",
   "ask": {
    "v": "0.9",
-   "id": "r31",
+   "id": "r32",
    "do": "todo",
    "project": "shop"
   },
   "answer": {
-   "id": "r31",
+   "id": "r32",
    "ok": true,
    "result": [
     {
@@ -1182,7 +1274,7 @@
   "what": "Not as agreed: it comes back",
   "ask": {
    "v": "0.9",
-   "id": "r32",
+   "id": "r33",
    "do": "report",
    "project": "shop",
    "plan": "delete-user",
@@ -1194,7 +1286,7 @@
    }
   },
   "answer": {
-   "id": "r32",
+   "id": "r33",
    "ok": true
   }
  },
@@ -1203,7 +1295,7 @@
   "what": "Refused: it came back, and nobody says why",
   "ask": {
    "v": "0.9",
-   "id": "r33",
+   "id": "r34",
    "do": "report",
    "project": "shop",
    "plan": "delete-user",
@@ -1215,7 +1307,7 @@
    }
   },
   "answer": {
-   "id": "r33",
+   "id": "r34",
    "ok": false,
    "why": {
     "code": "cause_missing",
@@ -1230,7 +1322,7 @@
   "what": "Built again, with the cause",
   "ask": {
    "v": "0.9",
-   "id": "r34",
+   "id": "r35",
    "do": "report",
    "project": "shop",
    "plan": "delete-user",
@@ -1244,7 +1336,7 @@
    }
   },
   "answer": {
-   "id": "r34",
+   "id": "r35",
    "ok": true
   }
  },
@@ -1253,7 +1345,7 @@
   "what": "As agreed",
   "ask": {
    "v": "0.9",
-   "id": "r35",
+   "id": "r36",
    "do": "report",
    "project": "shop",
    "plan": "delete-user",
@@ -1265,7 +1357,7 @@
    }
   },
   "answer": {
-   "id": "r35",
+   "id": "r36",
    "ok": true
   }
  },
@@ -1274,12 +1366,12 @@
   "what": "All steps are accepted: another agent tries each line of the contract",
   "ask": {
    "v": "0.9",
-   "id": "r36",
+   "id": "r37",
    "do": "todo",
    "project": "shop"
   },
   "answer": {
-   "id": "r36",
+   "id": "r37",
    "ok": true,
    "result": [
     {
@@ -1310,7 +1402,7 @@
   "what": "Each line was tried",
   "ask": {
    "v": "0.9",
-   "id": "r37",
+   "id": "r38",
    "do": "report",
    "project": "shop",
    "plan": "delete-user",
@@ -1341,7 +1433,7 @@
    }
   },
   "answer": {
-   "id": "r37",
+   "id": "r38",
    "ok": true
   }
  },
@@ -1350,7 +1442,7 @@
   "what": "What an agent saw in the code on the way",
   "ask": {
    "v": "0.9",
-   "id": "r38",
+   "id": "r39",
    "do": "report",
    "project": "shop",
    "plan": "delete-user",
@@ -1369,7 +1461,7 @@
    }
   },
   "answer": {
-   "id": "r38",
+   "id": "r39",
    "ok": true
   }
  },
@@ -1378,7 +1470,7 @@
   "what": "What nobody agreed on",
   "ask": {
    "v": "0.9",
-   "id": "r39",
+   "id": "r40",
    "do": "report",
    "project": "shop",
    "plan": "delete-user",
@@ -1396,7 +1488,7 @@
    }
   },
   "answer": {
-   "id": "r39",
+   "id": "r40",
    "ok": true
   }
  },
@@ -1405,12 +1497,12 @@
   "what": "The owner sees it",
   "ask": {
    "v": "0.9",
-   "id": "r40",
+   "id": "r41",
    "do": "todo",
    "project": "shop"
   },
   "answer": {
-   "id": "r40",
+   "id": "r41",
    "ok": true,
    "result": [
     {
@@ -1435,7 +1527,7 @@
   "what": "They take it into the contract",
   "ask": {
    "v": "0.9",
-   "id": "r41",
+   "id": "r42",
    "do": "say",
    "project": "shop",
    "plan": "delete-user",
@@ -1445,7 +1537,7 @@
    }
   },
   "answer": {
-   "id": "r41",
+   "id": "r42",
    "ok": true
   }
  },
@@ -1454,12 +1546,12 @@
   "what": "The feature is there now",
   "ask": {
    "v": "0.9",
-   "id": "r42",
+   "id": "r43",
    "do": "things",
    "project": "shop"
   },
   "answer": {
-   "id": "r42",
+   "id": "r43",
    "ok": true,
    "result": {
     "user": {
@@ -1530,7 +1622,7 @@
   "what": "Its contract, for whoever changes it next",
   "ask": {
    "v": "0.9",
-   "id": "r43",
+   "id": "r44",
    "do": "things",
    "project": "shop",
    "args": {
@@ -1538,7 +1630,7 @@
    }
   },
   "answer": {
-   "id": "r43",
+   "id": "r44",
    "ok": true,
    "result": {
     "name": "Delete user",
@@ -1630,7 +1722,7 @@
   "what": "Another agent, in the background: a bug that somebody saw on the way",
   "ask": {
    "v": "0.9",
-   "id": "r44",
+   "id": "r45",
    "do": "report",
    "project": "shop",
    "plan": "delete-user",
@@ -1643,7 +1735,7 @@
    }
   },
   "answer": {
-   "id": "r44",
+   "id": "r45",
    "ok": true
   }
  },
@@ -1652,12 +1744,12 @@
   "what": "The plans of the project: the feature is done, with one open bug",
   "ask": {
    "v": "0.9",
-   "id": "r45",
+   "id": "r46",
    "do": "list",
    "project": "shop"
   },
   "answer": {
-   "id": "r45",
+   "id": "r46",
    "ok": true,
    "result": [
     {
@@ -1667,7 +1759,7 @@
      "has": "w2",
      "agent": {
       "is": "seen",
-      "at": 1767225600041
+      "at": 1767225600045
      },
      "steps": 1,
      "accepted": 1,
@@ -1696,7 +1788,7 @@
   "what": "It was fixed, from any window",
   "ask": {
    "v": "0.9",
-   "id": "r46",
+   "id": "r47",
    "do": "report",
    "project": "shop",
    "plan": "delete-user",
@@ -1711,7 +1803,7 @@
    }
   },
   "answer": {
-   "id": "r46",
+   "id": "r47",
    "ok": true
   }
  },
@@ -1720,7 +1812,7 @@
   "what": "Words, anywhere in the project",
   "ask": {
    "v": "0.9",
-   "id": "r47",
+   "id": "r48",
    "do": "search",
    "project": "shop",
    "args": {
@@ -1728,7 +1820,7 @@
    }
   },
   "answer": {
-   "id": "r47",
+   "id": "r48",
    "ok": true,
    "result": [
     {
@@ -1747,12 +1839,12 @@
   "what": "Done, and what this connection may do",
   "ask": {
    "v": "0.9",
-   "id": "r48",
+   "id": "r49",
    "do": "list",
    "project": "shop"
   },
   "answer": {
-   "id": "r48",
+   "id": "r49",
    "ok": true,
    "result": [
     {
@@ -1762,7 +1854,7 @@
      "has": "w2",
      "agent": {
       "is": "seen",
-      "at": 1767225600041
+      "at": 1767225600045
      },
      "steps": 1,
      "accepted": 1,
@@ -1791,7 +1883,7 @@
   "what": "Refused: this connection may not",
   "ask": {
    "v": "0.9",
-   "id": "r49",
+   "id": "r50",
    "do": "approve",
    "project": "shop",
    "plan": "delete-user",
@@ -1800,7 +1892,7 @@
    }
   },
   "answer": {
-   "id": "r49",
+   "id": "r50",
    "ok": false,
    "why": {
     "code": "may_not",
@@ -1818,13 +1910,13 @@
   "what": "Refused too",
   "ask": {
    "v": "0.9",
-   "id": "r50",
+   "id": "r51",
    "do": "drop",
    "project": "shop",
    "plan": "delete-user"
   },
   "answer": {
-   "id": "r50",
+   "id": "r51",
    "ok": false,
    "why": {
     "code": "may_not",
@@ -1842,12 +1934,12 @@
   "what": "Who is connected",
   "ask": {
    "v": "0.9",
-   "id": "r51",
+   "id": "r52",
    "do": "connections",
    "args": {}
   },
   "answer": {
-   "id": "r51",
+   "id": "r52",
    "ok": true,
    "result": [
     {
@@ -1890,13 +1982,13 @@
   "what": "Over, for good",
   "ask": {
    "v": "0.9",
-   "id": "r52",
+   "id": "r53",
    "do": "drop",
    "project": "shop",
    "plan": "delete-user"
   },
   "answer": {
-   "id": "r52",
+   "id": "r53",
    "ok": true
   }
  },
@@ -1905,7 +1997,7 @@
   "what": "The CLI has nothing here any more",
   "ask": {
    "v": "0.9",
-   "id": "r53",
+   "id": "r54",
    "do": "revoke",
    "project": "shop",
    "args": {
@@ -1913,7 +2005,7 @@
    }
   },
   "answer": {
-   "id": "r53",
+   "id": "r54",
    "ok": true,
    "can": []
   }

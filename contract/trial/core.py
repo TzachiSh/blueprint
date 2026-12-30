@@ -589,7 +589,7 @@ class Core:
             key=secrets.token_hex(16); t={**t,"owner":seal(key)} if t else new_table(seal(key)); i=secrets.token_hex(8)
             try: s.s.add("core/",i,i,{},[("access","","",t,n)]); return key
             except First: pass
-    def handle(s,who,ask):
+    def handle(s,who,ask,of_all=False):
         i=ask.get("id") if isinstance(ask,dict) else None
         of_ask=isinstance(i,str) and 1<=len(i)<=200; i=i if of_ask else secrets.token_hex(8)      # a random one belongs to the answer only
         def refuse(why): return {"id":i,"ok":False,"why":why}
@@ -610,9 +610,12 @@ class Core:
                 together(misfit(V(form).iter_errors(a),lambda p: ["args",*p]))
                 return done(f(a,who))
             if not pj and do=="list": return done({"projects":lines_of(t,name)})
+            if not pj and do=="todo":
+                together(misfit(V(form).iter_errors(a),lambda p: ["args",*p]))
+                if not a: return done({"projects":s.each(t,name,who)})
             if not pj and on[0].strip("!")!="table": no("field_missing","project")
             can=may(t,name,pj,capability); can=[c for c in can if c in {x[0] for x in ASKS.values()}]; who={"name":name,"key":who["key"],"session":me,"can":can,"project":pj,"at":s.now(),"id":ask["id"],"agent":lambda w: s.agent(pj,w)}
-            if "write" in can and me: s.hears(pj,me)
+            if "write" in can and me and not of_all: s.hears(pj,me)
             if (capability=="write" or "waits" in on and "write" in can) and not me: no("window_missing","connection")
             together(misfit(V(form).iter_errors(a),lambda p: ["args",*p]))
             if on[0] in("plan","plan!") and not p: no("field_missing","plan")
@@ -628,6 +631,12 @@ class Core:
         except RecursionError: return fail("ask_too_deep","ask")
         except Busy: return fail("store_busy","store")
         except Exception as e: s.trace(i,"broke",error=type(e).__name__); return fail("maybe_saved" if of_ask else "broke","blueprint")
+    def each(s,t,name,who):      # all projects in one ask. Here none can be late: that is tried on the real core
+        out={}
+        for pj in sorted(p for p,c in lines_of(t,name).items() if "read" in c):
+            got={do:Core.handle(s,who,{"v":VER,"id":"each","do":do,"project":pj},of_all=True) for do in("todo","list")}; bad=next((r for r in got.values() if not r["ok"]),None)
+            out[pj]={"why":bad["why"]} if bad else {do:{k:v for k,v in got[do].items() if k not in("id","ok")} for do in("list","todo")}
+        return out
     # which agents are there: only in memory. `waits` is how many of its asks wait now. No time here is before one that was given
     def hears(s,pj,w,waits=0): h=s.heard.setdefault((pj,w),{"at":0,"waits":0}); h["at"]=max(getattr(s,"last_at",0),int(time.time()*1000)); h["waits"]+=waits
     def agent(s,pj,w): h=s.heard.get((pj,w)); return {"is":"listening" if h["waits"] else "seen","at":h["at"]} if h else {"is":"not heard","since":s.began}

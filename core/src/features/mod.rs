@@ -32,6 +32,8 @@ pub enum Load {
     ChangePlan { begins: bool },
     /// All plans of the project. `waits`: until one of them changes.
     Plans { waits: bool },
+    /// When the ask names no project: the plans of each one that this connection may read.
+    Each,
     /// What is known about the project, to read.
     Project,
     /// What is known about the project, to change. It is saved together with the plan.
@@ -54,6 +56,16 @@ pub struct Loaded<'a> {
     pub plan: Option<Plan>,
     /// All plans of the project, when the ask loads them.
     pub plans: Plans,
+    /// Those of each project, when the ask loads them.
+    pub each: Vec<Each>,
+}
+
+/// A project of an ask that names none.
+pub struct Each {
+    pub project: String,
+    pub can: Vec<Capability>,
+    /// Or the `why` of a refusal, as an ask for this project alone would have it.
+    pub plans: Result<Plans, Value>,
 }
 
 /// The plans of a project, by their id.

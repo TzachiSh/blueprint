@@ -71,6 +71,7 @@ fn every_answer_is_what_its_ask_gives() {
             "ListGives" => through::<asks::ListGives>(&gives),
             "ProjectsGives" => through::<asks::ProjectsGives>(&gives),
             "ReadGives" => through::<asks::ReadGives>(&gives),
+            "EachGives" => through::<asks::EachGives>(&gives),
             "TodoGives" => through::<asks::TodoGives>(&gives),
             "ThingsGives" => through::<asks::ThingsGives>(&gives),
             "ThingGives" => through::<asks::ThingGives>(&gives),

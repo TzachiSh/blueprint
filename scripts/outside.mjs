@@ -857,6 +857,16 @@ const checks = {
         assert.equal(got.why?.field, "store", JSON.stringify(got));
         assert.ok(took < 20_000, `${took} ms`);
       }
+      // In the one ask for all projects only the one that hangs is left out, also when six ask at once.
+      for (const { got, took } of await six(() => timed(send({ do: "todo" })))) {
+        assert.equal(got.ok, true, JSON.stringify(got));
+        const { swallowed, ...others } = got.projects;
+        assert.equal(swallowed.why?.code, "project_not_read", JSON.stringify(swallowed));
+        assert.ok(others[project].list.result.length > 0);
+        for (const [name, one] of Object.entries(others)) assert.ok(one.list && one.todo, `${name}: ${JSON.stringify(one)}`);
+        assert.ok(took < 15_000, `${took} ms`);
+      }
+      await good("one project hung in the ask for all");
       // Whoever asked is gone.
       await six(() => send(hangs, AbortSignal.timeout(300)).catch(() => {}));
       await good("six that nobody waits for");
@@ -864,10 +874,13 @@ const checks = {
       const write = (one) => fetch(`http://${here}/ask`, { method: "POST", headers: { ...json, authorization: `Bearer ${key("cli")}`, "blueprint-window": "w1" }, body: JSON.stringify({ v: "0.9", ...one }) }).then((got) => got.json());
       const stored = (plan) => ask(key("page"), { do: "read", project, plan });
       const lost = [
+        ["the begin", () => "BEGIN", "answers", /"field":"store"/, false],
         ["before the commit", (id) => `Once ${id}`, "answers", /"field":"store"/, false],
         // Only the commit has the id of its ask in these words.
         ["the answer of the commit", (id) => `ask "${id}"`, "answers", /"code":"maybe_saved"/, true],
         ["the commit", (id) => `ask "${id}"`, "both", /"code":"maybe_saved"/, false],
+        // It is saved by then, and only its connection is lost.
+        ["the rollback after it", () => "ROLLBACK", "answers", /"ok":true/, true],
       ];
       for (const [what, words, goes, says, isSaved] of lost) {
         const saves = Array.from({ length: 6 }, () => randomUUID()).map((id) => ({ id, do: "write", project, plan: `at-${id.slice(0, 8)}`, args: { rev: 0, set: { title: `Once ${id}` } } }));
@@ -876,7 +889,7 @@ const checks = {
         saved.catch(() => {});
         await pause(300);
         await good(`six lose ${what}`);
-        for (const got of await saved) assert.match(JSON.stringify(got.why), says, what);
+        for (const got of await saved) assert.match(JSON.stringify(got.why ?? got), says, what);
         // Dolt goes on with a statement for a moment when its connection is gone.
         await pause(3000);
         for (const { plan } of saves) assert.equal((await stored(plan)).ok, isSaved, `${what}: ${plan}`);

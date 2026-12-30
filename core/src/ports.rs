@@ -70,6 +70,12 @@ pub trait Store: Send + Sync + 'static {
         kind: &'static str,
         project: &str,
     ) -> impl Future<Output = Result<Vec<(String, Version)>, Refused>> + Send;
+    /// The same for several projects, in one read. What comes is in no order.
+    fn lists(
+        &self,
+        kind: &'static str,
+        projects: &[&str],
+    ) -> impl Future<Output = Result<Vec<(Place, Version)>, Refused>> + Send;
     fn find(
         &self,
         who: &str,

@@ -10,10 +10,10 @@ use crate::{
         plan::Plan,
     },
     fault::says,
-    features::{Ask, Load, Loaded, ON, Plans, Who, whole},
+    features::{Ask, Each, Load, Loaded, ON, Plans, Who, whole},
     mark::mark,
     no,
-    ports::{Done, Events, Place, Refused, Store},
+    ports::{Done, Events, Place, Refused, Store, Version},
 };
 use blueprint_contract::{asks::Capability, code, errors::refusal};
 use serde_json::{Map, Value, json};
@@ -151,6 +151,11 @@ impl<S: Store, E: Events> Core<S, E> {
             self.agents.asks(project, window, &self.clock);
         }
         self.shapes.inside(shape, ask)?;
+        // A wait is for the news of one project.
+        let has_args = asked.args.as_object().is_some_and(|args| !args.is_empty());
+        if shape.or_all && asked.project.is_none() && has_args {
+            return no(code!("field_missing"), "project", []);
+        }
         let Some(feature) = asked.feature else {
             return not_built_yet();
         };
@@ -180,7 +185,7 @@ impl<S: Store, E: Events> Core<S, E> {
         loop {
             // Before the look: what is saved during it wakes this ask once more.
             let stops = *news.borrow_and_update();
-            let (mut got, _) = self.load(asked, feature, Some(&table)).await?;
+            let (mut got, _) = self.load(asked, feature, Some(&table), &who).await?;
             let same = asked.args["mark"] == got.plans.mark.as_str();
             if wait.is_none() || !same || stops || Instant::now() >= until {
                 let out = (feature.run)(&mut got, &asked.args, &self.who(asked, &table, &who))?;
@@ -218,7 +223,7 @@ impl<S: Store, E: Events> Core<S, E> {
             false => no(code!("id_used"), "id", []),
         };
         for _ in 0..200 {
-            let loaded = self.load(asked, feature, None).await;
+            let loaded = self.load(asked, feature, None, who.by.name).await;
             // After the load: whatever it shows of this id is in the store by now. The other way round, the same ask
             // sent twice at once could run on what its first copy saved, and get a refusal for what was done.
             if let Some(known) = self.store.find(&asker, id).await.map_err(refused)? {
@@ -295,6 +300,7 @@ impl<S: Store, E: Events> Core<S, E> {
         asked: &Asked<'_>,
         feature: &Ask,
         table: Option<&Table>,
+        who: &str,
     ) -> Result<(Loaded<'_>, Vec<(Place, u64)>), No> {
         let mut on = Vec::new();
         let mut got = Loaded {
@@ -304,6 +310,7 @@ impl<S: Store, E: Events> Core<S, E> {
             access: None,
             plan: None,
             plans: Plans::default(),
+            each: Vec::new(),
         };
         for load in feature.loads {
             match *load {
@@ -326,6 +333,11 @@ impl<S: Store, E: Events> Core<S, E> {
                 }
                 Load::Plans { .. } => {
                     got.plans = self.plans(asked.project).await.map_err(refused)?
+                }
+                Load::Each => {
+                    if let (None, Some(table)) = (asked.project, table) {
+                        got.each = self.projects(asked, table, who).await?;
+                    }
                 }
                 Load::Project | Load::ChangeProject => return not_built_yet(),
             }
@@ -358,7 +370,38 @@ impl<S: Store, E: Events> Core<S, E> {
         let Some(project) = project else {
             return Ok(Plans::default());
         };
-        let mut found = self.store.list(PLANS, project).await?;
+        Ok(self.read(self.store.list(PLANS, project).await?))
+    }
+
+    /// Each project that this connection may read. One that isn't there in time has the reason in its place.
+    async fn projects(&self, asked: &Asked<'_>, table: &Table, who: &str) -> Result<Vec<Each>, No> {
+        let needs = |name: &&str| match asked.shape.needs {
+            Some(needs) => table.may(who, Some(name), needs).is_ok(),
+            None => true,
+        };
+        let names: Vec<&str> = table.projects(who).into_keys().filter(needs).collect();
+        let lets = |name: &str| may_in(asked, table, who, Some(name));
+        let open: Vec<&str> = names.iter().copied().filter(|n| lets(n).is_ok()).collect();
+        let mut found = self.each(&open).await.map_err(refused)?;
+        let each = names.into_iter().map(|name| {
+            let late = || No::new(code!("project_not_read"), "project", []);
+            let plans = lets(name).and_then(|()| found.remove(name).ok_or_else(late));
+            Each {
+                project: name.into(),
+                can: table.can(who, Some(name)).to_vec(),
+                plans: plans.map_err(|no| self.why(asked, &no)),
+            }
+        });
+        Ok(each.collect())
+    }
+
+    /// What stands in the place of a project that this ask can't give.
+    fn why(&self, asked: &Asked<'_>, no: &No) -> Value {
+        let says = says(no, self.reader(asked.key));
+        refusal(asked.id, no.code, &no.field, says, &no.details)["why"].take()
+    }
+
+    pub(super) fn read(&self, mut found: Vec<(String, Version)>) -> Plans {
         found.sort_by(|a, b| a.0.cmp(&b.0));
         let marks: Vec<_> = found.iter().map(|(id, v)| json!([id, v.n])).collect();
         let mut plans = Plans {
@@ -372,7 +415,7 @@ impl<S: Store, E: Events> Core<S, E> {
                 None => plans.unreadable.push(id),
             }
         }
-        Ok(plans)
+        plans
     }
 
     /// The newest table and its number. Nothing when there is none, or when it can't be read.
@@ -388,16 +431,19 @@ impl<S: Store, E: Events> Core<S, E> {
 /// The capability that the schema names, in this project. An ask that needs none is for every known connection,
 /// and so is one that is about all projects: it gives only what this connection sees.
 fn may(asked: &Asked, table: &Table, who: &str) -> Result<(), No> {
-    let Some(needs) = asked.shape.needs else {
-        return Ok(());
-    };
     if asked.shape.or_all && asked.project.is_none() {
         return Ok(());
     }
-    table.may(who, asked.project, needs)?;
+    may_in(asked, table, who, asked.project)
+}
+
+fn may_in(asked: &Asked, table: &Table, who: &str, project: Option<&str>) -> Result<(), No> {
+    let Some(needs) = asked.shape.needs else {
+        return Ok(());
+    };
+    table.may(who, project, needs)?;
     let waits = asked.feature.is_some_and(waits);
-    let names =
-        needs.names_window() || waits && Need::any_names_window(table.can(who, asked.project));
+    let names = needs.names_window() || waits && Need::any_names_window(table.can(who, project));
     if names && asked.window.is_empty() {
         return no(code!("window_missing"), "connection", []);
     }

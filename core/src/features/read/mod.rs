@@ -24,7 +24,7 @@ pub const ASKS: Asks = &[
     },
     Ask {
         name: "todo",
-        loads: &[Load::Plans { waits: true }],
+        loads: &[Load::Plans { waits: true }, Load::Each],
         run: run::todo,
     },
 ];

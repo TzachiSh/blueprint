@@ -90,6 +90,11 @@ def capabilities():
     for do in("take","todo"): assert t.no({"name":"z","can":P("read","write")},do)["field"]=="connection"
     assert t.what(W)==[] and t.what(K)==[{"approve":1,"handled":[],"not looked at":["d"]}]; t.ok(W,"say",on="decisions/d",seen=True,saw=t.see()["marks"]["decisions/d"])
     assert t.what(W)==[] and t.what(K)==[{"approve":1,"handled":[]}]; assert t.see()["seen"]["d"]["by"]=="team"; t.ok(K,"approve",saw=t.see()["view"]); a=t.see()["approved"]; assert a["by"]=="boss" and a["at"]>1.7e9 and t.see()["seen"]["d"]["at"]>1.7e9 and "build" in t.what(A)[0]
+def all_projects():
+    t=T().start(); C={"p":["read","search","answer","approve"],"e":["read"],"s":["search"]}; pg={**O,"can":C}; one=lambda who,do,pj,**a: t.b.handle(who,{"v":VER,"id":f"e{pj}{do}{time.time()}","do":do,**({"project":pj} if pj else {}),"args":a}); bare=lambda r: {k:v for k,v in r.items() if k not in("id","ok")}
+    r=one(pg,"todo",None)["projects"]; assert list(r)==["e","p"] and all(r[pj]=={do:bare(one(pg,do,pj)) for do in("list","todo")} for pj in r)
+    r=one({**A,"session":""},"todo",None)["projects"]; assert r["p"]["why"]["code"]=="window_missing"
+    for a in({"wait":1},{"mark":"m"}): assert one(pg,"todo",None,**a)["why"]["code"]=="field_missing"
 class World(T):      # several plans in one project
     def ask(s,who,do,pl=None,**a): s.i+=1; return s.b.handle(who,{"v":VER,"id":str(s.i),"do":do,"project":"p",**({"plan":pl} if pl else {}),"args":a})
     def sure(s,*x,**k): r=s.ask(*x,**k); assert r["ok"],(x,k,r["why"]); return r

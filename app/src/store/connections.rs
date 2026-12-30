@@ -44,7 +44,8 @@ pub struct Connections {
 }
 
 /// A connection for one ask. Only `back` keeps it for the next one. Dropped anywhere else it is closed, and nobody waits
-/// for that: in the middle of a statement, after an error, or when whoever asked is gone. Its place is free either way.
+/// for that: in the middle of a statement, after an error, or when the core gives up on a read, as `/health` and the ask
+/// for all projects do. An ask whose client is gone still runs to its end. Its place is free either way.
 pub struct Lent {
     on: MySqlConnection,
     of: Connections,

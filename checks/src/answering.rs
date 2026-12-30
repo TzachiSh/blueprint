@@ -527,6 +527,13 @@ impl<S: Store> Store for Breaks<S> {
     ) -> Result<Vec<(String, Version)>, Refused> {
         self.0.list(kind, project).await
     }
+    async fn lists(
+        &self,
+        kind: &'static str,
+        projects: &[&str],
+    ) -> Result<Vec<(Place, Version)>, Refused> {
+        self.0.lists(kind, projects).await
+    }
     async fn find(&self, who: &str, id: &str) -> Result<Option<Done>, Refused> {
         self.0.find(who, id).await
     }

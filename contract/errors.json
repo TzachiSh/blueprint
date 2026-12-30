@@ -194,6 +194,14 @@
       "instead": "Go to all projects. If it isn't there, run `blueprint add` in its folder"
     }
   },
+  "project_not_read": {
+    "when": "In the answer of `todo` for all projects: this one wasn't read in time, or with an error, and others were read",
+    "says": "This project couldn't be read just now",
+    "instead": "the same ask again, or one for this project alone",
+    "owner": {
+      "instead": "The other projects are up to date. Look at this one again in a moment"
+    }
+  },
   "may_not": {
     "when": "The capability is missing",
     "says": "this connection may not {need}",

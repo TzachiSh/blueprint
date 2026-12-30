@@ -2,6 +2,7 @@
 //! In: an ask, the key of the connection, the name of the window. Out: an answer with the same id.
 //! Check: checks/tests/way_in.rs
 
+mod each;
 mod run;
 mod secrets;
 mod shape;

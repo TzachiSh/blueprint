@@ -41,6 +41,10 @@ pub async fn passes<H: Harness>(h: &H) -> Result<(), String> {
         ("Every version stays", every_version(h).await),
         ("`list` gives one project only", one_project(h).await),
         (
+            "`lists` gives of several what `list` gives of each",
+            several(h).await,
+        ),
+        (
             "A record that can't be read doesn't hide the others",
             unreadable(h).await,
         ),
@@ -561,6 +565,57 @@ async fn one_project<H: Harness>(h: &H) -> Says {
                 "list of {kind} in {project} gave {}, and it should give {should:?}",
                 short(&got)
             ));
+        }
+    }
+    Ok(())
+}
+
+async fn several<H: Harness>(h: &H) -> Says {
+    const ALL: [&str; 4] = ["several", "several-2", "SEVERAL", "several-3"];
+    let s = open(h).await?;
+    let about = Place {
+        kind: "project",
+        project: ALL[0].into(),
+        key: String::new(),
+    };
+    let saves = [
+        (plan(ALL[0], "a"), 0, json!("a 1")),
+        (plan(ALL[0], "a"), 1, json!("a 2")),
+        (plan(ALL[0], "b"), 0, json!("b 1")),
+        (about, 0, json!("known")),
+        (plan(ALL[1], "a"), 0, json!("a of another")),
+        (plan(ALL[2], "a"), 0, json!("capitals")),
+        (plan("several-4", "a"), 0, json!("nobody asks for it")),
+    ];
+    for (i, record) in saves.into_iter().enumerate() {
+        save(&s, done("w", &format!("lists-{i}"), json!(i)), vec![record]).await?;
+    }
+    for kind in ["plan", "project", "access"] {
+        for projects in [&ALL[..], &ALL[..1], &ALL[3..], &[]] {
+            let refused = |r| format!("{kind} of {projects:?} was refused: {r:?}");
+            let mut should = Vec::new();
+            for project in projects {
+                let of_it = s.list(kind, project).await.map_err(refused)?;
+                let of_it = of_it.into_iter();
+                should.extend(of_it.map(|(key, v)| (project.to_string(), key, v.n, v.value)));
+            }
+            let got = s.lists(kind, projects).await.map_err(refused)?.into_iter();
+            let mut got: Vec<_> = got
+                .map(|(place, v)| (place.project, place.key, v.n, v.value))
+                .collect();
+            let by_name = |a: &(String, String, u64, Option<Value>),
+                           b: &(String, String, u64, _)| {
+                (&a.0, &a.1).cmp(&(&b.0, &b.1))
+            };
+            got.sort_by(by_name);
+            should.sort_by(by_name);
+            if got != should {
+                return Err(format!(
+                    "{kind} of {projects:?} gave {}, and `list` gave {}",
+                    short(&got),
+                    short(&should)
+                ));
+            }
         }
     }
     Ok(())

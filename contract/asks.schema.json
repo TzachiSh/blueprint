@@ -187,17 +187,17 @@
   },
   "Todo": {
    "type": "object",
-   "description": "What this connection can do now",
+   "description": "What this connection can do now. Without `project`, that and the plans of every project that it may read",
    "x-needs": "read",
    "x-gives": [
-    "TodoGives"
+    "TodoGives",
+    "EachGives"
    ],
    "additionalProperties": false,
    "required": [
     "v",
     "id",
-    "do",
-    "project"
+    "do"
    ],
    "properties": {
     "v": {
@@ -1190,35 +1190,39 @@
      "type": "boolean"
     },
     "why": {
-     "type": "object",
-     "required": [
-      "code",
-      "field",
-      "says",
-      "instead"
-     ],
-     "properties": {
-      "code": {
-       "type": "string",
-       "description": "Its name in errors.json"
-      },
-      "field": {
-       "type": "string"
-      },
-      "says": {
-       "type": "string"
-      },
-      "instead": {
-       "type": "string"
-      },
-      "details": {
-       "type": "object",
-       "description": "The facts of this error, by their names. errors.json says for each code what they are"
-      }
-     }
+     "$ref": "#/$defs/Why"
     }
    },
    "additionalProperties": {}
+  },
+  "Why": {
+   "type": "object",
+   "description": "Why it was refused",
+   "required": [
+    "code",
+    "field",
+    "says",
+    "instead"
+   ],
+   "properties": {
+    "code": {
+     "type": "string",
+     "description": "Its name in errors.json"
+    },
+    "field": {
+     "type": "string"
+    },
+    "says": {
+     "type": "string"
+    },
+    "instead": {
+     "type": "string"
+    },
+    "details": {
+     "type": "object",
+     "description": "The facts of this error, by their names. errors.json says for each code what they are"
+    }
+   }
   },
   "Stage": {
    "description": "Where a plan stands",
@@ -2032,6 +2036,59 @@
     },
     "unreadable": {
      "$ref": "#/$defs/Unreadable"
+    }
+   }
+  },
+  "EachGives": {
+   "type": "object",
+   "description": "What `todo` gives without a project: each one that this connection may read",
+   "additionalProperties": false,
+   "required": [
+    "projects"
+   ],
+   "properties": {
+    "projects": {
+     "type": "object",
+     "additionalProperties": {
+      "oneOf": [
+       {
+        "$ref": "#/$defs/ProjectRead"
+       },
+       {
+        "$ref": "#/$defs/ProjectLeftOut"
+       }
+      ]
+     }
+    }
+   }
+  },
+  "ProjectRead": {
+   "type": "object",
+   "description": "What `list` and `todo` give in this project, both from the same moment",
+   "additionalProperties": false,
+   "required": [
+    "list",
+    "todo"
+   ],
+   "properties": {
+    "list": {
+     "$ref": "#/$defs/ListGives"
+    },
+    "todo": {
+     "$ref": "#/$defs/TodoGives"
+    }
+   }
+  },
+  "ProjectLeftOut": {
+   "type": "object",
+   "description": "This project isn't in the answer, and the others are",
+   "additionalProperties": false,
+   "required": [
+    "why"
+   ],
+   "properties": {
+    "why": {
+     "$ref": "#/$defs/Why"
     }
    }
   },
