@@ -1371,6 +1371,7 @@ p.stage {
 }
 .act .to-lost {
   display: flex;
+  white-space: nowrap;
   gap: var(--gap-2);
   align-items: center;
 }
