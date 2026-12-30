@@ -31,7 +31,7 @@ export type Change = {
   isStep?: boolean;
   /** It is said to be so today, and wasn't when they approved it. So nobody builds it. */
   isAlready?: boolean;
-  /** The plan says that it holds no more. */
+  /** The plan has it with `ends`, so it holds no more once that is done. */
   isEnds?: boolean;
   /** Nothing is asked of them, so it has no reason that is missing and no way back. */
   isFree?: boolean;
@@ -72,11 +72,12 @@ function differ(old: Line[], contract: Line[], more: (was: Line) => { isTheirs: 
     const now = contract.find(({ key }) => key === was.key);
     const { isTheirs, ...reason } = more(was);
     const one = { key: was.key, on: `contract/${was.key}`, ...reason, ...(isTheirs && was.says !== now?.says && { isMine: true }) };
+    // Left out, a rule that they approved to end holds on.
+    if (!now && was.ends) return [{ ...one, isGone: false, differs: [{ of: was.says }, { was: t("removed"), now: t("stays") }] }];
     if (!now) return [{ ...one, isGone: true, differs: [{ was: was.says }] }];
     if (now.ends && !was.ends) return [{ ...one, isGone: true, isEnds: true, differs: [{ was: was.says }] }];
     if (was.ends && !now.ends) {
-      const stays = { was: t("ends"), now: t("stays") };
-      return [{ ...one, isGone: false, differs: was.says === now.says ? [{ of: now.says, ...stays }] : [{ was: was.says, now: now.says }, stays] }];
+      return [{ ...one, isGone: false, differs: [was.says === now.says ? { of: now.says } : { was: was.says, now: now.says }, { was: t("removed"), now: t("stays") }] }];
     }
     const isEnds = !!now.ends;
     const differs: Differs[] = [];
@@ -192,21 +193,29 @@ function turned(screen: Screen, old: Decision[]): Change[] {
 export function allChanges(screen: Screen, news: News[]): Change[] {
   const old = screen.approved?.plan as unknown as Partial<Plan> | undefined;
   const { contract = [] } = planOf(screen);
-  const isNew = (line: Line): Change => ({ key: line.key, on: `contract/${line.key}`, isGone: false, isNew: true, ...(line.ends && { isEnds: true }), differs: [{ now: line.says }] });
+  const isNew = (line: Line): Change => ({ key: line.key, on: `contract/${line.key}`, isGone: false, isNew: true, differs: [{ now: line.says }] });
+  // Nobody approved that it ends, so it counts as one that was taken out, also when it comes in only for that.
+  const reasons = reasonsOf(screen);
+  const ending = ({ key, says }: Line): Change => {
+    const on = `contract/${key}`;
+    const reason = reasons.findLast((one) => placeOf(one) === on);
+    return { key, on, name: reason?.name, why: reason?.why, isGone: true, isEnds: true, differs: [{ was: says }] };
+  };
   if (old) {
     const added = contract.filter(({ key }) => !old.contract?.some((one) => one.key === key));
     return [
       ...changesOf(screen),
       ...turned(screen, old.decisions ?? []),
-      ...added.map((line) => ({ ...isNew(line), ...(screen.wrote[line.key] && { isMine: true }) })),
+      ...added.map((line) => (line.ends ? ending(line) : { ...isNew(line), ...(screen.wrote[line.key] && { isMine: true }) })),
       ...stepsOf(screen, news),
     ];
   }
   const lines = news.filter(({ on }) => on.startsWith("contract/"));
   const before = lines.flatMap(({ was }) => (was === undefined ? [] : [was as Line]));
   return [
-    ...differ(before, contract, () => ({ isTheirs: false })).map((one) => ({ ...one, isSeen: true })),
-    ...lines.flatMap(({ was, now }) => (was === undefined && now !== undefined ? [isNew(now as Line)] : [])),
+    ...contract.filter(({ ends }) => ends).map(ending),
+    ...differ(before.filter(({ key }) => !contract.some((one) => one.key === key && one.ends)), contract, () => ({ isTheirs: false })).map((one) => ({ ...one, isSeen: true })),
+    ...lines.flatMap(({ was, now }) => (was === undefined && now !== undefined && !(now as Line).ends ? [isNew(now as Line)] : [])),
     ...stepsOf(screen, news),
   ];
 }

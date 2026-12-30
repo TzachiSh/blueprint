@@ -94,8 +94,14 @@ addEventListener("click", (e) => {
 }, true);
 
 export const WARNS = "M12 3.4 21.6 20H2.4ZM12 9.6v4.6M12 17v.1";
-/** On a requirement that holds no more with this plan. Its words are crossed out beside it. */
-export const Ends = () => <span className="mark danger">{t("ends")}</span>;
+export const CROSS = "M6 6l12 12M18 6L6 18";
+/** Of a requirement that the plan ends, wherever it stands with its words crossed out. `isInForce`: it holds in the project today. */
+export const Removed = ({ isInForce, on }: { isInForce: boolean; /** The place that isn't as they last saw it. */ on?: string | undefined }) => (
+  <span className="ends">
+    <span className="mark removed" data-on={on}><Icon d={CROSS} />{t("removed")}</span>
+    {isInForce && <span className="quiet">{t("inForce")}</span>}
+  </span>
+);
 export const Danger = () => <span className="mark danger"><Icon d={WARNS} />{t("danger")}</span>;
 
 let isDown = false;

@@ -15,7 +15,7 @@ import { isText, kept, names, version, watch } from "./kept.ts";
 import { argsOf, hurry, isBefore, isInDoubt, isLost, isWaiting as isWaitingNow, isYes, leave, type Said } from "./said.ts";
 import { Undo } from "./undo.tsx";
 import { hasChanged } from "./saw.ts";
-import { back, Comes, Danger, type Does, Ends, Go, Icon, onceCalm, open, type Page, Pop, rest, Row, Unfold, WARNS } from "./pop.tsx";
+import { back, Comes, CROSS, Danger, type Does, Go, Icon, onceCalm, open, type Page, Pop, Removed, rest, Row, Unfold, WARNS } from "./pop.tsx";
 import { Progress, Stopped } from "./progress.tsx";
 import { Press } from "./shell.tsx";
 import { Unsaved } from "./unsaved.tsx";
@@ -25,7 +25,7 @@ import { type Label, t } from "./texts.ts";
 /** So many losses stand in the window of Approve before "Show all". */
 const FEW = 3;
 
-const MARKS = { new: "M12 5v14M5 12h14", replaced: "M5 8h13l-3.5-3.5M19 16H6l3.5 3.5", removed: "M6 6l12 12M18 6L6 18" } as const;
+const MARKS = { new: "M12 5v14M5 12h14", replaced: "M5 8h13l-3.5-3.5M19 16H6l3.5 3.5", removed: CROSS } as const;
 /** What became of a line. */
 const Mark = ({ is, on }: { is: keyof typeof MARKS; /** The place that isn't as they last saw it. */ on?: string | undefined }) => <span className={`mark ${is}`} data-on={on}><Icon d={MARKS[is]} />{t(is)}</span>;
 /** The places that stand on the card of another one, such as a step below its requirement. Both count as one, so only the first has the mark that counts. */
@@ -36,11 +36,15 @@ function NewsMark({ on }: { on: string }) {
   const news = useNews(on);
   return news?.now !== undefined ? <Mark is={news.was === undefined ? "new" : "replaced"} on={besides(here).has(on) ? undefined : on} /> : null;
 }
+/** They haven't approved yet that it ends. */
+const isEnding = ({ isGone, isEnds }: Change) => isGone && !!isEnds;
 /** A requirement goes by the same changes as its card, so the whole plan and the screen tell the same. */
 function LineMark({ on }: { on: string }) {
   const here = useHere();
   const change = allChanges(here.screen, here.news).find((one) => one.on === on);
-  return change ? <Mark is={isMarked(change)} on={besides(here).has(on) ? undefined : on} /> : <NewsMark on={on} />;
+  if (!change) return <NewsMark on={on} />;
+  const its = besides(here).has(on) ? undefined : on;
+  return isEnding(change) ? <Removed isInForce={!!here.screen.today[change.key]} on={its} /> : <Mark is={isMarked(change)} on={its} />;
 }
 /** The headings that the whole plan has for these. */
 const PARTS: Record<string, Label> = { title: "title", about: "aboutPart", why: "context", today: "context", assumes: "assumptions", build: "steps", short: "shortTexts" };
@@ -123,6 +127,8 @@ const onOf = (one: Gone) => ("decision" in one ? `decisions/${one.decision}` : `
 const goneAt = ({ gone }: Screen, on: string) => gone.find((one) => onOf(one) === on);
 /** What stood there, when they saw or approved it. Blueprint itself keeps only one sentence of what is gone. */
 const oldOf = ({ news, screen }: Here, on: string) => (news.find((one) => one.on === on)?.was ?? places(screen.approved?.plan ?? {})[on]) as unknown;
+/** The plan would have ended it and leaves it out now, so it holds on. */
+const hasStayed = (here: Here, on: string) => on.startsWith("contract/") && !!(oldOf(here, on) as Line | undefined)?.ends;
 /** Of a decision also what it was about: what was decided says little by itself. */
 function goneName(here: Here, one: Gone): string {
   const old = "decision" in one ? (oldOf(here, onOf(one)) as Decision | undefined) : undefined;
@@ -189,7 +195,7 @@ function useChanges(): Changes {
   // What they never approved, and saw or wrote on before the agent took it out.
   const [seen] = useState(() => screen.gone.filter((one) => {
     const on = onOf(one);
-    if (changes.some((change) => change.on === on)) return false;
+    if (changes.some((change) => change.on === on) || hasStayed(here, on)) return false;
     return news.some((other) => other.on === on) || screen.lines.some((line) => line.by === "owner" && line.on === on) || kept(`draft/${at}/${on}`, isText) !== undefined;
   }));
   const cards = together([...shown, ...seen.map((one): Change => ({ key: onOf(one), on: onOf(one), isGone: true, isSeen: true, differs: [{ was: goneName(here, one) }] }))], news);
@@ -328,25 +334,28 @@ function Chose({ all }: { all: Decision[] }) {
 }
 
 /** How a requirement was, and how it is now. One that is gone or new has only one text. */
-function Differs({ change: { differs, isGone, isNew, isEnds } }: { change: Change }) {
+function Differs({ change: { differs, isGone, isNew } }: { change: Change }) {
   return differs.map(({ of, was, now }, n) => (
     <Fragment key={n}>
       {of && <p className={was === undefined && now === undefined ? "text" : "quiet"} dir="auto">{of}</p>}
-      {isNew ? <p className="text" dir="auto">{isEnds ? <s>{now}</s> : now}</p>
+      {isNew ? <p className="text" dir="auto">{now}</p>
         : isGone ? <p className="text" dir="auto"><s>{was}</s></p>
         : (was !== undefined || now !== undefined) && <Pairs all={[[t("before"), was === undefined ? t("notThere") : <s>{was}</s>], [t("after"), now ?? t("notThere"), "is"]]} />}
     </Fragment>
   ));
 }
-/** What became of it, and what it says of itself. One that is new only to end isn't "New". */
-const Marks = ({ of }: { of: Change }) => (
-  <span className="marks">
-    {!(of.isAlready && of.isFree) && !(of.isNew && of.isEnds) && <Mark is={isMarked(of)} />}
-    {of.isAlready && <span className="mark">{t("already")}</span>}
-    {of.isEnds && <Ends />}
-    {of.isMine && <span className="mark mine">{t("yourWords")}</span>}
-  </span>
-);
+/** What became of it, and what it says of itself. */
+function Marks({ of }: { of: Change }) {
+  const isInForce = !!useHere().screen.today[of.key];
+  return (
+    <span className="marks">
+      {!(of.isAlready && of.isFree) && !isEnding(of) && <Mark is={isMarked(of)} />}
+      {of.isAlready && <span className="mark">{t("already")}</span>}
+      {of.isEnds && <Removed isInForce={isInForce} />}
+      {of.isMine && <span className="mark mine">{t("yourWords")}</span>}
+    </span>
+  );
+}
 const isMarked = ({ isNew, isGone }: Change) => (isNew ? "new" : isGone ? "removed" : "replaced");
 /** Whether they ask for what stood there. A line about a decision from before `back` has only the words. */
 const isBack = ({ on, words, back }: { on?: string | undefined; words?: string | undefined; back?: boolean | undefined }) => back === true || (!!on?.startsWith("decisions/") && words === t("restoreWords"));
@@ -544,7 +553,8 @@ function Changed({ all, others }: { all: Change[][]; /** So many places that hav
   return (
     <section className="changed" aria-label={t("changes")}>
       <Heading label="changes" n={all.length}>
-        <small>{t(screen.approved ? "sinceApproval" : "sinceView")}</small>
+        {/* What ends is a change of what holds, also in a plan that they see for the first time. */}
+        {(screen.approved || !all.flat().some(isEnding)) && <small>{t(screen.approved ? "sinceApproval" : "sinceView")}</small>}
         {others > 0 && <Press className="link" onClick={() => open("whole")}>{othersOf(others)}</Press>}
       </Heading>
       {all.toSorted((a, b) => placeIn(a) - placeIn(b)).map((some) => (
@@ -828,6 +838,9 @@ function BeforeYes({ changes, others }: { /** With a card on the screen. */ chan
   const { all, reviewed, standing } = decisionsOf(here);
   const hard = useHard();
   const { contract = [] } = planOf(screen);
+  const holds = contract.filter(({ ends }) => !ends);
+  // Of a plan that they never approved, only what they would end with it.
+  const its = screen.approved ? changes : changes.map((some) => some.filter(isEnding)).filter(({ length }) => length > 0);
   const waits = (planOf(screen).setup ?? []).filter(({ key }) => now.screen.not_ready.includes(key));
   const unseen = all.filter((d) => !reviewed(d) && standing(d).took === undefined);
   const isNews = ({ key }: { key: string }) => here.news.some(({ on }) => on === `setup/${key}`);
@@ -836,16 +849,16 @@ function BeforeYes({ changes, others }: { /** With a card on the screen. */ chan
     <div className="before-yes">
       <Lost {...hard} />
       <div className="both">
-      {part("changes", screen.approved ? changes.length : 0, (
+      {part("changes", its.length, (
         <ul className="read">
-          {inTurn(screen, changes).map((some) => (
+          {inTurn(screen, its).map((some) => (
             <li key={some[0]?.on}>
               {some.map((one) => (
                 <Fragment key={one.on}>
                   <Marks of={one} />
                   {one.isStep && <span className="quiet">{t("step")}</span>}
                   {one.differs.map(({ of, was, now }, n) => (
-                    <Fragment key={n}>{of && <span dir="auto">{of}</span>}{was !== undefined && <s dir="auto">{was}</s>}{now !== undefined && (one.isNew && one.isEnds ? <s dir="auto">{now}</s> : <span dir="auto">{now}</span>)}</Fragment>
+                    <Fragment key={n}>{of && <span dir="auto">{of}</span>}{was !== undefined && <s dir="auto">{was}</s>}{now !== undefined && <span dir="auto">{now}</span>}</Fragment>
                   ))}
                   {one.isFree && one.why && <span className="quiet" dir="auto">{one.why}</span>}
                 </Fragment>
@@ -856,8 +869,8 @@ function BeforeYes({ changes, others }: { /** With a card on the screen. */ chan
       ))}
       {screen.approved && others.length > 0 && <section><Unfold head={<b>{othersOf(others.length)}</b>}><Others all={others} /></Unfold></section>}
       </div>
-      {/* In place of Changes the first time: then they approve all that the plan says. */}
-      {!screen.approved && part("requirements", contract.length, <ul className="read">{contract.map((line) => <li key={line.key}><Holds line={line} /></li>)}</ul>)}
+      {/* The first time they approve all that the plan says. What ends stands above. */}
+      {!screen.approved && part("requirements", holds.length, <ul className="read">{holds.map((line) => <li key={line.key} dir="auto">{line.says}</li>)}</ul>)}
       {part("notReviewed", unseen.length, <ul className="read">{unseen.map((d) => <li key={d.key} dir="auto">{nameOf(d)}</li>)}</ul>)}
       {part("setup", waits.length, (
         <>
@@ -946,7 +959,10 @@ function usePages(chose: Decision[], { changes, cards, others, all }: Changes, p
   const name = (key: string) => (key === "project" ? t("project") : (things.find((one) => one.key === key)?.name ?? key));
 
   const goneHere = (kind: "line" | "decision") => screen.gone.filter((one) => kind in one).map((one) => (
-    <Row key={onOf(one)} to={onOf(one)}>{all.has(onOf(one)) && <Mark is="removed" on={besides(here).has(onOf(one)) ? undefined : onOf(one)} />}<s dir="auto">{goneName(here, one)}</s></Row>
+    <Row key={onOf(one)} to={onOf(one)}>
+      {all.has(onOf(one)) && <Mark is={hasStayed(here, onOf(one)) ? "replaced" : "removed"} on={besides(here).has(onOf(one)) ? undefined : onOf(one)} />}
+      {hasStayed(here, onOf(one)) ? <><span dir="auto" className="text">{goneName(here, one)}</span><span className="quiet">{t("stays")}</span></> : <s dir="auto">{goneName(here, one)}</s>}
+    </Row>
   ));
   const backOf = (on: string) => {
     const change = changes.find((one) => one.on === on && !one.isNew && !one.isExample && !one.isFree);
@@ -1052,12 +1068,12 @@ function usePages(chose: Decision[], { changes, cards, others, all }: Changes, p
       return {
         id: on,
         up: "whole",
-        title: <s>{goneName(here, one)}</s>,
+        title: hasStayed(here, on) ? goneName(here, one) : <s>{goneName(here, one)}</s>,
         body: (
           <>
-            <Mark is="removed" />
+            {hasStayed(here, on) ? <span className="marks"><Mark is="replaced" /><span className="quiet">{t("stays")}</span></span> : <Mark is="removed" />}
             {change && <Whys change={change} isOpen />}
-            {old !== undefined && <Part title={t("old")}>{"line" in one ? <>{(old as Line).ends && <Ends />}<Requirement line={old as Line} /></> : <Decided decision={old as Decision} />}</Part>}
+            {old !== undefined && <Part title={t("old")}>{"line" in one ? <>{(old as Line).ends && <Ends line={old as Line} />}<Requirement line={old as Line} /></> : <Decided decision={old as Decision} />}</Part>}
             <Words on={on} />
             <IdRow on={on} />
           </>
@@ -1239,8 +1255,8 @@ function DecisionRow({ decision, to, isShort }: { decision: Decision; to: string
   );
 }
 
-/** Its sentence, wherever it only stands among others. */
-const Holds = ({ line }: { line: Line }) => (line.ends ? <><Ends /> <s dir="auto">{line.says}</s></> : <span dir="auto">{line.says}</span>);
+/** Of one that ends: what they approved already has no change that says so. */
+const Ends = ({ line }: { line: Line }) => <Removed isInForce={!!useHere().screen.today[line.key]} />;
 
 function LineRow({ line }: { line: Line }) {
   const { screen, news } = useHere();
@@ -1258,7 +1274,7 @@ function LineRow({ line }: { line: Line }) {
       {what.length > 0 && <span className="quiet" dir="auto">{what.join(", ")}</span>}
       {was !== undefined && was !== line.says && <s dir="auto">{was}</s>}
       <span dir="auto" className="text">{line.ends ? <s>{line.says}</s> : line.says}</span>
-      {(line.ends || line.already || isMine) && <span className="marks">{line.already && <span className="mark">{t("already")}</span>}{line.ends && <Ends />}{isMine && <span className="mark mine">{t("yourWords")}</span>}</span>}
+      {((line.ends && !(change && isEnding(change))) || line.already || isMine) && <span className="marks">{line.already && <span className="mark">{t("already")}</span>}{line.ends && !(change && isEnding(change)) && <Ends line={line} />}{isMine && <span className="mark mine">{t("yourWords")}</span>}</span>}
       {setting && (
         <span className="setting">
           <code>{setting.name}</code> {setting.type}
@@ -1277,11 +1293,11 @@ function OneRequirement({ line, change }: { line: Line; change: Change | undefin
   const old = change && !change.isNew ? ((places(screen.approved?.plan ?? {})[on] ?? news.find((one) => one.on === on)?.was) as Line | undefined) : undefined;
   return (
     <>
-      {change ? <Marks of={change} /> : line.ends && <Ends />}
+      {change ? <Marks of={change} /> : line.ends && <Ends line={line} />}
       {change && !change.isNew && !change.isFree && <Differs change={change} />}
       {change && <Whys change={change} isOpen />}
       <Requirement line={line} />
-      {old && <Part title={t("old")}>{old.ends && <Ends />}<Requirement line={old} /></Part>}
+      {old && <Part title={t("old")}>{old.ends && <Ends line={old} />}<Requirement line={old} /></Part>}
       {!change && <Before on={on} />}
       <Words on={on} />
     </>
@@ -1404,7 +1420,7 @@ function OneDecision({ decision, at, change }: { decision: Decision; at: string;
         {...(can && isWaiting && { uses: (way: string) => <Use decision={decision} way={way} /> })}
       />
       {(lines.length > 0 || lost.length > 0) && (
-        <Part title={<Swap all={[t("inPlan"), t("inPlanUntil")]} is={t(isElse ? "inPlanUntil" : "inPlan")} />}>{lines.map((line) => <p key={line.key} className="text"><Holds line={line} /></p>)}{lost.map((key) => <p key={key}><code>{key}</code> {t("lineMissing")}</p>)}</Part>
+        <Part title={<Swap all={[t("inPlan"), t("inPlanUntil")]} is={t(isElse ? "inPlanUntil" : "inPlan")} />}>{lines.map((line) => (line.ends ? <p key={line.key} className="text"><Ends line={line} /> <s dir="auto">{line.says}</s></p> : <Text key={line.key}>{line.says}</Text>))}{lost.map((key) => <p key={key}><code>{key}</code> {t("lineMissing")}</p>)}</Part>
       )}
       <Before on={on} /><Words on={on} />
       <IdRow on={on} />

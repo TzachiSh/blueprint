@@ -191,10 +191,12 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
       await agent.run({ do: "send", plan: "news", args: { rev } });
       await showsNew(page);
       const all = [
-        "about", "why", "assumes", "build", "odd", "list", "things/order", step, "setup/mail", "decisions/who", ASK, "contract/delete-user/undo",
+        "about", "why", "assumes", "build", "odd", "list", "things/order", "setup/mail", "decisions/who", ASK,
       ].sort();
       await expect.poll(() => placesOf(page)).toEqual(all);
       await expect(numberOf(page)).toHaveText(`${all.length}`);
+      // The step and its other requirement are on the card of the first one, so they count with it. Each has its mark all the same.
+      await expect(rowOf(page, step).getByText("Replaced", { exact: true })).toBeVisible();
       const undone = rowOf(page, "contract/delete-user/undo");
       await expect(undone.getByText("Removed", { exact: true })).toBeVisible();
       await expect(undone.locator("s")).toHaveText(first["contract/delete-user/undo"].says);
@@ -543,6 +545,7 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
     test("an answer that got lost: the page looks before it says whether it is approved", async ({ page }) => {
       for (const arrives of [true, false]) {
         const id = `lost-${arrives}`;
+        await page.goto("about:blank");
         await page.goto(`${await agent.sends(id, plan())}/plan`);
         await page.route("**/ask", async (route) => {
           const isYes = route.request().postDataJSON().do === "approve";
@@ -913,17 +916,21 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
       await expect(says).toBeVisible({ timeout: 9000 });
 
       // The way that stands opens nothing.
+      await page.goto("about:blank");
       await page.goto(`${at}/decide/orders`);
       await own!.click();
+      await page.goto("about:blank");
       await page.goto(`${at}/plan`);
       await expect(says).toBeVisible();
       expect(await stage()).toBe("approved");
 
+      await page.goto("about:blank");
       await page.goto(`${at}/decide/orders`);
       await other!.click();
       await expect(card(page).getByText("You take this one")).toBeVisible();
       await own!.click();
       await expect(card(page).getByText("It stays as the agent decided.")).toBeVisible();
+      await page.goto("about:blank");
       await page.goto(`${at}/plan`);
       await expect(approve(page)).toBeEnabled();
       await expect(says).toBeHidden();
