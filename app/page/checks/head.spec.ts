@@ -277,7 +277,10 @@ test.describe("on a computer", () => {
       await page.mouse.click(x, y);
       await page.waitForTimeout(gap);
       expect(await copy.evaluate((one, [x, y]) => one.contains(document.elementFromPoint(x!, y!)), [x, y])).toBe(true);
-      await page.mouse.click(x, y, { clickCount: gap < 400 ? 2 : 1 });
+      // The second click of a double one. `mouse.click` with 2 would send a first one of its own before it.
+      const clickCount = gap < 400 ? 2 : 1;
+      await page.mouse.down({ clickCount });
+      await page.mouse.up({ clickCount });
       await expect(copy).toHaveAccessibleName(gap < 400 ? /^Copy ID: / : /^Copied: /);
       await page.waitForTimeout(1000);
     }

@@ -1,7 +1,7 @@
 // Fast fingers: a press that comes right after another, and what is left of a press.
 import { expect, type Page } from "@playwright/test";
 import { test } from "./still.ts";
-import { type Agent, approve, approved, card, comes, letters, next, plan, sure, Trial } from "./trial.ts";
+import { type Agent, approve, approved, card, comes, letters, next, plan, sure, Trial, undone } from "./trial.ts";
 
 const trial = new Trial();
 
@@ -149,6 +149,7 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
       await page.goto(`${at}/plan`);
       const lines = page.locator("#waits .change");
       await lines.first().getByRole("button", { name: "All right" }).click();
+      await undone(page);
       await expect(lines.first().getByRole("button", { name: "All right" })).toHaveAttribute("aria-pressed", "true");
       await lines.last().getByRole("button", { name: "Answer", exact: true }).click();
       await lines.last().getByRole("textbox").fill("Then leave it");
@@ -169,6 +170,8 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
       expect(await typed()).toBe(0);
       await line.getByRole("button", { name: "Undo discard" }).click();
       expect(await typed()).toBe(1);
+      // Whoever types an address has let go of what they pressed.
+      await page.keyboard.press("Shift");
       await page.goto(`${at}/decide/orders`);
       await expect(card(page)).toBeVisible();
       await page.goto(place);

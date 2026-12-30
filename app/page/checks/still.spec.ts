@@ -194,6 +194,8 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
       const at = await agent.sends("built", { ...plan(), "setup/more": { ...example()["setup/mail"], what: "Another account" } });
       await page.goto(`${at}/plan`);
       await approves(page);
+      // From here they go to each screen by its address. Whoever types one has let go of what they pressed.
+      await page.keyboard.press("Shift");
       // The yes goes out while they go on pressing.
       await walk(page, at, () => tells(page, at, "built"));
     });

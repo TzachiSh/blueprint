@@ -443,8 +443,10 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
         const said = steps.slice(-6).join(" | ");
         if (view === "plan") {
           await expect(pop(page)).toBeVisible();
-          await expect.poll(() => placesOf(page), said).toEqual(news);
-          await (news.length > 0 ? expect(numberOf(page), said).toHaveText(`${news.length}`) : expect(numberOf(page), said).toHaveCount(0));
+          // A rule that ends, and that they never approved so, stays marked also once they saw it: their yes ends it.
+          const marks = [...new Set([...news, ...Object.keys(now).filter((on) => on.startsWith("contract/") && now[on].ends)])].sort();
+          await expect.poll(() => placesOf(page), said).toEqual(marks);
+          await (marks.length > 0 ? expect(numberOf(page), said).toHaveText(`${marks.length}`) : expect(numberOf(page), said).toHaveCount(0));
         } else {
           await expect(card(page)).toBeVisible();
           const others = news.filter((on) => on !== `decisions/${view}`).length;
