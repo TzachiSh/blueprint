@@ -339,6 +339,7 @@ def a_way_that_they_took_and_the_agent_turns_back():
     b=took(); b.w(set={D:d("a"),**because()}); b.send(); b.t.approve(); b.t.choose("b"); b.w(set={D:d("b"),C+"s":L("b again",step="s1"),"short":{"was":[{"line":"new-one/s","why":"b"},{"decision":"d","why":"r"}]}}); assert b.send((2,"done"))==[]; b.t.approve(); b.w(set={D:d("a")}); assert b.send()==no(q("a"))          # the old reason was for another change
     b=took(); b.w(set={D:d("a")}); b.send(); assert b.t.choose("a") is None; b.take(); b.w(set={D:d("c")}); assert b.send()==[]          # they took the agent's own way after it
     b=took(); n=b.t.choose("c"); b.send((n,"not")); b.take(); b.w(set={D:d("a")}); assert b.send()==no(q("a"))          # with `not` the way before still counts
+    b=took(); b.w(set={D:d("a")}); n=b.t.choose("b"); assert b.send((n,"not"))==["Not done, your line 2: h",*no(q("a"))]          # they ask for it again before they heard that the agent turned
     b=took(); b.w(set={D:d("a")}); b.send(); b.back("line/2"); assert b.send((3,"done"))==["You approved \"b\" and want it back, and now it says \"a\""]
     b=Back(); b.w(set={D:d("b")}); assert b.send()==[]          # the agent's own
     b=took(); b.t.no(A,"write",rev=b.rev(),set={"short":{"was":[{"why":"x"}]}}); b.t.no(A,"write",rev=b.rev(),set={"short":{"was":[{"why":"x","line":"p","decision":"d"}]}})
