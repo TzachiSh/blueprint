@@ -18,11 +18,11 @@ def there_(pl,on):          # what stands at a place: a decision by what was dec
     return x and ({"says":x["decided"]} if h=="decisions" else {k:x[k] for k in("says","detail","setting","ends") if x.get(k)})
 def play(seed,turns=60,often=False):
     R=random.Random(seed); b=Core(Sql(tempfile.mkdtemp()+"/x.db")); i=[0]; log=[]; cnt={}
-    said={}; ways={}; saw={}; wrote={}; t_step={}; t_kept=[-1]; approved=[None]; was=[None]; since=[0]; said_at={}; clock=[0]; named=set(); own={}; there=[False]; came=set(); texts={"n/p1":["p"],"n/m":["m"]}; lines_of=[{}]; mk=[None]; ever=[False]; wish={}; out={}; written={}          # `wish`: what they want back, by its place. `out`: the text that was taken out there last. `written`: did anybody write anything since they began to choose there
+    said={}; ways={}; saw={}; wrote={}; t_step={}; t_kept=[-1]; approved=[None]; was=[None]; since=[0]; said_at={}; clock=[0]; named=set(); own={}; there=[False]; came=set(); texts={"n/p1":["p"],"n/m":["m"]}; lines_of=[{}]; mk=[None]; ever=[False]; wish={}; out={}; took_={}; written={}          # `wish`: what they want back, by its place. `took_`: the way that they took last and that the agent did, by its decision. `out`: the text that was taken out there last. `written`: did anybody write anything since they began to choose there
     def bad(w): raise AssertionError(f"seed {seed}: {w}\n"+"\n".join(map(str,log[-9:])))
     def as_wanted(now,q):          # words that were taken out count by themselves, and what was approved as a whole. Left out, it may hold as before
         w=wish[q]["was"]; x=there_(now["plan"],q); h=now["holds"].get(q[9:]) if q.startswith("contract/") else None; u={k:v for k,v in w.items() if k!="whole"}
-        if not x: return bool(h) and not w.get("ends") and {k:h[k] for k in("says","detail","setting") if h.get(k)}==u
+        if not x: return "stays" in w or bool(h) and not w.get("ends") and {k:h[k] for k in("says","detail","setting") if h.get(k)}==u
         return x==u if "whole" in w else x["says"]==w["says"] and not x.get("ends")
     def raw(who,do,**a): i[0]+=1; return b.handle(who,{"v":VER,"id":str(i[0]),"do":do,"project":"p",**({"plan":"x"} if "plan" in OUTSIDE[do] else {}),"args":a})
     def go(who,do,must=False,**a):
@@ -30,7 +30,8 @@ def play(seed,turns=60,often=False):
         if do in CANT: return {"ok":False}
         before=raw(O,"read").get("result"); r=raw(who,do,**a); clock[0]+=1; log.append((who.get("session","owner"),do,a,r.get("why") or "ok"))
         if do=="say" and "back" in a and before["stage"]!="dropped":          # there has to be something that they can want back
-            q=root(before["lines"],a["on"]); w=there_((before["approved"] or {"plan":{}})["plan"],q); w=w and {**w,"whole":True} or q in out and {"says":out[q]}
+            q=root(before["lines"],a["on"]); w=there_((before["approved"] or {"plan":{}})["plan"],q); e=not w and q.startswith("contract/") and (there_(before["plan"],q) or {}).get("ends") and (before["today"][q[9:]] or there_(before["plan"],q))["says"]
+            w={"says":took_[q]} if q in took_ else w and {**w,"whole":True} or e and {"says":e,"stays":True} or q in out and {"says":out[q]}          # a line that the plan ends and that they never approved: they want it to stay
             if bool(w)!=r["ok"] or not w and r["why"]["code"]!="nothing_to_want_back": bad("what they want back is refused, or taken with nothing behind it")
             if w:          # it takes the place of what they said there before
                 for n in [n for n in said if said[n][0]==q and n not in named and(n in ways or n in own.values())]: said.pop(n)
@@ -53,7 +54,7 @@ def play(seed,turns=60,often=False):
                 if k.startswith("decisions/"): wrote.pop(k[10:],None)
         if do=="send":
             if (now["rev"],r.get("rev"))!=((before["rev"]+1,)*2 if any(h["n"] in ways and h["did"]=="done" for h in a["handled"]) else (before["rev"],None)): bad("the version, after a `done` to a way or without one")
-            named.update(h["n"] for h in a["handled"]); did_={h["n"]:h["did"] for h in a["handled"]}
+            named.update(h["n"] for h in a["handled"]); took_.update({said[h["n"]][0]:said[h["n"]][1] for h in sorted(a["handled"],key=lambda h: h["n"]) if h["n"] in ways and h["did"]=="done"}); did_={h["n"]:h["did"] for h in a["handled"]}
             for q,w in list(wish.items()):          # a false `done` is always heard at once, whatever the reasons are, and a true one never
                 if did_.get(w["n"])=="not": own.update(w["own"]); del wish[q]; continue
                 differs=not as_wanted(now,q); told=[l for l in now["lines"] if l["by"]=="agent" and l["on"]==q and "change" in l and not l["closed"]]
@@ -84,6 +85,7 @@ def play(seed,turns=60,often=False):
             if now["rev"]!=before["rev"]+(o is not None and not told): bad("the version")
             if o is None or not told: written[a["on"]]=False
             cnt["back, a line" if told else "back, none"]=cnt.get("back, a line" if told else "back, none",0)+(own_ and o is not None and not same)
+            if "n" not in r and took_.get(a["on"])!=a["choose"]: took_.pop(a["on"],None)          # the agent's own way is what they want now
             if "n" not in r and (len(now["lines"])!=len(before["lines"]) or now["stage"]!=before["stage"]): bad("the agent's own way gave it something to do")
         if do=="say" and "n" in r and ("words" in a or "choose" in a): said[r["n"]]=(a["on"],a.get("words") or a["choose"]); said_at[r["n"]]=clock[0]
         if do=="say" and "choose" in a and "n" in r and not same: ways[r["n"]]=[None] if own_ else [x["says"] for x in now["plan"]["contract"] if x["key"]=="n/p1"]
@@ -108,8 +110,9 @@ def play(seed,turns=60,often=False):
             ap=now["approved"]["plan"]
             for q,w in wish.items():
                 x=there_(ap,q)
-                if not as_wanted(now,q) and not any(l["n"]>w["n"] and l["on"]==q and "change" in l and l["closed"] and "did" not in l and ("taken out" if not x else f'"{x["says"]}"' if x["says"]!=w["was"]["says"] else "") in l["words"] for l in now["lines"]): bad("approved, and they didn't hear that what they want back isn't there")
+                if not as_wanted(now,q) and not any(l["n"]>w["n"] and l["on"]==q and "change" in l and l["closed"] and "did" not in l and ("taken out" if not x else "it ends" if "stays" in w["was"] and x.get("ends") else f'"{x["says"]}"' if x["says"]!=w["was"]["says"] else "") in l["words"] for l in now["lines"]): bad("approved, and they didn't hear that what they want back isn't there")
             wish.clear(); out.clear()
+            for q in [q for q,w in took_.items() if (there_(ap,q) or {}).get("says")!=w]: took_.pop(q)          # they approved another one
             if ap!=shown["plan"] or shown["lines"]!=before["lines"] or shown["gone"]!=before["gone"]: bad("approved what wasn't on the screen")
             if set(said)-named-set(): bad("approved, and words of the owner were never handled")
             for d in ap.get("decisions",[]):
