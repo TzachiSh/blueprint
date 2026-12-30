@@ -1,8 +1,7 @@
 // What opens: one popup in the middle of the screen, with one subject at a time. A press on a row turns to its page, in the same popup.
 // Which page is open stands in the address, so Back goes one step back, and from the first page it closes. Whatever can be pressed on
 // a page stands at its top or its bottom, and never where a row of the page before stood: a late second press meets only text.
-import { type MouseEvent, type ReactNode, type RefObject, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { flushSync } from "react-dom";
+import { type MouseEvent, type ReactNode, type RefObject, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { link, Shares, Told } from "./here.tsx";
 import { Press } from "./shell.tsx";
 import { t } from "./texts.ts";
@@ -159,6 +158,20 @@ export function Unfold({ head, children, className = "unfold", isAtFirst = false
 }
 export const Go = () => <Icon className="i on" d="M9 5l7 7-7 7" />;
 
+/** With very large letters the whole page scrolls. */
+const scroller = (box: HTMLElement) => (box.closest(".tight") ? (box.parentElement ?? box) : box);
+/** Says on the window whether its page goes on below, and whether what `ahead` names is down there. style.css shows More by that. */
+function look(dialog: HTMLElement) {
+  const box = dialog.querySelector<HTMLElement>(":scope > .page:not([hidden]) > .in");
+  if (!box) return;
+  const { scrollTop, clientHeight, scrollHeight } = scroller(box);
+  const isBelow = scrollTop + clientHeight < scrollHeight - 8;
+  const last = [...box.querySelectorAll(".both .unfold")].at(-1);
+  const end = Math.min(...[...(box.parentElement?.querySelectorAll(".goes-on > *") ?? [])].map((one) => one.getBoundingClientRect().top));
+  dialog.classList.toggle("below", isBelow);
+  dialog.classList.toggle("ahead", isBelow && !!last && last.getBoundingClientRect().bottom > end + 1);
+}
+
 const titleOf = (id: string) => `title-${id.replace(/\W/g, "-")}`;
 
 /** `path`: the pages that are open, the one on the screen last. All pages are there from the start, so what somebody typed on one stays. */
@@ -225,11 +238,23 @@ export function Pop({ pages, path, told }: { pages: Page[]; path: string[]; told
         one.hidden = were[n]?.hidden ?? true;
         one.querySelector(".in")?.scrollTo(0, were[n]?.top ?? 0);
       }
+      look(dialog);
     };
     size();
     addEventListener("resize", size);
     void document.fonts.ready.then(size);
-    return () => removeEventListener("resize", size);
+    const looks = () => look(dialog);
+    // What opens in place changes only itself.
+    const opens = new MutationObserver(looks);
+    opens.observe(dialog, { childList: true, characterData: true, subtree: true, attributeFilter: ["open"] });
+    dialog.addEventListener("scroll", looks, { capture: true, passive: true });
+    document.fonts.addEventListener("loadingdone", looks);
+    return () => {
+      removeEventListener("resize", size);
+      opens.disconnect();
+      dialog.removeEventListener("scroll", looks, { capture: true });
+      document.fonts.removeEventListener("loadingdone", looks);
+    };
   }, [isOpen, mine]);
   // To the heading of what opened, and back to the row that was pressed.
   const tops = useRef<Record<string, number>>({});
@@ -246,6 +271,8 @@ export function Pop({ pages, path, told }: { pages: Page[]; path: string[]; told
     (row || page?.querySelector<HTMLElement>("h2"))?.focus({ preventScroll: true });
     // oxlint-disable-next-line react/exhaustive-deps
   }, [at, isOpen]);
+  // In the step that changed the window, or a row would stand free for a frame before More lies over it.
+  useLayoutEffect(() => void (box.current && isOpen && look(box.current)));
   // Beside it: only when the press began there too, so that marking a text never closes it.
   const began = useRef(false);
   const isBeside = (e: MouseEvent) => {
@@ -316,7 +343,7 @@ function OnePage({ page: { id, title, body, note, first, does = [], isSure, ahea
         </Told>
       </div>
       {isSure && <div className="over-end" role="status">{over && <p role={told ? "alert" : undefined} className={told ? "trouble" : undefined}>{over}</p>}</div>}
-      {isSure && <More of={inside} isNow={isNow} ahead={ahead} />}
+      {isSure && <More of={inside} ahead={ahead} />}
       <footer className={isBare ? "none" : undefined}>
         {!isSure && (
           <div className="note">
@@ -324,7 +351,7 @@ function OnePage({ page: { id, title, body, note, first, does = [], isSure, ahea
             {told && <p role="alert" className="trouble" tabIndex={0}>{told}</p>}
           </div>
         )}
-        {isBare && hasButtons && <More of={inside} isNow={isNow} />}
+        {isBare && hasButtons && <More of={inside} />}
         {(first || does.length > 0) && (
           <div className="does">
             {/* What stood under "Show it" may not be this one either. */}
@@ -350,45 +377,12 @@ function OnePage({ page: { id, title, body, note, first, does = [], isSure, ahea
   );
 }
 
-/** With very large letters the whole page scrolls. */
-const scroller = (box: HTMLElement) => (box.closest(".tight") ? (box.parentElement ?? box) : box);
-/** That the list goes on below, and the way there. */
-function More({ of, isNow, ahead }: { of: RefObject<HTMLDivElement | null>; isNow: boolean; ahead?: string | undefined }) {
-  const [isMore, setMore] = useState(false);
-  const [isAhead, setAhead] = useState(false);
-  const strip = useRef<HTMLDivElement>(null);
-  const look = useCallback(() => {
-    if (!of.current) return;
-    const { scrollTop, clientHeight, scrollHeight } = scroller(of.current);
-    const isBelow = scrollTop + clientHeight < scrollHeight - 8;
-    setMore(isBelow);
-    const last = [...of.current.querySelectorAll(".both .unfold")].at(-1);
-    const end = Math.min(...[...(strip.current?.children ?? [])].map((one) => one.getBoundingClientRect().top));
-    setAhead(isBelow && !!last && last.getBoundingClientRect().bottom > end + 1);
-  }, [of]);
-  useLayoutEffect(look);
-  useEffect(() => {
-    const box = of.current;
-    if (!box || !isNow) return;
-    // In the same frame, or a row would stand free for one before More lies over it.
-    const looks = () => flushSync(look);
-    const sees = new ResizeObserver(looks);
-    const opens = new MutationObserver(looks);
-    opens.observe(box, { childList: true, subtree: true });
-    // What opens in place makes the text longer, and the box keeps its size. So each part of the text is watched too.
-    for (const one of [box, ...box.children]) sees.observe(one);
-    for (const one of [box, box.parentElement]) one?.addEventListener("scroll", look, { passive: true });
-    look();
-    return () => {
-      sees.disconnect();
-      opens.disconnect();
-      for (const one of [box, box.parentElement]) one?.removeEventListener("scroll", look);
-    };
-  });
+/** The way to what goes on below. It is there while the window is `below`. */
+function More({ of, ahead }: { of: RefObject<HTMLDivElement | null>; ahead?: string | undefined }) {
   return (
-    <div className="goes-on" ref={strip}>
-      {ahead && <p style={isAhead ? undefined : { visibility: "hidden" }}>{ahead}</p>}
-      <Press className="link" isAway={!isMore} onClick={() => of.current && scroller(of.current).scrollBy(0, scroller(of.current).clientHeight * 0.6)}>{t("more")}<Icon className="i on" d="M5 9l7 7 7-7" /></Press>
+    <div className="goes-on">
+      {ahead && <p>{ahead}</p>}
+      <Press className="link" onClick={() => of.current && scroller(of.current).scrollBy(0, scroller(of.current).clientHeight * 0.6)}>{t("more")}<Icon className="i on" d="M5 9l7 7 7-7" /></Press>
     </div>
   );
 }

@@ -1670,6 +1670,11 @@ p.stage {
   bottom: var(--foot);
   flex: none;
 }
+/* pop.tsx says when the window goes on `below`, and when what changed is `ahead` there. */
+.pop:not(.below) .goes-on > button,
+.pop:not(.ahead) .goes-on > p {
+  visibility: hidden;
+}
 /* What changed, in one line beside More, while it is further down. */
 .goes-on > p {
   position: absolute;
@@ -1717,7 +1722,7 @@ p.stage {
     height: var(--press);
   }
 }
-.page:has(> .goes-on > button:not([style*="hidden"])) > .over-end > p {
+.below .over-end > p {
   bottom: var(--press);
 }
 .sure .in.had-over.had-over::after {
