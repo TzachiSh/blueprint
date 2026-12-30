@@ -611,7 +611,6 @@ summary::after {
 .setting {
   font-size: var(--small-font-size);
 }
-.ends,
 .gone s {
   color: var(--beside);
   text-decoration: line-through;

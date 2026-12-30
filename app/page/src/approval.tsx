@@ -7,7 +7,7 @@ import { fields, headOf, kindOf, type News, places } from "./compare.ts";
 import { useBlueprint } from "./blueprint.ts";
 import { OneThing, Unsent } from "./contract.tsx";
 import { decisionsOf } from "./decision.tsx";
-import { afterColon, allChanges, placeOf as reasonOn, together, type Change, type Hard, hardOf, lostWith, nameOf, reasonsOf, shortOf } from "./facts.ts";
+import { afterColon, allChanges, placeOf as reasonOn, together, type Change, type Hard, hardOf, lostWith, nameOf, reasonsOf, shortOf, standOf } from "./facts.ts";
 import { type Decision, Field, type Here, type Line, link, markOf, Pen, planOf, Rest, Swap, Text, unsaved, useCan, useDraft, useHere, useNews, useOut, useSay, type Writes } from "./here.tsx";
 import { aboutPages, Head } from "./head.tsx";
 import { IdRow } from "./id.tsx";
@@ -15,8 +15,9 @@ import { isText, kept, names, version, watch } from "./kept.ts";
 import { argsOf, hurry, isBefore, isInDoubt, isLost, isWaiting as isWaitingNow, isYes, leave, type Said } from "./said.ts";
 import { Undo } from "./undo.tsx";
 import { hasChanged } from "./saw.ts";
-import { back, Comes, CROSS, Danger, type Does, Go, Icon, onceCalm, open, type Page, Pop, Removed, rest, Row, Unfold, WARNS } from "./pop.tsx";
+import { back, Comes, CROSS, Danger, type Does, Go, Icon, onceCalm, open, type Page, Pop, rest, Row, Unfold, WARNS } from "./pop.tsx";
 import { Progress, Stopped } from "./progress.tsx";
+import { Removed, Rule, Says, Stand } from "./rule.tsx";
 import { Press } from "./shell.tsx";
 import { Unsaved } from "./unsaved.tsx";
 import { SHORT } from "./short.tsx";
@@ -44,7 +45,7 @@ function LineMark({ on }: { on: string }) {
   const change = allChanges(here.screen, here.news).find((one) => one.on === on);
   if (!change) return <NewsMark on={on} />;
   const its = besides(here).has(on) ? undefined : on;
-  return isEnding(change) ? <Removed isInForce={!!here.screen.today[change.key]} on={its} /> : <Mark is={isMarked(change)} on={its} />;
+  return isEnding(change) ? <Removed line={change.key} on={its} /> : <Mark is={isMarked(change)} on={its} />;
 }
 /** The headings that the whole plan has for these. */
 const PARTS: Record<string, Label> = { title: "title", about: "aboutPart", why: "context", today: "context", assumes: "assumptions", build: "steps", short: "shortTexts" };
@@ -89,13 +90,15 @@ function MoreBelow({ all }: { all: number }) {
   return <Press className="link" onClick={(e) => goes(e.currentTarget)}>{t(top > 0 ? "moreBelow" : "allBelow", { n: all - top })}</Press>;
 }
 /** What changed and has no card, by its name and in the order of the whole plan, which has all of it. */
-function Others({ all }: { all: string[] }) {
+function Others({ all, changes }: { all: string[]; /** One of these is told as its card would. */ changes: Change[] }) {
   const here = useHere();
   const { news, screen } = here;
   const top = onTopOf(here).map(({ on }) => on);
   return (
     <ul className="read">
       {all.toSorted((a, b) => Number(top.includes(b)) - Number(top.includes(a))).map((on) => {
+        const change = changes.find((one) => one.on === on);
+        if (change) return <li key={on}><OneLess of={change} label={partOf(on)} /></li>;
         const { was, now } = news.find((one) => one.on === on) ?? { was: places(screen.approved?.plan ?? {})[on], now: places(screen.plan)[on] };
         const of = on.startsWith("decisions/") ? (now ?? was) as Decision : undefined;
         const says = (value: unknown) => (typeof value === "string" ? value : value === undefined || headOf(on, value) === headOf(on, undefined) ? undefined : headOf(on, value));
@@ -105,7 +108,7 @@ function Others({ all }: { all: string[] }) {
             <Mark is={now === undefined ? "removed" : was === undefined ? "new" : "replaced"} />
             <span className="quiet" dir="auto">{of?.about ?? partOf(on)}</span>
             {old !== undefined && old !== is && <s dir="auto">{old}</s>}
-            {is !== undefined && <span dir="auto">{is}</span>}
+            {is !== undefined && (on.startsWith("contract/") ? <Rule line={now as Line} /> : <span dir="auto">{is}</span>)}
           </li>
         );
       })}
@@ -128,7 +131,7 @@ const goneAt = ({ gone }: Screen, on: string) => gone.find((one) => onOf(one) ==
 /** What stood there, when they saw or approved it. Blueprint itself keeps only one sentence of what is gone. */
 const oldOf = ({ news, screen }: Here, on: string) => (news.find((one) => one.on === on)?.was ?? places(screen.approved?.plan ?? {})[on]) as unknown;
 /** The plan would have ended it and leaves it out now, so it holds on. */
-const hasStayed = (here: Here, on: string) => on.startsWith("contract/") && !!(oldOf(here, on) as Line | undefined)?.ends;
+const hasStayed = (here: Here, on: string) => on.startsWith("contract/") && standOf({ was: oldOf(here, on) as Line | undefined }) === "stays";
 /** Of a decision also what it was about: what was decided says little by itself. */
 function goneName(here: Here, one: Gone): string {
   const old = "decision" in one ? (oldOf(here, onOf(one)) as Decision | undefined) : undefined;
@@ -336,23 +339,22 @@ function Chose({ all }: { all: Decision[] }) {
 
 /** How a requirement was, and how it is now. One that is gone or new has only one text. */
 function Differs({ change: { differs, isGone, isNew } }: { change: Change }) {
-  return differs.map(({ of, was, now }, n) => (
+  return differs.map(({ of, was, now, isEnded }, n) => (
     <Fragment key={n}>
-      {of && <p className={was === undefined && now === undefined ? "text" : "quiet"} dir="auto">{of}</p>}
+      {of && <p className={was === undefined && now === undefined ? "text" : "quiet"} dir="auto">{isEnded ? <s>{of}</s> : of}</p>}
       {isNew ? <p className="text" dir="auto">{now}</p>
         : isGone ? <p className="text" dir="auto"><s>{was}</s></p>
-        : (was !== undefined || now !== undefined) && <Pairs all={[[t("before"), was === undefined ? t("notThere") : <s>{was}</s>], [t("after"), now ?? t("notThere"), "is"]]} />}
+        : (was !== undefined || now !== undefined) && <Pairs all={[[t("before"), was === undefined ? t("notThere") : <s>{was}</s>], [t("after"), isEnded && now !== undefined ? <s>{now}</s> : now ?? t("notThere"), "is"]]} />}
     </Fragment>
   ));
 }
 /** What became of it, and what it says of itself. */
 function Marks({ of }: { of: Change }) {
-  const isInForce = !!useHere().screen.today[of.key];
   return (
     <span className="marks">
       {!(of.isAlready && of.isFree) && !isEnding(of) && <Mark is={isMarked(of)} />}
       {of.isAlready && <span className="mark">{t("already")}</span>}
-      {of.isEnds && <Removed isInForce={isInForce} />}
+      {of.isEnds && <Removed line={of.key} />}
       {of.isMine && <span className="mark mine">{t("yourWords")}</span>}
     </span>
   );
@@ -838,17 +840,30 @@ function Reason({ of }: { of: Change }) {
   const [, why] = said.find(([who]) => who === t("removedByAgent") || who === t("changedByAgent")) ?? said[0] ?? [];
   return why === undefined || (of.isFree && why === t("noReason")) ? null : <span className="quiet" dir="auto">{why}</span>;
 }
+/** A change in the window, with less than its card says. */
+function OneLess({ of: one, label }: { of: Change; label?: string | false | undefined }) {
+  return (
+    <>
+      <Marks of={one} />
+      {label && <span className="quiet">{label}</span>}
+      {one.differs.map(({ of, was, now, isEnded }, n) => (
+        <Fragment key={n}>{of && <span dir="auto">{isEnded ? <s>{of}</s> : of}</span>}{was !== undefined && <s dir="auto">{was}</s>}{now !== undefined && <span dir="auto">{isEnded ? <s>{now}</s> : now}</span>}</Fragment>
+      ))}
+      <Reason of={one} />
+    </>
+  );
+}
 /** What they approve with the next press: what is lost, and one line each for the rest. */
-function BeforeYes({ changes, others }: { /** With a card on the screen. */ changes: Change[][]; /** The other places that changed. */ others: string[] }) {
+function BeforeYes({ changes, cards, others }: { changes: Change[]; /** Those with a card on the screen. */ cards: Change[][]; /** The other places that changed. */ others: string[] }) {
   const here = useHere();
   const { screen, now } = here;
   const { all, reviewed, standing } = decisionsOf(here);
   const hard = useHard();
   const { contract = [] } = planOf(screen);
   // Of a plan that they never approved, only what they would end with it.
-  const its = screen.approved ? changes : changes.map((some) => some.filter(isEnding)).filter(({ length }) => length > 0);
+  const its = screen.approved ? cards : cards.map((some) => some.filter(isEnding)).filter(({ length }) => length > 0);
   // One that ends and has no card, such as a sentence of their own that they took a moment ago, stands among the others and says so.
-  const holds = contract.filter((line) => !line.ends || !its.flat().some(({ on }) => on === `contract/${line.key}`));
+  const holds = contract.filter((line) => !its.flat().some(({ on }) => on === `contract/${line.key}`));
   const waits = (planOf(screen).setup ?? []).filter(({ key }) => now.screen.not_ready.includes(key));
   const unseen = all.filter((d) => !reviewed(d) && standing(d).took === undefined);
   const isNews = ({ key }: { key: string }) => here.news.some(({ on }) => on === `setup/${key}`);
@@ -861,24 +876,15 @@ function BeforeYes({ changes, others }: { /** With a card on the screen. */ chan
         <ul className="read">
           {inTurn(screen, its).map((some) => (
             <li key={some[0]?.on}>
-              {some.map((one) => (
-                <Fragment key={one.on}>
-                  <Marks of={one} />
-                  {one.isStep && <span className="quiet">{t("step")}</span>}
-                  {one.differs.map(({ of, was, now }, n) => (
-                    <Fragment key={n}>{of && <span dir="auto">{of}</span>}{was !== undefined && <s dir="auto">{was}</s>}{now !== undefined && <span dir="auto">{now}</span>}</Fragment>
-                  ))}
-                  <Reason of={one} />
-                </Fragment>
-              ))}
+              {some.map((one) => <OneLess key={one.on} of={one} label={one.isStep && t("step")} />)}
             </li>
           ))}
         </ul>
       ))}
-      {screen.approved && others.length > 0 && <section><Unfold head={<b>{othersOf(others.length)}</b>}><Others all={others} /></Unfold></section>}
+      {screen.approved && others.length > 0 && <section><Unfold head={<b>{othersOf(others.length)}</b>}><Others all={others} changes={changes} /></Unfold></section>}
       </div>
       {/* The first time they approve all that the plan says. What ends stands above. */}
-      {!screen.approved && part("requirements", holds.length, <ul className="read">{holds.map((line) => <li key={line.key}>{line.ends ? <><Ends line={line} /><s dir="auto">{line.says}</s></> : <span dir="auto">{line.says}</span>}</li>)}</ul>)}
+      {!screen.approved && part("requirements", holds.length, <ul className="read">{holds.map((line) => <li key={line.key}><Rule line={line} /></li>)}</ul>)}
       {part("notReviewed", unseen.length, <ul className="read">{unseen.map((d) => <li key={d.key} dir="auto">{nameOf(d)}</li>)}</ul>)}
       {part("setup", waits.length, (
         <>
@@ -1056,7 +1062,7 @@ function usePages(chose: Decision[], { changes, cards, others, all }: Changes, p
       return {
         id: on,
         up: "whole",
-        title: line.says,
+        title: <Says line={line} />,
         body: <><OneRequirement line={line} change={changes.find((one) => one.on === on)} /><IdRow on={on} /></>,
         note: its && t("backNote"),
         first: its?.does,
@@ -1081,7 +1087,7 @@ function usePages(chose: Decision[], { changes, cards, others, all }: Changes, p
           <>
             {hasStayed(here, on) ? <span className="marks"><Mark is="replaced" /><span className="quiet">{t("stays")}</span></span> : <Mark is="removed" />}
             {change && <Whys change={change} isOpen />}
-            {old !== undefined && <Part title={t("old")}>{"line" in one ? <>{(old as Line).ends && <Ends line={old as Line} />}<Requirement line={old as Line} /></> : <Decided decision={old as Decision} />}</Part>}
+            {old !== undefined && <Part title={t("old")}>{"line" in one ? <><Stand line={old as Line} /><Requirement line={old as Line} /></> : <Decided decision={old as Decision} />}</Part>}
             <Words on={on} />
             <IdRow on={on} />
           </>
@@ -1159,7 +1165,7 @@ function usePages(chose: Decision[], { changes, cards, others, all }: Changes, p
       ahead: screen.approved ? [cards.length > 0 && `${t("changes")} ${cards.length}`, others.length > 0 && othersOf(others.length)].filter(Boolean).join(" · ") : "",
       title: t("approveTitle"),
       // It opens each time as it is at first.
-      body: <BeforeYes key={String(page === "approve")} changes={cards} others={others} />,
+      body: <BeforeYes key={String(page === "approve")} changes={changes} cards={cards} others={others} />,
       note: label === t("approve") && says,
       does: [
         { name: t("cancel"), is: "ghost cancel", onClick: () => back(1) },
@@ -1263,9 +1269,6 @@ function DecisionRow({ decision, to, isShort }: { decision: Decision; to: string
   );
 }
 
-/** Of one that ends: what they approved already has no change that says so. */
-const Ends = ({ line }: { line: Line }) => <Removed isInForce={!!useHere().screen.today[line.key]} />;
-
 function LineRow({ line }: { line: Line }) {
   const { screen, news } = useHere();
   const on = `contract/${line.key}`;
@@ -1281,8 +1284,9 @@ function LineRow({ line }: { line: Line }) {
       <LineMark on={on} />
       {what.length > 0 && <span className="quiet" dir="auto">{what.join(", ")}</span>}
       {was !== undefined && was !== line.says && <s dir="auto">{was}</s>}
-      <span dir="auto" className="text">{line.ends ? <s>{line.says}</s> : line.says}</span>
-      {((line.ends && !(change && isEnding(change))) || line.already || isMine) && <span className="marks">{line.already && <span className="mark">{t("already")}</span>}{line.ends && !(change && isEnding(change)) && <Ends line={line} />}{isMine && <span className="mark mine">{t("yourWords")}</span>}</span>}
+      {!(change && isEnding(change)) && <Stand line={line} />}
+      <Says line={line} />
+      {(line.already || isMine) && <span className="marks">{line.already && <span className="mark">{t("already")}</span>}{isMine && <span className="mark mine">{t("yourWords")}</span>}</span>}
       {setting && (
         <span className="setting">
           <code>{setting.name}</code> {setting.type}
@@ -1301,11 +1305,11 @@ function OneRequirement({ line, change }: { line: Line; change: Change | undefin
   const old = change && !change.isNew ? ((places(screen.approved?.plan ?? {})[on] ?? news.find((one) => one.on === on)?.was) as Line | undefined) : undefined;
   return (
     <>
-      {change ? <Marks of={change} /> : line.ends && <Ends line={line} />}
+      {change ? <Marks of={change} /> : <Stand line={line} />}
       {change && !change.isNew && !change.isFree && <Differs change={change} />}
       {change && <Whys change={change} isOpen />}
       <Requirement line={line} />
-      {old && <Part title={t("old")}>{old.ends && <Ends line={old} />}<Requirement line={old} /></Part>}
+      {old && <Part title={t("old")}><Stand line={old} /><Requirement line={old} /></Part>}
       {!change && <Before on={on} />}
       <Words on={on} />
     </>
@@ -1428,7 +1432,7 @@ function OneDecision({ decision, at, change }: { decision: Decision; at: string;
         {...(can && isWaiting && { uses: (way: string) => <Use decision={decision} way={way} /> })}
       />
       {(lines.length > 0 || lost.length > 0) && (
-        <Part title={<Swap all={[t("inPlan"), t("inPlanUntil")]} is={t(isElse ? "inPlanUntil" : "inPlan")} />}>{lines.map((line) => (line.ends ? <p key={line.key} className="text"><Ends line={line} /> <s dir="auto">{line.says}</s></p> : <Text key={line.key}>{line.says}</Text>))}{lost.map((key) => <p key={key}><code>{key}</code> {t("lineMissing")}</p>)}</Part>
+        <Part title={<Swap all={[t("inPlan"), t("inPlanUntil")]} is={t(isElse ? "inPlanUntil" : "inPlan")} />}>{lines.map((line) => <p key={line.key} className="text"><Rule line={line} /></p>)}{lost.map((key) => <p key={key}><code>{key}</code> {t("lineMissing")}</p>)}</Part>
       )}
       <Before on={on} /><Words on={on} />
       <IdRow on={on} />
