@@ -309,6 +309,8 @@ class Back:          # the owner and the agent about what they want back
     take=lambda s: s.t.ok(O,"say",on=f"line/{s.t.what(O)[0]['line']}",taken=True)
     own=lambda s,x: s.t.ok(O,"say",on=P1,says=x,saw=s.t.see()["marks"][P1])["n"]
     def reason(s,line="new-one/p",y="shorter"): s.w(set=why(line,y))
+    def takes(s,own,x,on="decisions/d",**set_):          # they take a way: the agent does it, or it says so already and there is nothing to do
+        press=lambda: s.t.ok(O,"say",on=on,choose=x,saw=s.t.see()["marks"][on]).get("n"); n=None if own else press(); s.w(set=set_); assert s.send(*[(n,"done")]*(not own))==[]; assert not own or press() is None
 WANT="You approved \"p\" and want it back, and now it says \"q\""
 def a_false_done_is_heard_on_any_line():          # an answer to an answer is about the same place
     for with_reason in(False,True):
@@ -332,24 +334,25 @@ def a_decision_that_they_want_back():
     b=Back(); b.t.choose("b"); n=b.back(D); assert [x["line"] for x in b.t.what(A)]==[n]; assert b.send((n,"done"))==[]          # and here before it
     b=Back(False); b.w(remove=[D]); b.send(); b.back(D); assert b.send((1,"done"))==["You wanted \"a\" back, and now it is taken out"]; b.w(set={D:d("b")}); assert b.send()==["You wanted \"a\" back, and now it says \"b\""]; b.t.cant(); b.w(set={D:d("a")}); assert b.send()==[]
 def a_way_that_they_took_and_the_agent_turns_back():
-    D="decisions/d"; d=lambda x,**k: {**dec(x,*{"a","b","c"}-{x}),"settles":["new-one/s"],"weight":"small",**k}; no=lambda x,w="b": [f"You took \"{w}\", and now {x}. The agent gave no reason"]; q=lambda x: f"it says \"{x}\""; because=lambda y="r",**k: {"short":{"was":[{**(k or {"decision":"d"}),"why":y}]}}
-    def took(x="b",approve=True):
-        b=Back(False); n=b.t.choose(x); b.w(set={D:d(x),C+"s":L("for "+x,step="s1")}); assert b.send((n,"done"))==[]
-        if approve: b.t.approve()
-        return b
-    for approve in(True,False):          # approved or not
-        b=took(approve=approve); b.w(set={D:d("a")}); assert b.send()==no(q("a")); l=b.t.see()["lines"][-1]; assert l["on"]==D and l["change"]; b.t.cant(); b.w(set={D:d("b",why="other")}); assert b.send()==[]; b.t.approve()          # another `why` is nothing
-        b.w(set={D:d("a")}); b.send(); b.take(); assert b.send()==[]; b.t.approve(); b.w(set={D:d("c")}); assert b.send()==[]          # they approved the agent's way over theirs, so it isn't theirs any more
-    b=took(); b.w(remove=[D]); assert b.send()==no("it is taken out"); b.w(set=because()); assert b.send()==[]; b.t.approve()
-    b=took(); b.w(set={D:d("a"),**because(line="new-one/s")}); assert b.send()==no(q("a")); b.w(set=because(line="d")); assert b.send()==no(q("a")); b.w(set=because()); assert b.send()==[]          # each has a reason of its own
-    b=took(); b.w(set={D:d("a"),C+"s":L("s",step="s1")}); assert len(b.send())==2; b.w(set=because()); assert b.send()==["You approved \"for b\", and now it says \"s\". The agent gave no reason"]
-    b=took(); b.w(set={D:d("a"),**because()}); b.send(); b.t.approve(); b.t.choose("b"); b.w(set={D:d("b"),C+"s":L("b again",step="s1"),"short":{"was":[{"line":"new-one/s","why":"b"},{"decision":"d","why":"r"}]}}); assert b.send((2,"done"))==[]; b.t.approve(); b.w(set={D:d("a")}); assert b.send()==no(q("a"))          # the old reason was for another change
-    b=took(); b.w(set={D:d("a")}); b.send(); assert b.t.choose("a") is None; b.take(); b.w(set={D:d("c")}); assert b.send()==[]          # they took the agent's own way after it
-    b=took(); n=b.t.choose("c"); b.send((n,"not")); b.take(); b.w(set={D:d("a")}); assert b.send()==no(q("a"))          # with `not` the way before still counts
-    b=took(); b.w(set={D:d("a")}); n=b.t.choose("b"); assert b.send((n,"not"))==["Not done, your line 2: h",*no(q("a"))]          # they ask for it again before they heard that the agent turned
-    b=took(); b.w(set={D:d("a")}); b.send(); b.back("line/2"); assert b.send((3,"done"))==["You approved \"b\" and want it back, and now it says \"a\""]
-    b=Back(); b.w(set={D:d("b")}); assert b.send()==[]          # the agent's own
-    b=took(); b.t.no(A,"write",rev=b.rev(),set={"short":{"was":[{"why":"x"}]}}); b.t.no(A,"write",rev=b.rev(),set={"short":{"was":[{"why":"x","line":"p","decision":"d"}]}})
+    for own in(False,True):          # another way than the agent's, and its own
+        D="decisions/d"; d=lambda x,**k: {**dec(x,*{"a","b","c"}-{x}),"settles":["new-one/s"],"weight":"small",**k}; no=lambda x,w="b": [f"You took \"{w}\", and now {x}. The agent gave no reason"]; q=lambda x: f"it says \"{x}\""; because=lambda y="r",**k: {"short":{"was":[{**(k or {"decision":"d"}),"why":y}]}}
+        def took(x="b",approve=True):
+            b=Back(False); b.takes(own,x,**{D:d(x),C+"s":L("for "+x,step="s1")})
+            if approve: b.t.approve()
+            return b
+        for approve in(True,False):          # approved or not
+            b=took(approve=approve); b.w(set={D:d("a")}); assert b.send()==no(q("a")); l=b.t.see()["lines"][-1]; assert l["on"]==D and l["change"]; b.t.cant(); b.w(set={D:d("b",why="other")}); assert b.send()==[]; b.t.approve()          # another `why` is nothing
+            b.w(set={D:d("a")}); b.send(); b.take(); assert b.send()==[]; b.t.approve(); b.w(set={D:d("c")}); assert b.send()==[]          # they approved the agent's way over theirs, so it isn't theirs any more
+        b=took(); b.w(remove=[D]); assert b.send()==no("it is taken out"); b.w(set=because()); assert b.send()==[]; b.t.approve()
+        b=took(); b.w(set={D:d("a"),**because(line="new-one/s")}); assert b.send()==no(q("a")); b.w(set=because(line="d")); assert b.send()==no(q("a")); b.w(set=because()); assert b.send()==[]          # each has a reason of its own
+        b=took(); b.w(set={D:d("a"),C+"s":L("s",step="s1")}); assert len(b.send())==2; b.w(set=because()); assert b.send()==["You approved \"for b\", and now it says \"s\". The agent gave no reason"]
+        b=took(); b.w(set={D:d("a"),**because()}); b.send(); b.t.approve(); b.takes(own,"b",**{D:d("b"),C+"s":L("b again",step="s1"),"short":{"was":[{"line":"new-one/s","why":"b"},{"decision":"d","why":"r"}]}}); b.t.approve(); b.w(set={D:d("a")}); assert b.send()==no(q("a"))          # the old reason was for another change
+        b=took(); b.w(set={D:d("a")}); b.send(); assert b.t.choose("a") is None; b.take(); b.w(set={D:d("c")}); assert b.send()==no(q("c"),"a")          # they took the agent's own way after it, and that one is theirs now
+        b=took(); n=b.t.choose("c"); b.send((n,"not")); b.take(); b.w(set={D:d("a")}); assert b.send()==no(q("a"))          # with `not` the way before still counts
+        b=took(); b.w(set={D:d("a")}); n=b.t.choose("b"); assert b.send((n,"not"))==[f"Not done, your line {n}: h",*no(q("a"))]          # they ask for it again before they heard that the agent turned
+        b=took(); b.w(set={D:d("a")}); b.send(); n=b.back(f"line/{b.t.what(O)[0]['line']}"); assert b.send((n,"done"))==["You approved \"b\" and want it back, and now it says \"a\""]
+        b=Back(); b.w(set={D:d("b")}); assert b.send()==[]          # the agent's own
+        b=took(); b.t.no(A,"write",rev=b.rev(),set={"short":{"was":[{"why":"x"}]}}); b.t.no(A,"write",rev=b.rev(),set={"short":{"was":[{"why":"x","line":"p","decision":"d"}]}})
 def what_holds_doesnt_end_without_a_word():
     k="contract/base/b"; E=lambda x="b": L(x,"s1",ends=True); told=['"b" holds today, and now it ends. The agent gave no reason']; stay=lambda x: [f'You wanted "b" to stay, and now {x}']
     def world(ends=True,**x):
@@ -376,37 +379,43 @@ def what_holds_doesnt_end_without_a_word():
     w=world(); w.plan("x",contract_base_b=L("new","s1")); w.build("x"); assert go(w)==['"new" holds today, and now it ends. The agent gave no reason']; take(w); w.approves("e")          # or changed it
     w=World(); w.plan("old",contract_base_c=L("c","s1")); w.build("old"); w.sure(A,"write","e",rev=0,set={**w.text(),"things/base":thing("goes"),"things/n":thing("new"),"contract/n/m":L("m","s1"),k:E(),"contract/base/c":E(),"short":was}); w.sure(A,"send","e",rev=1); assert asks(w)==['"c" holds today, and now it ends. The agent gave no reason']          # a thing that goes: a reason for each
 def the_way_that_counts_is_their_last():
-    D="decisions/d"; E="decisions/e"; d=lambda x: {**dec(x,*{"a","b","c"}-{x}),"settles":["new-one/s"],"weight":"small"}; no=lambda w="b",x="a": [f'You took "{w}", and now it says "{x}". The agent gave no reason']; i=[0]
-    def takes(b,x,on=D): n=b.t.ok(O,"say",on=on,choose=x,saw=b.t.see()["marks"][on])["n"]; i[0]+=1; b.w(set={on:d(x),C+"s":L(f"for {x} {i[0]}",step="s1")}); assert b.send((n,"done"))==[]
-    def took(): b=Back(False); takes(b,"b"); return b
-    def turns(b,x,on=D): b.w(set={on:d(x)}); return b.send()
-    b=took(); assert turns(b,"a")==no(); b.take(); assert b.t.choose("a") is None; assert turns(b,"c")==[]          # the agent's own, after theirs
-    b=took(); n=b.t.choose("c"); assert len(b.send((n,"not")))==1; b.take(); assert turns(b,"a")==no()          # one that wasn't done doesn't count
-    b=took(); takes(b,"c"); assert turns(b,"a")==no("c")
-    b=took(); assert turns(b,"a")==no(); b.take(); assert turns(b,"b")==[]; b.t.approve(); assert turns(b,"a")==no()          # heard before the approval
-    b=took(); b.w(set={E:d("a")}); b.send(); takes(b,"b",E); assert turns(b,"a",E)==no(); b.take(); assert "n" not in b.t.ok(O,"say",on=E,choose="a",saw=b.t.see()["marks"][E]); assert turns(b,"a")==no() and b.t.see()["lines"][-1]["on"]==D          # each decision by itself
-    b=took(); n=b.back(D); b.w(set={D:d("a"),"short":{"was":[{"decision":"d","why":"r"}]}}); assert b.send((n,"done"))==['You took "b" and want it back, and now it says "a"']          # a later `back` counts before the way, and no reason is enough
+    for own in(False,True):          # another way than the agent's, and its own
+        D="decisions/d"; E="decisions/e"; d=lambda x: {**dec(x,*{"a","b","c"}-{x}),"settles":["new-one/s"],"weight":"small"}; no=lambda w="b",x="a": [f'You took "{w}", and now it says "{x}". The agent gave no reason']; i=[0]
+        def has(b,x,on=D): i[0]+=1; b.takes(own,x,on,**{on:d(x),C+"s":L(f"for {x} {i[0]}",step="s1")})
+        def took(): b=Back(False); has(b,"b"); return b
+        def turns(b,x,on=D): b.w(set={on:d(x)}); return b.send()
+        b=took(); assert turns(b,"a")==no(); b.take(); assert b.t.choose("a") is None; assert turns(b,"c")==no("a","c")          # the agent's own, after theirs, as often as they press it
+        b=took(); b.t.choose("b"); b.t.choose("b"); assert turns(b,"a")==no(); b.t.choose("a"); b.take(); assert b.t.choose("a") is None; assert turns(b,"c")==no("a","c"); b.take(); assert b.send()==[]
+        b=took(); b.t.choose("c"); assert b.t.choose("b") is None and b.t.what(A)==[] and b.t.see()["stage"]=="with the owner"; assert turns(b,"a")==no()          # they go back at once
+        b=took(); n=b.t.choose("c"); assert len(b.send((n,"not")))==1; b.take(); assert turns(b,"a")==no()          # one that wasn't done doesn't count
+        b=took(); b.w(set={"short":{"was":[{"decision":"d","why":"c is theirs"}]}}); has(b,"c"); assert turns(b,"a")==no("c")
+        b=took(); assert turns(b,"a")==no(); b.take(); assert turns(b,"b")==[]; b.t.approve(); assert turns(b,"a")==no()          # heard before the approval
+        b=took(); b.w(remove=[D]); assert b.send()==['You took "b", and now it is taken out. The agent gave no reason']; b.take(); b.w(set={D:d("b")}); assert b.send()==[]; b.t.approve(); b.w(remove=[D]); b.send(); b.take(); b.t.approve(); b.w(set={D:d("a")}); assert b.send()==[]          # they approved that it is gone
+        b=took(); b.w(set={E:d("a")}); b.send(); has(b,"b",E); assert turns(b,"a",E)==no(); b.take(); assert "n" not in b.t.ok(O,"say",on=E,choose="a",saw=b.t.see()["marks"][E]); assert turns(b,"a")==no() and b.t.see()["lines"][-1]["on"]==D          # each decision by itself
+        b=took(); n=b.back(D); b.w(set={D:d("a"),"short":{"was":[{"decision":"d","why":"r"}]}}); assert b.send((n,"done"))==['You took "b" and want it back, and now it says "a"']          # a later `back` counts before the way, and no reason is enough
 def back_to_the_way_that_they_took():
-    D="decisions/d"; d=lambda x: {**dec(x,*{"a","b","c"}-{x}),"settles":["new-one/s"],"weight":"small"}; because=lambda *y: {"short":{"was":[{"line":"new-one/s","why":"it goes with d"},*({"decision":"d","why":z} for z in y)]}}; k=[0]
-    def took(b,x="b",**k_): n=b.t.choose(x); k[0]+=1; b.w(set={D:d(x),C+"s":L(f"for {x} {k[0]}",step="s1"),**({} if "short" in b.t.see()["plan"] else because()),**k_}); assert b.send((n,"done"))==[]
-    want=lambda x: [f"You took \"b\" and want it back, and now {x}"]; line_=lambda b: f"line/{b.t.what(O)[0]['line']}"
-    for approved in(True,False):
-        b=Back(approved); took(b); b.w(set={D:d("a")}); b.send(); n=b.back(line_(b)); assert b.send((n,"done"))==want("it says \"a\""); b.t.cant(); b.w(set={D:d("b")}); assert b.send()==[]; b.t.approve()
-        b=Back(approved); took(b); b.w(set={D:d("c")}); b.send(); n=b.back(line_(b)); b.w(set={D:d("b"),**because("r")}); assert b.send((n,"done"))==[]
-        b=Back(approved); took(b); b.w(set={D:d("a")}); b.send(); b.take(); b.w(remove=[D]); b.send(); n=b.back(D); assert b.send((n,"done"))==want("it is taken out")
-        b=Back(approved); took(b); b.w(set={D:d("a")}); b.send(); n=b.back(line_(b)); assert b.send((n,"not"))==["Not done, your line 3: h"]
-    b=Back(); took(b); b.w(set={D:d("a")}); b.send(); b.take(); b.t.approve(); b.w(set={D:d("c")}); b.send(); n=b.back(D); assert b.send((n,"done"))==["You approved \"a\" and want it back, and now it says \"c\""]          # they approved "a" over it
+    for own in(False,True):          # another way than the agent's, and its own
+        D="decisions/d"; d=lambda x: {**dec(x,*{"a","b","c"}-{x}),"settles":["new-one/s"],"weight":"small"}; because=lambda *y: {"short":{"was":[{"line":"new-one/s","why":"it goes with d"},*({"decision":"d","why":z} for z in y)]}}; k=[0]
+        def took(b,x="b",**k_): k[0]+=1; b.takes(own,x,**{D:d(x),C+"s":L(f"for {x} {k[0]}",step="s1"),**({} if "short" in b.t.see()["plan"] else because()),**k_})
+        want=lambda x: [f"You took \"b\" and want it back, and now {x}"]; line_=lambda b: f"line/{b.t.what(O)[0]['line']}"
+        for approved in(True,False):
+            b=Back(approved); took(b); b.w(set={D:d("a")}); b.send(); n=b.back(line_(b)); assert b.send((n,"done"))==want("it says \"a\""); b.t.cant(); b.w(set={D:d("b")}); assert b.send()==[]; b.t.approve()
+            b=Back(approved); took(b); b.w(set={D:d("c")}); b.send(); n=b.back(line_(b)); b.w(set={D:d("b"),**because("r")}); assert b.send((n,"done"))==[]
+            b=Back(approved); took(b); b.w(set={D:d("a")}); b.send(); b.take(); b.w(remove=[D]); b.send(); n=b.back(D); assert b.send((n,"done"))==want("it is taken out")
+            b=Back(approved); took(b); b.w(set={D:d("a")}); b.send(); n=b.back(line_(b)); assert b.send((n,"not"))==[f"Not done, your line {n}: h"]
+        b=Back(); took(b); b.w(set={D:d("a")}); b.send(); b.take(); b.t.approve(); b.w(set={D:d("c")}); b.send(); n=b.back(D); assert b.send((n,"done"))==["You approved \"a\" and want it back, and now it says \"c\""]          # they approved "a" over it
 def a_reason_from_before_the_way():
-    D="decisions/d"; d=lambda x: {**dec(x,*{"a","b","c"}-{x}),"settles":["new-one/s"],"weight":"small"}; because=lambda *y: {"short":{"was":[{"line":"new-one/s","why":"it goes with d"},*({"decision":"d","why":z} for z in y)]}}; k=[0]
-    def took(b,x="b",**k_): n=b.t.choose(x); k[0]+=1; b.w(set={D:d(x),C+"s":L(f"for {x} {k[0]}",step="s1"),**({} if "short" in b.t.see()["plan"] else because()),**k_}); assert b.send((n,"done"))==[]
-    turned=["You took \"b\", and now it says \"a\". The agent gave no reason"]
-    b=Back(); took(b); b.w(set={D:d("a"),**because("r")}); assert b.send()==[]; took(b); b.w(set={D:d("a")}); assert b.send()==turned; b.w(set=because(" r ")); assert b.send()==turned; b.w(set=because("r2")); assert b.send()==[]          # they overruled "r"
-    b=Back(); took(b,**because("you took b")); b.w(set={D:d("a")}); assert b.send()==turned
-    b=Back(); took(b); b.w(set={D:d("a"),**because("r")}); b.send(); b.w(set={D:d("b")}); b.send(); assert b.t.choose("b") is None; b.w(set={D:d("a")}); assert b.send()==turned          # also when the agent had nothing to do for it
-    b=Back(); took(b); b.w(set={D:d("a")}); assert b.send()==turned; b.take()
-    for _ in range(2):          # and what they had heard. Once for each time that they take it, and no more
-        b.w(set={D:d("b")}); assert b.send()==[]; b.w(set={D:d("a")}); assert b.send()==[]; b.w(set={D:d("b")}); b.send(); assert b.t.choose("b") is None; assert b.send()==[]; b.w(set={D:d("a")}); assert b.send()==turned; b.take(); assert b.send()==[]
-    b.w(set={D:d("b")}); assert b.t.choose("b") is None; b.w(set={D:d("a")}); assert b.send()==turned; b.t.cant(); b.w(set={D:d("b")}); assert b.t.choose("b") is None; b.w(set={D:d("a")}); assert b.send()==turned          # one that is open stays the only one
+    for own in(False,True):          # another way than the agent's, and its own
+        D="decisions/d"; d=lambda x: {**dec(x,*{"a","b","c"}-{x}),"settles":["new-one/s"],"weight":"small"}; because=lambda *y: {"short":{"was":[{"line":"new-one/s","why":"it goes with d"},*({"decision":"d","why":z} for z in y)]}}; k=[0]
+        def took(b,x="b",**k_): k[0]+=1; b.takes(own,x,**{D:d(x),C+"s":L(f"for {x} {k[0]}",step="s1"),**({} if "short" in b.t.see()["plan"] else because()),**k_})
+        turned=["You took \"b\", and now it says \"a\". The agent gave no reason"]
+        b=Back(); took(b); b.w(set={D:d("a"),**because("r")}); assert b.send()==[]; took(b); b.w(set={D:d("a")}); assert b.send()==turned; b.w(set=because(" r ")); assert b.send()==turned; b.w(set=because("r2")); assert b.send()==[]          # they overruled "r"
+        b=Back(); took(b,**because("you took b")); b.w(set={D:d("a")}); assert b.send()==turned
+        b=Back(); took(b); b.w(set={D:d("a"),**because("r")}); b.send(); b.w(set={D:d("b")}); b.send(); assert b.t.choose("b") is None; b.w(set={D:d("a")}); assert b.send()==turned          # also when the agent had nothing to do for it
+        b=Back(); took(b); b.w(set={D:d("a")}); assert b.send()==turned; b.take()
+        for _ in range(2):          # and what they had heard. Once for each time that they take it, and no more
+            b.w(set={D:d("b")}); assert b.send()==[]; b.w(set={D:d("a")}); assert b.send()==[]; b.w(set={D:d("b")}); b.send(); assert b.t.choose("b") is None; assert b.send()==[]; b.w(set={D:d("a")}); assert b.send()==turned; b.take(); assert b.send()==[]
+        b.w(set={D:d("b")}); assert b.t.choose("b") is None; b.w(set={D:d("a")}); assert b.send()==turned; b.t.cant(); b.w(set={D:d("b")}); assert b.t.choose("b") is None; b.w(set={D:d("a")}); assert b.send()==turned          # one that is open stays the only one
 def a_step_goes_without_a_reason():
     for was in([],[{"step":"s2","why":"s1 does it too"}]):
         b=Back(); b.w(set={P1:{**L("p"),"step":"s1"},"short":{"was":was}},remove=["steps/s2"]); assert b.send()==[]; v=b.t.see(); assert v["plan"]["short"]["was"]==was and "steps/s2" in v["changed"]; b.t.approve(); assert b.t.see()["plan"]["short"]["was"]==was

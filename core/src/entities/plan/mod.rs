@@ -57,6 +57,10 @@ pub struct Plan {
     /// An older Blueprint doesn't know it, and opens the plan as long as there is nothing in it.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     wants: BTreeMap<String, Wish>,
+    /// By its decision, where the lines don't say it: they took the agent's own way, or something was there before it. An
+    /// older Blueprint can't open a plan that has it.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    took: BTreeMap<String, Took>,
     #[serde(default)]
     stopped: Option<Press>,
     #[serde(default)]
@@ -92,19 +96,14 @@ struct Chose {
     settles: Vec<String>,
     /// What each line of the contract said, as a mark.
     contract: BTreeMap<String, String>,
-    /// They took the agent's own way after it, where the agent had nothing to do for that. So this one isn't theirs any
-    /// more. An older Blueprint can't open a plan that has it.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    is_over: bool,
-    /// What was there before they took this way last. An older Blueprint can't open a plan that has it.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    overruled: Option<Overruled>,
 }
 
-/// What counts for nothing at a decision, because they took their way after it.
-#[derive(Clone, Debug, Serialize, Deserialize)]
+/// The way that they took last at a decision, and what was there before it. That counts for nothing since.
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Overruled {
+struct Took {
+    way: String,
+    rev: u64,
     /// The last line about a change that they had by then.
     heard: u64,
     reasons: Vec<String>,
@@ -148,6 +147,7 @@ impl Plan {
             ready: BTreeMap::new(),
             wrote: BTreeMap::new(),
             wants: BTreeMap::new(),
+            took: BTreeMap::new(),
             stopped: None,
             dropped: None,
             approved: None,

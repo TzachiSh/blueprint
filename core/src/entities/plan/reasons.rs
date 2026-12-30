@@ -1,7 +1,7 @@
 //! What the owner said last at a place, and what stands there now. Where the two differ they hear it, before they can
 //! approve: in one line for each place, and once for each other content.
 
-use super::{Line, Overruled, Plan, answers::key};
+use super::{Plan, Took, answers::key};
 use crate::{clock::By, mark::mark};
 use blueprint_contract::asks::{Gone, Said, SaidBy, SaidDid};
 use serde_json::{Map, Value, json};
@@ -118,9 +118,9 @@ impl Plan {
         let (line, since, said) = if let Some(wish) = self.wants.get(on)
             && on.starts_with("decisions/")
         {
-            let way = self.way(on).map(|line| &line.said.words);
+            let way = self.way(on);
             approved = approved.filter(|one| one["says"] == wish.says);
-            let said = match approved.is_none() && way == Some(&wish.says) {
+            let said = match approved.is_none() && way == Some(wish.says.as_str()) {
                 true => Spoke::BackToWay,
                 false => Spoke::Back,
             };
@@ -133,7 +133,7 @@ impl Plan {
             };
             (line, since, said)
         } else if on.starts_with("decisions/") {
-            let way = &self.way(on)?.said.words;
+            let way = self.way(on)?;
             (json!({ "says": way }), since, Spoke::Way)
         } else if let Some(sentence) = self.sentence_since(on, since) {
             (with(&sentence.words), sentence.rev, Spoke::Sentence)
@@ -164,18 +164,43 @@ impl Plan {
             .last()
     }
 
-    /// The way that they took last and that the agent did. Once they approved another one there, that one counts.
-    fn way(&self, on: &str) -> Option<&Line> {
-        let lines = self.lines.iter().filter(|x| x.said.on == on);
-        let mut ways = lines.filter(|x| {
-            let is_theirs = x.chose.as_ref().is_some_and(|chose| !chose.is_over);
-            is_theirs && x.said.did == Some(SaidDid::Done)
-        });
-        let last = ways.next_back()?;
-        let is_new = last.said.handled_rev >= Some(self.approved_at());
+    /// The way that they took last, once it stands in the plan: the agent did it, or had it already. Once they approved
+    /// another one there, that one counts.
+    fn way(&self, on: &str) -> Option<&str> {
+        let (way, rev) = match self.took.get(on) {
+            Some(took) => (&took.way, Some(took.rev)),
+            None => {
+                let mut lines = self.lines.iter().rev().filter(|x| x.said.on == on);
+                let last =
+                    lines.find(|x| x.chose.is_some() && x.said.did == Some(SaidDid::Done))?;
+                (&last.said.words, last.said.handled_rev)
+            }
+        };
+        let is_new = rev >= Some(self.approved_at());
         let approved = self.as_approved(on);
-        let stands = is_new || approved.is_some_and(|one| one["says"] == last.said.words);
-        stands.then_some(last)
+        let stands = is_new || approved.is_some_and(|one| one["says"] == *way);
+        stands.then_some(way)
+    }
+
+    /// From now on this way is theirs, and what was there before it counts for nothing: the reasons, and what they heard.
+    pub(super) fn takes(&mut self, on: &str, way: &str) {
+        let all = reasons(&self.plan).into_iter();
+        let reasons: Vec<_> = all.filter(|(of, _)| of == on).map(|(_, why)| why).collect();
+        let told = self.said_by(SaidBy::Agent, on);
+        let heard = told
+            .filter(|x| x.change.is_some())
+            .last()
+            .map_or(0, |x| x.n);
+        self.took.remove(on);
+        if heard > 0 || !reasons.is_empty() || self.way(on) != Some(way) {
+            let took = Took {
+                way: way.into(),
+                rev: self.rev,
+                heard,
+                reasons,
+            };
+            self.took.insert(on.into(), took);
+        }
     }
 
     fn approved_at(&self) -> u64 {
@@ -199,7 +224,7 @@ impl Plan {
     /// back also when the plan leaves it out.
     pub(super) fn was(&self, on: &str) -> Option<(String, bool)> {
         if let Some(way) = self.way(on) {
-            return Some((way.said.words.clone(), false));
+            return Some((way.into(), false));
         }
         if let Some(approved) = self.as_approved(on) {
             return approved["says"].as_str().map(|says| (says.into(), false));
@@ -223,7 +248,7 @@ impl Plan {
         let old = self.approved.as_ref().map(|x| reasons(&x.plan));
         let (old, new) = (old.unwrap_or_default(), reasons(&self.plan));
         let has_reason = |on: &str| {
-            let overruled = self.overruled(on).map_or(&[][..], |x| &x.reasons);
+            let overruled = self.took.get(on).map_or(&[][..], |x| &x.reasons);
             let mut new = new.difference(&old).filter(|(of, _)| of == on);
             new.any(|(_, why)| !overruled.contains(why))
         };
@@ -235,6 +260,7 @@ impl Plan {
         let places = lines.map(|line| format!("contract/{line}"));
         let ways = self.lines.iter().filter(|line| line.chose.is_some());
         let places = places.chain(ways.map(|line| line.said.on.clone()));
+        let places = places.chain(self.took.keys().cloned());
         let ends = self
             .entries("contract")
             .filter(|(_, line)| line["ends"] == true);
@@ -274,22 +300,6 @@ impl Plan {
         news.collect()
     }
 
-    /// What stands at this decision now and what they heard there. Once they take a way, it counts for nothing.
-    pub(super) fn overruled_at(&self, on: &str) -> Option<Overruled> {
-        let all = reasons(&self.plan).into_iter();
-        let reasons: Vec<_> = all.filter(|(of, _)| of == on).map(|(_, why)| why).collect();
-        let told = self.said_by(SaidBy::Agent, on);
-        let heard = told
-            .filter(|x| x.change.is_some())
-            .last()
-            .map_or(0, |x| x.n);
-        (heard > 0 || !reasons.is_empty()).then_some(Overruled { heard, reasons })
-    }
-
-    fn overruled(&self, on: &str) -> Option<&Overruled> {
-        self.way(on)?.chose.as_ref()?.overruled.as_ref()
-    }
-
     fn said_by(&self, side: SaidBy, on: &str) -> impl Iterator<Item = &Said> {
         let lines = self.lines.iter().map(|line| &line.said);
         lines.filter(move |x| x.by == side && x.on == on)
@@ -309,7 +319,7 @@ impl Plan {
         let mut same = self
             .said_by(SaidBy::Agent, on)
             .filter(|x| x.change.as_ref() == Some(&news.mark));
-        let overruled = self.overruled(on).map_or(0, |x| x.heard);
+        let overruled = self.took.get(on).map_or(0, |x| x.heard);
         same.any(|x| !x.closed || x.n > overruled && x.rev >= news.since && self.counts(x))
     }
 
