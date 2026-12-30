@@ -111,6 +111,7 @@ def it_was_planned_and_is_there():      # one plans it, another changes it, and 
         old=pl=="c" and state=="there"; w.sure(A,"write",pl,rev=w.of(pl)["rev"] if old else 0,set={**w.text(),"things/m":thing(state,name=pl+state)}); w.sure(A,"send",pl,rev=w.of(pl)["rev"]); w.approves(pl)
         assert w.know()["m"]["state"]==("there" if old else "planned"),(pl,state,w.know())
     assert w.know()["m"]["name"]=="cthere" and w.know()["m"]["open"]==["a"]
+    w=World(); w.plan("c",things_m=thing("new")); w.plan("a",things_m=thing("changes")); w.sure(O,"say","c",on="plan",stop=True); w.approves("c"); assert w.know()["m"]["state"]=="planned" and sorted(w.know()["m"]["open"])==["a","c"]      # stopped and approved again, it still plans it
 def things():
     w=World(); assert w.know()=={} and w.sure(A,"things")["project"]=={}; w.sure(A,"write","x",rev=0,set=w.text(things_user=thing("there"),things_mail=thing("changes",["user"]),things_order=thing("new",["user","mail"]),contract_order_a=L("one at a time",step="s1"))); w.sure(A,"send","x",rev=1); assert w.know()=={}      # nothing before the approval
     w.approves("x"); k=w.know(); assert {x:y["state"] for x,y in k.items()}=={"base":"there","user":"there","mail":"changing","order":"planned"} and k["user"]["used_by"]==["mail","order"] and k["order"]["open"]==["x"] and k["user"]["open"]==[]; assert w.line("order/a")["state"]=="planned" and w.line("base/b")["state"]=="there"
