@@ -12,7 +12,7 @@ type Is = "done" | "now" | "later";
 const Dot = ({ is }: { is: Is }) => <span className={`dot ${is}`}>{is === "done" && <Icon d={TICK} />}</span>;
 const dayAndTime = (at: number) => new Date(at).toLocaleString("en", { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", hour12: false });
 
-export function Progress() {
+export function Progress({ onEnd }: { /** They press Undo or Stop. */ onEnd: () => void }) {
   const { screen, now, said } = useHere();
   const { label, mayUndo } = useNow();
   // They think that nobody builds.
@@ -33,8 +33,8 @@ export function Progress() {
   return (
     <section className="card progress">
       <div className="turn">
-        <h2>{!isApproved ? t("approving") : missing > 0 || isStuck ? t("yourTurn") : t("agentTurn")}</h2>
-        <UndoOrStop mayUndo={mayUndo} />
+        <h2>{label === t("approve") ? t("notApproved") : !isApproved ? t("approving") : missing > 0 || isStuck ? t("yourTurn") : t("agentTurn")}</h2>
+        <UndoOrStop mayUndo={mayUndo} onEnd={onEnd} />
         {isNotStopped ? <p role="alert" className="trouble">{t("notStopped")}</p> : (
           <p className="quiet" style={isApproved && approved ? undefined : { visibility: "hidden" }}>{t("approvedAt", { at: dayAndTime(approved?.at ?? 0) })}</p>
         )}
@@ -93,7 +93,7 @@ function Tasks() {
 }
 
 /** Undo for five seconds, and then Stop in the same place. A late press on Undo that meets Stop keeps the agent from building as well. */
-function UndoOrStop({ mayUndo }: { mayUndo: boolean }) {
+function UndoOrStop({ mayUndo, onEnd }: { mayUndo: boolean; onEnd: () => void }) {
   const { at, now, can, said } = useHere();
   const say = useSay();
   const mayStop = now.screen.stage === "approved" && now.parts.stop && can.length > 0;
@@ -119,8 +119,8 @@ function UndoOrStop({ mayUndo }: { mayUndo: boolean }) {
   return (
     <div className="undo-or-stop">
       {/* The number stands in no text of the button, so that it isn't read out each second. */}
-      <Press className="ghost undo" isAway={!mayUndo} onClick={() => undo(at)}>{t("undo")} <small aria-hidden="true" data-left={left === 1 ? t("second") : t("seconds", { n: left })} /></Press>
-      <Press className="ghost stop" isAway={!mayStop} isOff={goes} onClick={() => say({ on: "plan", stop: true })}>{t("stop")}</Press>
+      <Press className="ghost undo" isAway={!mayUndo} onClick={() => (onEnd(), undo(at))}>{t("undo")} <small aria-hidden="true" data-left={left === 1 ? t("second") : t("seconds", { n: left })} /></Press>
+      <Press className="ghost stop" isAway={!mayStop} isOff={goes} onClick={() => (onEnd(), say({ on: "plan", stop: true }))}>{t("stop")}</Press>
     </div>
   );
 }

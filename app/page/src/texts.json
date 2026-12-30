@@ -77,6 +77,7 @@
   "nothingUnsaved": { "text": "Nothing is left here", "description": "In the window Not saved, once each one is saved or discarded" },
   "markSet": { "text": "Marked as done", "description": "In the window Not saved: the box of something to set up" },
   "markTaken": { "text": "Mark taken away", "description": "The same, when they took it away" },
+  "notApproved": { "text": "Not approved", "description": "Title of the progress when the yes didn’t go out, until it leaves the page" },
   "notStopped": { "text": "Not stopped. Press again", "description": "Beside Stop, when the press on it wasn’t saved" },
   "changeRequested": { "text": "Change requested", "description": "In the bar before that, after Restore, Revert or another way" },
   "old": { "text": "Old version", "description": "Heading in the details of something removed or replaced: what they had approved" },

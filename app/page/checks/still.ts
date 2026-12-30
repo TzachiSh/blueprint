@@ -54,8 +54,18 @@ function look(CAN: string) {
     last = { top: 0, height: 0 };
   };
 
+  /**
+   * After the yes the progress comes, and it goes again when the yes didn't go out, or after Undo or Stop. The owner asked for that. It
+   * is another page at the same address: it never changes during a press, and takes none for a moment. approval.spec.ts looks at that.
+   */
+  const turnOf = () => (document.querySelector("main.approval[data-is]") as HTMLElement | null)?.dataset.is;
+  let turn = turnOf();
+
   const frame = () => {
     requestAnimationFrame(frame);
+    const is_ = turnOf();
+    if (turn !== undefined && is_ !== undefined && turn !== is_) forget();
+    turn = is_;
     // A letter in its own font is a little wider. That is over before somebody presses.
     const loaded = [...document.fonts].filter((font) => font.status === "loaded").length;
     if (loaded !== fonts) forget();
@@ -80,6 +90,8 @@ function look(CAN: string) {
       else if (was && layers.get(one) === one && Math.abs(is.height - was.height) > 1) tell(`${was.name} is ${is.height - was.height} higher`);
       else {
         for (const [other, stood] of places) {
+          // Stop comes where Undo was. A late press there keeps the agent from building as well, and right then it takes none.
+          if (one.matches(".undo-or-stop > .stop") && other.matches(".undo-or-stop > .undo")) continue;
           if (other === one || other.contains(one) || one.contains(other) || !meet(is, stood) || (was && meet(was, stood))) continue;
           tell(`${is.name} stands where ${stood.name} stood`);
         }

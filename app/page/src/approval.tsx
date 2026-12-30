@@ -14,7 +14,7 @@ import { IdRow } from "./id.tsx";
 import { isText, kept, names, version, watch } from "./kept.ts";
 import { argsOf, goesOn, holds, hurry, isBefore, isInDoubt, isLost, isYes, leave, undo } from "./said.ts";
 import { hasChanged } from "./saw.ts";
-import { back, Comes, Danger, type Does, Go, Icon, open, type Page, Pop, rest, Row, Unfold, WARNS } from "./pop.tsx";
+import { back, Comes, Danger, type Does, Go, Icon, isPressing, open, type Page, Pop, rest, Row, Unfold, WARNS } from "./pop.tsx";
 import { Progress, Stopped } from "./progress.tsx";
 import { Press } from "./shell.tsx";
 import { Unsaved } from "./unsaved.tsx";
@@ -58,6 +58,53 @@ export function shownOn({ screen, news }: { screen: Screen; news: News[] }, page
   return ["title", "short", ...allChanges(screen, news).map(({ on }) => on), ...(open && open in places(screen.plan) ? [open] : [])];
 }
 
+type Is = "given" | "stopped" | "asks";
+/**
+ * Which page stands there: with the progress after the yes, with "Stopped", or the one that asks. It doesn't change during a press,
+ * nor while the keyboard is in the progress, unless they ended it there themselves. Whoever saw the progress is brought to the top, and
+ * whoever reads further down stays at what they read.
+ */
+function useTurn(wants: Is): [Is, () => void] {
+  const { mayUndo } = useNow();
+  const { said } = useHere();
+  const [is, setIs] = useState(wants);
+  const isEnded = useRef(false);
+  // The Stop didn't arrive, so nothing ended.
+  if (said.some((one) => isLost(one) && argsOf(one).stop)) isEnded.current = false;
+  const from = useRef<{ one: Element; top: number } | "top">(undefined);
+  useLayoutEffect(() => {
+    if (wants === is) return;
+    const turn = () => {
+      const card = document.querySelector(".progress");
+      if (isPressing() || (!isEnded.current && card?.contains(document.activeElement))) return;
+      const box = card?.getBoundingClientRect();
+      const one = document.elementsFromPoint(innerWidth / 2, innerHeight / 2).find((at) => at.closest(".approval") && !at.closest(".progress"));
+      from.current = mayUndo || (box && box.bottom > 0 && box.top < innerHeight) || !one ? "top" : { one, top: one.getBoundingClientRect().top };
+      isEnded.current = false;
+      setIs(wants);
+    };
+    turn();
+    const ends = new AbortController();
+    // A click comes after the end of its press.
+    for (const type of ["pointerup", "pointercancel", "focusout", "keyup"]) addEventListener(type, () => setTimeout(() => !ends.signal.aborted && turn()), { signal: ends.signal });
+    return () => ends.abort();
+  }, [wants, is, mayUndo]);
+  useLayoutEffect(() => {
+    const was = from.current;
+    from.current = undefined;
+    if (!was) return;
+    if (was !== "top") {
+      if (was.one.isConnected) scrollBy(0, was.one.getBoundingClientRect().top - was.top);
+      return;
+    }
+    // After their yes Undo is there, and it counts at once: nothing that changes something lies where they pressed Approve.
+    if (is !== "given") rest();
+    scrollTo(0, 0);
+    document.querySelector<HTMLElement>(".plan-title")?.focus({ preventScroll: true });
+  }, [is]);
+  return [is, () => void (isEnded.current = true)];
+}
+
 export function Approval({ path }: { path: string[] }) {
   const here = useHere();
   const { screen, project, plan, at, isAll, news, now } = here;
@@ -77,16 +124,7 @@ export function Approval({ path }: { path: string[] }) {
   useEffect(() => {
     if (isAsked && isGiven) back(path.length);
   }, [isAsked, isGiven, path.length]);
-  // Another page than before stands under the finger then, so they are brought to its top.
-  const is = isGiven && !isAsked ? "given" : now.screen.stopped ? "stopped" : "asks";
-  const was = useRef(is);
-  useLayoutEffect(() => {
-    if (was.current === is) return;
-    was.current = is;
-    rest();
-    scrollTo(0, 0);
-    document.querySelector<HTMLElement>(".plan-title")?.focus({ preventScroll: true });
-  }, [is]);
+  const [is, end] = useTurn(isGiven && !isAsked ? "given" : now.screen.stopped ? "stopped" : "asks");
   // An address may name a page that this plan doesn't have any more.
   const isThere = path.every((id) => pages.some((page) => page.id === id));
   useEffect(() => {
@@ -116,7 +154,7 @@ export function Approval({ path }: { path: string[] }) {
     <>
       <Head title={gets ?? title ?? plan} />
       <main className="approval" data-is={is}>
-        {is === "given" && <Progress />}
+        {is === "given" && <Progress onEnd={end} />}
         {is === "stopped" && <Stopped />}
         <Waits changes={changes} />
         <Unsent title={t("notSent")} />

@@ -599,6 +599,8 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1440, height: 900
       await expect(progress(page)).toContainText("Nobody builds until you approve again.");
       await expect(stop(page)).toHaveCount(0);
       expect(await stage("stays")).toBe("with the owner");
+      // Another page stands under the finger, so for a moment no press counts.
+      await page.waitForTimeout(800);
       await approves(page);
       await expect(approved(page)).toBeVisible({ timeout: 10_000 });
     });
@@ -651,7 +653,66 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1440, height: 900
         await page.waitForTimeout(800);
         await approves(page);
         await expect.poll(() => stage(id), { timeout: 15_000 }).toBe("approved");
+        await page.goto("about:blank");
       }
+    });
+
+    /** Their yes is under way, and fails when they say so. */
+    const holdsYes = async (page: Page, id: string, more: object = {}) => {
+      const at = await agent.sends(id, { ...example(), ...more });
+      const fails = Promise.withResolvers<void>();
+      await page.route("**/ask", async (route) => {
+        const ask = route.request().postDataJSON();
+        if (ask.do !== "approve") return route.continue();
+        await fails.promise;
+        await route.fulfill({ json: { id: ask.id, ok: false, why: { field: "store", says: "it is away", instead: "again" } } });
+      });
+      await page.goto(`${at}/plan`);
+      await approves(page);
+      await expect(progress(page)).toBeVisible();
+      // The last one is the store's: the Undo is over.
+      await expect(undo(page)).toBeHidden({ timeout: 9000 });
+      return fails.resolve;
+    };
+    const NOT_APPROVED = "Not approved. Blueprint can’t save right now.";
+
+    test("a yes that fails takes the progress away only after a press, and after the keyboard left it", async ({ page }) => {
+      for (const how of ["mouse", "keyboard"]) {
+        const fails = await holdsYes(page, `held-${how}`);
+        const box = progress(page).getByRole("checkbox");
+        if (how === "keyboard") await box.focus();
+        else {
+          const { x, y } = (await progress(page).getByRole("heading").boundingBox())!;
+          await page.mouse.move(x + 5, y + 5);
+          await page.mouse.down();
+        }
+        fails();
+        await expect(page.locator(".bar").getByRole("alert")).toContainText(NOT_APPROVED, { timeout: 15_000 });
+        await page.waitForTimeout(500);
+        await expect(progress(page).getByRole("heading")).toHaveText("Not approved");
+        if (how === "keyboard") {
+          await expect(box).toBeFocused();
+          await page.locator(".plan-title").focus();
+        } else await page.mouse.up();
+        await expect(progress(page)).toHaveCount(0);
+        await page.unrouteAll({ behavior: "wait" });
+        await page.goto("about:blank");
+      }
+    });
+
+    test("whoever reads further down stays there when a yes fails, and the bar tells them", async ({ page }) => {
+      const lost = Array.from({ length: 30 }, (_, n) => ({ what: `Record ${n + 1}` }));
+      const fails = await holdsYes(page, "reads", { short: { gets: "A list", lost } });
+      const last = page.locator(".approval > *").last();
+      await page.evaluate(() => scrollTo(0, document.documentElement.scrollHeight));
+      expect(await progress(page).evaluate((one) => one.getBoundingClientRect().bottom)).toBeLessThan(0);
+      const { y } = (await last.boundingBox())!;
+      fails();
+      await expect(page.locator(".bar").getByRole("alert")).toContainText(NOT_APPROVED, { timeout: 15_000 });
+      await expect(progress(page)).toHaveCount(0);
+      await page.waitForTimeout(300);
+      expect(await page.evaluate(() => scrollY)).toBeGreaterThan(0);
+      expect(Math.abs((await last.boundingBox())!.y - y)).toBeLessThanOrEqual(1);
     });
 
     test("the window closes with a yes from another tab, and a newer plan takes a yes back", async ({ page, context }) => {

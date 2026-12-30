@@ -63,6 +63,7 @@ export const Danger = () => <span className="mark danger"><Icon d={WARNS} />{t("
 
 let isDown = false;
 for (const [type, is] of [["pointerdown", true], ["pointerup", false], ["pointercancel", false]] as const) addEventListener(type, () => void (isDown = is), true);
+export const isPressing = () => isDown;
 /**
  * A link that comes over the page, where something else could be pressed a moment before. It doesn't come during a press, and is off
  * for a third of a second after it came. `isKnown`: it stands there from the start.
@@ -238,6 +239,9 @@ function OnePage({ page: { id, title, body, note, first, does = [], isSure }, to
     one?.scrollIntoView({ block: "nearest" });
     one?.querySelector<HTMLElement>("textarea, button")?.focus({ preventScroll: true });
   }, [last]);
+  // What went wrong keeps its room while the window is open, so what stands below doesn't move with the next press.
+  const [had, setHad] = useState(told);
+  if (isNow ? !!told && told !== had : had !== undefined) setHad(isNow ? told : undefined);
   const heading = useRef<HTMLHeadingElement>(null);
   const was = useRef(told);
   useLayoutEffect(() => {
@@ -253,7 +257,7 @@ function OnePage({ page: { id, title, body, note, first, does = [], isSure }, to
         <h2 ref={heading} id={titleOf(id)} tabIndex={-1} dir="auto">{title}</h2>
       </header>
       <div className="in" ref={inside} onScroll={(e) => isNow && keeps(e.currentTarget.scrollTop)}>
-        {isSure && (told ? <p role="alert" className="trouble">{told}</p> : note && <p role="status">{note}</p>)}
+        {isSure && (told ? <p role="alert" className="trouble">{told}</p> : had ? <p className="trouble" style={{ visibility: "hidden" }}>{had}</p> : note && <p role="status">{note}</p>)}
         {body}
         {/* Only to read, and at the place where the field opens. */}
         {words && <div className="part unsent"><h3>{t("notSent")}</h3><p dir="auto" className="text">{words}</p></div>}
