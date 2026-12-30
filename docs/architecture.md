@@ -87,7 +87,7 @@ We find out on real projects what helps. So each of these can be turned off or r
 ## What goes in and what comes out
 | Part | In | Out | When it fails | Used by |
 | --- | --- | --- | --- | --- |
-| sdk | An ask. It adds `v`, and an `id` if there is none | The answer | The connection is lost: the same `id` again. No answer in time: it ends, and the ask may have been saved. The time is 30 seconds, or what `longest` says | page, cli, mcp |
+| sdk | An ask. It adds `v`, and an `id` if there is none | The answer | The connection is lost: the same `id` again. No answer in time: it ends, and the ask may have been saved. The time is 30 seconds, or what `longest` says. Whoever only looks can end it sooner with `ends` | page, cli, mcp |
 | app/server | An ask and a key, from this computer only | The core's answer, as it is | It comes from elsewhere: refused before the core | sdk |
 | core/gateway | An ask, a key, a window | An answer with the same `id` | A refusal, and nothing is saved | app/server |
 | a feature | What it loads, the args, and who asks | The answer, and the changed record | A refusal, and the change is thrown away | gateway |
