@@ -37,15 +37,11 @@ const changesAt = (page: Page, { x, y, width, height }: { x: number; y: number; 
     }
     return [...met];
   }, [x, y, width, height, BUTTONS] as const);
-/** What this page sends from now on. */
-const sentBy = (page: Page, what: "say" | "approve") => {
-  const all: string[] = [];
-  page.on("request", (one) => {
-    const ask = one.url().endsWith("/ask") ? one.postDataJSON() : undefined;
-    if (ask?.do === what && !ask.args?.seen) all.push(ask.id);
-  });
-  return all;
-};
+/** The ids of what they pressed and that the plan doesn't have yet. The page keeps each until then, and it goes out with that id. */
+const waitingOf = (page: Page, project: string, plan: string) =>
+  page.evaluate((start) => Object.keys(localStorage).filter((one) => one.startsWith(start)).map((one) => one.slice(start.length)), `blueprint/said/${project}/${plan}/`);
+/** No longer than the whole check has. How long the store takes to save something says nothing about the page. */
+const SAVED = { timeout: 0 };
 /** Whatever takes a press there, also a row that only opens something. */
 const pressableAt = (page: Page, { x, y, width, height }: { x: number; y: number; width: number; height: number }) =>
   page.evaluate(([x, y, width, height, BUTTONS]) => {
@@ -1491,12 +1487,12 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1440, height: 900
         await approves(tab);
         await tab.waitForTimeout(1000);
         expect(await stage(id), id).toBe("with the owner");
-        const sent = sentBy(tab, "approve");
+        const pressed = await waitingOf(tab, agent.project, id);
+        expect(pressed, id).toHaveLength(1);
         await leaves(tab);
-        // Where the page stays open, the five seconds could still end there. So it is seen going out before that.
-        if (["back", "plans", "hides"].includes(id)) await expect.poll(() => sent.length, { message: id, timeout: 3000 }).toBe(1);
-        // The core has it. How long the store takes to save it says nothing about the page.
-        await expect.poll(() => stage(id), { message: id, timeout: 15_000 }).toBe("approved");
+        // It comes to Blueprint at once, and not only when the five seconds are over.
+        await expect.poll(() => trial.hasCome(pressed), { message: id, timeout: 3000 }).toBe(true);
+        await expect.poll(() => stage(id), { message: id, ...SAVED }).toBe("approved");
         await tab.close();
       }
       await page.close();
@@ -2409,13 +2405,13 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1440, height: 900
         for (const n of [3, 4, 5]) await press(tab, n, "Restore").click();
         for (const n of [1, 2]) await press(tab, n, "Accept").click();
         expect(await asked(how)).toBe(0);
-        const sent = sentBy(tab, "say");
+        const pressed = await waitingOf(tab, agent.project, how);
+        expect(pressed, how).toHaveLength(5);
         await goes(tab);
-        // Where the page stays open, the five seconds could still end there. So they are seen going out before that.
-        if (how === "left") await expect.poll(() => sent.length, { message: how, timeout: 3000 }).toBe(5);
-        // The core has them. How long the store takes to save them says nothing about the page.
-        await expect.poll(() => asked(how), { message: how, timeout: 15_000 }).toBe(3);
-        await expect.poll(() => taken(how), { message: how, timeout: 15_000 }).toBe(2);
+        // They come to Blueprint at once, and not only when the five seconds are over.
+        await expect.poll(() => trial.hasCome(pressed), { message: how, timeout: 4000 }).toBe(true);
+        await expect.poll(() => asked(how), { message: how, ...SAVED }).toBe(3);
+        await expect.poll(() => taken(how), { message: how, ...SAVED }).toBe(2);
         if (!tab.isClosed()) await tab.close();
         // Whoever comes back finds nothing that isn't saved, and nothing goes out twice.
         const next = await context.newPage();

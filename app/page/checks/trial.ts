@@ -83,6 +83,12 @@ export class Trial {
     return answer;
   }
 
+  /** Whether all of these asks came to Blueprint. Its telemetry has each as it comes in, before anything is saved. */
+  hasCome(ids: string[]): boolean {
+    const came = this.file("telemetry.jsonl");
+    return ids.every((id) => came.includes(`"message":"in","id":"${id}"`));
+  }
+
   /** What `blueprint add` does after the owner said yes. Here nobody sits at a terminal. */
   async project(name: string): Promise<Agent> {
     for (const to of ["page", "cli"] as const) {
