@@ -1,5 +1,5 @@
 // The card on top of the projects: what waits for the owner, why, and one press that goes there.
-import { expect, type Page } from "@playwright/test";
+import { expect, type Page, type Request } from "@playwright/test";
 import { test } from "./still.ts";
 import { type Agent, example, plan, progress, Trial } from "./trial.ts";
 
@@ -253,8 +253,17 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
         await route.fulfill({ json: { id: ask.id, ok: false, why: WHY[fails] } });
       });
     };
-    /** The page asks this once more, and hears what became of it. */
-    const asks = (page: Page, fits: (ask: Ask) => boolean) => page.waitForEvent("requestfinished", { predicate: (one) => one.url().endsWith("/ask") && fits(one.postDataJSON()), timeout: 30_000 });
+    /**
+     * The page asks this once more, and it is over: an answer came, or the page broke it off, because another ask of the same look was
+     * refused some milliseconds earlier. All answers are bad then, so in both cases the page has none that is good.
+     */
+    const asks = (page: Page, fits: (ask: Ask) => boolean) => {
+      const isIt = { predicate: (one: Request) => one.url().endsWith("/ask") && fits(one.postDataJSON()), timeout: 30_000 };
+      const both = [page.waitForEvent("requestfinished", isIt), page.waitForEvent("requestfailed", isIt)];
+      // Nobody waits for the other one.
+      for (const one of both) one.catch(() => {});
+      return Promise.race(both);
+    };
 
     const FAILS: Record<string, { fails: "busy" | "refused" | "lost"; only?: (ask: Ask) => boolean; sets: ("both" | "first" | "second")[] }> = {
       "the store is busy, and a project is added": { fails: "busy", sets: ["first", "both"] },

@@ -181,7 +181,9 @@ export function Pop({ pages, path, told }: { pages: Page[]; path: string[]; told
     const dialog = box.current;
     if (!dialog) return;
     const families = new Set([...dialog.querySelectorAll("*")].map((one) => getComputedStyle(one).fontFamily));
-    void Promise.allSettled([...families].map((one) => document.fonts.load(`1em ${one}`, dialog.textContent ?? ""))).then(() => setHasLetters(true));
+    // For a space Chromium loads every file of a font, also those for letters that aren't there. They would take all its connections.
+    const letters = dialog.textContent?.replace(/\s/g, "") ?? "";
+    void Promise.allSettled([...families].map((one) => document.fonts.load(`1em ${one}`, letters))).then(() => setHasLetters(true));
   }, []);
   const isOpen = !!now && hasLetters;
   const at = now?.id;

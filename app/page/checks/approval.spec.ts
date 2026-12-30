@@ -37,6 +37,15 @@ const changesAt = (page: Page, { x, y, width, height }: { x: number; y: number; 
     }
     return [...met];
   }, [x, y, width, height, BUTTONS] as const);
+/** What this page sends from now on. */
+const sentBy = (page: Page, what: "say" | "approve") => {
+  const all: string[] = [];
+  page.on("request", (one) => {
+    const ask = one.url().endsWith("/ask") ? one.postDataJSON() : undefined;
+    if (ask?.do === what && !ask.args?.seen) all.push(ask.id);
+  });
+  return all;
+};
 /** Whatever takes a press there, also a row that only opens something. */
 const pressableAt = (page: Page, { x, y, width, height }: { x: number; y: number; width: number; height: number }) =>
   page.evaluate(([x, y, width, height, BUTTONS]) => {
@@ -1460,7 +1469,11 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1440, height: 900
 
     test("whoever leaves within the five seconds has approved", async ({ page, context }) => {
       for (const [id, leaves] of Object.entries({
-        back: async (tab: Page) => void (await tab.goBack()),
+        back: async (tab: Page) => {
+          // Whoever uses the Back of the browser has let go of what they pressed.
+          await tab.keyboard.press("Shift");
+          await tab.goBack();
+        },
         plans: (tab: Page) => tab.getByRole("link", { name: "Plans" }).click(),
         closes: (tab: Page) => tab.close({ runBeforeUnload: true }),
         reloads: async (tab: Page) => void (await tab.reload()),
@@ -1478,8 +1491,12 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1440, height: 900
         await approves(tab);
         await tab.waitForTimeout(1000);
         expect(await stage(id), id).toBe("with the owner");
+        const sent = sentBy(tab, "approve");
         await leaves(tab);
-        await expect.poll(() => stage(id), { message: id, timeout: 3000 }).toBe("approved");
+        // Where the page stays open, the five seconds could still end there. So it is seen going out before that.
+        if (["back", "plans", "hides"].includes(id)) await expect.poll(() => sent.length, { message: id, timeout: 3000 }).toBe(1);
+        // The core has it. How long the store takes to save it says nothing about the page.
+        await expect.poll(() => stage(id), { message: id, timeout: 15_000 }).toBe("approved");
         await tab.close();
       }
       await page.close();
@@ -1882,7 +1899,9 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1440, height: 900
       await trial.known(other);
       await presses(other, "shut");
       await again("shut", { about: "Another one" });
+      const isClosed = other.waitForEvent("close");
       await other.close({ runBeforeUnload: true });
+      await isClosed;
       await page.goto(`${trial.page}/#/`);
       await page.reload();
       await expect(card(page, "shut")).toContainText("Your yes didn’t count");
@@ -2322,9 +2341,9 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1440, height: 900
         await page.waitForTimeout(wait);
         await page.mouse.click(left, top);
         await expect(undoOf(page, 3)).toBeHidden();
-        // At worst the second one opened the details.
-        if (await pop(page).isVisible()) await pop(page).getByRole("button", { name: "Close" }).click();
         await page.waitForTimeout(5300);
+        // At worst the second one opened the details. By now they are there, also in a slow browser.
+        if (await pop(page).isVisible()) await pop(page).getByRole("button", { name: "Close" }).click();
         expect(await asked("twice"), `${wait} ms`).toBe(0);
       }
       // After the five seconds too.
@@ -2390,9 +2409,13 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1440, height: 900
         for (const n of [3, 4, 5]) await press(tab, n, "Restore").click();
         for (const n of [1, 2]) await press(tab, n, "Accept").click();
         expect(await asked(how)).toBe(0);
+        const sent = sentBy(tab, "say");
         await goes(tab);
-        await expect.poll(() => asked(how), { message: how, timeout: 4000 }).toBe(3);
-        await expect.poll(() => taken(how), { message: how }).toBe(2);
+        // Where the page stays open, the five seconds could still end there. So they are seen going out before that.
+        if (how === "left") await expect.poll(() => sent.length, { message: how, timeout: 3000 }).toBe(5);
+        // The core has them. How long the store takes to save them says nothing about the page.
+        await expect.poll(() => asked(how), { message: how, timeout: 15_000 }).toBe(3);
+        await expect.poll(() => taken(how), { message: how, timeout: 15_000 }).toBe(2);
         if (!tab.isClosed()) await tab.close();
         // Whoever comes back finds nothing that isn't saved, and nothing goes out twice.
         const next = await context.newPage();
@@ -2834,6 +2857,22 @@ test("a look that is refused is told once, and not again and again", async ({ pa
   await expect.poll(() => looks).toBe(1);
   await page.waitForTimeout(3000);
   expect(looks).toBe(1);
+});
+
+test("a plan loads only the letters that it has", async ({ page }) => {
+  const agent = await trial.project("few-letters");
+  const at = await agent.sends("letters", example());
+  await trial.known(page);
+  const fonts = new Set<string>();
+  page.on("request", (one) => one.url().endsWith(".woff2") && fonts.add(one.url().split("/").at(-1)!));
+  for (const where of ["plan", "plan/whole"]) {
+    await page.goto("about:blank");
+    await page.goto(`${at}/${where}`);
+    await expect(approve(page)).toBeVisible();
+    await page.waitForTimeout(1000);
+  }
+  expect([...fonts].filter((one) => one.startsWith("inter-latin-wght"))).toHaveLength(1);
+  expect([...fonts].filter((one) => /cyrillic|greek|vietnamese/.test(one))).toEqual([]);
 });
 
 test("a popup that somebody opens by its address has its size from the start, however late the letters come", async ({ page }) => {
