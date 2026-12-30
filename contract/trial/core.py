@@ -160,12 +160,15 @@ def outdated(p,r):      # why this plan can't stand on the contract as it is now
 def entry(h,x,state,plan,was=None):
     e={k:x[k] for k in("name","label","about","uses")}|{"plans":[*(was or {"plans":[]})["plans"]]} if h=="things" else {k:x[k] for k in("says","detail","check","no_check","setting") if k in x}|{"plan":plan}
     return {**e,"state":state,"open":(was or {"open":[]})["open"]}
-def leave(p,pl):          # this plan does nothing any more. What only it planned goes with it
+def leave(p,pl):          # this plan does nothing any more. What only it planned goes with it. What others only change isn't planned any more, so the next one may tell that it is there
+    for ps in p.setdefault("makes",{}).values():
+        if pl in ps: ps.remove(pl)
     for h in("things","contract"):
         for k,e in list(p[h].items()):
             if pl in e["open"]:
                 e["open"].remove(pl)
                 if e["state"]!="there" and not e["open"]: del p[h][k]
+                elif h=="things" and e["state"]=="planned" and not p["makes"].get(k): e["state"]="changing"
 def on_approval(p,r):
     pl=r["plan"]["id"]; r["done"]=False; leave(p,pl); r["approved"]["today"]=today(p,r); r["approved"]["known"]=[x["key"] for x in r["plan"]["things"] if x["key"] in p["things"] and x["state"]!="goes"]
     for x in r["plan"]["things"]:
@@ -178,6 +181,9 @@ def on_approval(p,r):
             if x["state"]=="goes": continue
             e=p["things"][k]=entry("things",x,"changing" if x["state"]=="changes" else "planned",pl)
         e["open"].append(pl)
+        if x["state"]=="new":
+            p["makes"].setdefault(k,[]).append(pl)
+            if e["state"]=="changing": e["state"]="planned"
     for x in r["plan"]["contract"]:
         k=x["key"]; e=p["contract"].get(k)
         if x.get("already"):
