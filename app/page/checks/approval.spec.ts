@@ -25,7 +25,7 @@ const PUT_BACK = /^(Restore|Revert)$/;
 const undo = (page: Page) => progress(page).getByRole("button", { name: /^Undo/ });
 const stop = (page: Page) => progress(page).getByRole("button", { name: "Stop", exact: true });
 /** The link in the bar that leads to what keeps them from approving. */
-const jump = (page: Page) => page.locator(".act .jump");
+const jump = (page: Page) => page.locator(".act .jump button");
 const BUTTONS = "a, button, input, label";
 /** What lies there now and changes something when it is pressed. A row that only opens something changes nothing. */
 const changesAt = (page: Page, { x, y, width, height }: { x: number; y: number; width: number; height: number }) =>
@@ -1334,7 +1334,7 @@ for (const [width, height, letters] of [[844, 390, 16], [1280, 460, 16], [1440, 
   });
 }
 
-test("whoever presses Next or To the end once more, late, finds nothing to press there, in any window", async () => {
+test("whoever presses Next or To the end once more, late, meets at most Change or Approve, which only open a window", async () => {
   test.setTimeout(120_000);
   const agent = await trial.project("late");
   const lost = [{ what: "The names of buyers" }, { what: "All orders from before 2020" }];
@@ -1359,7 +1359,16 @@ test("whoever presses Next or To the end once more, late, finds nothing to press
         const isThere = getComputedStyle(one).visibility === "visible" && !!one.closest(".bar") && b.width > 0;
         return isThere && Math.min(a.x + a.width, b.right) - Math.max(a.x, b.left) > 1 && Math.min(a.y + a.height, b.bottom) - Math.max(a.y, b.top) > 1;
       }).map((one) => one.textContent)), [places, BUTTONS] as const);
-      expect(met, `${width} by ${height}, letters of ${letters}`).toEqual([]);
+      expect(met.filter((one) => !["Change", "Approve"].some((name) => one?.startsWith(name))), `${width} by ${height}, letters of ${letters}`).toEqual([]);
+      // Late means after the third of a second in which the bar takes no press.
+      await page.waitForTimeout(400);
+      for (const { x, y, width: w, height: h } of places) {
+        await page.mouse.click(x + w / 2, y + h / 2);
+        await page.waitForTimeout(100);
+        const got = await agent.read(id);
+        expect([got.stage, got.lines], `${width} by ${height}, letters of ${letters}`).toEqual(["with the owner", []]);
+        await page.goto(`${at}/plan`);
+      }
       await page.close();
     }
     await browser.close();

@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import AxeBuilder from "@axe-core/playwright";
 import { expect, type Page } from "@playwright/test";
 import { test } from "./still.ts";
-import { type Agent, approve, approves, approved, card, example, next, plan, showSent, Trial, whole } from "./trial.ts";
+import { type Agent, approve, approves, approved, card, example, next, plan, progress, showSent, Trial, whole } from "./trial.ts";
 
 const trial = new Trial();
 /** Whatever opens with a press, by that press. */
@@ -18,7 +18,7 @@ const rowOf = (page: Page, on: string) => pop(page).locator(`.to-page[data-to="$
 /** The whole plan opens over the screen where they approve. */
 const opensWhole = async (page: Page) => {
   await whole(page).click();
-  await expect(pop(page).getByText("This is what you approve.")).toBeVisible();
+  await expect(pop(page).locator(".to-page").first()).toBeVisible();
 };
 const closes = (page: Page) => page.getByRole("button", { name: "Close" }).click();
 /** They close the whole plan, ask for the new one, and open that. */
@@ -52,7 +52,7 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
       await expect(card(page)).toHaveCount(1);
       await expect(page.getByText("1 of 2")).toBeVisible();
       await expect(card(page).getByRole("heading", { level: 2 })).toHaveText("They stay, without the name");
-      await expect(card(page).getByText("Can’t be undone", { exact: true })).toBeVisible();
+      await expect(card(page).locator(".about").getByText("Danger", { exact: true })).toBeVisible();
       await expect(next(page)).toBeInViewport({ ratio: 1 });
       // The bell of the owner's own press may bring its change before the answer. That is nothing new of the agent.
       const looked = Promise.withResolvers<void>();
@@ -129,12 +129,12 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
 
       // What only they can set up, and Stop.
       const mail = page.getByRole("checkbox", { name: /The mail service/ });
-      await expect(approved(page)).toContainText("Waits for");
+      await expect(progress(page).getByRole("heading", { level: 2 })).toHaveText("Your turn");
       await mail.click();
       await expect(mail).toBeChecked();
       expect(Object.keys((await agent.read("story")).ready)).toEqual(["mail"]);
       await page.getByRole("button", { name: "Stop", exact: true }).click();
-      await expect(page.getByText("Stopped. Approve lets it go on.")).toBeVisible();
+      await expect(page.getByText("Nobody builds until you approve again.")).toBeVisible();
       expect((await agent.read("story")).stage).toBe("with the owner");
     });
 
@@ -244,7 +244,7 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
       }
       expect(words.length).toBeGreaterThan(40);
       expect(words.filter((one) => !shown.includes(one))).toEqual([]);
-      for (const one of ["Large", "Goes away", "entity", "So today", "Can’t be undone"]) expect(shown).toContain(one);
+      for (const one of ["Goes away", "entity", "So today", "Danger"]) expect(shown).toContain(one);
       // What a thing uses and what a step waits for, by name.
       expect(shown).toMatch(/Uses: Zothername/);
       expect(shown).toMatch(/After\s+Zotherstep/);
@@ -647,7 +647,7 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
           // Pressed again, it is saved.
           await page.unrouteAll({ behavior: "wait" });
           await closes(page);
-          await page.getByRole("button", { name: "Show it" }).click();
+          await page.locator(".act .jump button").click();
           await expect(card(page).getByText("isn’t saved")).toBeVisible();
           await page.getByRole("button", { name: way }).click();
           await expect(card(page).getByText("You take this one")).toBeVisible();
@@ -922,7 +922,8 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
     test("a step is next only when nothing keeps it from being built", async ({ page }) => {
       await page.goto(`${await agent.sends("next", { ...plan(), "steps/after": { title: "After the list", depends_on: ["list"], checks: [{ does: "Look", gives: "It is there" }] } })}/plan`);
       await approves(page);
-      await expect(approved(page)).toContainText("Waits for", { timeout: 15_000 });
+      await expect(progress(page).getByRole("button", { name: /^Build/ })).toHaveText("Build After setup");
+      await expect(approved(page)).toBeVisible({ timeout: 15_000 });
       await page.reload();
       const steps = page.locator(".steps > li");
       await expect(steps.locator(".tag")).toHaveText(["Later", "Later"]);

@@ -678,7 +678,7 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
         await fourth.getByRole("button", { name: "Stop", exact: true }).click();
         await expect(other.getByText("On its way to the agent.", { exact: true })).toBeVisible();
       });
-      await expect(other.getByText("Stopped. Approve lets it go on.")).toBeVisible({ timeout: 15_000 });
+      await expect(other.getByText("Nobody builds until you approve again.")).toBeVisible({ timeout: 15_000 });
     });
 
     test("when the whole browser closes, a choice and words arrive on return, and a yes is told", async () => {
@@ -756,7 +756,7 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
       await stuck(page, "choose");
       await page.goto(`${at}/decide/orders`);
       await page.getByRole("button", { name: "They are deleted too" }).click();
-      await expect(page.getByText("What you said is on its way.")).toBeVisible();
+      await expect(card(page).getByText("What you press is on its way.")).toBeVisible();
       await page.goto("about:blank");
       await approves();
       await page.goto(`${at}/plan`);
@@ -789,7 +789,7 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
       // It is still told, with its decision and the choice.
       await expect(page.getByRole("alert")).toContainText("Not saved: “Whoever works here” for “Who may delete”.");
       await expect(approve(page)).toBeDisabled();
-      await page.getByRole("button", { name: "Show it" }).click();
+      await page.locator(".act .jump button").click();
       // The card of what the agent took out has it.
       await expect(page.getByRole("article").filter({ has: page.getByRole("heading", { name: "Taken out" }) }).filter({ hasText: "Who may delete" }).last()).toBeInViewport({ ratio: 1 });
       await expect(page.getByRole("alert")).toHaveCount(0);

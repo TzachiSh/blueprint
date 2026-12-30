@@ -1,9 +1,9 @@
 // One plan. What is on the screen stays as it is until the owner goes on. What happens meanwhile, and what they do, is in the bar.
 import type { ListGives, Screen } from "blueprint-sdk";
-import { type ReactNode, useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { type ReactNode, useEffect, useLayoutEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { useLook, useSteps } from "./blueprint.ts";
 import { places } from "./compare.ts";
-import { Approval, shownOn, ToRead } from "./approval.tsx";
+import { ActBar, Approval, barRests, shownOn, ToRead } from "./approval.tsx";
 import { Whole } from "./contract.tsx";
 import { DecisionCard, decisionsOf } from "./decision.tsx";
 import { type Decision, type Here, Keeps, link, many, planOf, Stays, type Still, told, unsaved, useDraft, useHere, useOut, useSay, Where } from "./here.tsx";
@@ -131,6 +131,7 @@ function Inside({ view, turn }: { view: string[]; turn: number }) {
     history.replaceState(null, "", whole);
   }, [part, whole]);
   const deciding = view[0] === "decide";
+  useLayoutEffect(() => (deciding ? barRests : undefined), [deciding]);
   const decision = deciding ? planOf(screen).decisions?.find((d) => d.key === view[1]) : undefined;
   const key = decision?.key;
   // The screen where they approve shows little by itself. The rest counts when it is opened.
@@ -149,9 +150,7 @@ function Inside({ view, turn }: { view: string[]; turn: number }) {
   return (
     <>
       <Head title={planOf(screen).title ?? plan} />
-      <header className="head">
-        <p><Stands /></p>
-      </header>
+      {!deciding && <header className="head"><p><Stands /></p></header>}
       <main>
         <Stays key={`${deciding ? view.slice(0, 2).join("/") : "plan"} ${turn}`}>
           {!deciding ? <Whole /> : decision ? (
@@ -245,20 +244,10 @@ function NextBar({ on, decision }: { on: string; decision: Decision | undefined 
     location.hash = next ? link(project, plan, "decide", next.key) : whole;
   };
   return (
-    <PlanBar
-      does={
-        <>
-          <a className="alt to-end" href={whole}>To the end</a>
-          <Press className="main to-next" onClick={go}>{isNew ? "Send, and next" : "Next"}</Press>
-        </>
-      }
-    >
-      {!decision ? "Next goes on without it."
-        : isNew ? "Next sends what you wrote to the agent."
-        : isGoing || sends(decision).length > 0 ? "What you said is on its way."
-        : chosen(decision) ? "Your way stays."
-        : "Next leaves it like this."}
-    </PlanBar>
+    <ActBar isOld={hasChanged(screen, now.screen) || isBuilt(screen) !== isBuilt(now.screen)}>
+      <a className="ghost to-end" href={whole}>To the end</a>
+      <Press className="main to-next" onClick={go}>{isNew ? "Send, and next" : "Next"}</Press>
+    </ActBar>
   );
 }
 

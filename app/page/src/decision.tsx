@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState } from "react";
 import { type Decision, Fold, type Here, link, many, NewsTag, Pen, planOf, Rest, Swap, Talk, Text, useCan, useHere, useNews, useSay, Was } from "./here.tsx";
 import { argsOf, type Said, wayOn } from "./said.ts";
+import { Danger } from "./pop.tsx";
 import { Press } from "./shell.tsx";
 import { ForAndAgainst, SHORT } from "./short.tsx";
 
@@ -88,7 +89,7 @@ export function DecisionCard({ decision }: { decision: Decision }) {
       )}
       <p className="about" dir="auto">
         {decision.about}
-        {decision.lasting && <span className="tag hot">Can’t be undone</span>}
+        {decision.lasting && <Danger />}
         {isAnew ? <span className="tag new">Written anew since you looked</span> : <NewsTag on={on} />}
       </p>
       {decision.today && <Text className="quiet">{decision.today}</Text>}

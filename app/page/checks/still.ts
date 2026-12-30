@@ -19,6 +19,8 @@ function look(CAN: string) {
   const nameOf = (one: Element) => (one.textContent ?? "").trim();
   /** Next after Next is the only one that takes the place of the pressed one. page.tsx ignores the second click of a double one. */
   const isSame = (a: string, b: string) => a === b || (/next$/i.test(a) && /next$/i.test(b));
+  /** After the last question Change and Approve come where To the end and Next were. Each only opens a window, so a late press changes nothing. */
+  const onlyOpens = (by: Element, one: Element) => by.matches(".to-next, .to-end") && one.matches(".act > .ask, .act > .yes");
   const tell = (says: string) => void (window as unknown as { moved: (says: string) => void }).moved(`${location.hash}: ${says}`);
 
   /** What it scrolls with: nothing for the page itself. */
@@ -90,7 +92,7 @@ function look(CAN: string) {
       for (const one of now.keys()) {
         const [a, b] = [left.box, one.getBoundingClientRect()];
         const [x, right, y, bottom] = [Math.max(a.x, b.x), Math.min(a.right, b.right), Math.max(a.y, b.y), Math.min(a.bottom, b.bottom)];
-        if (!one.matches(CAN) || right - x <= 1 || bottom - y <= 1 || isSame(left.name, nameOf(one))) continue;
+        if (!one.matches(CAN) || right - x <= 1 || bottom - y <= 1 || isSame(left.name, nameOf(one)) || onlyOpens(left.by, one)) continue;
         // What the bar covers can't be pressed.
         if (one.contains(document.elementFromPoint((x + right) / 2, (y + bottom) / 2))) tell(`"${nameOf(one)}" stands where "${left.name}" stood on the screen before`);
       }

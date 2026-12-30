@@ -6,6 +6,7 @@ import { Shorts } from "./short.tsx";
 import { type Decision, Fold, type Line, link, many, NewsTag, OneLine, Pen, planOf, Rest, Sends, Talk, Text, type Thing, useCan, useDraft, markOf, useHere, useNews, useSay, Swap, useTyped, Was } from "./here.tsx";
 import { CHANGED, decisionsOf, TOOK } from "./decision.tsx";
 import { argsOf } from "./said.ts";
+import { Danger } from "./pop.tsx";
 import { Press } from "./shell.tsx";
 
 export function Whole() {
@@ -204,7 +205,7 @@ function OneDecided({ decision }: { decision: Decision }) {
         <small dir="auto">{decision.about}</small>
         <b><Swap all={[...known, TOOK, CHANGED]} is={text} /></b>
         <span>
-          {decision.lasting && <span className="tag hot">Can’t be undone</span>}
+          {decision.lasting && <Danger />}
           {isAnew ? <Swap className="tag new" all={[]} is={isLooked ? undefined : ANEW} /> : <NewsTag on={on} />}
           {hasOthers ? (
             <>

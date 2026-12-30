@@ -178,7 +178,7 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
       await page.getByRole("textbox").fill("On the decision");
       await page.goto(`${at}/plan`);
       await expect(approve(page)).toBeDisabled();
-      await page.getByRole("button", { name: "Show it" }).click();
+      await page.locator(".act .jump button").click();
       // The field opens with its button at the bottom, never by itself: it would stand where a row was.
       await expect(line.getByRole("textbox")).toHaveCount(0);
       await expect(line.getByText("You didn’t send what you wrote.")).toBeVisible();

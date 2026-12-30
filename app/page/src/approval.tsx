@@ -14,7 +14,7 @@ import { IdRow } from "./id.tsx";
 import { isText, kept, names, version, watch } from "./kept.ts";
 import { argsOf, goesOn, holds, hurry, isBefore, isInDoubt, isLost, isYes, leave, type Said as Pressed, undo } from "./said.ts";
 import { hasChanged } from "./saw.ts";
-import { back, Comes, type Does, Go, Icon, open, type Page, Pop, rest, Row, Unfold } from "./pop.tsx";
+import { back, Comes, Danger, type Does, Go, Icon, open, type Page, Pop, rest, Row, Unfold, WARNS } from "./pop.tsx";
 import { Progress, Stopped } from "./progress.tsx";
 import { Press } from "./shell.tsx";
 import { SHORT } from "./short.tsx";
@@ -23,11 +23,9 @@ import { type Label, t } from "./texts.ts";
 /** So many losses stand in the window of Approve before "Show all". */
 const FEW = 3;
 
-const WARNS = "M12 3.4 21.6 20H2.4ZM12 9.6v4.6M12 17v.1";
 const MARKS = { new: "M12 5v14M5 12h14", replaced: "M5 8h13l-3.5-3.5M19 16H6l3.5 3.5", removed: "M6 6l12 12M18 6L6 18" } as const;
 /** What became of a line. */
 const Mark = ({ is }: { is: keyof typeof MARKS }) => <span className={`mark ${is}`}><Icon d={MARKS[is]} />{t(is)}</span>;
-const Danger = () => <span className="mark danger"><Icon d={WARNS} />{t("danger")}</span>;
 /** Of a place that is new, or not as it was. */
 function NewsMark({ on }: { on: string }) {
   const news = useNews(on);
@@ -535,36 +533,54 @@ function useTrouble(): string | undefined {
   return useAway() ?? trouble;
 }
 
+let restsUntil = 0;
+/** Approve comes where Next was. A second press that comes at once does nothing there, and a late one only opens a window. */
+export const barRests = () => void (restsUntil = performance.now() + 333);
+
 /**
- * Change and Approve, and what keeps them from approving. On a phone that lies over the page above the two, so they never move. The
- * way to it stands on the left, and to a newer plan on the right, so neither comes where the other one was.
+ * The two buttons of a plan, on every screen in the same place, and what has to be told. On a phone that lies over the page above the
+ * two, so they never move. The way to it stands on the left, and to a newer plan on the right, so neither comes where the other one was.
  */
+export function ActBar({ says, jump, isOld, children }: { says?: string | undefined; jump?: (() => void) | undefined; isOld: boolean; children: ReactNode }) {
+  const { trouble, show } = useHere();
+  const away = useAway();
+  const [no, more] = away || trouble ? [away ?? trouble, jump ? says : undefined] : [undefined, says];
+  // What is there when the page opens stands there from the start.
+  const [isFirst, setFirst] = useState(true);
+  useEffect(() => setFirst(false), []);
+  const stops = (e: { preventDefault: () => void; stopPropagation: () => void }) => {
+    if (performance.now() >= restsUntil) return;
+    e.preventDefault();
+    e.stopPropagation();
+  };
+  return (
+    <footer className="bar yes-bar" onClickCapture={stops}>
+      <div className="box act">
+        <div className={no || more || isOld ? "says" : "says none"}>
+          <div role="status" tabIndex={no ? 0 : undefined}>
+            {no && <p role={away ? undefined : "alert"} className="trouble">{no}</p>}
+            {more && (jump ? <span className="jump"><Comes key={more} isKnown={isFirst} onClick={jump}>{more}</Comes></span> : <p>{more}</p>)}
+          </div>
+          {isOld && <Comes isKnown={isFirst} onClick={show}>{t("showUpdate")}</Comes>}
+        </div>
+        {children}
+      </div>
+    </footer>
+  );
+}
+
 function ApprovalBar() {
-  const { trouble, at, screen, now, show } = useHere();
+  const { at, screen, now } = useHere();
   const can = useCan();
   const { says, jump, mayApprove, label } = useNow();
   // Whoever goes elsewhere has no Undo there.
   useEffect(() => () => hurry(at), [at]);
   const away = useAway();
-  const [no, more] = away || trouble ? [away ?? trouble, jump ? says : undefined] : [undefined, says];
-  const isElse = hasChanged(screen, now.screen) || now.screen.stage === "done";
-  // What is there when the page opens stands there from the start.
-  const [isFirst, setFirst] = useState(true);
-  useEffect(() => setFirst(false), []);
   return (
-    <footer className="bar yes-bar">
-      <div className="box act">
-        <div className={no || more || isElse ? "says" : "says none"}>
-          <div role="status" tabIndex={no ? 0 : undefined}>
-            {no && <p role={away ? undefined : "alert"} className="trouble">{no}</p>}
-            {more && (jump ? <span className="jump"><Comes key={more} isKnown={isFirst} onClick={jump}>{more}</Comes></span> : <p>{more}</p>)}
-          </div>
-          {isElse && <Comes isKnown={isFirst} onClick={show}>{t("showUpdate")}</Comes>}
-        </div>
-        <Press className="ghost ask" isAway={!can} onClick={() => open("ask")}>{t("change")}</Press>
-        <Press className="main yes" isOff={!mayApprove || !!away} onClick={() => open("approve")}><Swap all={[t("approve"), t("approving"), t("approved")]} is={label} /></Press>
-      </div>
-    </footer>
+    <ActBar says={says} jump={jump} isOld={hasChanged(screen, now.screen) || now.screen.stage === "done"}>
+      <Press className="ghost ask" isAway={!can} onClick={() => open("ask")}>{t("change")}</Press>
+      <Press className="main yes" isOff={!mayApprove || !!away} onClick={() => open("approve")}><Swap all={[t("approve"), t("approving"), t("approved")]} is={label} /></Press>
+    </ActBar>
   );
 }
 

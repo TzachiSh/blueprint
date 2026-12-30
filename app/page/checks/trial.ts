@@ -188,8 +188,8 @@ export const approves = async (page: Page): Promise<void> => {
 };
 /** What stands on top of the plan from the yes on: whose turn it is, Undo and then Stop, and the steps. */
 export const progress = (page: Page) => page.locator(".progress");
-/** The screen with all of the plan: the one where they approve, or the one of a plan that is built. */
-export const whole = (page: Page) => page.getByRole("button", { name: "Whole plan" }).or(page.getByRole("heading", { name: "What you agreed on" }));
+/** The button that opens all of the plan, on the screen after the last question. The question screens have it too, and don't count here. */
+export const whole = (page: Page) => page.locator("#page:has(.bar .yes) .plan-head").getByRole("button", { name: "Whole plan" });
 /** What the page says of a yes that arrived. */
 export const approved = (page: Page) => progress(page).getByText(/^Approved \w+ \d+, \d\d:\d\d$/);
 /** The size of letters that somebody sets in the browser. While no page is open: what is open takes it at once, and all of it moves. */

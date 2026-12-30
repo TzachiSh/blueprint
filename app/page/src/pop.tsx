@@ -58,6 +58,9 @@ addEventListener("click", (e) => {
   e.stopPropagation();
 }, true);
 
+export const WARNS = "M12 3.4 21.6 20H2.4ZM12 9.6v4.6M12 17v.1";
+export const Danger = () => <span className="mark danger"><Icon d={WARNS} />{t("danger")}</span>;
+
 let isDown = false;
 for (const [type, is] of [["pointerdown", true], ["pointerup", false], ["pointercancel", false]] as const) addEventListener(type, () => void (isDown = is), true);
 /**
