@@ -1980,6 +1980,47 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1440, height: 900
       }
     });
 
+    test("in a narrow window with large letters no word breaks, and none of a row is cut off", async ({ page }) => {
+      const step = (what: string) => ({ what, how: "In its settings", name: what });
+      const at = await agent.sends("words", plain({ "decisions/d1": small(1), "setup/one": step("Switch on the service"), "contract/orders/more": line("Each order has its day"), short: { gets: "A list", lost: [] } }));
+      await yes("words");
+      await again("words", { "decisions/d1": { ...small(1), lost: "The notes on each order" }, "setup/one": step("Switch both on"), "setup/two": step("Pay for it"), short: { gets: "A list", lost: [{ what: "The old list" }], was: [{ line: "orders/more", name: "The day", why: "Nobody asked" }] } }, { remove: ["contract/orders/more"] });
+      await page.setViewportSize({ width: 320, height: 640 });
+      await letters(page, 200);
+      await page.goto(`${at}/plan`);
+      const broken = () => page.evaluate(() => {
+        const all = new Set<string>();
+        const root = document.querySelector("dialog[open]") ?? document.body;
+        const texts = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+        for (let one = texts.nextNode(); one; one = texts.nextNode()) {
+          if (!one.parentElement?.checkVisibility({ visibilityProperty: true })) continue;
+          for (const word of (one.textContent ?? "").matchAll(/[^\s\u200b-]+/g)) {
+            const range = document.createRange();
+            range.setStart(one, word.index);
+            range.setEnd(one, word.index + word[0].length);
+            if (new Set([...range.getClientRects()].map((box) => Math.round(box.top))).size > 1) all.add(word[0]);
+            else if (one.parentElement.closest(".to-page, .part-of") && range.getBoundingClientRect().right > innerWidth) all.add(`${word[0]} goes over the edge`);
+          }
+        }
+        return [...all];
+      });
+      const row = page.locator('.approval .to-page[data-to="setup/one"]');
+      await expect(row).toContainText("Replaced");
+      expect.soft(await broken(), "the screen").toEqual([]);
+      await approve(page).click();
+      await pop(page).getByRole("button", { name: /^Your setup/ }).click();
+      expect.soft(await broken(), "the window of Approve").toEqual([]);
+      await sure(page).click();
+      await expect(progress(page)).toBeVisible();
+      await expect(approved(page)).toBeVisible({ timeout: 20_000 });
+      await expect(progress(page).getByRole("checkbox")).toHaveCount(2);
+      expect.soft(await broken(), "the progress").toEqual([]);
+      await page.goto("about:blank");
+      await page.goto(`${at}/plan/whole`);
+      await expect(pop(page)).toBeVisible();
+      expect.soft(await broken(), "the whole plan").toEqual([]);
+    });
+
     test("another setting, a line that ends, and one that is so today are changes", async ({ page }) => {
       const set = (value: string) => ({ ...line("The list has so many orders"), setting: { name: "ROWS", type: "A number", default: value } });
       const at = await agent.sends("kinds-of", plain({ "contract/orders/many": set("20"), "contract/orders/ends": line("Old orders stand there too"), "contract/orders/today": line("Each order has its day"), short: { gets: "A list", lost: [] } }));

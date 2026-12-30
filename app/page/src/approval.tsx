@@ -290,7 +290,7 @@ function Setup() {
     <section className="card">
       <Heading label="setup" n={setup.length} />
       {now.parts.setup && <p className="blocks" style={now.screen.not_ready.length === 0 ? { visibility: "hidden" } : undefined}>{t("setupBlocks")}</p>}
-      <SetupRows />
+      <SetupRows hasMarks />
     </section>
   );
 }
@@ -299,7 +299,8 @@ function SetupMark({ on }: { on: string }) {
   const news = useNews(on);
   return useHere().screen.approved && news?.now !== undefined ? <Mark is={news.was === undefined ? "new" : "replaced"} /> : null;
 }
-export function SetupRows() {
+/** `hasMarks`: on the plan, what is new to them. Their yes covers it, and the mark leaves its room behind, so nothing moves. */
+export function SetupRows({ hasMarks = false }: { hasMarks?: boolean }) {
   const { screen, now } = useHere();
   const can = useCan();
   const say = useSay();
@@ -312,8 +313,7 @@ export function SetupRows() {
     return (
       <div className="part-of" key={one.key} id={on}>
         <label><input type="checkbox" aria-label={t("setupDone", { name })} checked={isReady} disabled={!can || !now.parts.setup} onChange={() => say({ on, ready: !isReady, saw })} /></label>
-        {/* What is new to them, until their yes covers it. */}
-        <Row to={on}>{!isGiven && <SetupMark on={on} />}<span dir="auto">{name}</span></Row>
+        <Row to={on}>{hasMarks && <span className="its-mark" style={isGiven ? { visibility: "hidden" } : undefined}><SetupMark on={on} /></span>}<span dir="auto">{name}</span></Row>
       </div>
     );
   });

@@ -903,6 +903,7 @@ s {
   text-decoration-thickness: 1.5px;
 }
 .mark {
+  overflow-wrap: normal;
   display: inline-flex;
   align-items: center;
   gap: 5px;
@@ -1173,6 +1174,9 @@ s {
     order: 0;
     width: calc(50% - var(--gap-2));
   }
+}
+.its-mark:empty {
+  display: none;
 }
 .way-on {
   margin: var(--gap-2) 0 0;
@@ -2091,4 +2095,28 @@ p.stage {
 }
 .not-saved .row {
   margin-top: 0;
+}
+/* With large letters on a phone the words have the whole width. The box stands above them, and the arrow below. */
+@media (max-width: 16em) {
+  .approval .to-page,
+  .pop .to-page {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--gap-1);
+  }
+  .approval .to-page {
+    padding-inline: 10px;
+  }
+  .to-page > .i {
+    justify-self: end;
+  }
+  .part-of {
+    grid-template-columns: minmax(0, 1fr);
+    margin-inline-start: 0;
+  }
+  .part-of label {
+    justify-self: start;
+    width: max(var(--press), 2.25rem);
+    height: max(var(--press), 2.25rem);
+    margin-inline-start: -10px;
+  }
 }
