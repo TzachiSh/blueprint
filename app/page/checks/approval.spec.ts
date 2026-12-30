@@ -642,7 +642,7 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1440, height: 900
           const ask = route.request().postDataJSON();
           if (ask.do !== "approve") return route.continue();
           if (id === "away") return route.abort();
-          await route.fulfill({ json: { id: ask.id, ok: false, why: { field: "store", says: "it is away", instead: "again" } } });
+          await route.fulfill({ json: { id: ask.id, ok: false, why: { code: "store_busy", field: "store", says: "it is away", instead: "again" } } });
         });
         await approves(page);
         const told = page.locator(".bar").getByRole("alert");
@@ -666,7 +666,7 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1440, height: 900
         const ask = route.request().postDataJSON();
         if (ask.do !== "approve") return route.continue();
         await fails.promise;
-        await route.fulfill({ json: { id: ask.id, ok: false, why: { field: "store", says: "it is away", instead: "again" } } });
+        await route.fulfill({ json: { id: ask.id, ok: false, why: { code: "store_busy", field: "store", says: "it is away", instead: "again" } } });
       });
       await page.goto(`${at}/plan`);
       await approves(page);
@@ -856,7 +856,7 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1440, height: 900
       await page.route("**/ask", async (route) => {
         const ask = route.request().postDataJSON();
         if (!isAway || ask.do !== "say" || ask.args.seen) return route.continue();
-        await route.fulfill({ json: { id: ask.id, ok: false, why: { field: "store", says: "it is away", instead: "again" } } });
+        await route.fulfill({ json: { id: ask.id, ok: false, why: { code: "store_busy", field: "store", says: "it is away", instead: "again" } } });
       });
       return () => void (isAway = false);
     };
@@ -1204,7 +1204,7 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1440, height: 900
       await page.route("**/ask", async (route) => {
         const ask = route.request().postDataJSON();
         if (ask.do !== "approve") return route.continue();
-        await route.fulfill({ json: { id: ask.id, ok: false, why: { field: "store", says: "it is away", instead: "again" } } });
+        await route.fulfill({ json: { id: ask.id, ok: false, why: { code: "store_busy", field: "store", says: "it is away", instead: "again" } } });
       });
       await presses(page, "store");
       await page.getByRole("link", { name: "Plans" }).click();

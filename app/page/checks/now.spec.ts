@@ -190,7 +190,7 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
       await page.route("**/ask", async (route) => {
         const { id, project } = route.request().postDataJSON();
         if (!isAway || !project) return route.fallback();
-        await route.fulfill({ json: { id, ok: false, why: { field: "store", says: "it is away, or busy", instead: "ask again" } } });
+        await route.fulfill({ json: { id, ok: false, why: { code: "store_busy", field: "store", says: "it is away, or busy", instead: "ask again" } } });
       });
       await page.goto(`${trial.page}/#/`);
       await expect(now(page).getByRole("heading")).toHaveText("Nothing waits for you");
@@ -235,7 +235,7 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
 
     /** What becomes of the asks about a project from now on, and after how long. */
     type Fate = { fails?: "busy" | "refused" | "lost" | "never" | undefined; only?: (ask: Ask) => boolean; after?: number; until?: Promise<void> };
-    const WHY = { busy: { field: "store", says: "it is away, or busy", instead: "ask again" }, refused: { field: "connection", says: "nobody knows this key", instead: "-" } };
+    const WHY = { busy: { code: "store_busy", field: "store", says: "it is away, or busy", instead: "ask again" }, refused: { field: "connection", says: "nobody knows this key", instead: "-" } };
     const fated = async (page: Page, fate: Fate) => {
       await page.route("**/ask", async (route) => {
         const ask: Ask = route.request().postDataJSON();

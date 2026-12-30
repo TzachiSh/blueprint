@@ -37,7 +37,7 @@ for (const isRefused of [false, true]) test(`the plan doesn't wait behind the as
     };
     if (!ask?.project) return passes();
     came.push(`${ask.do} ${ask.project}`);
-    const why = { field: "store", says: "it is away, or busy", instead: "try again" };
+    const why = { code: "store_busy", field: "store", says: "it is away, or busy", instead: "try again" };
     const refuses = () => to.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ v: ask.v, id: ask.id, ok: false, why }));
     if (isHeld) held.push({ passes, refuses });
     else passes();

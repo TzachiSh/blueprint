@@ -5,7 +5,7 @@ import { flushSync } from "react-dom";
 import type { Refusal } from "./blueprint.ts";
 import { fields, type News, places } from "./compare.ts";
 import { isText, keep, kept, names, version, watch } from "./kept.ts";
-import { argsOf, isBefore, isInDoubt, isYes, leave as leaveUnsaved, type Press as Pressed, type Said, say, textOf, undo } from "./said.ts";
+import { argsOf, isBefore, isInDoubt, isYes, leave as leaveUnsaved, passes, type Press as Pressed, type Said, say, textOf, undo } from "./said.ts";
 import { isTheirs } from "./saw.ts";
 import { Press } from "./shell.tsx";
 import { t } from "./texts.ts";
@@ -55,12 +55,16 @@ export const many = (n: number, one: string, more = `${one}s`) => `${n} ${n === 
 
 // An answer that got lost looks the same as an ask that never arrived.
 export const AWAY = "Blueprint is away. If this isn’t sent yet, nothing is lost: press again when it is back, and it counts once.";
-const CANT = "Blueprint can’t save right now.";
+const [CANT, AGAIN] = ["Blueprint can’t save right now.", "Press again in a moment."];
+/** What isn't saved only for now. */
+function unsure(one: Said, began: number): string | undefined {
+  const is = passes(one, began);
+  return is && (is === "cant" ? CANT : "This may be saved. Blueprint looks whether it is.");
+}
 export function told(no: Refusal | "away" | "old"): string {
   if (no === "away") return AWAY;
   if (no === "old") return "You approved the plan after that, so it doesn’t count any more. Press again if you still want it.";
   if (no.field === "saw") return "The agent wrote this anew since you looked.";
-  if (no.field === "store") return `${CANT} Press again in a moment.`;
   if (no.field === "connection") return "Blueprint doesn’t know this page any more. Start it again: blueprint up.";
   return `This was refused: ${no.says}.`;
 }
@@ -103,7 +107,7 @@ export function unsaved(at: string, said: Said[], { screen, began }: Here["now"]
     // More than one stands by name in the window that the link beside this opens. There each has "Try again".
     if (isThere) says.push("Not saved.");
     else if (known.length === 1) says.push(`Not saved: ${known[0]}.`);
-    says.push(!hasPlace(screen, last) ? "It isn’t in the plan any more." : typeof last.why === "object" && last.why.field === "store" ? CANT : told(last.why));
+    says.push(!hasPlace(screen, last) ? "It isn’t in the plan any more." : unsure(last, began) ?? told(last.why));
     if (typeof last.why === "object" && last.why.field === "saw" && !argsOf(last).choose) says.push("So this didn’t count.");
     if (names(`draft/${at}/`).some((name) => name.replace(/^says /, "") === argsOf(last).on)) says.push("What you typed is still here.");
   }
@@ -112,7 +116,7 @@ export function unsaved(at: string, said: Said[], { screen, began }: Here["now"]
   if (yes && isBefore(yes, screen)) says.push(OLD_YES);
   else if (no === "past") says.push("Something that you said isn’t saved, so nothing is approved.");
   else if (no === "away") says.push("Not approved. Your yes didn’t go out. Press again.");
-  else if (typeof no === "object") says.push(no.field === "saw" ? OLD_YES : `Not approved. ${told(no)}`);
+  else if (typeof no === "object") says.push(no.field === "saw" ? OLD_YES : `Not approved. ${yes && passes(yes, began) ? `${CANT} ${AGAIN}` : told(no)}`);
   return says.length > 0 ? says.join(" ") : undefined;
 }
 

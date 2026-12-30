@@ -621,7 +621,7 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
           // It is saved, and only its answer gets lost.
           if (ends === "arrived") await route.fetch();
           if (ends !== "store") return route.abort();
-          await route.fulfill({ json: { id: ask.id, ok: false, why: { field: "store", says: "it is away", instead: "again" } } });
+          await route.fulfill({ json: { id: ask.id, ok: false, why: { code: "store_busy", field: "store", says: "it is away", instead: "again" } } });
         });
         await page.goto(`${at}/decide/orders`);
         await page.getByRole("button", { name: way }).click();
@@ -690,7 +690,7 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
         const ask = route.request().postDataJSON();
         if (ask.args?.choose !== "They are deleted too") return route.fallback();
         await page.waitForTimeout(1000);
-        await route.fulfill({ json: { id: ask.id, ok: false, why: { field: "store", says: "it is away", instead: "again" } } });
+        await route.fulfill({ json: { id: ask.id, ok: false, why: { code: "store_busy", field: "store", says: "it is away", instead: "again" } } });
       });
       await page.getByRole("button", { name: "They are deleted too" }).click();
       await page.getByRole("button", { name: "A user who has orders can't be deleted" }).click();

@@ -107,7 +107,8 @@ export function begin(): void {
   addEventListener("hashchange", () => location.hash.startsWith("#code=") && location.reload());
 }
 
-export type Refusal = { field: string; says: string; instead: string };
+/** A program goes by `code`, and never by a sentence. */
+export type Refusal = { code?: string; field: string; says: string; instead: string };
 export const refusal = (answer?: Answer): Refusal | undefined =>
   answer && !answer.ok ? (answer.why as Refusal) : undefined;
 

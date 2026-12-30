@@ -71,6 +71,7 @@
   "stillNotSaved": { "text": "Still not saved", "description": "The same, when it failed once more" },
   "unsavedBlocks": { "text": "Approve waits for this", "description": "In the bar beside Not saved, when nothing else keeps them from approving" },
   "inPlanUntil": { "text": "In the plan until the agent changes it", "description": "In place of In the plan, once they took another way" },
+  "maybeSaved": { "text": "May be saved", "description": "The same, until the next look tells whether it is" },
   "couldNotSave": { "text": "Couldn’t be saved", "description": "In the window Not saved: nothing answered, or nothing could be saved" },
   "changedSince": { "text": "The agent changed this", "description": "In the window Not saved, when the answer was for an older text" },
   "goneSince": { "text": "Not in the plan any more", "description": "In the window Not saved, when the place or the way is gone" },

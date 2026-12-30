@@ -243,7 +243,7 @@ function Differs({ change: { differs, isGone, isNew } }: { change: Change }) {
   ));
 }
 const isMarked = ({ isNew, isGone }: Change) => (isNew ? "new" : isGone ? "removed" : "replaced");
-/** Whether they ask for what stood there. Blueprint holds `done` against that for a requirement only: a decision has just the words. */
+/** Whether they ask for what stood there. A line about a decision from before `back` has only the words. */
 const isBack = ({ on, words, back }: { on?: string | undefined; words?: string | undefined; back?: boolean | undefined }) => back === true || (!!on?.startsWith("decisions/") && words === t("restoreWords"));
 /** Whether they asked for what stood at `to`, and whether that is on its way. */
 function asksBack({ now, said }: Here, to: string) {
@@ -261,7 +261,7 @@ function useBack(to: string, isGone: boolean, isNarrow: boolean): Does {
     name: <Swap all={[does, t("sending"), asked]} is={has ? asked : goes ? t("sending") : does} />,
     isOff: has || goes,
     isPressed: has || goes,
-    onClick: () => say({ on: to, words: isGone ? t("restoreWords") : t("revertWords"), ...(!to.startsWith("decisions/") && { back: true }) }),
+    onClick: () => say({ on: to, words: isGone ? t("restoreWords") : t("revertWords"), back: true }),
   };
 }
 function PutBack({ to, isGone, isOff, isNarrow = false }: { to: string; isGone: boolean; isOff?: boolean; /** Beside two others in a window. */ isNarrow?: boolean }) {
@@ -543,7 +543,7 @@ export function useNow(): Now & { mayApprove: boolean; mayUndo: boolean; label: 
   const [first] = open_;
   if (first) {
     // What isn't about a change of the agent has its own part above them.
-    const says = open_.some((line) => line.change === undefined || line.rewritten) ? t("needsAnswer") : open_.length === 1 ? t("needsOne") : t("needsMany", { n: open_.length });
+    const says = open_.some((line) => line.change === undefined || line.rewritten || !line.on.startsWith("contract/")) ? t("needsAnswer") : open_.length === 1 ? t("needsOne") : t("needsMany", { n: open_.length });
     return is(says, { jump: () => to(document.getElementById("waits") ? "waits" : (document.querySelector(".change.asks")?.id ?? "")) });
   }
   if (unsent !== undefined) return is(notSent, { jump: toIt });

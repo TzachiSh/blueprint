@@ -227,7 +227,7 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
         const ask: Ask = route.request().postDataJSON();
         if (ask.do !== "say") return route.continue();
         if (await answer.promise) return route.continue();
-        await route.fulfill({ json: { id: ask.id, ok: false, why: { field: "store", says: "it is away", instead: "again" } } });
+        await route.fulfill({ json: { id: ask.id, ok: false, why: { code: "store_busy", field: "store", says: "it is away", instead: "again" } } });
       });
       for (const isSaved of [false, true]) {
         await way(other, LONG).click();
@@ -256,7 +256,7 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
             if (ask.do !== "say" || !ask.args.choose) return route.continue();
             await answer.promise;
             if (ends === "late") return route.continue();
-            if (ends === "refused") return route.fulfill({ json: { id: ask.id, ok: false, why: { field: "store", says: "it is away", instead: "again" } } });
+            if (ends === "refused") return route.fulfill({ json: { id: ask.id, ok: false, why: { code: "store_busy", field: "store", says: "it is away", instead: "again" } } });
             await route.fetch();
             await route.abort();
           });
@@ -310,7 +310,7 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
         if (ask.do !== "say") return route.continue();
         if (ends !== "saved") await answer.promise;
         if (ends === "saved" || ends === "late") return route.continue();
-        if (ends === "refused") return route.fulfill({ json: { id: ask.id, ok: false, why: { field: "store", says: "it is away", instead: "again" } } });
+        if (ends === "refused") return route.fulfill({ json: { id: ask.id, ok: false, why: { code: "store_busy", field: "store", says: "it is away", instead: "again" } } });
         if (ends === "lost") await route.fetch();
         await route.abort();
       });

@@ -776,7 +776,7 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
       await page.route("**/ask", async (route) => {
         const ask: Ask = route.request().postDataJSON();
         if (ask.do !== "say") return route.continue();
-        await route.fulfill({ json: { id: ask.id, ok: false, why: { field: "store", says: "it is away", instead: "again" } } });
+        await route.fulfill({ json: { id: ask.id, ok: false, why: { code: "store_busy", field: "store", says: "it is away", instead: "again" } } });
       });
       await page.goto(`${at}/decide/who`);
       await page.getByRole("button", { name: "Whoever works here" }).click();
@@ -806,7 +806,7 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
         await page.route("**/ask", async (route) => {
           const ask: Ask = route.request().postDataJSON();
           if (!(lost in (ask.args ?? {}))) return route.continue();
-          await route.fulfill({ json: { id: ask.id, ok: false, why: { field: "store", says: "it is away", instead: "again" } } });
+          await route.fulfill({ json: { id: ask.id, ok: false, why: { code: "store_busy", field: "store", says: "it is away", instead: "again" } } });
         });
         const says = {
           choose: () => page.getByRole("button", { name: way }).click(),

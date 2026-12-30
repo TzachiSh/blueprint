@@ -4,7 +4,7 @@ import { useState } from "react";
 import { nameAt } from "./approval.tsx";
 import { places } from "./compare.ts";
 import { hasPlace, type Here, link, pressed, Swap, useCan, useHere } from "./here.tsx";
-import { again, argsOf, discard, isIn, isLost, type Said } from "./said.ts";
+import { again, argsOf, discard, isIn, isLost, passes, type Said } from "./said.ts";
 import { useCame } from "./pop.tsx";
 import { Press } from "./shell.tsx";
 import { type Label, t } from "./texts.ts";
@@ -15,16 +15,17 @@ function placeOf({ screen, now }: Here, on: string): string {
   return line ? line.on : on;
 }
 /** Only the store or the connection was away. Any other answer stays the same, however often they press. */
-const isForNow = ({ why }: Said) => typeof why !== "object" || why.field === "store" || why.field === "connection";
+const isForNow = (one: Said, began: number) => typeof one.why !== "object" || !!passes(one, began) || one.why.field === "connection";
 const told = (row: Row, state: Label): Label => (row.tried && state === "couldNotSave" ? "stillNotSaved" : state);
 function stateOf(here: Here, one: Said): Label {
   if (!hasPlace(here.now.screen, one)) return "goneSince";
   if (one.why === "old") return "approvedSince";
-  if (isForNow(one)) return "couldNotSave";
+  if (passes(one, here.now.began) === "maybe") return "maybeSaved";
+  if (isForNow(one, here.now.began)) return "couldNotSave";
   return typeof one.why === "object" && one.why.field === "saw" ? "changedSince" : "refused";
 }
 
-const STATES: Label[] = ["couldNotSave", "changedSince", "goneSince", "approvedSince", "saving", "stillNotSaved", "saved", "discarded"];
+const STATES: Label[] = ["couldNotSave", "maybeSaved", "changedSince", "goneSince", "approvedSince", "saving", "stillNotSaved", "saved", "discarded"];
 /** `tried`: how often they pressed Try again. */
 type Row = { key: string; one: Said; isSaved?: boolean; tried?: number };
 /** Each keeps its place for as long as the window is open, also when it is over. So nothing comes under a finger. */
@@ -79,7 +80,7 @@ export function Unsaved({ isAway }: { /** Nothing can be saved now. */ isAway: b
                 <Press className="link" isAway={!isFinal || !(placeOf(here, on) in places(now.screen.plan))} onClick={() => goTo(on)}>{t("goTo")}</Press>
               </div>
               <div className="row">
-                <Press className="ghost" isAway={!can || isFinal || (!isFailed && state !== "saving")} isOff={isNew || isAway || !isFailed} onClick={() => one && tries(row, one)}>{t("tryAgain")}</Press>
+                <Press className="ghost" isAway={!can || isFinal || (!isFailed && state !== "saving")} isOff={isNew || isAway || !isFailed || state === "maybeSaved"} onClick={() => one && tries(row, one)}>{t("tryAgain")}</Press>
                 <Press className="ghost" isAway={!isFailed && state !== "saving"} isOff={isNew || !isFailed} onClick={() => one && discard(at, one)}>{t("discard")}</Press>
               </div>
             </li>
