@@ -5,7 +5,7 @@
 //! One record, the table. It never holds a key, only its hash.
 
 use crate::{No, no};
-use blueprint_contract::{asks::Capability, seal};
+use blueprint_contract::{asks::Capability, code, seal};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::{collections::BTreeMap, fmt};
@@ -109,11 +109,7 @@ impl Table {
             .filter(|can| !can.is_empty());
         match can {
             Some(can) => Ok(can),
-            None => no(
-                "project",
-                "there is no such project here",
-                "the owner adds it, or list without a project",
-            ),
+            None => no(code!("project_unknown"), "project", []),
         }
     }
 
@@ -150,11 +146,11 @@ impl Table {
         if may {
             return Ok(());
         }
-        let instead = match need {
-            Need::Grant => "only the owner",
-            Need::Can(_) => "the owner can grant it",
+        let code = match need {
+            Need::Grant => code!("only_the_owner"),
+            Need::Can(_) => code!("may_not"),
         };
-        no("do", format!("this connection may not {need}"), instead)
+        no(code, "do", [("need", need.to_string().into())])
     }
 
     /// Adds capabilities, and gives all that the connection has in the project now.
@@ -167,27 +163,16 @@ impl Table {
         when: Changed,
     ) -> Result<Vec<Capability>, No> {
         if to == OWNER {
-            return no("to", "the owner's own key opens only this", "another name");
+            return no(code!("name_of_the_owner"), "to", []);
         }
         let known = self.connections.get(to);
-        if known.is_none() && key.is_none() {
-            return no(
-                "key",
-                "a new connection needs one",
-                "the hash of a key that you made",
-            );
-        }
-        if key == Some(seal("").as_str()) {
-            return no(
-                "key",
-                "it is the hash of no key",
-                "the hash of a key that you made",
-            );
+        if known.is_none() && key.is_none() || key == Some(seal("").as_str()) {
+            return no(code!("hash_missing"), "key", []);
         }
         if let Some(key) = key {
             let others = self.connections.iter().filter(|(name, _)| *name != to);
             if key == self.owner || others.into_iter().any(|(_, other)| other.key == key) {
-                return no("key", "it is taken", "a new one");
+                return no(code!("key_taken"), "key", []);
             }
         }
         let mut now: Vec<Capability> = known
@@ -200,11 +185,7 @@ impl Table {
         now.sort();
         now.dedup();
         if writes_and_decides(&now) {
-            return no(
-                "can",
-                "whoever writes doesn't also decide",
-                "two connections",
-            );
+            return no(code!("writes_and_decides"), "can", []);
         }
         match self.connections.get_mut(to) {
             Some(known) => {
@@ -239,7 +220,7 @@ impl Table {
             let has = known.can.get(project)?.clone();
             Some((known, has))
         }) else {
-            return no("from", "it has nothing here", "connections");
+            return no(code!("nothing_to_take"), "from", []);
         };
         let left: Vec<Capability> = match can {
             Some(can) => has.into_iter().filter(|one| !can.contains(one)).collect(),
@@ -262,9 +243,13 @@ impl Table {
 }
 
 /// Whose key this is. Blueprint knows a connection by its key, and not by what it says of itself.
-pub fn who_is(table: Option<&Table>, key: &str) -> Result<String, No> {
+/// `made`: the hashes of the keys that this Blueprint made. Only whoever has one of them hears that nobody let it in.
+pub fn who_is(table: Option<&Table>, key: &str, made: &[String]) -> Result<String, No> {
+    if key.is_empty() {
+        return no(code!("key_missing"), "connection", []);
+    }
     let hash = seal(key);
-    let name = table.filter(|_| !key.is_empty()).and_then(|table| {
+    let name = table.and_then(|table| {
         if table.owner == hash {
             return Some(OWNER.to_string());
         }
@@ -274,6 +259,7 @@ pub fn who_is(table: Option<&Table>, key: &str) -> Result<String, No> {
     });
     match name {
         Some(name) => Ok(name),
-        None => no("connection", "nobody has this key", "the owner grants"),
+        None if table.is_some() && made.contains(&hash) => no(code!("nobody_in"), "connection", []),
+        None => no(code!("key_unknown"), "connection", []),
     }
 }

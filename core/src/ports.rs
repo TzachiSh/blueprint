@@ -36,7 +36,7 @@ pub enum Refused {
     Known(Box<Done>),
     /// Busy, full or away. Nothing was saved.
     Busy(String),
-    /// It broke, and may have been saved. The same id tells.
+    /// It may have been saved. It broke, and then the same id tells, or the answer of this id can't be read any more.
     Unknown(String),
 }
 

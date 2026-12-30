@@ -413,7 +413,8 @@ export async function game(outside, project, seed, turns) {
       const did = Object.fromEntries(open.map((one) => [one.n, pick(["done", "not"])]));
       for (let tries = 0; tries < 4; tries++) {
         const got = await agent("send", id, { rev: S.rev, handled: open.map((one) => ({ n: one.n, did: did[one.n], how: word() })) });
-        const wrong = /line (\d+): the owner/.exec(JSON.stringify(got.why ?? ""))?.[1];
+        const other = ["way_not_written", "sentence_changed", "sentence_stands"].includes(got.why?.code);
+        const wrong = other && /line (\d+):/.exec(got.why.says)?.[1];
         if (got.ok || !wrong) return got;
         did[wrong] = did[wrong] === "done" ? "not" : "done";
       }

@@ -18,9 +18,12 @@ use axum::{
     response::{IntoResponse, Response},
     routing::{get, post},
 };
-use blueprint_contract::{ASK_PATH, ENTER_PATH, HEALTH_PATH, VERSION, WINDOW, asks::Id};
+use blueprint_contract::{
+    ASK_PATH, ENTER_PATH, HEALTH_PATH, VERSION, WINDOW, code,
+    errors::{self, Code, Details, Reader},
+};
 use blueprint_core::{
-    Core,
+    Core, Id, LARGEST_MB,
     ports::{Events, Store},
 };
 use serde_json::{Value, json};
@@ -46,8 +49,8 @@ pub const CODE: Duration = Duration::from_secs(60);
 /// So long what is still running may take to end when Blueprint stops.
 const END: Duration = Duration::from_secs(5);
 
-/// So many bytes an ask can have.
-const MOST: usize = 2 * 1024 * 1024;
+/// So many bytes an ask can have: the limit of the core, so that nobody is told two.
+const MOST: usize = LARGEST_MB * 1_000_000;
 
 /// What the page gets for the code, once.
 pub struct Enter {
@@ -109,9 +112,20 @@ where
     Ok(())
 }
 
-fn refusal(status: StatusCode, field: &str, says: &str, instead: &str) -> Response {
-    let why = json!({ "field": field, "says": says, "instead": instead });
-    (status, Json(json!({ "id": null, "ok": false, "why": why }))).into_response()
+/// What the server refuses by itself.
+fn refusal(
+    status: StatusCode,
+    id: &Id,
+    code: Code,
+    field: &str,
+    details: Details,
+    reader: Reader,
+) -> Response {
+    let id = id.text.as_str();
+    tracing::info!(id, ok = false, code = code.name(), field, "out");
+    let says = errors::texts(code, &details, reader);
+    let answer = errors::refusal(id, code, field, says, &details);
+    (status, Json(answer)).into_response()
 }
 
 /// Whether nothing else is said there.
@@ -142,14 +156,16 @@ async fn ours(State(address): State<Arc<str>>, request: Request, next: Next) -> 
         throw_away(request.into_body()).await;
         too_large()
     } else {
-        tracing::warn!(host, origin, "refused: it comes from elsewhere");
         throw_away(request.into_body()).await;
-        let instead = format!("open {page}");
+        let (code, details) = (code!("other_address"), vec![("page", page.into())]);
+        let status = StatusCode::FORBIDDEN;
         refusal(
-            StatusCode::FORBIDDEN,
+            status,
+            &Id::random(),
+            code,
             "connection",
-            "it comes from another page, or by another address",
-            &instead,
+            details,
+            Reader::Owner,
         )
     };
     // Vite puts the hash of a file into its name there, so what a name stands for never changes. Everything else is asked
@@ -170,8 +186,16 @@ async fn ours(State(address): State<Arc<str>>, request: Request, next: Next) -> 
 }
 
 fn too_large() -> Response {
-    let (says, instead) = ("it is too large", "contract/messages.md has the form");
-    refusal(StatusCode::PAYLOAD_TOO_LARGE, "ask", says, instead)
+    let status = StatusCode::PAYLOAD_TOO_LARGE;
+    let most = vec![("most", LARGEST_MB.into())];
+    refusal(
+        status,
+        &Id::random(),
+        code!("ask_too_large"),
+        "ask",
+        most,
+        Reader::Program,
+    )
 }
 
 fn body(body: Result<Json<Value>, JsonRejection>) -> Result<Value, Box<Response>> {
@@ -180,12 +204,15 @@ fn body(body: Result<Json<Value>, JsonRejection>) -> Result<Value, Box<Response>
         if status == StatusCode::PAYLOAD_TOO_LARGE {
             return Box::new(too_large());
         }
-        let says = match status {
-            StatusCode::UNSUPPORTED_MEDIA_TYPE => "its content-type isn't application/json",
-            _ => "it isn't JSON",
-        };
-        let instead = "contract/messages.md has the form";
-        Box::new(refusal(status, "ask", says, instead))
+        let code = code!("not_json");
+        Box::new(refusal(
+            status,
+            &Id::random(),
+            code,
+            "ask",
+            Vec::new(),
+            Reader::Program,
+        ))
     })
 }
 
@@ -204,29 +231,32 @@ async fn ask<S: Store + 'static, E: Events + 'static>(
         let said = headers.get(name).map(HeaderValue::as_bytes);
         String::from_utf8(said.unwrap_or_default().into()).ok()
     };
-    let Some(window) = text(HeaderName::from_static(WINDOW)) else {
-        return refusal(
-            StatusCode::BAD_REQUEST,
-            "connection",
-            "the name of the window isn't text",
-            "another name",
-        );
-    };
     // One that isn't there is like one that nobody has: the core refuses both.
     let key = text(AUTHORIZATION).unwrap_or_default();
     let key = key.strip_prefix("Bearer ").unwrap_or_default().to_owned();
+    let id = core.id(&key, &ask);
+    let reader = core.reader(&key);
+    let Some(window) = text(HeaderName::from_static(WINDOW)) else {
+        let most = vec![("most", core.longest_window().into())];
+        let (status, code) = (StatusCode::BAD_REQUEST, code!("window_name"));
+        return refusal(status, &id, code, "connection", most, reader);
+    };
     // Every line that is written while this ask runs carries its id, also in the core, the store and the events.
-    let id = ask["id"].as_str().filter(|id| id.parse::<Id>().is_ok());
-    let span = tracing::info_span!("ask", id);
-    let run = async move { core.ask(&key, &window, ask).await };
+    let span = tracing::info_span!("ask", id = id.text);
+    let id = Arc::new(id);
+    let its = id.clone();
+    let run = async move { core.ask_as(&its, &key, &window, ask).await };
     match tokio::spawn(run.instrument(span)).await {
         Ok(answer) => Json(answer).into_response(),
-        Err(_) => refusal(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "blueprint",
-            "it broke here, and may have been saved",
-            "the same ask again, with the same id",
-        ),
+        Err(_) => {
+            // Without an `id` of its own it was refused before anything could be saved.
+            let code = match id.is_of_ask {
+                true => code!("maybe_saved"),
+                false => code!("broke"),
+            };
+            let status = StatusCode::INTERNAL_SERVER_ERROR;
+            refusal(status, &id, code, "blueprint", Vec::new(), reader)
+        }
     }
 }
 
@@ -241,14 +271,21 @@ async fn open(State(door): State<Door>, sent: Result<Json<Value>, JsonRejection>
             sent["code"] == enter.code.as_str() && Instant::now() < *until
         })
     });
-    tracing::info!(ok = entered.is_some(), "enter");
     match entered {
-        Some((enter, _)) => Json(json!({ "ok": true, "key": enter.key })).into_response(),
-        None => refusal(
-            StatusCode::FORBIDDEN,
-            "code",
-            "it is wrong, used, or older than a minute",
-            "start Blueprint again: it opens the page with a new one",
-        ),
+        Some((enter, _)) => {
+            tracing::info!("the page got its key");
+            Json(json!({ "ok": true, "key": enter.key })).into_response()
+        }
+        None => {
+            let (status, code) = (StatusCode::FORBIDDEN, code!("code_used"));
+            refusal(
+                status,
+                &Id::random(),
+                code,
+                "code",
+                Vec::new(),
+                Reader::Owner,
+            )
+        }
     }
 }

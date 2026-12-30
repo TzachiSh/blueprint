@@ -18,6 +18,7 @@ use blueprint_contract::{
         Approved, Capability, Gone, Item, ItemApprove, ItemBuild, ItemElsewhere, ItemLine,
         ItemSetUp, ItemWrite, Listed, Look, Press, Said, SaidBy, Screen, Sentence, Stage,
     },
+    code,
     plan::{self, PlanThingsItemState as State},
 };
 use serde::{Deserialize, Serialize};
@@ -129,10 +130,7 @@ impl Plan {
 
     /// What the agent wrote, by its type.
     fn typed(&self) -> Result<plan::Plan, No> {
-        serde_json::from_value(json!(self.plan)).or_else(|_| {
-            let says = "it doesn't fit the form";
-            no("plan", says, "the form in `guide`")
-        })
+        serde_json::from_value(json!(self.plan)).or_else(|_| no(code!("misfit"), "plan", []))
     }
 
     pub fn id(&self) -> &str {
@@ -163,7 +161,7 @@ impl Plan {
     /// Dropping is final.
     pub fn living(&self) -> Result<(), No> {
         match self.state {
-            Stage::Dropped => no("plan", "the owner dropped it", "write a new plan"),
+            Stage::Dropped => no(code!("plan_dropped"), "plan", []),
             _ => Ok(()),
         }
     }
@@ -177,11 +175,8 @@ impl Plan {
         if self.has == window {
             return Ok(());
         }
-        no(
-            "plan",
-            format!("another window has it: {}", self.has),
-            "take, if the user wants that, or another id for another plan",
-        )
+        let window = [("window", json!(self.has))];
+        no(code!("other_window"), "plan", window)
     }
 
     pub fn take(&mut self, window: &str) {
@@ -191,12 +186,7 @@ impl Plan {
     /// To the owner. A `done` to a way that they took makes a new version, so that a `write` begun before it is refused:
     /// it is for how the plan was meant before. Gives the lines that are new in the contract: all of them, until #11 knows what is in it.
     pub fn send(&mut self, handled: &[Handled], form: &Form, by: &By) -> Result<Vec<String>, No> {
-        let unfit = |says| No {
-            field: "plan".into(),
-            says,
-            instead: "the form in `guide`".into(),
-        };
-        let mut wrong: Vec<No> = self.unfit(form)?.into_iter().map(unfit).collect();
+        let mut wrong = self.unfit(form)?;
         let is_way = |n| {
             self.lines
                 .iter()
@@ -207,7 +197,7 @@ impl Plan {
         }
         wrong.extend(self.handle(handled, by));
         if self.state == Stage::Approved {
-            wrong.extend(no::<()>("plan", "it is approved", "build, or write a change").err());
+            wrong.push(No::new(code!("no_change_to_send"), "plan", []));
         }
         together(wrong)?;
         self.state = Stage::WithTheOwner;
@@ -218,14 +208,17 @@ impl Plan {
     }
 
     /// What the owner can't decide without, and what doesn't hang together.
-    fn unfit(&self, form: &Form) -> Result<Vec<String>, No> {
-        let gap = |field: &String| match self.plan.get(field) {
-            Some(Value::String(text)) if text.is_empty() => Some(format!("{field} is empty")),
-            Some(Value::Array(all)) if all.is_empty() => Some(format!("{field} is empty")),
-            None => Some(format!("{field} is missing")),
-            _ => None,
+    fn unfit(&self, form: &Form) -> Result<Vec<No>, No> {
+        let gap = |part: &String| {
+            let code = match self.plan.get(part) {
+                Some(Value::String(text)) if text.is_empty() => code!("part_empty"),
+                Some(Value::Array(all)) if all.is_empty() => code!("part_empty"),
+                None => code!("part_missing"),
+                _ => return None,
+            };
+            Some(No::new(code, "plan", [("part", json!(part))]))
         };
-        let mut out: Vec<String> = form.to_send.iter().filter_map(gap).collect();
+        let mut out: Vec<No> = form.to_send.iter().filter_map(gap).collect();
         let plan = self.typed()?;
         let steps: HashSet<&str> = plan.steps.iter().map(|x| x.key.as_str()).collect();
         let lines: HashSet<&str> = plan.contract.iter().map(|x| x.key.as_str()).collect();
@@ -241,51 +234,50 @@ impl Plan {
                 .iter()
                 .filter(|on| !steps.contains(on.as_str()))
             {
-                out.push(format!("{} depends on {on}, which isn't there", *step.key));
+                let details = [("step", json!(step.key)), ("on", json!(on))];
+                out.push(No::new(code!("depends_on_nothing"), "plan", details));
             }
         }
         for step in &plan.steps {
             if !kept.contains(step.key.as_str()) && step.checks.is_empty() {
-                let key = step.key.as_str();
-                out.push(format!(
-                    "step {key} keeps no line of the contract, and has no `checks`"
-                ));
+                let step = [("step", json!(step.key))];
+                out.push(No::new(code!("step_keeps_nothing"), "plan", step));
             }
         }
         for line in &plan.contract {
             let (key, step) = (line.key.as_str(), line.step.as_str());
             let thing = key.split('/').next().unwrap_or_default();
             let ends = line.ends == Some(true);
+            let of_line = |code| No::new(code, "plan", [("requirement", json!(key))]);
             if !steps.contains(step) {
-                out.push(format!("{key} is kept by {step}, which isn't there"));
+                let details = [("requirement", key.into()), ("step", step.into())];
+                out.push(No::new(code!("kept_by_nothing"), "plan", details));
             }
             if line.check.is_none() && line.no_check.is_none() && !ends {
-                out.push(format!(
-                    "{key} has no `check`, and no `no_check` that says why"
-                ));
+                out.push(of_line(code!("line_without_check")));
             }
             if thing != WHOLE && !things.contains_key(thing) {
-                out.push(format!("{key} is about {thing}, which isn't in `things`"));
+                let details = [("requirement", key.into()), ("thing", thing.into())];
+                out.push(No::new(code!("about_nothing"), "plan", details));
             }
             if things.get(thing) == Some(&State::Goes) && !ends {
-                out.push(format!("{key} is about a thing that this plan takes out"));
+                out.push(of_line(code!("about_what_goes")));
             }
             if line.already == Some(true) && ends {
-                out.push(format!("{key} can't be `already` and `ends`"));
+                out.push(of_line(code!("already_and_ends")));
             }
         }
         if things.contains_key(WHOLE) {
-            out.push(format!(
-                "things/{WHOLE}: that key stands for the whole project"
-            ));
+            out.push(No::new(code!("key_of_the_whole"), "plan", []));
         }
         for decision in &plan.decisions {
             let settles = decision.settles.iter();
             for line in settles.filter(|line| !lines.contains(line.as_str())) {
-                let key = decision.key.as_str();
-                out.push(format!(
-                    "decisions/{key} settles {line}, which isn't in the contract"
-                ));
+                let details = [
+                    ("decision", json!(decision.key)),
+                    ("requirement", json!(line)),
+                ];
+                out.push(No::new(code!("settles_nothing"), "plan", details));
             }
         }
         Ok(out)

@@ -6,7 +6,10 @@ use crate::{
     features::{Loaded, Who},
     no,
 };
-use blueprint_contract::asks::{Capability, Press};
+use blueprint_contract::{
+    asks::{Capability, Press},
+    code,
+};
 use serde_json::{Map, Value, json};
 
 type Out = Result<Map<String, Value>, No>;
@@ -41,7 +44,7 @@ fn when(who: &Who) -> Changed {
 fn project<'a>(who: &Who<'a>) -> Result<&'a str, No> {
     match who.project {
         Some(project) => Ok(project),
-        None => no("project", "which project", "list, without a project"),
+        None => no(code!("field_missing"), "project", []),
     }
 }
 
@@ -52,6 +55,6 @@ fn list(can: &Value) -> Result<Option<Vec<Capability>>, No> {
     }
     match serde_json::from_value(can.clone()) {
         Ok(can) => Ok(Some(can)),
-        Err(_) => no("can", "nobody knows one of these", "connections"),
+        Err(_) => no(code!("misfit"), "can", []),
     }
 }

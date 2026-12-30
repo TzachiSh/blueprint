@@ -17,7 +17,7 @@ use crate::{
     },
     no,
 };
-use blueprint_contract::asks::Capability;
+use blueprint_contract::{asks::Capability, code};
 use serde::Serialize;
 use serde_json::{Map, Value};
 
@@ -118,5 +118,5 @@ fn gives(answer: impl Serialize) -> Result<Map<String, Value>, No> {
 }
 
 fn broken<T>() -> Result<T, No> {
-    no("blueprint", "it broke here", "tell whoever runs Blueprint")
+    no(code!("broke"), "blueprint", [])
 }

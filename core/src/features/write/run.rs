@@ -6,7 +6,7 @@ use crate::{
     features::{Loaded, Who, whole},
     no,
 };
-use blueprint_contract::asks::SaidDid;
+use blueprint_contract::{asks::SaidDid, code};
 use serde_json::{Map, Value, json};
 
 type Out = Result<Map<String, Value>, No>;
@@ -29,7 +29,7 @@ pub fn write(got: &mut Loaded, args: &Value, who: &Who) -> Out {
         places += 1;
     }
     if places == 0 {
-        return no("args", "nothing to write", "set or remove");
+        return no(code!("nothing_to_write"), "args", []);
     }
     let words = plan.written(wrong, form)?;
     Ok(Map::from_iter([
@@ -46,7 +46,7 @@ pub fn send(got: &mut Loaded, args: &Value, who: &Who) -> Out {
     let handled = args["handled"].as_array().into_iter().flatten();
     let handled = handled.map(|one| {
         let (Some(n), Some(how)) = (whole(&one["n"]), one["how"].as_str()) else {
-            return no("handled", "one of them has no number", "todo");
+            return no(code!("misfit"), "handled", []);
         };
         let done = one["did"] == json!(SaidDid::Done);
         Ok(Handled { n, done, how })
@@ -73,9 +73,8 @@ fn newest(plan: &Plan, args: &Value) -> Result<(), No> {
     if whole(&args["rev"]) == Some(plan.rev) {
         return Ok(());
     }
-    let instead = match plan.rev {
-        0 => "0, for a new plan",
-        _ => "read it again",
-    };
-    no("rev", format!("the newest is {}", plan.rev), instead)
+    match plan.rev {
+        0 => no(code!("plan_is_new"), "rev", [("newest", 0.into())]),
+        newest => no(code!("old_rev"), "rev", [("newest", newest.into())]),
+    }
 }

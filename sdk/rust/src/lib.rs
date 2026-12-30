@@ -2,7 +2,7 @@
 
 pub use blueprint_contract as contract;
 
-use contract::{ASK_PATH, ASKS, HEALTH_PATH, VERSION, WINDOW, asks::Capability};
+use contract::{ASK_PATH, ASKS, HEALTH_PATH, VERSION, WINDOW, asks::Capability, code};
 use reqwest::{
     Url,
     header::{AUTHORIZATION, HeaderValue},
@@ -70,6 +70,17 @@ impl fmt::Display for Failed {
 }
 
 impl std::error::Error for Failed {}
+
+/// A refusal that says nothing about an earlier try of the same ask: Blueprint couldn't look it up.
+pub fn knows_only_itself(answer: &Value) -> bool {
+    let codes = [
+        code!("store_away"),
+        code!("store_busy"),
+        code!("too_many"),
+        code!("broke"),
+    ];
+    codes.iter().any(|code| code.is_in(answer))
+}
 
 /// So often, and with this pause, an ask whose answer never came is sent again. A restart of Blueprint fits in.
 const AGAIN: u32 = 10;
@@ -140,6 +151,10 @@ impl Client {
             match answer {
                 Err(Failed::Away(at)) if again == 0 => return Err(Failed::Away(at)),
                 Err(Failed::Away(_) | Failed::Lost(_)) => {}
+                // This try saved nothing. An earlier one, whose answer got lost, may have.
+                Ok(answer) if again > 0 && id.is_some() && knows_only_itself(&answer) => {
+                    return Err(Failed::Lost(id));
+                }
                 answered => return answered,
             }
         }
@@ -211,7 +226,7 @@ fn header(what: &str, text: String) -> Result<HeaderValue, Failed> {
 }
 
 /// Whether an ask may save something: all but those that the contract gives to whoever only looks.
-fn changes(what: Option<&Value>) -> bool {
+pub fn changes(what: Option<&Value>) -> bool {
     let schema: Value = serde_json::from_str(ASKS).unwrap_or_default();
     let all = schema["$defs"].as_object().into_iter().flatten();
     let mut same = all.filter(|(_, one)| one["properties"]["do"].get("const") == what);

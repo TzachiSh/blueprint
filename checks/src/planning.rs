@@ -4,7 +4,8 @@
 
 use crate::{
     passes::Harness,
-    way_in::{CLI, PAGE, World, open, seal},
+    refusals::has_each,
+    way_in::{CLI, PAGE, World, has_its_parts, open, seal},
 };
 use blueprint_core::{
     Core, Parts, VERSION,
@@ -88,11 +89,19 @@ impl<S: Store> Plan<S> {
         answer
     }
 
-    /// The refusal that this ask gets.
+    /// The whole answer to an ask that has to be refused.
+    pub async fn refused(&self, by: By, name: &str, args: Value) -> Value {
+        let answer = self.ask(by, name, args.clone()).await;
+        assert_eq!(
+            answer["ok"], false,
+            "{name} {args} should be refused: {answer}"
+        );
+        answer
+    }
+
+    /// Only why.
     pub async fn no(&self, by: By, name: &str, args: Value) -> Value {
-        let answer = self.ask(by, name, args).await;
-        assert_eq!(answer["ok"], false, "{name} should be refused: {answer}");
-        answer["why"].clone()
+        self.refused(by, name, args).await["why"].clone()
     }
 
     /// The same, and it says this.
@@ -144,9 +153,7 @@ pub async fn guide<H: Harness>(h: &H) {
     let why = plan
         .no(AGENT, "write", json!({ "rev": 0, "set": set }))
         .await;
-    for place in ["title:", "steps/s1:", "decisions/d/weight:"] {
-        assert!(why["says"].as_str().unwrap().contains(place), "{why}");
-    }
+    has_each(&why, &["title:", "steps/s1/title:", "decisions/d/weight:"]);
     let set = json!({ "rev": 0, "set": full() });
     assert_eq!(plan.ok(AGENT, "write", set).await["words"], 21);
     let sent = plan.ok(AGENT, "send", json!({ "rev": 1 })).await;
@@ -374,11 +381,8 @@ pub async fn malformed<H: Harness>(h: &H) {
             if answer["ok"] == true && i >= never {
                 continue;
             }
-            let why = answer["why"].as_object();
-            let why = why.unwrap_or_else(|| panic!("{ask}: {answer}"));
-            let parts = ["field", "says", "instead"].map(|part| why[part].is_string());
-            assert!(why.len() == 3 && parts == [true; 3], "{ask}: {answer}");
-            assert_ne!(why["field"], "blueprint", "{ask}: {answer}");
+            assert!(has_its_parts(&answer["why"]), "{ask}: {answer}");
+            assert_ne!(answer["why"]["field"], "blueprint", "{ask}: {answer}");
         }
     }
     // Two of them were right: `send` of what is there, which says nothing new, and the owner's words on `//`,
