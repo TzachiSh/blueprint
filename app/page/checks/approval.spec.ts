@@ -1323,7 +1323,12 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1440, height: 900
             await expect(one.locator("xpath=ancestor-or-self::s")).toHaveCount(1);
             const beside = one.locator("xpath=ancestor::*[.//*[normalize-space()='Removed']][1]");
             await expect(beside.getByText("Removed", { exact: true })).toHaveCount(1);
-            await expect(beside.getByText("Holds today", { exact: true })).toHaveCount(1);
+            // Only the sentence is crossed out, and not what is said about it.
+            const isCrossed = (it: Element) => {
+              for (let one: Element | null = it; one; one = one.parentElement) if (getComputedStyle(one).textDecorationLine.includes("line-through")) return true;
+              return false;
+            };
+            for (const text of ["Removed", "Holds today"]) expect(await beside.getByText(text, { exact: true }).evaluate(isCrossed), text).toBe(false);
           }
         };
         const card = (text: string) => changes(page).filter({ hasText: text });
@@ -1332,6 +1337,9 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1440, height: 900
         if (isFirst) await expect(heading).not.toContainText("since");
         else await expect(heading).toContainText("since approval");
         await isTold(card(says));
+        // It stands above all else that the plan says, also the first time.
+        const [top, below] = [await card(says).boundingBox(), await page.getByRole("heading", { name: "Agent decisions" }).boundingBox()];
+        expect(top!.y).toBeLessThan(below!.y);
         for (const text of ["Removed by agent", "No reason given"]) await expect(card(says).getByText(text, { exact: true })).toBeVisible();
         await expect(card(says)).not.toContainText(/New|Ends/);
         // Of the other one the core doesn't say so.
@@ -1378,6 +1386,31 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1440, height: 900
         await expect(card(says).getByText("Removed", { exact: true })).toHaveCount(0);
       });
     }
+
+    test("a sentence that they wrote themselves and that ends is named in the window too, right after they took it", async ({ page }) => {
+      const mine = "Only an admin and I see the addresses";
+      const set = (more: object = {}) => ({ says: mine, step: "list", no_check: "Only a trial", ...more });
+      const at = await agent.sends("mine-ends", plain({ "contract/orders/admin": line("Only an admin sees the addresses"), short: { gets: "A list", lost: [] } }));
+      const { marks } = await agent.read("mine-ends");
+      await trial.ask("page", { do: "say", project: agent.project, plan: "mine-ends", args: { on: "contract/orders/admin", says: mine, saw: marks["contract/orders/admin"] } });
+      const { lines } = await agent.read("mine-ends");
+      await again("mine-ends", { "contract/orders/admin": set() }, { handled: lines.filter((one: { by: string; closed: boolean }) => one.by === "owner" && !one.closed).map(({ n }: { n: number }) => ({ n, did: "done", how: "As you wrote it" })) });
+      // A reason isn't enough here: it is their own sentence.
+      await again("mine-ends", { "contract/orders/admin": set({ ends: true }), short: { gets: "A list", lost: [], was: [{ line: "orders/admin", name: "Who sees them", why: "Nobody needs it" }] } });
+      await page.goto(`${at}/plan`);
+      await expect(approve(page)).toBeDisabled();
+      const waits = page.locator("#waits").getByRole("article").filter({ hasText: mine });
+      await expect(waits).toContainText("Nobody needs it");
+      await waits.getByRole("button", { name: "Take it" }).click();
+      await undone(page);
+      await approve(page).click();
+      // It has no card on the screen, so it stands among the others.
+      await pop(page).getByRole("button", { name: /^Requirements 2$/ }).click();
+      const told = pop(page).locator(".before-yes li").filter({ hasText: mine });
+      await expect(told).toHaveCount(1);
+      await expect(told).toContainText("Removed");
+      await expect(told.locator("s")).toHaveText(mine);
+    });
 
     test("a rule that they approved to end, and that stays after all, says both", async ({ page }) => {
       const only = line("Only an admin sees the addresses");

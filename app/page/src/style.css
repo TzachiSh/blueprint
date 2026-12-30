@@ -960,7 +960,7 @@ s {
   gap: 0 var(--gap-2);
 }
 /* What it says of today stands under the mark. */
-.ends {
+.removes {
   display: inline-grid;
   justify-items: start;
 }

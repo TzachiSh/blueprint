@@ -229,6 +229,7 @@ export function Approval({ path }: { path: string[] }) {
   // They opened this version, and the bar tells of a yes for the one before.
   useEffect(() => () => leave(at, (one) => isYes(one) && isBefore(one, screen)), [at, screen]);
   const { approved } = screen;
+  const isChanged = !!approved || changed.cards.flat().some(isEnding);
   const overview = (
     <div className="over">
       <div className="side">
@@ -246,10 +247,10 @@ export function Approval({ path }: { path: string[] }) {
         {is === "stopped" && <Stopped />}
         <Waits changes={changed.changes} />
         <Unsent title={t("notSent")} />
-        {/* Whoever approved it before looks for what is otherwise now. */}
-        {!approved && overview}
+        {/* Whoever approved it before looks for what is otherwise now. A rule that ends stands on top the first time too. */}
+        {!isChanged && overview}
         {is !== "given" && <Changed all={changed.cards} others={changed.others.length} />}
-        {approved && overview}
+        {isChanged && overview}
       </main>
       <ApprovalBar />
       <Pop pages={pages} path={isThere ? path : []} told={useTold(path)} />
@@ -838,9 +839,10 @@ function BeforeYes({ changes, others }: { /** With a card on the screen. */ chan
   const { all, reviewed, standing } = decisionsOf(here);
   const hard = useHard();
   const { contract = [] } = planOf(screen);
-  const holds = contract.filter(({ ends }) => !ends);
   // Of a plan that they never approved, only what they would end with it.
   const its = screen.approved ? changes : changes.map((some) => some.filter(isEnding)).filter(({ length }) => length > 0);
+  // One that ends and has no card, such as a sentence of their own that they took a moment ago, stands among the others and says so.
+  const holds = contract.filter((line) => !line.ends || !its.flat().some(({ on }) => on === `contract/${line.key}`));
   const waits = (planOf(screen).setup ?? []).filter(({ key }) => now.screen.not_ready.includes(key));
   const unseen = all.filter((d) => !reviewed(d) && standing(d).took === undefined);
   const isNews = ({ key }: { key: string }) => here.news.some(({ on }) => on === `setup/${key}`);
@@ -870,7 +872,7 @@ function BeforeYes({ changes, others }: { /** With a card on the screen. */ chan
       {screen.approved && others.length > 0 && <section><Unfold head={<b>{othersOf(others.length)}</b>}><Others all={others} /></Unfold></section>}
       </div>
       {/* The first time they approve all that the plan says. What ends stands above. */}
-      {!screen.approved && part("requirements", holds.length, <ul className="read">{holds.map((line) => <li key={line.key} dir="auto">{line.says}</li>)}</ul>)}
+      {!screen.approved && part("requirements", holds.length, <ul className="read">{holds.map((line) => <li key={line.key}>{line.ends ? <><Ends line={line} /><s dir="auto">{line.says}</s></> : <span dir="auto">{line.says}</span>}</li>)}</ul>)}
       {part("notReviewed", unseen.length, <ul className="read">{unseen.map((d) => <li key={d.key} dir="auto">{nameOf(d)}</li>)}</ul>)}
       {part("setup", waits.length, (
         <>
