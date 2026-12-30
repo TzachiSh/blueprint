@@ -1,5 +1,5 @@
 """The stories. They speak only the contract, through `handle`."""
-import json,multiprocessing as mp,os,signal,sys,tempfile,threading,time,traceback
+import json,multiprocessing as mp,os,signal,sqlite3,sys,tempfile,threading,time,traceback
 sys.path.insert(0,os.path.dirname(os.path.abspath(__file__)))
 import core
 from owner import Core,Sql,VER,NEEDS,PARTS,seal
@@ -106,6 +106,13 @@ class World(T):      # several plans in one project
     def again(s,pl): n=s.sure(O,"say",pl,on="plan",words="thanks")["n"]; s.sure(A,"send",pl,rev=s.of(pl)["rev"],handled=[{"n":n,"did":"done","how":"ok"}]); return s.approves(pl)
     def know(s): return s.sure(A,"things")["result"]
     def line(s,k): t,l=k.split("/"); return s.sure(A,"things",thing=t)["result"]["contract"].get(l) if t=="project" or t in s.know() else None
+def it_was_planned_and_is_there():      # one plans it, another changes it, and then the first says that it is there already
+    w=World()
+    for pl,state in(("c","new"),("a","changes"),("c","there")):
+        old=pl=="c" and state=="there"; w.sure(A,"write",pl,rev=w.of(pl)["rev"] if old else 0,set={**w.text(),"things/m":thing(state,name=pl+state)}); w.sure(A,"send",pl,rev=w.of(pl)["rev"]); w.approves(pl)
+        assert w.know()["m"]["state"]==("there" if old else "planned"),(pl,state,w.know())
+    assert w.know()["m"]["name"]=="cthere" and w.know()["m"]["open"]==["a"]
+    w=World(); w.plan("c",things_m=thing("new")); w.plan("a",things_m=thing("changes")); w.sure(O,"say","c",on="plan",stop=True); w.approves("c"); assert w.know()["m"]["state"]=="planned" and sorted(w.know()["m"]["open"])==["a","c"]      # stopped and approved again, it still plans it
 def things():
     w=World(); assert w.know()=={} and w.sure(A,"things")["project"]=={}; w.sure(A,"write","x",rev=0,set=w.text(things_user=thing("there"),things_mail=thing("changes",["user"]),things_order=thing("new",["user","mail"]),contract_order_a=L("one at a time",step="s1"))); w.sure(A,"send","x",rev=1); assert w.know()=={}      # nothing before the approval
     w.approves("x"); k=w.know(); assert {x:y["state"] for x,y in k.items()}=={"base":"there","user":"there","mail":"changing","order":"planned"} and k["user"]["used_by"]==["mail","order"] and k["order"]["open"]==["x"] and k["user"]["open"]==[]; assert w.line("order/a")["state"]=="planned" and w.line("base/b")["state"]=="there"
@@ -370,6 +377,14 @@ def answer_of_the_agent_is_announced():
     t=T().start(); t.seen(); t.ok(O,"say",on="plan",words="does it delete files?"); t.ok(A,"send",rev=1,handled=[{"n":1,"did":"done","how":"yes, all"}]); assert t.what(O)==[{"approve":1,"handled":[1]}]; t.approve(); t.ok(O,"say",on="plan",words="ok"); t.ok(A,"send",rev=2,handled=[{"n":2,"did":"done","how":"-"}]); assert t.what(O)==[{"approve":2,"handled":[2]}]
 def answer_that_came_after_the_screen():
     t=T().start(); t.seen(); t.ok(O,"say",on="plan",words="deletes files?"); v=t.see()["view"]; t.ok(A,"send",rev=1,handled=[{"n":1,"did":"done","how":"yes, all"}]); t.no(O,"approve",saw=v); t.approve()
+def whether_the_agent_is_there():
+    t=T(); agent=lambda t=t: (r:=t.ok(O,"read")["agent"],t.ok(O,"list")["result"][0]["agent"]) and r["is"]
+    t.start(); assert agent()=="seen"          # the window that has the plan asked something
+    t.b.s.c=sqlite3.connect(t.f,isolation_level=None,timeout=20,check_same_thread=False); m=t.ok(A,"todo")["mark"]; w=threading.Thread(target=lambda: t.b.handle(A,{"v":VER,"id":"w","do":"todo","project":"p","args":{"wait":1,"mark":m}})); w.start(); time.sleep(.3); assert agent()=="listening"; assert t.b.handle(B,{"v":VER,"id":"b","do":"write","project":"p","plan":"y","args":{"rev":0,"set":{"title":"t"}}})["ok"]; time.sleep(.2); assert agent()=="listening"; w.join(); assert agent()=="seen"          # a plan of another window is no news for it
+    t.b=Core(Sql(t.f)); assert agent()=="not heard"; t.ok(O,"todo"); t.ok(B,"todo"); assert agent()=="not heard"          # after a new start. Neither the owner nor another window is this agent
+    t.b.handle({**A,"can":{"p":A["can"]["p"],"q":A["can"]["p"]}},{"v":VER,"id":"q","do":"list","project":"q","args":{}}); assert agent()=="not heard"; t.ok(A,"list"); assert agent()=="seen"          # nor is it there in another project
+    t=T().start(); t.b.s.c=sqlite3.connect(t.f,isolation_level=None,timeout=20,check_same_thread=False); at=lambda: (r:=t.ok(O,"read"))["agent"]["at"]>=r["result"]["approved"]["at"]
+    time.sleep(.01); t.approve(); assert agent()=="seen" and not at(); t.ok(A,"todo"); assert at()          # it asked before the approval, and then after it
 def wait_hears_a_quick_change():
     t=T().start(); m=t(O,"todo")["mark"]; t.ok(A,"write",rev=1,set={"decisions/d":dec("new")}); t.ok(A,"send",rev=2); s=time.time(); t(O,"todo",wait=3,mark=m); assert time.time()-s<1
 

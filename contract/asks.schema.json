@@ -1296,6 +1296,58 @@
     }
    }
   },
+  "Agent": {
+   "description": "Whether the window that has the plan is there. messages.md, \"Whether the agent is there\"",
+   "oneOf": [
+    {
+     "$ref": "#/$defs/AgentHeard"
+    },
+    {
+     "$ref": "#/$defs/AgentNotHeard"
+    }
+   ]
+  },
+  "AgentHeard": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "is",
+    "at"
+   ],
+   "properties": {
+    "is": {
+     "enum": [
+      "listening",
+      "seen"
+     ]
+    },
+    "at": {
+     "type": "integer",
+     "minimum": 0,
+     "description": "When it was heard last, in milliseconds since 1970"
+    }
+   }
+  },
+  "AgentNotHeard": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "is",
+    "since"
+   ],
+   "properties": {
+    "is": {
+     "enum": [
+      "not heard"
+     ]
+    },
+    "since": {
+     "type": "integer",
+     "minimum": 0,
+     "description": "When Blueprint started, in milliseconds since 1970"
+    }
+   }
+  },
   "Listed": {
    "type": "object",
    "description": "A plan in one line",
@@ -1305,6 +1357,7 @@
     "title",
     "stage",
     "has",
+    "agent",
     "steps",
     "accepted",
     "bugs"
@@ -1325,6 +1378,9 @@
     "has": {
      "type": "string",
      "description": "The window that has it"
+    },
+    "agent": {
+     "$ref": "#/$defs/Agent"
     },
     "steps": {
      "type": "integer",
@@ -1764,9 +1820,13 @@
    "description": "What `read` gives",
    "additionalProperties": false,
    "required": [
-    "result"
+    "result",
+    "agent"
    ],
    "properties": {
+    "agent": {
+     "$ref": "#/$defs/Agent"
+    },
     "result": {
      "$ref": "#/$defs/Screen"
     }

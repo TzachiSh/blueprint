@@ -101,7 +101,7 @@ def words(pl):      # told to the agent, never a reason to refuse
     return sum(n(v) for k,v in pl.items() if k not in("v","id","extensions"))
 def short(t): t=" ".join(t.split()); return t if len(t)<=100 else t[:100].rstrip()+"..."
 def for_owner(r): return [{"line":l["n"],"on":l["on"],"words":l["words"]} for l in lines(r,"agent")]
-def steps(r,*st): return [x["key"] for x in r["plan"]["steps"] if r["reports"].get("steps/"+x["key"]) in st]
+def steps(r,*st): return [x["key"] for x in r["plan"].get("steps",[]) if r["reports"].get("steps/"+x["key"]) in st]
 def left(r): return [x["key"] for x in r["plan"]["steps"] if x["key"] not in steps(r,"accepted")]
 def nexts(r): return [k for k in steps(r,None,"stuck") if not before(r,k) and "steps/"+k not in [l["on"] for l in lines(r,"agent")]] if stage(r)=="approved" and not unready(r) else []      # what can be built now
 def before(r,k): return [d for d in find(r["plan"],"steps",k).get("depends_on",[]) if d in left(r)]      # what has to be accepted first
@@ -160,12 +160,15 @@ def outdated(p,r):      # why this plan can't stand on the contract as it is now
 def entry(h,x,state,plan,was=None):
     e={k:x[k] for k in("name","label","about","uses")}|{"plans":[*(was or {"plans":[]})["plans"]]} if h=="things" else {k:x[k] for k in("says","detail","check","no_check","setting") if k in x}|{"plan":plan}
     return {**e,"state":state,"open":(was or {"open":[]})["open"]}
-def leave(p,pl):          # this plan does nothing any more. What only it planned goes with it
+def leave(p,pl):          # this plan does nothing any more. What only it planned goes with it. What others only change isn't planned any more, so the next one may tell that it is there
+    for ps in p.setdefault("makes",{}).values():
+        if pl in ps: ps.remove(pl)
     for h in("things","contract"):
         for k,e in list(p[h].items()):
             if pl in e["open"]:
                 e["open"].remove(pl)
                 if e["state"]!="there" and not e["open"]: del p[h][k]
+                elif h=="things" and e["state"]=="planned" and not p["makes"].get(k): e["state"]="changing"
 def on_approval(p,r):
     pl=r["plan"]["id"]; r["done"]=False; leave(p,pl); r["approved"]["today"]=today(p,r); r["approved"]["known"]=[x["key"] for x in r["plan"]["things"] if x["key"] in p["things"] and x["state"]!="goes"]
     for x in r["plan"]["things"]:
@@ -178,6 +181,9 @@ def on_approval(p,r):
             if x["state"]=="goes": continue
             e=p["things"][k]=entry("things",x,"changing" if x["state"]=="changes" else "planned",pl)
         e["open"].append(pl)
+        if x["state"]=="new":
+            p["makes"].setdefault(k,[]).append(pl)
+            if e["state"]=="changing": e["state"]="planned"
     for x in r["plan"]["contract"]:
         k=x["key"]; e=p["contract"].get(k)
         if x.get("already"):
@@ -272,9 +278,9 @@ NEEDS_='read'
 LOADS={'guide': 'nothing', 'list': 'plans, project', 'read': 'plan, project', 'todo': 'plans, project, waits'}
 IN={"guide":shape([]),"list":shape([]),"read":shape([]),"todo":shape([],wait={"type":"integer","minimum":0,"maximum":3600},mark=T)}
 def guide(a,who): return {"text":GUIDE().split("<!--")[0].rstrip()+"\n\n## The form\n`write` takes `rev`, 0 for a new plan and else the newest, and `set`: one object with any of these places. A place that you name is written whole, and the others stay. `remove` is a list of places. The id of a new plan and every key are yours to choose, of a-z, 0-9 and `-`. With `?` only when it is needed. `step` and `depends_on` name the key of a step, and `uses` the keys of other things. `settles` names the lines of the contract that say what you decided.\n\n```\n"+form()+"\n```\n"}
-def list_(rs,a,who): return {"result":[{"plan":r["plan"]["id"],"title":r["plan"].get("title"),"stage":stage(r),"has":r["has"],"steps":len(r["plan"].get("steps",[])),"accepted":len(steps(r,"accepted")),"bugs":len(bugs(r))} for r in rs],"can":sorted(who["can"]),"parts":PARTS}
+def list_(rs,a,who): return {"result":[{"plan":r["plan"]["id"],"title":r["plan"].get("title"),"stage":stage(r),"has":r["has"],"agent":who["agent"](r["has"]),"steps":len(r["plan"].get("steps",[])),"accepted":len(steps(r,"accepted")),"bugs":len(bugs(r))} for r in rs],"can":sorted(who["can"]),"parts":PARTS}
 def without(x,*ks): return {k:v for k,v in x.items() if k not in ks}
-def read(r,p,a,who): return {"result":{**without(r,"state","came_back","counted","done","outdated","last","wants"),"gone":gone(r),"lines":[{**without(l,"lines","settles","was"),**({"chosen":True} if "lines" in l else {})} for l in r["lines"]],"not_looked_at":unseen(r),"not_ready":unready(r),"next":nexts(r),"approved":r["approved"] and without(r["approved"],"today","known"),"view":view(r,[today(p,r),holds(p,r)]),"marks":marks(r),"stage":stage(r),"changed":changed(r),"bugs":bugs(r),"today":today(p,r),"holds":holds(p,r),**({"outdated":r["outdated"]} if stage(r)=="writing" and r["outdated"] else {})}}
+def read(r,p,a,who): return {"agent":who["agent"](r["has"]),"result":{**without(r,"state","came_back","counted","done","outdated","last","wants"),"gone":gone(r),"lines":[{**without(l,"lines","settles","was"),**({"chosen":True} if "lines" in l else {})} for l in r["lines"]],"not_looked_at":unseen(r),"not_ready":unready(r),"next":nexts(r),"wrote":{k:without(x,"told") for k,x in r["wrote"].items()},"approved":r["approved"] and without(r["approved"],"today","known"),"view":view(r,[today(p,r),holds(p,r)]),"marks":marks(r),"stage":stage(r),"changed":changed(r),"bugs":bugs(r),"today":today(p,r),"holds":holds(p,r),**({"outdated":r["outdated"]} if stage(r)=="writing" and r["outdated"] else {})}}
 def bugs(r): t=[x for x in r["told"] if "bug" in x]; return [x["bug"] for i,x in enumerate(t) if "harm" in x["bug"] and not any(y["bug"].get("issue")==x["bug"]["issue"] and "fix" in y["bug"] for y in t[i:])]      # open ones
 def todos(rs,a,who): return {"result":[{"plan":r["plan"]["id"],"what":x} for r in rs if (x:=todo(r,who))],"stages":{r["plan"]["id"]:stage(r) for r in rs}}
 def todo(r,who):
@@ -633,7 +639,7 @@ def quiet(f):          # the bell and the trace never fail an ask
         except Exception: pass
     return g
 class Core:
-    def __init__(s,store,bell=lambda *a:None,trace=lambda *a,**k:None): s.s,s.bell,s.trace=store,quiet(bell),quiet(trace)
+    def __init__(s,store,bell=lambda *a:None,trace=lambda *a,**k:None): s.s,s.bell,s.trace=store,quiet(bell),quiet(trace); s.heard={}; s.began=int(time.time()*1000)
     def owner_key(s,anew=False):      # for whoever runs the core, at its start. Not an ask. The key is given once
         while True:
             n,t=s.table()
@@ -664,7 +670,8 @@ class Core:
                 return done(f(a,who))
             if not pj and do=="list": return done({"projects":lines_of(t,name)})
             if not pj and on[0].strip("!")!="table": no("field_missing","project")
-            can=may(t,name,pj,capability); can=[c for c in can if c in {x[0] for x in ASKS.values()}]; who={"name":name,"key":who["key"],"session":me,"can":can,"project":pj,"at":s.now(),"id":ask["id"]}
+            can=may(t,name,pj,capability); can=[c for c in can if c in {x[0] for x in ASKS.values()}]; who={"name":name,"key":who["key"],"session":me,"can":can,"project":pj,"at":s.now(),"id":ask["id"],"agent":lambda w: s.agent(pj,w)}
+            if "write" in can and me: s.hears(pj,me)
             if (capability=="write" or "waits" in on and "write" in can) and not me: no("window_missing","connection")
             together(misfit(V(form).iter_errors(a),lambda p: ["args",*p]))
             if on[0] in("plan","plan!") and not p: no("field_missing","plan")
@@ -680,6 +687,9 @@ class Core:
         except RecursionError: return fail("ask_too_deep","ask")
         except Busy: return fail("store_busy","store")
         except Exception as e: s.trace(i,"broke",error=type(e).__name__); return fail("maybe_saved" if of_ask else "broke","blueprint")
+    # which agents are there: only in memory. `waits` is how many of its asks wait now. No time here is before one that was given
+    def hears(s,pj,w,waits=0): h=s.heard.setdefault((pj,w),{"at":0,"waits":0}); h["at"]=max(getattr(s,"last_at",0),int(time.time()*1000)); h["waits"]+=waits
+    def agent(s,pj,w): h=s.heard.get((pj,w)); return {"is":"listening" if h["waits"] else "seen","at":h["at"]} if h else {"is":"not heard","since":s.began}
     def now(s): s.last_at=max(getattr(s,"last_at",0)+1,int(time.time()*1000)); return s.last_at      # in order, also within one moment
     def table(s): n,t=s.s.get("access","",""); return n,t if whole(t) else None
     def load(s,kind,pj,p,who=None):          # one record: the plan, the table, and later the project's own
@@ -698,13 +708,21 @@ class Core:
         for k,_,r in at:
             if k[0]=="plan": r["outdated"]=outdated(pr,r) if pr else []
     def look(s,on,f,pj,p,a,who):
+        waits=[]
+        try: return s.looks(on,f,pj,p,a,who,waits)
+        finally:
+            for w in waits: s.hears(pj,w,-1)
+    def looks(s,on,f,pj,p,a,who,waits):
         if "plans" not in on: at=[s.load(k,pj,p) for x in on if (k:=x.strip("!")) in KINDS]; s.see(at); return f(*[r for _,_,r in at],a,who)
-        end=time.time()+a.get("wait",0)
+        end=time.time()+a.get("wait",0); before=None
         while True:
             all_=[(p,n,r and up(r)) for p,n,r in s.s.list("plan",pj)]; rs=[r for _,_,r in all_ if r]; pr=s.known(pj)
             for r in rs: r["outdated"]=outdated(pr,r)
             un={"unreadable":u} if (u:=[p for p,_,r in all_ if not r]) else {}; m=mark([[p,n] for p,n,_ in all_])
-            if "wait" not in a or m!=a.get("mark") or time.time()>=end: return {**f(rs,a,who),**({"mark":m} if "waits" in on else {}),**un}
+            news=[(r["plan"]["id"],stage(r) in("done","dropped"),w) for r in rs if r["has"]==who["session"] for w in[[x for x in todo(r,who) if "build" in x or "have another agent review" in x or not {"accepted","waits for the setup","waits for the owner"}&set(x)]]] if "write" in who["can"] else m      # what ends the wait: for an agent only its work, or the end of its plan
+            same=m==a.get("mark") if before is None else news==before; before=news
+            if "wait" not in a or not same or time.time()>=end: return {**f(rs,a,who),**({"mark":m} if "waits" in on else {}),**un}
+            if not waits and "write" in who["can"]: s.hears(pj,who["session"],1); waits.append(who["session"])
             time.sleep(.05); t=s.table()[1]; who["can"]=may(t,who_is(t,who["key"]),pj,"read")
     def change(s,on,f,pj,p,a,who,w,i,sig,done):
         at=[s.load(k,pj,p,who if "begins" in on else None) for x in on if (k:=x.strip("!")) in KINDS]

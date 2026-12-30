@@ -16,7 +16,7 @@ pub use handled::Handled;
 use crate::{No, clock::By, fault::together, mark::mark, no};
 use blueprint_contract::{
     asks::{
-        Approved, Capability, Gone, Item, ItemApprove, ItemBuild, ItemElsewhere, ItemLine,
+        Agent, Approved, Capability, Gone, Item, ItemApprove, ItemBuild, ItemElsewhere, ItemLine,
         ItemSetUp, ItemWrite, Listed, Look, Press, Said, SaidBy, Screen, Sentence, Stage,
     },
     code,
@@ -331,6 +331,22 @@ impl Plan {
         open
     }
 
+    /// The same without what waits for somebody else, or is there only to know.
+    pub fn work_for(&self, can: &[Capability], window: &str, waits: bool) -> Vec<Item> {
+        let mut open = self.open_for(can, window, waits);
+        open.retain(|item| match item {
+            Item::Build(now) => !now.build.is_empty() || !now.have_another_agent_review.is_empty(),
+            Item::Elsewhere(_) => false,
+            _ => true,
+        });
+        open
+    }
+
+    /// Nothing more comes of it.
+    pub fn is_over(&self) -> bool {
+        matches!(self.stage(), Stage::Done | Stage::Dropped)
+    }
+
     fn for_agent(&self, window: &str, unready: Vec<String>) -> Vec<Item> {
         if self.has != window {
             let with_another_window = self.has.clone();
@@ -469,12 +485,18 @@ impl Plan {
         changed.cloned().collect()
     }
 
-    pub fn listed(&self) -> Listed {
+    /// The window that has it.
+    pub fn has(&self) -> &str {
+        &self.has
+    }
+
+    pub fn listed(&self, agent: Agent) -> Listed {
         Listed {
             plan: self.id().into(),
             title: self.text("title").map(str::to_string),
             stage: self.stage(),
             has: self.has.clone(),
+            agent,
             steps: self.entries("steps").count() as u64,
             accepted: 0,
             bugs: 0,

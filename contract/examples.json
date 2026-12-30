@@ -414,6 +414,10 @@
   "answer": {
    "id": "r11",
    "ok": true,
+   "agent": {
+    "is": "seen",
+    "at": 1767225600008
+   },
    "result": {
     "plan": {
      "v": "0.9",
@@ -1743,6 +1747,10 @@
      "title": "An admin can delete a user",
      "stage": "done",
      "has": "w2",
+     "agent": {
+      "is": "seen",
+      "at": 1767225600041
+     },
      "steps": 1,
      "accepted": 1,
      "bugs": 1
@@ -1834,6 +1842,10 @@
      "title": "An admin can delete a user",
      "stage": "done",
      "has": "w2",
+     "agent": {
+      "is": "seen",
+      "at": 1767225600041
+     },
      "steps": 1,
      "accepted": 1,
      "bugs": 0
