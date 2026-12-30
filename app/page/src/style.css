@@ -884,7 +884,8 @@ summary::after {
 }
 .pairs dt {
   flex: 0 0 auto;
-  min-width: 4.4rem;
+  min-width: min(4.4rem, 100%);
+  max-width: 100%;
   color: var(--beside);
   font-size: var(--small-font-size);
 }
@@ -1481,6 +1482,14 @@ p.stage {
 }
 .unfold > span {
   min-width: 0;
+}
+.unfold .mark {
+  margin-inline-end: var(--gap-2);
+  font-size: min(var(--small-font-size), 5.6vw);
+  vertical-align: middle;
+}
+.unfold .n + .mark {
+  margin-inline: var(--gap-1) 0;
 }
 .unfold .n {
   display: inline-block;

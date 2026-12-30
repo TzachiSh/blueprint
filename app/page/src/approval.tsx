@@ -276,7 +276,7 @@ function Summary({ shows }: { shows: NonNullable<ReturnType<typeof shortOf>["sho
       <Heading label="summary" />
       {show && <Shown {...show} />}
       {shows.length > 1 && <Row to="examples">{t("examples", { n: shows.length })}</Row>}
-      {alone.length > 0 && <ul className="alone">{alone.map((one, n) => <li key={n}><span dir="auto">{one.what}</span> <Danger />{known && !known.has(one.what) && <> <NewLoss /></>}</li>)}</ul>}
+      {alone.length > 0 && <ul className="alone">{alone.map((one, n) => <li key={n}><span dir="auto">{one.what}</span> <span className="marks"><Danger />{known && !known.has(one.what) && <NewLoss />}</span></li>)}</ul>}
     </section>
   );
 }
@@ -566,7 +566,7 @@ function OneChange({ change }: { change: Change }) {
   return (
     // All of the card opens the details. Its button reaches to the edges, and the two others lie above it.
     <div className={line ? "one asks" : "one"} id={`was-${on}`}>
-      <Press className="cover" data-to={on} onClick={() => open(on)}><span className="marks"><Mark is={isMarked(change)} />{change.isAlready && <span className="mark">{t("already")}</span>}{change.isMine && <span className="mark mine">{t("yourWords")}</span>}</span><Go /></Press>
+      <Press className="cover" data-to={on} onClick={() => open(on)}><span className="marks">{!(change.isAlready && change.isFree) && <Mark is={isMarked(change)} />}{change.isAlready && <span className="mark">{t("already")}</span>}{change.isMine && <span className="mark mine">{t("yourWords")}</span>}</span><Go /></Press>
       {inVain && <Missed isGone={isGone} />}
       {isStep && <p className="quiet">{t("step")}</p>}
       <Differs change={change} />
@@ -829,7 +829,7 @@ function BeforeYes({ changes, others }: { /** With a card on the screen. */ chan
             <li key={some[0]?.on}>
               {some.map((one) => (
                 <Fragment key={one.on}>
-                  <span className="marks"><Mark is={isMarked(one)} />{one.isAlready && <span className="mark">{t("already")}</span>}</span>
+                  <span className="marks">{!(one.isAlready && one.isFree) && <Mark is={isMarked(one)} />}{one.isAlready && <span className="mark">{t("already")}</span>}</span>
                   {one.isStep && <span className="quiet">{t("step")}</span>}
                   {one.differs.map(({ of, was, now }, n) => (
                     <Fragment key={n}>{of && <span dir="auto">{of}</span>}{was !== undefined && <s dir="auto">{was}</s>}{now !== undefined && <span dir="auto">{now}</span>}</Fragment>
@@ -1258,8 +1258,8 @@ function OneRequirement({ line, change }: { line: Line; change: Change | undefin
   const old = change && !change.isNew ? ((places(screen.approved?.plan ?? {})[on] ?? news.find((one) => one.on === on)?.was) as Line | undefined) : undefined;
   return (
     <>
-      {change && <Mark is={isMarked(change)} />}
-      {change && !change.isNew && <Differs change={change} />}
+      {change && !(change.isAlready && change.isFree) && <Mark is={isMarked(change)} />}
+      {change && !change.isNew && !change.isFree && <Differs change={change} />}
       {change && <Whys change={change} isOpen />}
       <Requirement line={line} />
       {old && <Part title={t("old")}><Requirement line={old} /></Part>}

@@ -1961,6 +1961,25 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1440, height: 900
       await expect(pop(page).locator(".before-yes .read li")).toHaveText(["All orders stand in one list", "Each order has its day"]);
     });
 
+    test("in a narrow window with large letters nothing in the details of a change is cut off", async ({ page }) => {
+      const long = { "contract/orders/more": line("Each order has its day"), "steps/count": { title: "A count of the orders", checks: [{ does: "Open the list", gives: "The count stands there" }] } };
+      const at = await agent.sends("narrow", plain({ ...long, short: { gets: "A list", lost: [] } }));
+      await yes("narrow");
+      await again("narrow", { short: { gets: "A list", lost: [], was: [{ line: "orders/more", name: "The day", why: "Nobody asked for it" }, { step: "count", why: "The list has it" }] } }, { remove: Object.keys(long) });
+      await page.setViewportSize({ width: 320, height: 640 });
+      await letters(page, 200);
+      await page.goto(`${at}/plan`);
+      await expect(changes(page)).toHaveCount(2);
+      for (const n of [0, 1]) {
+        await changes(page).nth(n).locator(".cover").click();
+        await expect(pop(page)).toBeVisible();
+        const over = await pop(page).evaluate((box) => [...box.querySelectorAll(".in *")].filter((one) => one.checkVisibility({ visibilityProperty: true }) && one.getBoundingClientRect().right > box.getBoundingClientRect().right).map((one) => one.textContent));
+        expect(over).toEqual([]);
+        await pop(page).getByRole("button", { name: "Close" }).click();
+        await expect(pop(page)).toBeHidden();
+      }
+    });
+
     test("another setting, a line that ends, and one that is so today are changes", async ({ page }) => {
       const set = (value: string) => ({ ...line("The list has so many orders"), setting: { name: "ROWS", type: "A number", default: value } });
       const at = await agent.sends("kinds-of", plain({ "contract/orders/many": set("20"), "contract/orders/ends": line("Old orders stand there too"), "contract/orders/today": line("Each order has its day"), short: { gets: "A list", lost: [] } }));
@@ -1974,7 +1993,7 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1440, height: 900
       for (const text of ["20", "50", "Twenty were too few"]) await expect(card("The list has so many orders")).toContainText(text);
       for (const text of ["Removed", "Nobody read them"]) await expect(card("Old orders stand there too")).toContainText(text);
       await expect(card("Each order has its day").getByText("So today", { exact: true })).toBeVisible();
-      await expect(card("Each order has its day")).not.toContainText("No reason given");
+      await expect(card("Each order has its day")).not.toContainText(/No reason given|Replaced/);
       await expect(card("Each order has its day").getByRole("button", { name: /Accept|Restore|Revert/ })).toHaveCount(0);
       await expect(approve(page)).toBeEnabled();
       await approve(page).click();
@@ -1994,7 +2013,7 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1440, height: 900
       await expect(row("setup/other")).toHaveText("ReplacedSwitch both on");
       await expect(row("setup/more")).toHaveText("NewPay for it");
       await expect(page.locator(".alone li").filter({ hasText: "The old list" })).toHaveText("The old list Danger");
-      await expect(page.locator(".alone li").filter({ hasText: "The day of each order" })).toHaveText("The day of each order Danger New");
+      await expect(page.locator(".alone li").filter({ hasText: "The day of each order" })).toHaveText("The day of each order DangerNew");
       await expect(page.locator('.approval .to-page[data-to="chose/d1"]').getByText("New", { exact: true }).filter({ visible: true })).toHaveCount(1);
       await approve(page).click();
       const losses = pop(page).locator(".losses > li");
