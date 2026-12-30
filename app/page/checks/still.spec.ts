@@ -3,7 +3,7 @@
 // are there are found on the page.
 import { expect, type Page } from "@playwright/test";
 import { CAN, test } from "./still.ts";
-import { type Agent, approve, example, plan, Trial } from "./trial.ts";
+import { type Agent, approves, example, plan, Trial } from "./trial.ts";
 
 const trial = new Trial();
 test.describe.configure({ mode: "parallel" });
@@ -191,7 +191,7 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
       test.setTimeout(400_000);
       const at = await agent.sends("built", { ...plan(), "setup/more": { ...example()["setup/mail"], what: "Another account" } });
       await page.goto(`${at}/plan`);
-      await approve(page).click();
+      await approves(page);
       // The yes goes out while they go on pressing.
       await walk(page, at, () => tells(page, at, "built"));
     });

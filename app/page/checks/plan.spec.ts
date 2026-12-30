@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import AxeBuilder from "@axe-core/playwright";
 import { expect, type Page } from "@playwright/test";
 import { test } from "./still.ts";
-import { type Agent, approve, approved, card, example, next, plan, showSent, Trial, whole } from "./trial.ts";
+import { type Agent, approve, approves, approved, card, example, next, plan, showSent, Trial, whole } from "./trial.ts";
 
 const trial = new Trial();
 /** Whatever opens with a press, by that press. */
@@ -31,7 +31,7 @@ const ASK = "contract/delete-user/ask";
 /** From the whole plan: the owner writes a line of the contract anew. */
 const rewrites = async (page: Page, on: string, says: string) => {
   await rowOf(page, on).click();
-  await pop(page).getByRole("button", { name: "Rewrite it" }).click();
+  await pop(page).getByRole("button", { name: "Rewrite" }).click();
   await pop(page).getByRole("textbox", { name: "How it should be" }).fill(says);
   await pop(page).getByRole("button", { name: "This is how it should be" }).click();
 };
@@ -82,7 +82,7 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
 
       // Then the whole. While the agent has something to do there is no yes.
       await expect(whole(page)).toBeVisible();
-      await expect(page.locator(".approval .val").filter({ hasText: "The agent chose" })).toHaveCount(1);
+      await expect(page.getByRole("heading", { name: "Agent decisions" })).toHaveCount(1);
       // What they open they have seen, so a change of it is one.
       await opensWhole(page);
       await closes(page);
@@ -117,12 +117,12 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
       await closes(page);
 
       // Five seconds to take it back, and then it counts.
-      await approve(page).click();
+      await approves(page);
       await page.getByRole("button", { name: /^Undo/ }).click();
       await page.waitForTimeout(5500);
       screen = await agent.read("story");
       expect(screen.stage).toBe("with the owner");
-      await approve(page).click();
+      await approves(page);
       await expect(approved(page)).toBeVisible({ timeout: 9000 });
       screen = await agent.read("story");
       expect(screen.stage).toBe("approved");
@@ -517,9 +517,9 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
       const both = `${await agent.sends("both", plan())}/plan`;
       await page.goto(both);
       await other.goto(both);
-      await approve(page).click();
+      await approves(page);
       await page.waitForTimeout(1500);
-      await approve(other).click();
+      await approves(other);
       await expect(approved(page)).toBeVisible({ timeout: 9000 });
       await expect(approved(other)).toBeVisible({ timeout: 9000 });
       await page.waitForTimeout(5000);
@@ -538,7 +538,7 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
           if (isYes && arrives) await route.fetch();
           await (isYes ? route.abort() : route.continue());
         });
-        await approve(page).click();
+        await approves(page);
         if (arrives) await expect(approved(page)).toBeVisible({ timeout: 15_000 });
         else await expect(page.getByRole("alert").filter({ hasText: "Your yes didn’t go out. Press again." })).toBeVisible({ timeout: 9000 });
         await expect(page.getByText(/isn’t approved|nothing is approved|didn’t go out/)).toHaveCount(arrives ? 0 : 1);
@@ -546,7 +546,7 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
         await page.unrouteAll({ behavior: "wait" });
       }
       // Pressed again, it counts.
-      await approve(page).click();
+      await approves(page);
       await expect(approved(page)).toBeVisible({ timeout: 9000 });
     });
 
@@ -701,9 +701,9 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
 
       // Words take back a yes that waits its five seconds, also when they are slow and get lost.
       await page.goto(`${at}/plan`);
-      await approve(page).click();
+      await approves(page);
       came.length = 0;
-      await page.getByRole("button", { name: "Ask", exact: true }).click();
+      await page.getByRole("button", { name: "Change", exact: true }).click();
       await page.getByRole("textbox").fill("Wait");
       await page.route("**/ask", async (route) => {
         if (route.request().postDataJSON().args?.words !== "Wait") return route.fallback();
@@ -729,7 +729,7 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
         await route.fulfill({ response });
       });
       await page.goto(`${at}/plan`);
-      await page.getByRole("button", { name: "Ask", exact: true }).click();
+      await page.getByRole("button", { name: "Change", exact: true }).click();
       const field = page.getByRole("textbox");
       await field.fill("First words");
       await page.getByRole("button", { name: "Send it to the agent" }).click();
@@ -894,7 +894,7 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
       const [own, other] = ["They stay, without the name", "They are deleted too"].map((name) => page.getByRole("button", { name }));
       const says = approved(page);
       await page.goto(`${at}/plan`);
-      await approve(page).click();
+      await approves(page);
       await expect(says).toBeVisible({ timeout: 9000 });
 
       // The way that stands opens nothing.
@@ -914,14 +914,14 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
       await expect(says).toBeHidden();
       expect(await stage()).toBe("with the owner");
       expect(await agent.todo("opened")).toEqual([]);
-      await approve(page).click();
+      await approves(page);
       await expect(says).toBeVisible({ timeout: 9000 });
       expect(await stage()).toBe("approved");
     });
 
     test("a step is next only when nothing keeps it from being built", async ({ page }) => {
       await page.goto(`${await agent.sends("next", { ...plan(), "steps/after": { title: "After the list", depends_on: ["list"], checks: [{ does: "Look", gives: "It is there" }] } })}/plan`);
-      await approve(page).click();
+      await approves(page);
       await expect(approved(page)).toContainText("Waits for", { timeout: 15_000 });
       await page.reload();
       const steps = page.locator(".steps > li");

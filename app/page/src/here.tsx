@@ -235,7 +235,7 @@ export function Sends({ name, send, args }: { name: string; send: string; args: 
   return (
     <div className="row">
       <Press className="main" aria-pressed={!busy && !!left?.isSent} isOff={busy || !draft} onClick={() => say(args(draft.trim()), name)}>{send}</Press>
-      <Press className="ghost" aria-pressed={left ? !left.isSent : false} isOff={busy || !draft} onClick={throwAway}>Throw it away</Press>
+      <Press className="ghost" aria-pressed={left ? !left.isSent : false} isAway={!draft && !left} isOff={busy || !draft} onClick={throwAway}>Throw it away</Press>
       <Press className="link" isAway={!left || left.isSent} onClick={() => left && setDraft(left.text)}>Put it back</Press>
     </div>
   );

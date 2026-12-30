@@ -121,12 +121,12 @@ function OneChange({ news }: { news: News }) {
 }
 
 /** What they typed at a place that isn't on this screen, or is gone. */
-export function Unsent() {
+export function Unsent({ title = "You wrote this and didn’t send it" }: { title?: string }) {
   const { typed } = useHere();
   if (typed.length === 0) return null;
   return (
     <section>
-      <h3 className="hot">You wrote this and didn’t send it</h3>
+      <h3 className="hot">{title}</h3>
       {typed.map((name) => <OneUnsent key={name} name={name} />)}
     </section>
   );
@@ -286,7 +286,7 @@ export function OneThing({ thing, isOpen }: { thing: Thing; /** Nothing folds. *
   const uses = (thing.uses ?? []).map((key) => things.find((one) => one.key === key)?.name ?? key);
   return (
     <div className="is">
-      <span className={thing.state === "goes" ? "tag hot" : "tag"}>{STATES[thing.state] ?? thing.state}</span>
+      {thing.state !== "there" && <span className={thing.state === "goes" ? "tag hot" : "tag"}>{STATES[thing.state] ?? thing.state}</span>}
       <span className="tag">{thing.label}</span>
       <NewsTag on={`things/${thing.key}`} />
       <Text className="quiet">{thing.about}</Text>

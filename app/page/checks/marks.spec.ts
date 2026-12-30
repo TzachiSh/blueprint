@@ -33,7 +33,7 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
     /** While the agent writes there is no yes, and the whole plan stands on the screen itself. */
     const row = (page: Page) => page.locator('.pop .to-page[data-to="decisions/sort"]').filter({ visible: true }).or(page.locator(".go", { hasText: ABOUT }));
     /** All that somebody sees in the row, and nothing else. */
-    const says = (page: Page, ...all: string[]) => expect(row(page)).toHaveText([ABOUT, ...all].join(" "), { useInnerText: true, timeout: 15_000 });
+    const says = (page: Page, ...all: string[]) => expect(row(page)).toHaveText((all[0] === "Replaced" ? ["Replaced", ABOUT, ...all.slice(1)] : [ABOUT, ...all]).join(" "), { useInnerText: true, timeout: 15_000 });
     /** It stays like that: whatever else comes changes nothing in it. */
     const keeps = async (page: Page, ...all: string[]) => {
       await says(page, ...all);
@@ -54,7 +54,7 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
       await whole(page).click();
       await expect(row(page)).toBeVisible();
     };
-    const [NOT_SAVED_ROW, GOES_ROW] = ["Last press not saved", "Last press on its way"];
+    const [NOT_SAVED_ROW, GOES_ROW] = ["Not saved", "Sending"];
     /** Another tab of the same browser, on the decision as it is now. */
     const tab = async (page: Page, at: string) => {
       const other = await page.context().newPage();
@@ -96,7 +96,7 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
         expect((await row(page).boundingBox())!.height).toBe(height);
         // The agent wrote their way into the plan. Its old one doesn't come back.
         await writes(id, decision(DATE, [SIZE], { weight }), true);
-        await keeps(page, "The agent changed this", NOT_SAVED_ROW);
+        await keeps(page, "Changed here", NOT_SAVED_ROW);
         await opensNew(page);
         await expect(row(page)).toContainText(DATE, { useInnerText: true });
       });
@@ -138,7 +138,7 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
       await names(page, SIZE);
       // They go back to the agent's new way. That isn't the one that stands here.
       await takes(other, "By the day");
-      await keeps(page, "The agent changed this");
+      await keeps(page, "Changed here");
     });
 
     test("a press on a way that the agent took out is told, and isn't called newer", async ({ page }) => {
@@ -146,22 +146,22 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
       const old = await tab(page, at);
       await writes("out", decision(OWN, [SIZE]));
       await opens(page, at);
-      await says(page, OWN, "Written anew");
+      await says(page, "Replaced", OWN);
       await isRefused(old, DATE);
-      await keeps(page, OWN, "Written anew", NOT_SAVED_ROW);
+      await keeps(page, "Replaced", OWN, NOT_SAVED_ROW);
       await names(page, DATE);
     });
 
     test("what they didn't look at stands as the agent's choice, until they looked at that text", async ({ page }) => {
       const at = await agent.sends("looked", { ...plan(), ...decision(OWN, [DATE]) });
-      const chose = page.locator(".approval .val").filter({ hasText: "The agent chose" });
+      const chose = page.getByRole("heading", { name: "Agent decisions" });
       /** Whether the screen where they approve names it, each time that they come there. */
       const isNamed = async (is: boolean) => {
         await page.goto("about:blank");
-        await page.goto(`${at}/plan/chose`);
+        await page.goto(`${at}/plan`);
         await expect(whole(page)).toBeAttached();
         await expect(chose).toHaveCount(1);
-        await expect(page.locator('.pop .to-page[data-to="chose/sort"]')).toHaveCount(is ? 1 : 0);
+        await expect(page.locator('.approval .to-page[data-to="chose/sort"]').getByText("Not reviewed", { exact: true })).toBeVisible({ visible: is });
       };
       const other = await tab(page, at);
       const looks = async () => {
@@ -186,7 +186,7 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
       await takes(other, SIZE);
       await isNamed(false);
       await opens(page, at);
-      await says(page, SIZE, "Written anew", "Your way");
+      await says(page, "Replaced", SIZE, "Your choice");
     });
 
     test("a look that is refused is no press that failed", async ({ page }) => {
@@ -235,12 +235,12 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
         await says(page, OWN, GOES_ROW);
         expect(await height()).toBe(first);
         answer.resolve(isSaved);
-        await keeps(page, ...(isSaved ? [LONG, "Your way"] : [OWN, NOT_SAVED_ROW]));
+        await keeps(page, ...(isSaved ? [LONG, "Your choice"] : [OWN, NOT_SAVED_ROW]));
         expect(await height()).toBe(first);
         answer = Promise.withResolvers();
       }
       await page.reload();
-      await says(page, LONG, "Your way");
+      await says(page, LONG, "Your choice");
       await height();
     });
 
@@ -269,7 +269,7 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
           await whole(page).click();
           if (ends !== "saved") await says(page, ...stands, GOES_ROW);
           answer.resolve();
-          if (ends !== "refused") stands = takes === OWN ? [OWN] : [takes, "Your way"];
+          if (ends !== "refused") stands = takes === OWN ? [OWN] : [takes, "Your choice"];
           await keeps(page, ...stands, ...(ends === "refused" ? [NOT_SAVED_ROW] : []));
           await page.unrouteAll({ behavior: "wait" });
           await page.reload();
@@ -279,12 +279,12 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
     });
 
     test("the agent writes their way into the plan while they look at it", async ({ page }) => {
-      for (const [id, writesIt, shows] of [["same", DATE, DATE], ["other", "By the day", "The agent changed this"], ["not", OWN, OWN]] as const) {
+      for (const [id, writesIt, shows] of [["same", DATE, DATE], ["other", "By the day", "Changed here"], ["not", OWN, OWN]] as const) {
         const at = await agent.sends(`in-${id}`, { ...plan(), ...decision(OWN, [DATE]) });
         await page.goto(`${at}/decide/sort`);
         await takes(page, DATE);
         await opens(page, at);
-        await keeps(page, DATE, "Your way");
+        await keeps(page, DATE, "Your choice");
         await writes(`in-${id}`, decision(writesIt, [SIZE]), true);
         await keeps(page, shows);
       }
@@ -410,10 +410,10 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
       const other = await tab(page, at);
       await takes(other, OWN);
       await status(page, OWN, THIS);
-      await says(row, OWN, "Your way");
+      await says(row, OWN, "Your choice");
       await isRefused(page, SIZE);
       await status(page, OWN, THIS, NOT_SAVED);
-      await says(row, OWN, "Your way", NOT_SAVED_ROW);
+      await says(row, OWN, "Your choice", NOT_SAVED_ROW);
     });
 
     for (const [id, when, isTaken, isOut] of [

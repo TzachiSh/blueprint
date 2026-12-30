@@ -1,8 +1,9 @@
 // What Blueprint says by itself about a plan that waits for a yes: how much is gone or different, what the agent chose, and
 // what can't be undone. It counts and compares. The names and the reasons are the agent's words.
 import type { Plan, Screen } from "blueprint-sdk";
-import { compare, same } from "./compare.ts";
-import { type Line, planOf } from "./here.tsx";
+import { compare, type News, same } from "./compare.ts";
+import { type Decision, type Line, planOf } from "./here.tsx";
+import { t } from "./texts.ts";
 
 export type Short = NonNullable<Plan["short"]>;
 export const shortOf = (screen: Screen): Short => planOf(screen).short ?? {};
@@ -20,13 +21,17 @@ export type Change = {
   /** What they had approved, in two or three words of the agent. */
   name?: string | undefined;
   isGone: boolean;
+  /** It wasn't there. Then there is no reason, and nothing to go back to. */
+  isNew?: boolean;
+  /** They saw it and never approved it, so the agent owes no reason. */
+  isSeen?: boolean;
   differs: Differs[];
   /** Why, when the agent said it for this change. */
   why?: string | undefined;
 };
 
 const settingOf = ({ setting }: Line): string | undefined =>
-  setting && [setting.name, setting.type, setting.secret ? "a secret" : setting.default !== undefined ? `at first ${setting.default}` : ""].filter(Boolean).join(", ");
+  setting && [setting.name, setting.type, setting.secret ? t("secret") : setting.default !== undefined ? `${t("default")} ${setting.default}` : ""].filter(Boolean).join(", ");
 
 /** The agent's reasons for what is gone or different. One that they approved already was for an earlier change. */
 export function reasonsOf(screen: Screen) {
@@ -40,21 +45,27 @@ export function changesOf(screen: Screen): Change[] {
   if (!old) return [];
   const { contract = [] } = planOf(screen);
   const reasons = reasonsOf(screen);
-  return (old.contract ?? []).flatMap((was): Change[] => {
-    const now = contract.find(({ key }) => key === was.key);
+  return differ(old.contract ?? [], contract, (was) => {
     const wrote = screen.wrote[was.key];
     const isTheirs = !!wrote && (wrote.at > (screen.approved?.at ?? 0) || (wrote.says === was.says && !was.ends));
     const reason = reasons.findLast(({ line }) => line === was.key);
-    const one = { key: was.key, on: `contract/${was.key}`, name: reason?.name, why: reason?.why };
+    return { isTheirs, name: reason?.name, why: reason?.why };
+  });
+}
+function differ(old: Line[], contract: Line[], more: (was: Line) => { isTheirs: boolean; name?: string | undefined; why?: string | undefined }): Change[] {
+  return old.flatMap((was): Change[] => {
+    const now = contract.find(({ key }) => key === was.key);
+    const { isTheirs, ...reason } = more(was);
+    const one = { key: was.key, on: `contract/${was.key}`, ...reason };
     if (!now || !!now.ends !== !!was.ends) {
       if (isTheirs) return [];
       const isGone = !now || !!now.ends;
-      return [{ ...one, isGone, differs: [{ was: was.ends ? `No longer: ${was.says}` : was.says, now: isGone ? undefined : now?.says }] }];
+      return [{ ...one, isGone, differs: [{ was: was.says, now: isGone ? undefined : now?.says }] }];
     }
     const differs: Differs[] = [];
     if (!isTheirs && was.says !== now.says) differs.push({ was: was.says, now: now.says });
-    if (was.detail !== now.detail) differs.push({ of: "What other code relies on", was: was.detail, now: now.detail });
-    if (!same(was.setting, now.setting)) differs.push({ of: "The setting", was: settingOf(was), now: settingOf(now) });
+    if (was.detail !== now.detail) differs.push({ of: t("reliesOn"), was: was.detail, now: now.detail });
+    if (!same(was.setting, now.setting)) differs.push({ of: t("setting"), was: settingOf(was), now: settingOf(now) });
     // Any other field counts too, also one that this page doesn't know. The step and the example are how it is built and tried.
     const text = (value: unknown) => (value === undefined || typeof value === "string" ? value : JSON.stringify(value));
     for (const { on, was: old, now: is } of compare(was, now)) {
@@ -67,32 +78,44 @@ export function changesOf(screen: Screen): Change[] {
   });
 }
 
-export type Hard = { what: string; when?: string | undefined; more?: string | undefined; later?: boolean | undefined };
-/** What can't be undone, or nothing when the agent didn't say. A lasting decision stands there too, unless the very same text does: rather once too often than left out. */
-export function hardOf(screen: Screen): Hard[] | undefined {
+/**
+ * What is new, replaced or removed among the requirements: since the approval, or since they saw the plan last. A line that they
+ * wrote themselves is nothing new to them.
+ */
+export function allChanges(screen: Screen, news: News[]): Change[] {
+  const old = screen.approved?.plan as unknown as Partial<Plan> | undefined;
+  const { contract = [] } = planOf(screen);
+  const isNew = (line: Line): Change => ({ key: line.key, on: `contract/${line.key}`, isGone: false, isNew: true, differs: [{ now: line.says }] });
+  if (old) return [...changesOf(screen), ...contract.filter(({ key }) => !old.contract?.some((one) => one.key === key) && !screen.wrote[key]).map(isNew)];
+  const lines = news.filter(({ on }) => on.startsWith("contract/"));
+  const before = lines.flatMap(({ was }) => (was === undefined ? [] : [was as Line]));
+  return [
+    ...differ(before, contract, () => ({ isTheirs: false })).map((one) => ({ ...one, isSeen: true })),
+    ...lines.flatMap(({ was, now }) => (was === undefined && now !== undefined ? [isNew(now as Line)] : [])),
+  ];
+}
+
+export type Hard = { what: string; when?: string | undefined; more?: string | undefined; later?: boolean | undefined; /** The decisions that lose it. */ by?: string[] };
+/**
+ * What is lost with a decision as it stands, whether or not the agent marked it as lasting. One that lasts without a text is there by
+ * its name. `way`: the one that stands.
+ */
+export function lostWith(d: Decision, way = d.decided): string[] {
+  const its = [{ says: d.decided, name: d.name, lost: d.lost }, ...(d.instead ?? [])].filter(({ says }) => says === way);
+  const texts = its.flatMap(({ lost }) => lost ?? []);
+  return texts.length === 0 && d.lasting ? [nameOf({ name: its[0]?.name, about: d.about, decided: way })] : texts;
+}
+/** What can't be undone, or nothing when the agent didn't say. The very same words are said once: rather once too often than left out. */
+export function hardOf(screen: Screen, stands: (d: Decision) => string | undefined): Hard[] | undefined {
   const { lost } = shortOf(screen);
-  const all: Hard[] = [...(lost ?? [])];
-  for (const d of (planOf(screen).decisions ?? []).filter((one) => one.lasting)) {
-    const what = d.lost ?? nameOf(d);
-    if (!all.some((one) => one.what === what)) all.push({ what });
+  const all: Hard[] = (lost ?? []).map((one) => ({ ...one }));
+  for (const d of planOf(screen).decisions ?? []) {
+    for (const what of lostWith(d, stands(d))) {
+      const same = all.filter((one) => one.what === what);
+      if (same.length === 0) all.push({ what, by: [d.key] });
+      for (const one of same) one.by = [...(one.by ?? []), d.key];
+    }
   }
   return all.length > 0 || lost ? all : undefined;
 }
-/** They all happen at that time. */
-export const whenOf = (all: Hard[]) => (all.every(({ when }) => when === all[0]?.when) ? all[0]?.when : undefined);
-
-const things = (n: number) => `${n} ${n === 1 ? "thing" : "things"}`;
-/** The weightiest by name, and how many more. */
-export function namesOf(names: string[], shown: number, all: number): string {
-  const first = names.slice(0, shown);
-  const more = all - first.length;
-  if (first.length === 0) return "";
-  return first.join(", ") + (more > 0 ? `${first.length > 1 ? "," : ", and"} ${more} more` : "");
-}
-/** How many small decisions are as the agent chose, and how many the owner took otherwise. */
-export const choseOf = (all: number, mine: number): [string, string, string] =>
-  mine === 0 ? ["The agent chose ", things(all), ""]
-  : mine === all ? ["You chose ", things(mine), ""]
-  : ["The agent chose ", things(all - mine), `, you ${mine}`];
-
 export const day = (at: string) => new Date(at).toLocaleDateString("en", { month: "short", day: "numeric" });

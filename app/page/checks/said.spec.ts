@@ -1,7 +1,7 @@
 // Whatever the owner said arrives, or they see that it didn't: when the tab closes, when Blueprint is slow, and when an answer gets lost.
 import { type BrowserContext, chromium, expect, type Page } from "@playwright/test";
 import { test } from "./still.ts";
-import { type Agent, approve, approved, card, comesLate, example, next, plan, showSent, Trial, TURNS, whole } from "./trial.ts";
+import { type Agent, approve, approves, approved, card, comesLate, example, next, plan, showSent, Trial, TURNS, whole } from "./trial.ts";
 
 const trial = new Trial();
 type Ask = { id: string; do: string; args: Record<string, unknown> };
@@ -37,7 +37,7 @@ const opensWhole = async (page: Page) => {
 };
 const closesPop = (page: Page) => page.getByRole("button", { name: "Close" }).click();
 /** Where they say something about the whole plan. */
-const asksAgent = (page: Page) => page.getByRole("button", { name: "Ask", exact: true }).click();
+const asksAgent = (page: Page) => page.getByRole("button", { name: "Change", exact: true }).click();
 const sendsIt = (page: Page) => pop(page).getByRole("button", { name: "Send it to the agent" });
 /** The bar tells it, and with a popup open that does too. */
 const alertIn = (page: Page) => page.locator(".bar").getByRole("alert");
@@ -89,7 +89,7 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
         const at = await agent.sends(id, plan());
         await stuck(page, "ready");
         await page.goto(`${at}/plan`);
-        await approve(page).click();
+        await approves(page);
         await mail(page).click();
         await expect(undo(page)).toBeVisible();
         const back = await comesBack(page, at);
@@ -97,7 +97,7 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
         await expect(mail(back)).toBeChecked({ timeout: 15_000 });
         expect((await agent.read(id)).stage).toBe("with the owner");
         // Pressed again, it counts, and nothing is left to tell.
-        await approve(back).click();
+        await approves(back);
         await expect(approved(back)).toBeVisible({ timeout: 15_000 });
         await expect(back.getByRole("alert")).toHaveCount(0);
       });
@@ -107,7 +107,7 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
       const at = await agent.sends("undo", plan());
       const { lets } = await holds(page, (ask) => "ready" in ask.args);
       await page.goto(`${at}/plan`);
-      await approve(page).click();
+      await approves(page);
       await mail(page).click();
       // Longer than the five seconds: the yes still waits for the box.
       await page.waitForTimeout(5700);
@@ -119,7 +119,7 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
       await page.unrouteAll({ behavior: "wait" });
 
       const { came, lets: letsYes } = await holds(page, (ask) => ask.do === "approve");
-      await approve(page).click();
+      await approves(page);
       await expect(undo(page)).toBeVisible();
       await expect.poll(() => came.length, { timeout: 9000 }).toBe(1);
       await expect(undo(page)).toHaveCount(0);
@@ -296,7 +296,7 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
         const line = page.locator('.pop .to-page[data-to="contract/delete-user/ask"]').filter({ visible: true });
         await opensWhole(page);
         await line.click();
-        await pop(page).getByRole("button", { name: "Rewrite it" }).click();
+        await pop(page).getByRole("button", { name: "Rewrite" }).click();
         await pop(page).getByRole("textbox").fill("It asks twice");
         await pop(page).getByRole("button", { name: "This is how it should be" }).click();
         await has.promise;
@@ -308,8 +308,8 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
         /** The page says it when something that isn't sent stands in the field. */
         const hasNoField = async () => {
           await line.click();
-          await expect(pop(page).getByRole("button", { name: "Rewrite it" })).toBeVisible();
-          await expect(pop(page).getByText("You didn’t send what you wrote.").filter({ visible: true })).toHaveCount(0);
+          await expect(pop(page).getByRole("button", { name: "Rewrite" })).toBeVisible();
+          await expect(pop(page).getByRole("heading", { name: "Not sent" }).filter({ visible: true })).toHaveCount(0);
           await pop(page).getByRole("button", { name: "Back" }).click();
         };
         await hasNoField();
@@ -328,7 +328,7 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
     const rewrites = async (page: Page, says: string) => {
       const field = pop(page).getByRole("textbox", { name: "How it should be" });
       if (!(await pop(page).count())) await opensLine(page);
-      const pen = pop(page).getByRole("button", { name: "Rewrite it" });
+      const pen = pop(page).getByRole("button", { name: "Rewrite" });
       if ((await pen.count()) && (await pen.isEnabled())) await pen.click();
       // What was sent may still stand there, and only typing makes it new.
       await field.fill(`${says}, again`);
@@ -394,7 +394,7 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
       await page.reload();
       await expect(notSaved(page)).toBeVisible({ timeout: 15_000 });
       await page.unrouteAll({ behavior: "wait" });
-      await pop(page).getByRole("button", { name: "Rewrite it" }).click();
+      await pop(page).getByRole("button", { name: "Rewrite" }).click();
       await isIt(page).click();
       await expect.poll(() => lines("old-look")).toEqual([...before, TWICE]);
       await expect(notSaved(page)).toHaveCount(0);
@@ -462,7 +462,7 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
       await page.reload();
       await expect(whole(page)).toBeVisible();
       await expect(notSaved(page)).toBeVisible();
-      await pop(page).getByRole("button", { name: "Rewrite it" }).click();
+      await pop(page).getByRole("button", { name: "Rewrite" }).click();
       await expect(pop(page).getByRole("textbox", { name: "How it should be" })).toHaveValue(TWICE);
       expect(await lines("browsers")).toEqual(before);
     });
@@ -609,7 +609,7 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
           await expect(page.getByRole("button", { name: "Show the new one" })).toBeVisible({ timeout: 15_000 });
           await page.reload();
           await expect(notSaved(page)).toBeVisible({ timeout: 15_000 });
-          await pop(page).getByRole("button", { name: "Rewrite it" }).click();
+          await pop(page).getByRole("button", { name: "Rewrite" }).click();
           await expect(pop(page).getByRole("textbox", { name: "How it should be" })).toHaveValue(TWICE);
         } else {
           await expect.poll(() => isKept(page, id), { timeout: 15_000 }).toEqual([]);
@@ -658,7 +658,7 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
       await third.goto(`${yes}/plan`);
       await expect(whole(other)).toBeVisible();
       await closes(third, "ready", async () => {
-        await approve(third).click();
+        await approves(third);
         await mail(third).click();
         await expect(undo(third)).toBeVisible();
       });
@@ -667,7 +667,7 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
       expect((await agent.read(`${id}-yes`)).stage).toBe("with the owner");
 
       // Stop, on its way in one and told in the other.
-      await approve(other).click();
+      await approves(other);
       await expect(approved(other)).toBeVisible({ timeout: 15_000 });
       const fourth = await context.newPage();
       await trial.known(fourth);
@@ -721,7 +721,7 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
         expect(await lines("browser")).toEqual(["They are deleted too", "Not on a Friday"]);
         // Pressed again, the yes counts, and nothing is left to tell.
         await page.goto(`${yes}/plan`);
-        await approve(page).click();
+        await approves(page);
         await expect(approved(page)).toBeVisible({ timeout: 15_000 });
         await expect(page.getByRole("alert")).toHaveCount(0);
       } finally {
@@ -856,7 +856,7 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
       await opensLine(page);
       const field = pop(page).getByRole("textbox", { name: "How it should be" });
       const send = isIt(page);
-      await pop(page).getByRole("button", { name: "Rewrite it" }).click();
+      await pop(page).getByRole("button", { name: "Rewrite" }).click();
       const says = async () => (await agent.read("field")).wrote["delete-user/ask"]?.says;
       let before = await holds(page, (ask) => "says" in ask.args);
       await field.fill("It asks twice");

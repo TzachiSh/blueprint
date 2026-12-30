@@ -176,7 +176,16 @@ export const plan = () => ({
 
 export const card = (page: Page) => page.getByRole("article");
 export const next = (page: Page) => page.getByRole("button", { name: "Next", exact: true });
-export const approve = (page: Page) => page.getByRole("button", { name: "Approve", exact: true });
+/** Approve in the bar. It opens the window. */
+export const approve = (page: Page) => page.locator(".bar").getByRole("button", { name: "Approve", exact: true });
+/** Approve in the window. This one is the yes. */
+export const sure = (page: Page) => page.getByRole("dialog").getByRole("button", { name: "Approve", exact: true });
+/** They approve, and close the window. Undo stands in the bar from then on. */
+export const approves = async (page: Page): Promise<void> => {
+  await approve(page).click();
+  await sure(page).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Close" }).click();
+};
 /** The screen with all of the plan: the one where they approve, or the one of a plan that is built. */
 export const whole = (page: Page) => page.getByRole("button", { name: "Whole plan" }).or(page.getByRole("heading", { name: "This is what you approve" }));
 /** What the page says of a yes that arrived. */

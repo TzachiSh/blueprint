@@ -1,12 +1,13 @@
 // What opens: one popup in the middle of the screen, with one subject at a time. A press on a row turns to its page, in the same popup.
 // Which page is open stands in the address, so Back goes one step back, and from the first page it closes. Whatever can be pressed on
 // a page stands at its top or its bottom, and never where a row of the page before stood: a late second press meets only text.
-import { type MouseEvent, type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { type MouseEvent, type ReactNode, type RefObject, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { link } from "./here.tsx";
 import { Press } from "./shell.tsx";
+import { t } from "./texts.ts";
 
 /** What one can do on a page. With `opens` it opens in the page, at its end, until they leave the page. */
-export type Does = { name: ReactNode; is?: string; isOff?: boolean; isPressed?: boolean; onClick?: () => void; opens?: ReactNode; /** What they typed there and didn't send. */ typed?: string | undefined };
+export type Does = { name: ReactNode; is?: string; isOff?: boolean; isAway?: boolean; isPressed?: boolean; onClick?: () => void; opens?: ReactNode; /** What they typed there and didn't send. */ typed?: string | undefined };
 export type Page = {
   id: string;
   /** The page with the row that leads here. */
@@ -15,6 +16,13 @@ export type Page = {
   body: ReactNode;
   /** A sentence at the bottom, above what one can do. */
   note?: ReactNode;
+  /** The first button, when it is more than one of `does`. */
+  first?: ReactNode;
+  /** It asks for a yes. Its buttons stand above the one that opened it, and only they, the cross, Escape and Back close it. */
+  isSure?: boolean;
+  /** What stands above the body when it changed under their eyes. With another `turn` they are brought there. */
+  top?: ReactNode;
+  turn?: string;
   does?: Does[];
 };
 
@@ -32,7 +40,7 @@ export function open(...ids: string[]): void {
 /** The browser goes back a little later. Until then another press would go a step too far, out of the plan. */
 let goes = false;
 addEventListener("popstate", () => void (goes = false));
-function back(n: number): void {
+export function back(n: number): void {
   if (goes) return;
   goes = true;
   if (steps() >= n) history.go(-n);
@@ -95,6 +103,9 @@ export function Pop({ pages, path, told }: { pages: Page[]; path: string[]; told
         return look(one);
       });
       dialog.classList.remove("tight");
+      const opener = pages.find(({ id }) => id === root)?.isSure && document.querySelector(".act .yes");
+      dialog.classList.toggle("sure", !!opener);
+      if (opener) dialog.style.setProperty("--clear", `${Math.max(0, innerHeight - opener.getBoundingClientRect().top)}px`);
       dialog.style.height = "";
       dialog.style.setProperty("--foot", "0px");
       dialog.style.setProperty("--foot", `${Math.max(...each((one) => one.querySelector<HTMLElement>("footer")?.offsetHeight ?? 0))}px`);
@@ -147,17 +158,17 @@ export function Pop({ pages, path, told }: { pages: Page[]; path: string[]; told
         close();
       }}
       onPointerDown={(e) => void (began.current = isBeside(e))}
-      onClick={(e) => began.current && isBeside(e) && close()}
+      onClick={(e) => began.current && isBeside(e) && !now?.isSure && close()}
     >
       {pages.map((page) => (
         <OnePage key={page.id} page={page} told={page === now ? told : undefined} isNow={page === now} isTurned={path.length > 1} keeps={(top) => void (tops.current[page.id] = top)} />
       ))}
-      <Press className="x" aria-label="Close" onClick={close}><Icon d="M6 6l12 12M18 6L6 18" /></Press>
+      <Press className="x" aria-label={t("close")} onClick={close}><Icon d="M6 6l12 12M18 6L6 18" /></Press>
     </dialog>
   );
 }
 
-function OnePage({ page: { id, title, body, note, does = [] }, told, isNow, isTurned, keeps }: { page: Page; /** What went wrong with a press. */ told: string | undefined; isNow: boolean; isTurned: boolean; keeps: (top: number) => void }) {
+function OnePage({ page: { id, title, body, note, first, does = [], isSure, top, turn }, told, isNow, isTurned, keeps }: { page: Page; /** What went wrong with a press. */ told: string | undefined; isNow: boolean; isTurned: boolean; keeps: (top: number) => void }) {
   // What opens stands below what is open already, so nothing moves.
   const [opened, setOpened] = useState<number[]>([]);
   // What wasn't sent when they came is the one thing to do here, in the left half: "Show it" in the bar lies under the right one.
@@ -181,31 +192,45 @@ function OnePage({ page: { id, title, body, note, does = [] }, told, isNow, isTu
     one?.scrollIntoView({ block: "nearest" });
     one?.querySelector<HTMLElement>("textarea, button")?.focus({ preventScroll: true });
   }, [last]);
+  const heading = useRef<HTMLHeadingElement>(null);
+  const was = useRef({ turn, told });
+  useLayoutEffect(() => {
+    const isAnew = was.current.turn !== turn || (!!told && was.current.told !== told);
+    was.current = { turn, told };
+    if (!isSure || !isNow || !isAnew || !inside.current) return;
+    scroller(inside.current).scrollTo(0, 0);
+    heading.current?.focus({ preventScroll: true });
+  }, [isSure, isNow, turn, told]);
   return (
     <section className="page" data-page={id} hidden={!isNow}>
       <header className={isTurned ? "turned" : undefined}>
-        <h2 id={titleOf(id)} tabIndex={-1} dir="auto">{title}</h2>
+        <h2 ref={heading} id={titleOf(id)} tabIndex={-1} dir="auto">{title}</h2>
       </header>
       <div className="in" ref={inside} onScroll={(e) => isNow && keeps(e.currentTarget.scrollTop)}>
+        {isSure && (told ? <p role="alert" className="trouble">{told}</p> : note && <p role="status">{note}</p>)}
+        {top}
         {body}
         {/* Only to read, and at the place where the field opens. */}
-        {words && <div className="part unsent"><h3>You didn’t send what you wrote.</h3><p dir="auto" className="text">{words}</p></div>}
+        {words && <div className="part unsent"><h3>{t("notSent")}</h3><p dir="auto" className="text">{words}</p></div>}
         {opened.map((n) => <div key={n} className="opened">{does[n]?.opens}</div>)}
       </div>
-      <footer className={note || does.length > 0 ? undefined : "none"}>
-        {(note || does.length > 0) && (
+      {isSure && <More of={inside} isNow={isNow} />}
+      <footer className={(note && !isSure) || does.length > 0 ? undefined : "none"}>
+        {!isSure && (note || does.length > 0) && (
           <div className="note">
             {note && <div style={told ? { visibility: "hidden" } : undefined}>{note}</div>}
             {told && <p role="alert" className="trouble" tabIndex={0}>{told}</p>}
           </div>
         )}
-        {does.length > 0 && (
+        {(first || does.length > 0) && (
           <div className="does">
+            {/* What stood under "Show it" may not be this one either. */}
+            {first && <div className="first" style={unsent >= 0 ? { visibility: "hidden" } : undefined}>{first}</div>}
             {does.map((one, n) => (
               <Press
                 key={n}
                 className={`${one.is ?? "ghost"}${n === unsent ? " only" : ""}`}
-                isAway={unsent >= 0 && n !== unsent}
+                isAway={one.isAway || (unsent >= 0 && n !== unsent)}
                 isOff={one.isOff || opened.includes(n)}
                 aria-expanded={one.opens ? opened.includes(n) : undefined}
                 aria-pressed={one.isPressed}
@@ -218,7 +243,38 @@ function OnePage({ page: { id, title, body, note, does = [] }, told, isNow, isTu
         )}
       </footer>
       {/* After all that can be read, and placed at the top. */}
-      {isTurned && <Press className="up" onClick={() => back(1)}><Icon d="M15 5l-7 7 7 7" />Back</Press>}
+      {isTurned && <Press className="up" onClick={() => back(1)}><Icon d="M15 5l-7 7 7 7" />{t("back")}</Press>}
     </section>
+  );
+}
+
+/** With very large letters the whole page scrolls. */
+const scroller = (box: HTMLElement) => (box.closest(".tight") ? (box.parentElement ?? box) : box);
+/** That the list goes on below, and the way there. */
+function More({ of, isNow }: { of: RefObject<HTMLDivElement | null>; isNow: boolean }) {
+  const [isMore, setMore] = useState(false);
+  const look = useCallback(() => {
+    if (!of.current) return;
+    const { scrollTop, clientHeight, scrollHeight } = scroller(of.current);
+    setMore(scrollTop + clientHeight < scrollHeight - 8);
+  }, [of]);
+  // What stands in the box can change while the box keeps its size.
+  useLayoutEffect(look);
+  useEffect(() => {
+    const box = of.current;
+    if (!box || !isNow) return;
+    const sees = new ResizeObserver(look);
+    sees.observe(box);
+    for (const one of [box, box.parentElement]) one?.addEventListener("scroll", look, { passive: true });
+    look();
+    return () => {
+      sees.disconnect();
+      for (const one of [box, box.parentElement]) one?.removeEventListener("scroll", look);
+    };
+  }, [of, isNow, look]);
+  return (
+    <div className="goes-on">
+      <Press className="link" isAway={!isMore} onClick={() => of.current && scroller(of.current).scrollBy(0, scroller(of.current).clientHeight * 0.6)}>{t("more")}<Icon className="i on" d="M5 9l7 7 7-7" /></Press>
+    </div>
   );
 }

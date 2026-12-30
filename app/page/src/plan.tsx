@@ -110,7 +110,7 @@ function NotShown({ title, children }: { title: string; children: ReactNode }) {
 }
 
 function Inside({ view, turn }: { view: string[]; turn: number }) {
-  const { project, plan, screen, now, at, first } = useHere();
+  const { project, plan, screen, news, now, at, first } = useHere();
   const whole = link(project, plan, "plan");
   // The address of a plan alone leads to where the owner goes on.
   const to = screen.stage === "with the owner" && first ? link(project, plan, "decide", first.key) : whole;
@@ -131,7 +131,7 @@ function Inside({ view, turn }: { view: string[]; turn: number }) {
   const decision = deciding ? planOf(screen).decisions?.find((d) => d.key === view[1]) : undefined;
   const key = decision?.key;
   // The screen where they approve shows little by itself. The rest counts when it is opened.
-  const shown = isApproval ? shownOn(screen, view.at(-1))?.join("\n") : undefined;
+  const shown = isApproval ? shownOn({ screen, news }, view.at(-1))?.join("\n") : undefined;
   // What the agent is still writing isn't something that the owner saw.
   const isSeen = !alone && (!deciding || !!key) && now.screen.stage !== "writing" && !hasChanged(screen, now.screen);
   useEffect(() => {
