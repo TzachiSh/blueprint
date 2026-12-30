@@ -12,6 +12,8 @@ export type Page = {
   id: string;
   /** The page with the row that leads here. */
   up?: string;
+  /** It has a size of its own: it is much longer than the page that leads here, which would stand there half empty. */
+  isApart?: boolean;
   title: ReactNode;
   body: ReactNode;
   /** A sentence at the bottom, above what one can do. */
@@ -100,7 +102,7 @@ export function Pop({ pages, path, told }: { pages: Page[]; path: string[]; told
   const isOpen = !!now && hasLetters;
   const at = now?.id;
   const isIn = (page: Page | undefined): boolean => !!page && (page.id === root || isIn(pages.find(({ id }) => id === page.up)));
-  const mine = pages.filter(isIn).map(({ id }) => id).join("\n");
+  const mine = now?.isApart ? now.id : pages.filter((page) => isIn(page) && !page.isApart).map(({ id }) => id).join("\n");
 
   useLayoutEffect(() => {
     const dialog = box.current;

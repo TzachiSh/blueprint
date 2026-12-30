@@ -33,7 +33,7 @@ export function Head({ title }: { title: string }) {
         </nav>
         <Tools />
       </div>
-      <h1 ref={large} className="plan-title" dir="auto">{title}</h1>
+      <h1 ref={large} className="plan-title" dir="auto" tabIndex={-1}>{title}</h1>
       <Thin title={title} large={large} />
     </>
   );
@@ -172,7 +172,7 @@ function Approved({ plan: all }: { plan: Screen["plan"] }) {
   const parts: [Label, (string | undefined)[]][] = [
     ["aboutPart", [about]],
     ["context", [why, today]],
-    ["allDecisions", decisions.map((one) => `${one.about}: ${one.decided}`)],
+    ["decisionsPart", decisions.map((one) => `${one.about}: ${one.decided}`)],
     ["requirements", contract.map((one) => one.says)],
     ["setup", setup.map((one) => one.what)],
     ["steps", [build, ...steps.map((one) => one.title)]],
@@ -187,6 +187,7 @@ function Approved({ plan: all }: { plan: Screen["plan"] }) {
         return there.length > 0 && <section className="part" key={label}><h3>{t(label)}</h3><ul className="was-approved">{there.map((one, n) => <li key={n}><Text>{one}</Text></li>)}</ul></section>;
       })}
       <Rest of={all as Record<string, unknown>} but={shown} />
+      <p className="quiet">{t("notHere")}</p>
     </>
   );
 }

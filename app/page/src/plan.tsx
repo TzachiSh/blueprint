@@ -3,10 +3,11 @@ import type { ListGives, Screen } from "blueprint-sdk";
 import { type ReactNode, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { useLook, useSteps } from "./blueprint.ts";
 import { places } from "./compare.ts";
-import { Approval, shownOn } from "./approval.tsx";
+import { Approval, shownOn, ToRead } from "./approval.tsx";
 import { Whole } from "./contract.tsx";
 import { DecisionCard, decisionsOf } from "./decision.tsx";
 import { type Decision, type Here, Keeps, link, many, planOf, Stays, type Still, told, unsaved, useDraft, useHere, useOut, useSay, Where } from "./here.tsx";
+import { Head } from "./head.tsx";
 import { isText, kept as keptAt, names, version, watch } from "./kept.ts";
 import { arrive, hasChanged, look as looked, newsOf, see } from "./saw.ts";
 import { argsOf, hurry, isInDoubt, isLost, isYes, leave, type Said, textOf, undo, useSaid } from "./said.ts";
@@ -63,7 +64,8 @@ export function PlanPage({ project, plan, view }: { project: string; plan: strin
   const [steps, goOn] = useSteps(look, false, !!kept);
   if (now && !still && isSettled && !steps) take();
 
-  const isApproval = !!still && isForAYes(still.screen) && view[0] === "plan";
+  // The head of a plan stands on it whatever became of it.
+  const isHead = !!still && view[0] === "plan";
   const title = kept ? (planOf(kept.screen).title ?? plan) : plan;
   useEffect(() => {
     document.title = `${title} · Blueprint`;
@@ -75,7 +77,7 @@ export function PlanPage({ project, plan, view }: { project: string; plan: strin
   };
   return (
     <>
-      {!isApproval && <Top isAsking={!still && !steps && !no} isShort={view[0] === "decide"} path={[{ name: project, to: "#/" }, { name: title, to: kept && view[0] === "decide" ? link(project, plan, "plan") : undefined }]} />}
+      {!isHead && <Top isAsking={!still && !steps && !no} isShort={view[0] === "decide"} path={[{ name: project, to: "#/" }, { name: title, to: kept && view[0] === "decide" ? link(project, plan, "plan") : undefined }]} />}
       {now && still ? (
         <Where.Provider value={{ ...still, project, plan, at, now, said, trouble: unsaved(at, said, now) ?? (no && told(no)), show }}>
           <Inside view={view} turn={still.turn} />
@@ -121,7 +123,8 @@ function Inside({ view, turn }: { view: string[]; turn: number }) {
   // An address may name a part of the whole plan, such as plan/setup. It leads there once, and then it is the address of the
   // whole plan: a reload and Back don't move the owner again.
   const isApproval = view[0] === "plan" && isForAYes(screen);
-  const part = view[0] === "plan" && !isApproval ? view[1] : undefined;
+  const opens = view[1] === "whole" || view[1] === "about";
+  const part = view[0] === "plan" && !isApproval && !opens ? view[1] : undefined;
   useEffect(() => {
     if (!part) return;
     document.getElementById(part)?.scrollIntoView();
@@ -145,12 +148,13 @@ function Inside({ view, turn }: { view: string[]; turn: number }) {
   if (isApproval) return <Keeps key={`plan ${turn}`}><Approval path={view.slice(1)} /></Keeps>;
   return (
     <>
+      {!deciding && <Head title={planOf(screen).title ?? plan} />}
       <header className="head">
-        <h1 dir="auto">{planOf(screen).title ?? plan}</h1>
+        {deciding && <h1 dir="auto">{planOf(screen).title ?? plan}</h1>}
         <p><Stands /></p>
       </header>
       <main>
-        <Stays key={`${view.join("/")} ${turn}`}>
+        <Stays key={`${deciding ? view.join("/") : "plan"} ${turn}`}>
           {!deciding ? <Whole /> : decision ? (
             <>
               <Way decision={decision} />
@@ -161,6 +165,7 @@ function Inside({ view, turn }: { view: string[]; turn: number }) {
           )}
         </Stays>
       </main>
+      {!deciding && <Keeps key={`read ${turn}`}><ToRead path={opens ? view.slice(1) : []} /></Keeps>}
       {!deciding ? <ApproveBar key="plan" /> : <NextBar key={view[1]} on={`decisions/${view[1]}`} decision={decision} />}
     </>
   );

@@ -74,9 +74,14 @@ function differ(old: Line[], contract: Line[], more: (was: Line) => { isTheirs: 
       if (!["key", "says", "detail", "setting", "ends", "step", "check", "no_check", "already"].includes(on)) differs.push({ of: on, was: text(old), now: text(is) });
     }
     const isExample = differs.length === 0;
-    if (was.check?.does !== now.check?.does) differs.push({ of: t("test"), was: was.check?.does, now: now.check?.does });
-    if (was.check?.gives !== now.check?.gives) differs.push({ of: t("expected"), was: was.check?.gives, now: now.check?.gives });
-    if (was.no_check !== now.no_check) differs.push({ of: t("noTest"), was: was.no_check, now: now.no_check });
+    if (isExample) {
+      const tries: [string, string | undefined, string | undefined][] = [
+        [t("test"), was.check?.does, now.check?.does],
+        [t("expected"), was.check?.gives, now.check?.gives],
+        [t("noTest"), was.no_check, now.no_check],
+      ];
+      for (const [of, old, is] of tries) if (old !== is) differs.push({ of, was: old, now: is });
+    }
     if (differs.length === 0) return [];
     // Which line it is, when its sentence is as it was.
     if (differs[0]?.of) differs.unshift({ of: now.says });

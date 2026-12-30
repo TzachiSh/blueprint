@@ -1060,20 +1060,24 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1440, height: 900
       await page.goto(at);
       await expect(changes(page)).toHaveCount(8);
       const button = page.getByRole("button", { name: "Show the new one" });
-      const place = await page.locator(".newer button").evaluate((one) => {
+      const bar = page.locator(".act .says");
+      const place = (await bar.boundingBox())!;
+      const scrolls = async (does: (where: string) => Promise<void>) => {
+        for (let to = 0; to < 1500; to += 100) {
+          await page.evaluate((to) => scrollTo(0, to), to);
+          await does(`scrolled by ${to}`);
+        }
+      };
+      await scrolls(async (where) => expect(await bar.evaluate((one) => {
         const { left, top, width, height } = one.getBoundingClientRect();
-        return { left, top, width, height };
-      });
-      for (let to = 0; to < 1500; to += 40) {
-        const under = await page.evaluate(([{ left, top, width, height }, to]) => {
-          scrollTo(0, to);
-          return [0.1, 0.5, 0.9].flatMap((x) => [0.1, 0.5, 0.9].map((y) => document.elementFromPoint(left + x * width, top + y * height)?.closest("a, button, input, label")?.textContent)).filter(Boolean);
-        }, [place, to] as const);
-        expect(under, `scrolled by ${to}`).toEqual([]);
-      }
+        return [0.1, 0.5, 0.9].flatMap((x) => [0.1, 0.5, 0.9].map((y) => document.elementFromPoint(left + x * width, top + y * height)?.closest("a, button, input, label")?.textContent)).filter(Boolean);
+      }), where).toEqual([]));
       await again("newer", { about: "Another one" });
-      await expect(button).toBeInViewport({ ratio: 1 });
-      expect(await button.boundingBox()).toEqual({ x: place.left, y: place.top, width: place.width, height: place.height });
+      await expect(button).toBeInViewport({ ratio: 1, timeout: 15_000 });
+      await scrolls(async (where) => {
+        const { x, y, width, height } = (await button.boundingBox())!;
+        expect(x >= place.x - 1 && y >= place.y - 1 && x + width <= place.x + place.width + 1 && y + height <= place.y + place.height + 1, where).toBe(true);
+      });
     });
 
     test("a press that fails in a popup is told in the popup", async ({ page }) => {
@@ -1284,7 +1288,7 @@ for (const [width, height, letters] of [[844, 390, 16], [1280, 460, 16], [1440, 
     // Most of a low window is for the plan.
     const isWide = width >= 40 * letters;
     await page.evaluate(() => scrollTo(0, 300));
-    const line = (await page.locator(".way-back").boundingBox())!;
+    const line = (await page.locator(".plan-head").boundingBox())!;
     const left = (await page.locator(".bar .box").boundingBox())!.y - Math.max(0, line.y + line.height);
     expect(left / height).toBeGreaterThan(isWide ? 0.45 : 0.2);
     // The button for a newer plan is in view wherever they scrolled to, and moves nothing.

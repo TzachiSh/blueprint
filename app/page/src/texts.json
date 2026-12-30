@@ -155,5 +155,17 @@
   "redo": { "text": "Redo", "description": "State of a task that the review sent back" },
   "stuck": { "text": "Stuck", "description": "State of a task that the agent can’t go on with, and at Build" },
   "taskWaits": { "text": "Waiting", "description": "State of a task that nothing was reported on. Only for screen readers" },
-  "changeStops": { "text": "Nobody builds until you approve again.", "description": "In the window of Change on an approved plan, and on a plan that was stopped" }
+  "changeStops": { "text": "Nobody builds until you approve again.", "description": "In the window of Change on an approved plan, and on a plan that was stopped" },
+  "open": { "text": "Review required", "description": "State of a plan that waits for its approval" },
+  "changed": { "text": "Changed after approval", "description": "State of a plan that was approved and then changed. The approval was for the version before, so it waits again" },
+  "about": { "text": "About this plan", "description": "Name of the “i” in the top row for screen readers, and title of its window" },
+  "thisVersion": { "text": "This version", "description": "In that window, above the state of the version on the screen" },
+  "approvedVersion": { "text": "Approved version", "description": "In that window, on a plan that was approved before and changed since. A press opens it, to read" },
+  "fullTitle": { "text": "Show full title", "description": "For screen readers, before the small title, only while it is cut. A press opens the whole title under the thin row" },
+  "id": { "text": "ID", "description": "Before the place of a part, at the end of its details, and before the id of the plan in “About this plan”" },
+  "copyId": { "text": "Copy ID", "description": "Name of that Copy for screen readers. It takes the project, the plan and the part together" },
+  "copy": { "text": "Copy", "description": "Button beside the id" },
+  "copied": { "text": "Copied", "description": "In its place, after the press" },
+  "marked": { "text": "Marked", "description": "In its place, where the browser doesn’t let the page copy. The id is marked then, to copy by hand" },
+  "notHere": { "text": "Not shown here: tests, details, other ways and affected parts", "description": "At the end of the approved version, in the window of the “i”" }
 }

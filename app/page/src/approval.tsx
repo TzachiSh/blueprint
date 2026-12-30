@@ -9,6 +9,8 @@ import { OneThing, Unsent } from "./contract.tsx";
 import { decisionsOf } from "./decision.tsx";
 import { afterColon, allChanges, type Change, type Hard, hardOf, lostWith, nameOf, reasonsOf, shortOf } from "./facts.ts";
 import { type Decision, Field, type Here, type Line, link, markOf, Pen, planOf, Rest, Swap, Text, useCan, useDraft, useHere, useNews, useOut, useSay, type Writes } from "./here.tsx";
+import { aboutPages, Head } from "./head.tsx";
+import { IdRow } from "./id.tsx";
 import { isText, kept, names, version, watch } from "./kept.ts";
 import { argsOf, goesOn, holds, hurry, isBefore, isInDoubt, isLost, isYes, leave, type Said as Pressed, undo } from "./said.ts";
 import { hasChanged } from "./saw.ts";
@@ -84,7 +86,7 @@ export function Approval({ path }: { path: string[] }) {
     was.current = is;
     rest();
     scrollTo(0, 0);
-    document.querySelector<HTMLElement>(".approval > h1")?.focus({ preventScroll: true });
+    document.querySelector<HTMLElement>(".plan-title")?.focus({ preventScroll: true });
   }, [is]);
   // An address may name a page that this plan doesn't have any more.
   const isThere = path.every((id) => pages.some((page) => page.id === id));
@@ -113,13 +115,8 @@ export function Approval({ path }: { path: string[] }) {
   );
   return (
     <>
-      <div className="newer"><NewOne /></div>
-      <nav className="way-back" aria-label={t("whereYouAre")}>
-        <a href="#/"><Icon d="M15 5l-7 7 7 7" />{t("plans")}</a>
-        <b dir="auto">{project}</b>
-      </nav>
+      <Head title={gets ?? title ?? plan} />
       <main className="approval" data-is={is}>
-        <h1 dir="auto" tabIndex={-1}>{gets ?? title ?? plan}</h1>
         {is === "given" && <Progress />}
         {is === "stopped" && <Stopped />}
         <Waits changes={changes} />
@@ -128,9 +125,6 @@ export function Approval({ path }: { path: string[] }) {
         {!approved && overview}
         {is !== "given" && <Changed changes={changes} others={isAll ? others : 0} />}
         {approved && overview}
-        <div className="links">
-          <Press className="ghost whole-plan" onClick={() => open("whole")}>{t("plan")}<Go /></Press>
-        </div>
       </main>
       <ApprovalBar />
       <Pop pages={pages} path={isThere ? path : []} told={useTrouble()} />
@@ -530,12 +524,6 @@ export function useNow(): Now & { mayApprove: boolean; mayUndo: boolean; label: 
   return is("", { mayApprove: true });
 }
 
-function NewOne() {
-  const { screen, now, show } = useHere();
-  const isElse = hasChanged(screen, now.screen) || now.screen.stage === "done";
-  return <Press className="ghost" isAway={!isElse} onClick={show}>{t("showUpdate")}</Press>;
-}
-
 function useAway(): string | undefined {
   const { health } = useBlueprint();
   return health === "away" ? t("away")
@@ -547,9 +535,12 @@ function useTrouble(): string | undefined {
   return useAway() ?? trouble;
 }
 
-/** Change and Approve, and beside or above them what keeps them from approving. It lies over the page there, so the two never move. */
+/**
+ * Change and Approve, and beside or above them what keeps them from approving. That has a fixed place, so the two never move, and
+ * whatever can be pressed there comes where nothing else could be: the way to it on the left, and to a newer plan on the right.
+ */
 function ApprovalBar() {
-  const { trouble, at } = useHere();
+  const { trouble, at, screen, now, show } = useHere();
   const can = useCan();
   const { says, jump, mayApprove, label } = useNow();
   // Whoever goes elsewhere has no Undo there.
@@ -559,11 +550,13 @@ function ApprovalBar() {
   return (
     <footer className="bar yes-bar">
       <div className="box act">
-        <div className={no || more ? "says" : "says none"} role="status" tabIndex={no ? 0 : undefined}>
-          {no && <p role={away ? undefined : "alert"} className="trouble">{no}</p>}
-          {more && (jump ? <Press className="link jump" onClick={jump}>{more}</Press> : <p>{more}</p>)}
+        <div className="says">
+          <div role="status" tabIndex={no ? 0 : undefined}>
+            {no && <p role={away ? undefined : "alert"} className="trouble">{no}</p>}
+            {more && (jump ? <Press className="link jump" onClick={jump}>{more}</Press> : <p>{more}</p>)}
+          </div>
+          {(hasChanged(screen, now.screen) || now.screen.stage === "done") && <Press className="link" onClick={show}>{t("showUpdate")}</Press>}
         </div>
-        <div className="new-here"><NewOne /></div>
         <Press className="ghost ask" isAway={!can} onClick={() => open("ask")}>{t("change")}</Press>
         <Press className="main yes" isOff={!mayApprove || !!away} onClick={() => open("approve")}><Swap all={[t("approve"), t("approving"), t("approved")]} is={label} /></Press>
       </div>
@@ -657,6 +650,17 @@ function BeforeYes({ changes }: { changes: Change[] }) {
   );
 }
 
+/** The whole plan and the window of the "i" on the screens where nobody approves: only to read. */
+export function ToRead({ path }: { path: string[] }) {
+  const { project, plan } = useHere();
+  const pages = usePages([], [], false).filter(({ id }) => id !== "approve");
+  const isThere = path.every((id) => pages.some((page) => page.id === id));
+  useEffect(() => {
+    if (!isThere) location.replace(link(project, plan, "plan"));
+  }, [isThere, project, plan]);
+  return <Pop pages={pages} path={isThere ? path : []} told={useTrouble()} />;
+}
+
 // ---- What opens ----
 
 function Part({ title, children }: { title?: ReactNode; children: ReactNode }) {
@@ -711,7 +715,8 @@ function usePages(chose: Decision[], changes: Change[], isAsked: boolean): Page[
   const plan = planOf(screen);
   const { decisions = [], contract = [], things = [], setup = [], steps = [] } = plan;
   const { shows = [] } = shortOf(screen);
-  const pen = (does: Does[]) => (mayWrite ? does : []);
+  // Without a yes to give it is only to read. What they typed before that can still be sent.
+  const pen = (does: Does[]) => (!mayWrite ? [] : isWaiting ? does : does.filter((one) => one.typed));
   const isWaiting = useWaiting();
   const holdsHere = Object.entries(screen.holds);
   const answers = screen.lines.filter((line) => line.by === "owner" && line.how);
@@ -786,11 +791,12 @@ function usePages(chose: Decision[], changes: Change[], isAsked: boolean): Page[
     id,
     ...(up && { up }),
     title: d.about,
-    body: <OneDecision decision={d} at={id} />,
+    body: <><OneDecision decision={d} at={id} /><IdRow on={`decisions/${d.key}`} /></>,
     does: pen([about(`decisions/${d.key}`)]),
   });
   return [
     whole,
+    ...aboutPages(here),
     ...decisions.map((d) => ofDecision(d, `decisions/${d.key}`, "whole")),
     ...contract.map((line): Page => {
       const on = `contract/${line.key}`;
@@ -799,7 +805,7 @@ function usePages(chose: Decision[], changes: Change[], isAsked: boolean): Page[
         id: on,
         up: "whole",
         title: line.says,
-        body: <OneRequirement line={line} change={changes.find((one) => one.on === on)} />,
+        body: <><OneRequirement line={line} change={changes.find((one) => one.on === on)} /><IdRow on={on} /></>,
         note: its && t("backNote"),
         first: its?.does,
         does: pen([
@@ -825,6 +831,7 @@ function usePages(chose: Decision[], changes: Change[], isAsked: boolean): Page[
             {change && <Whys change={change} isOpen />}
             {old !== undefined && <Part title={t("old")}>{"line" in one ? <Requirement line={old as Line} /> : <Decided decision={old as Decision} />}</Part>}
             <Words on={on} />
+            <IdRow on={on} />
           </>
         ),
         note: isWaiting && t("backNote"),
@@ -840,7 +847,7 @@ function usePages(chose: Decision[], changes: Change[], isAsked: boolean): Page[
         <>
           {one.how && <Part title={t("how")}><Text>{one.how}</Text></Part>}
           <Rest of={one} but={["key", "what", "how", "name"]} />
-          <Before on={`setup/${one.key}`} /><Words on={`setup/${one.key}`} />
+          <Before on={`setup/${one.key}`} /><Words on={`setup/${one.key}`} /><IdRow on={`setup/${one.key}`} />
         </>
       ),
       note: now.parts.setup ? t("setupNote") : t("setupFree"),
@@ -857,7 +864,7 @@ function usePages(chose: Decision[], changes: Change[], isAsked: boolean): Page[
           {step.depends_on && step.depends_on.length > 0 && <Part title={t("afterSteps")}>{step.depends_on.map((key) => <Text key={key}>{steps.find((one) => one.key === key)?.title ?? key}</Text>)}</Part>}
           {step.files && step.files.length > 0 && <Part title={t("files")}><p className="files">{step.files.join("\n")}</p></Part>}
           <Rest of={step} but={["key", "title", "depends_on", "files", "inside", "checks"]} />
-          <Before on={`steps/${step.key}`} /><Words on={`steps/${step.key}`} />
+          <Before on={`steps/${step.key}`} /><Words on={`steps/${step.key}`} /><IdRow on={`steps/${step.key}`} />
         </>
       ),
       does: pen([about(`steps/${step.key}`)]),
