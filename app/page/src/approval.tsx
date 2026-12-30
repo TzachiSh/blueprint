@@ -14,7 +14,7 @@ import { IdRow } from "./id.tsx";
 import { isText, kept, names, version, watch } from "./kept.ts";
 import { argsOf, goesOn, holds, hurry, isBefore, isInDoubt, isLost, isYes, leave, type Said as Pressed, undo } from "./said.ts";
 import { hasChanged } from "./saw.ts";
-import { back, type Does, Go, Icon, open, type Page, Pop, rest, Row, Unfold } from "./pop.tsx";
+import { back, Comes, type Does, Go, Icon, open, type Page, Pop, rest, Row, Unfold } from "./pop.tsx";
 import { Progress, Stopped } from "./progress.tsx";
 import { Press } from "./shell.tsx";
 import { SHORT } from "./short.tsx";
@@ -536,8 +536,8 @@ function useTrouble(): string | undefined {
 }
 
 /**
- * Change and Approve, and beside or above them what keeps them from approving. That has a fixed place, so the two never move, and
- * whatever can be pressed there comes where nothing else could be: the way to it on the left, and to a newer plan on the right.
+ * Change and Approve, and what keeps them from approving. On a phone that lies over the page above the two, so they never move. The
+ * way to it stands on the left, and to a newer plan on the right, so neither comes where the other one was.
  */
 function ApprovalBar() {
   const { trouble, at, screen, now, show } = useHere();
@@ -547,15 +547,19 @@ function ApprovalBar() {
   useEffect(() => () => hurry(at), [at]);
   const away = useAway();
   const [no, more] = away || trouble ? [away ?? trouble, jump ? says : undefined] : [undefined, says];
+  const isElse = hasChanged(screen, now.screen) || now.screen.stage === "done";
+  // What is there when the page opens stands there from the start.
+  const [isFirst, setFirst] = useState(true);
+  useEffect(() => setFirst(false), []);
   return (
     <footer className="bar yes-bar">
       <div className="box act">
-        <div className="says">
+        <div className={no || more || isElse ? "says" : "says none"}>
           <div role="status" tabIndex={no ? 0 : undefined}>
             {no && <p role={away ? undefined : "alert"} className="trouble">{no}</p>}
-            {more && (jump ? <Press className="link jump" onClick={jump}>{more}</Press> : <p>{more}</p>)}
+            {more && (jump ? <span className="jump"><Comes key={more} isKnown={isFirst} onClick={jump}>{more}</Comes></span> : <p>{more}</p>)}
           </div>
-          {(hasChanged(screen, now.screen) || now.screen.stage === "done") && <Press className="link" onClick={show}>{t("showUpdate")}</Press>}
+          {isElse && <Comes isKnown={isFirst} onClick={show}>{t("showUpdate")}</Comes>}
         </div>
         <Press className="ghost ask" isAway={!can} onClick={() => open("ask")}>{t("change")}</Press>
         <Press className="main yes" isOff={!mayApprove || !!away} onClick={() => open("approve")}><Swap all={[t("approve"), t("approving"), t("approved")]} is={label} /></Press>
@@ -650,7 +654,7 @@ function BeforeYes({ changes }: { changes: Change[] }) {
   );
 }
 
-/** The whole plan and the window of the "i" on the screens where nobody approves: only to read. */
+/** The whole plan and the window of the "i" on the other screens of a plan. */
 export function ToRead({ path }: { path: string[] }) {
   const { project, plan } = useHere();
   const pages = usePages([], [], false).filter(({ id }) => id !== "approve");

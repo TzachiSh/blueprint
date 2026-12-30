@@ -40,7 +40,7 @@ export function PlanPage({ project, plan, view }: { project: string; plan: strin
   const [kept, setKept] = useState<Still & { of: string; turn: number }>();
   const at = `${encodeURIComponent(project)}/${plan}`;
   // A popup of the whole plan has an address of its own, and stands on the same screen.
-  const of = view[0] === "plan" ? "plan" : view.join("/");
+  const of = view[0] === "plan" ? "plan" : view.slice(0, 2).join("/");
   const known = got?.[1] as unknown as ListGives | undefined;
   const now = useMemo(() => known && { screen: got?.[0]?.result as Screen, parts: known.parts, can: known.can, began }, [got, known, began]);
   const [said, isSettled] = useSaid(at, now);
@@ -65,7 +65,7 @@ export function PlanPage({ project, plan, view }: { project: string; plan: strin
   if (now && !still && isSettled && !steps) take();
 
   // The head of a plan stands on it whatever became of it.
-  const isHead = !!still && view[0] === "plan";
+  const isHead = !!still && view.length > 0;
   const title = kept ? (planOf(kept.screen).title ?? plan) : plan;
   useEffect(() => {
     document.title = `${title} · Blueprint`;
@@ -77,7 +77,7 @@ export function PlanPage({ project, plan, view }: { project: string; plan: strin
   };
   return (
     <>
-      {!isHead && <Top isAsking={!still && !steps && !no} isShort={view[0] === "decide"} path={[{ name: project, to: "#/" }, { name: title, to: kept && view[0] === "decide" ? link(project, plan, "plan") : undefined }]} />}
+      {!isHead && <Top isAsking={!still && !steps && !no} path={[{ name: project, to: "#/" }, { name: title }]} />}
       {now && still ? (
         <Where.Provider value={{ ...still, project, plan, at, now, said, trouble: unsaved(at, said, now) ?? (no && told(no)), show }}>
           <Inside view={view} turn={still.turn} />
@@ -148,13 +148,12 @@ function Inside({ view, turn }: { view: string[]; turn: number }) {
   if (isApproval) return <Keeps key={`plan ${turn}`}><Approval path={view.slice(1)} /></Keeps>;
   return (
     <>
-      {!deciding && <Head title={planOf(screen).title ?? plan} />}
+      <Head title={planOf(screen).title ?? plan} />
       <header className="head">
-        {deciding && <h1 dir="auto">{planOf(screen).title ?? plan}</h1>}
         <p><Stands /></p>
       </header>
       <main>
-        <Stays key={`${deciding ? view.join("/") : "plan"} ${turn}`}>
+        <Stays key={`${deciding ? view.slice(0, 2).join("/") : "plan"} ${turn}`}>
           {!deciding ? <Whole /> : decision ? (
             <>
               <Way decision={decision} />
@@ -165,7 +164,7 @@ function Inside({ view, turn }: { view: string[]; turn: number }) {
           )}
         </Stays>
       </main>
-      {!deciding && <Keeps key={`read ${turn}`}><ToRead path={opens ? view.slice(1) : []} /></Keeps>}
+      <Keeps key={`read ${turn}`}><ToRead path={deciding ? view.slice(2) : opens ? view.slice(1) : []} /></Keeps>
       {!deciding ? <ApproveBar key="plan" /> : <NextBar key={view[1]} on={`decisions/${view[1]}`} decision={decision} />}
     </>
   );

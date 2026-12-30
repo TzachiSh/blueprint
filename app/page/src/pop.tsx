@@ -58,6 +58,24 @@ addEventListener("click", (e) => {
   e.stopPropagation();
 }, true);
 
+let isDown = false;
+for (const [type, is] of [["pointerdown", true], ["pointerup", false], ["pointercancel", false]] as const) addEventListener(type, () => void (isDown = is), true);
+/**
+ * A link that comes over the page, where something else could be pressed a moment before. It doesn't come during a press, and takes
+ * none for a third of a second after it came. `isKnown`: it stands there from the start.
+ */
+export function Comes({ isKnown, onClick, children }: { isKnown: boolean; onClick: () => void; children: ReactNode }) {
+  const [since, setSince] = useState<number | undefined>(() => (isKnown ? -Infinity : isDown ? undefined : performance.now()));
+  useEffect(() => {
+    if (since !== undefined) return;
+    const come = () => setTimeout(() => setSince(performance.now()));
+    const ends = new AbortController();
+    for (const type of ["pointerup", "pointercancel"]) addEventListener(type, come, { signal: ends.signal });
+    return () => ends.abort();
+  }, [since]);
+  return since === undefined ? null : <Press className="link" onClick={() => performance.now() > since + 333 && onClick()}>{children}</Press>;
+}
+
 /** Leads to a page. */
 export function Row({ to, children, className }: { to: string; children: ReactNode; className?: string | undefined }) {
   return (
