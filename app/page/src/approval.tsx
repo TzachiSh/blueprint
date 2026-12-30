@@ -517,7 +517,8 @@ export function useNow(): Now & { mayApprove: boolean; mayUndo: boolean; label: 
   if (yes) return is(yes.why ? t("unknownYet") : t("sending"), { label: t("approving") });
   if (goes) return is(t("sending"));
   if (lost) return lost.field === "plan" ? is(`${t("notSaved")}: ${t("change")}`) : is(t("notSaved"), { jump: () => toLost(lost) });
-  if (lines.some((line) => line.by === "owner" && !line.closed)) return is(t("waitsAgent"));
+  const asked = lines.filter((line) => line.by === "owner" && !line.closed);
+  if (asked.length > 0) return is(`${t(asked.every((line) => isBack(line) || line.chosen) ? "changeRequested" : "sent")} · ${t("waitsAgent")}`);
   const [first] = open_;
   if (first) {
     // What isn't about a change of the agent has its own part above them.
@@ -668,7 +669,7 @@ function Before({ on }: { on: string }) {
   const changed = fields(news);
   const was = news.was as Record<string, unknown>;
   const all = changed.length > 0 ? Object.fromEntries(changed.map((name) => [name, was[name] ?? t("notThere")])) : { text: news.was };
-  return <Part title={t("before")}><Rest of={all} but={[]} /></Part>;
+  return <Part title={t("old")}><Rest of={all} but={[]} /></Part>;
 }
 /** The words of both sides on a place. What waits for an answer has its buttons on the screen itself. */
 function Words({ on }: { on: string }) {
@@ -822,7 +823,7 @@ function usePages(chose: Decision[], changes: Change[], isAsked: boolean): Page[
           <>
             <Mark is="removed" />
             {change && <Whys change={change} isOpen />}
-            {old !== undefined && <Part title={t("before")}>{"line" in one ? <Requirement line={old as Line} /> : <Decided decision={old as Decision} />}</Part>}
+            {old !== undefined && <Part title={t("old")}>{"line" in one ? <Requirement line={old as Line} /> : <Decided decision={old as Decision} />}</Part>}
             <Words on={on} />
           </>
         ),
@@ -984,7 +985,7 @@ function OneRequirement({ line, change }: { line: Line; change: Change | undefin
       {change && !change.isNew && <Differs change={change} />}
       {change && <Whys change={change} isOpen />}
       <Requirement line={line} />
-      {old && <Part title={t("before")}><Requirement line={old} /></Part>}
+      {old && <Part title={t("old")}><Requirement line={old} /></Part>}
       {!change && <Before on={on} />}
       <Words on={on} />
     </>

@@ -180,16 +180,18 @@ export const next = (page: Page) => page.getByRole("button", { name: "Next", exa
 export const approve = (page: Page) => page.locator(".bar").getByRole("button", { name: "Approve", exact: true });
 /** Approve in the window. This one is the yes. */
 export const sure = (page: Page) => page.getByRole("dialog").getByRole("button", { name: "Approve", exact: true });
-/** They approve, and close the window. Undo stands in the bar from then on. */
+/** They approve. The window closes by itself, and Undo stands in the progress on top of the plan. */
 export const approves = async (page: Page): Promise<void> => {
   await approve(page).click();
   await sure(page).click();
-  await page.getByRole("dialog").getByRole("button", { name: "Close" }).click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
 };
+/** What stands on top of the plan from the yes on: whose turn it is, Undo and then Stop, and the steps. */
+export const progress = (page: Page) => page.locator(".progress");
 /** The screen with all of the plan: the one where they approve, or the one of a plan that is built. */
-export const whole = (page: Page) => page.getByRole("button", { name: "Whole plan" }).or(page.getByRole("heading", { name: "This is what you approve" }));
+export const whole = (page: Page) => page.getByRole("button", { name: "Whole plan" }).or(page.getByRole("heading", { name: "What you agreed on" }));
 /** What the page says of a yes that arrived. */
-export const approved = (page: Page) => page.locator(".bar").getByText(/^(Approved\.|You approved this\.)/);
+export const approved = (page: Page) => progress(page).getByText(/^Approved \w+ \d+, \d\d:\d\d$/);
 /** The size of letters that somebody sets in the browser. While no page is open: what is open takes it at once, and all of it moves. */
 export async function letters(page: Page, percent: number): Promise<void> {
   await page.goto("about:blank");

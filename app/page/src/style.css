@@ -1972,6 +1972,6 @@ p.stage {
     order: -1;
     flex: none;
     align-self: end;
-    grid-template-columns: 4.6rem 7rem 7rem auto;
+    grid-template-columns: 13.4rem 6.3rem 6.3rem auto; /* on the next screen the text of the bar stands under the first */
   }
 }
