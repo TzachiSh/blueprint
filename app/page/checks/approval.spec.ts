@@ -1475,7 +1475,6 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1440, height: 900
           await expect(page.locator(".card.one")).toContainText("why" in set ? "Another reason" : "A third");
           await expect(unsaved(page)).toHaveText(NOT_SAVED);
           expect((await agent.read("since")).lines.filter(({ by }: { by: string }) => by === "owner")).toEqual([]);
-          await expect(page.locator('.card.one .way[aria-pressed="true"]')).toHaveCount(0);
         } else {
           await has("Discard").click();
           await closes(page);

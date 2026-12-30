@@ -7,7 +7,7 @@ import { fields, headOf, kindOf, type News, places } from "./compare.ts";
 import { useBlueprint } from "./blueprint.ts";
 import { OneThing, Unsent } from "./contract.tsx";
 import { decisionsOf } from "./decision.tsx";
-import { afterColon, allChanges, together, type Change, type Hard, hardOf, lostWith, nameOf, reasonsOf, shortOf } from "./facts.ts";
+import { afterColon, allChanges, placeOf as reasonOn, together, type Change, type Hard, hardOf, lostWith, nameOf, reasonsOf, shortOf } from "./facts.ts";
 import { type Decision, Field, type Here, type Line, link, markOf, Pen, planOf, Rest, Swap, Text, unsaved, useCan, useDraft, useHere, useNews, useOut, useSay, type Writes } from "./here.tsx";
 import { aboutPages, Head } from "./head.tsx";
 import { IdRow } from "./id.tsx";
@@ -1123,7 +1123,7 @@ function OneStep({ step }: { step: NonNullable<ReturnType<typeof planOf>["steps"
 }
 /** The texts that the first screen is made of, where all of the plan stands. */
 function ShortTexts({ of: { gets, shows = [], limit, lost, was = [], ...others } }: { of: NonNullable<ReturnType<typeof planOf>["short"]> }) {
-  const { contract = [] } = planOf(useHere().screen);
+  const { screen } = useHere();
   return (
     <Part title={t("shortTexts")}>
       <NewsMark on="short" />
@@ -1132,10 +1132,13 @@ function ShortTexts({ of: { gets, shows = [], limit, lost, was = [], ...others }
         ...shows.flatMap(({ of, now, then }): Pair[] => [...(of ? [["", of, "quiet"] satisfies Pair] : []), [t("before"), now], [t("after"), then]]),
         ...(limit ? [[t("forNow"), limit] satisfies Pair] : []),
         ...(lost ?? []).map(({ what, when, more, later }): Pair => [t(later ? "fixed" : "lost"), [what, when, more].filter(Boolean).join(". ")]),
-        ...was.map(({ line, name, why }): Pair => [name ?? contract.find(({ key }) => key === line)?.says ?? line, why]),
+        ...was.map((one): Pair => {
+          const on = reasonOn(one);
+          return [one.name ?? headOf(on, places(screen.plan)[on] ?? places(screen.approved?.plan ?? {})[on]), one.why];
+        }),
       ]} />
       <Rest of={others} but={[]} />
-      {[...shows, ...(lost ?? []), ...was].map((one, n) => <Rest key={n} of={one} but={["of", "now", "then", "what", "when", "more", "later", "line", "name", "why"]} />)}
+      {[...shows, ...(lost ?? []), ...was].map((one, n) => <Rest key={n} of={one} but={["of", "now", "then", "what", "when", "more", "later", "line", "decision", "step", "name", "why"]} />)}
       <Before on="short" />
     </Part>
   );
