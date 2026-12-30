@@ -404,6 +404,15 @@ pub async fn what_holds_doesnt_end_without_a_word<H: Harness>(on: impl Fn(&str) 
         plan.told(&[r#"You wrote "mine", and now it ends"#]).await;
     }
 
+    // They heard it and approved the plan without that line. When it ends again later, they hear it again.
+    let plan = first("heard-before", ends("p")).await;
+    plan.take(&plan.todo(OWNER).await[0]["line"]).await;
+    plan.remove(&[P]).await;
+    plan.send(&[]).await;
+    plan.approve().await;
+    plan.sends(ends("p")).await;
+    plan.told(&[told]).await;
+
     // Approved without its end first, it is the line that they approved.
     let plan = first("approved", with("p", json!({}))).await;
     plan.approve().await;
@@ -558,6 +567,14 @@ pub async fn a_reason_from_before_the_way<H: Harness>(on: impl Fn(&str) -> H) {
         plan.sends(short(&[" r "])).await;
         plan.told(&[TURNED]).await;
         assert_eq!(plan.sends(short(&["r", "another one"])).await, []);
+
+        // They approved "r" together with "b", so it is no reason against it.
+        let plan = Plan::that_can_lose(&on(&format!("approved-{own}"))).await;
+        plan.takes(own, "b", "for b").await;
+        assert_eq!(plan.sends(short(&["r"])).await, []);
+        plan.approve().await;
+        plan.turns_to("a", &[TURNED]).await;
+        assert_eq!(plan.sends(short(&["another one"])).await, []);
 
         let plan = Plan::that_can_lose(&on(&format!("with-it-{own}"))).await;
         plan.write(short(&["you took b"])).await;

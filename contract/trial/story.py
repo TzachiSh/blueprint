@@ -366,6 +366,7 @@ def what_holds_doesnt_end_without_a_word():
     w=world(); assert asks(w)==told; l=w.of("e")["lines"][0]; assert l["on"]==k and l["change"] and not w.ask(O,"approve","e",saw=w.of("e")["view"])["ok"]; assert go(w,short=was)==[]; w.approves("e")          # today's text, and not the agent's
     w=world(); take(w); assert go(w)==[]; w.approves("e"); assert go(w,title="t2")==[]; w.approves("e"); w.sure(O,"say","e",on="plan",stop=True); assert go(w,title="t3")==[]          # once, and never again after the approval
     assert asks(world(short=was))==[]
+    w=world(); take(w); assert go(w,remove=[k])==[]; w.approves("e"); assert go(w,contract_base_b=E("-"))==told          # what they heard before the approval was for that plan
     for on in(k,"line/1"):
         w=world(); n=back(w,on); assert go(w,(n,"done"))==stay("it ends"); assert go(w,short=was)==stay("it ends"); assert go(w,remove=[k])==[]; w.approves("e")          # left out, it holds
         w=world(); n=back(w,on); assert go(w,(n,"done"),contract_base_b=L("c","s1"))==stay('it says "c"'); assert go(w,contract_base_b=L("b","s1"))==[]; w.approves("e")
@@ -410,6 +411,7 @@ def a_reason_from_before_the_way():
         def took(b,x="b",**k_): k[0]+=1; b.takes(own,x,**{D:d(x),C+"s":L(f"for {x} {k[0]}",step="s1"),**({} if "short" in b.t.see()["plan"] else because()),**k_})
         turned=["You took \"b\", and now it says \"a\". The agent gave no reason"]
         b=Back(); took(b); b.w(set={D:d("a"),**because("r")}); assert b.send()==[]; took(b); b.w(set={D:d("a")}); assert b.send()==turned; b.w(set=because(" r ")); assert b.send()==turned; b.w(set=because("r2")); assert b.send()==[]          # they overruled "r"
+        b=Back(); took(b); b.w(set=because("r")); assert b.send()==[]; b.t.approve(); b.w(set={D:d("a")}); assert b.send()==turned; b.w(set=because("r2")); assert b.send()==[]          # they approved "r" with "b", so it is no reason against it
         b=Back(); took(b,**because("you took b")); b.w(set={D:d("a")}); assert b.send()==turned
         b=Back(); took(b); b.w(set={D:d("a"),**because("r")}); b.send(); b.w(set={D:d("b")}); b.send(); assert b.t.choose("b") is None; b.w(set={D:d("a")}); assert b.send()==turned          # also when the agent had nothing to do for it
         b=Back(); took(b); b.w(set={D:d("a")}); assert b.send()==turned; b.take()
