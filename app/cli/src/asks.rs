@@ -150,7 +150,7 @@ impl Shape {
                     let what = match name.as_str() {
                         "wait" => {
                             "Come back once there is work for this window, or after so many seconds. \
-                             With `mark` it comes back after any change"
+                             With `mark` it also comes back when there is less to do than before"
                         }
                         _ => help,
                     };
@@ -347,7 +347,7 @@ impl OneAsk {
         })
     }
 
-    /// The ask, and how long to wait for work. Whoever says a `mark` waits for any change instead, and the core does that.
+    /// The ask, and how long to wait for work. Whoever says a `mark` waits for another thing than what was there with it, also for less, and the core does that.
     pub fn ask(self, here: Option<&str>) -> anyhow::Result<(Value, Option<u64>)> {
         let shape = find(&self.name).context("no such ask")?;
         let mut args = match self.args {

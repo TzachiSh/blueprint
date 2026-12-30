@@ -7,7 +7,7 @@ use crate::{
 };
 use blueprint_contract::{
     FORM,
-    asks::{ListGives, ReadGives, TodoGives, TodoGivesResultItem, Unreadable},
+    asks::{Capability, ListGives, ReadGives, TodoGives, TodoGivesResultItem, Unreadable},
 };
 use serde_json::{Map, Value, json};
 
@@ -65,6 +65,21 @@ pub fn todo(got: &mut Loaded, _: &Value, who: &Who) -> Out {
         mark: plans.mark.clone(),
         unreadable: unreadable(plans),
     })
+}
+
+/// For an agent only what its window can do, and which of its plans are over. A wait that ended for anything else would
+/// begin again at once, and whoever looked in between would see that nobody waits. For everybody else each change.
+pub fn news(got: &Loaded, who: &Who) -> Value {
+    if !who.can.contains(&Capability::Write) {
+        return json!(got.plans.mark);
+    }
+    let mine = got.plans.all.iter().filter(|plan| plan.has() == who.window);
+    let news = mine.map(|plan| {
+        let work = plan.work_for(who.can, who.window, got.parts.on.setup);
+        (plan.id(), plan.is_over(), work)
+    });
+    let news = news.filter(|(_, is_over, work)| *is_over || !work.is_empty());
+    json!(news.collect::<Vec<_>>())
 }
 
 fn unreadable(plans: &Plans) -> Option<Unreadable> {

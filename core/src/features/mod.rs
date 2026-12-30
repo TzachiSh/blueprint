@@ -30,8 +30,8 @@ pub enum Load {
     Plan,
     /// This plan, to change. `begins`: also one that isn't there yet.
     ChangePlan { begins: bool },
-    /// All plans of the project. `waits`: until one of them changes.
-    Plans { waits: bool },
+    /// All plans of the project.
+    Plans,
     /// What is known about the project, to read.
     Project,
     /// What is known about the project, to change. It is saved together with the plan.
@@ -86,6 +86,9 @@ pub struct Who<'a> {
     pub project: Option<&'a str>,
 }
 
+/// What ends a wait, once it is another one than when the wait began.
+pub type News = fn(&Loaded, &Who) -> Value;
+
 /// Gets the records and the args, which fit the schema. Gives what stands beside `ok` in the answer.
 pub type Run = fn(&mut Loaded, &Value, &Who) -> Result<Map<String, Value>, No>;
 
@@ -93,6 +96,8 @@ pub type Run = fn(&mut Loaded, &Value, &Who) -> Result<Map<String, Value>, No>;
 pub struct Ask {
     pub name: &'static str,
     pub loads: &'static [Load],
+    /// For an ask that waits.
+    pub news: Option<News>,
     pub run: Run,
 }
 

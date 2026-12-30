@@ -13,6 +13,7 @@ type At = (String, String);
 
 pub struct Agents {
     began: u64,
+    /// A window stays here until the next start. On one computer these are few.
     heard: Mutex<HashMap<At, Heard>>,
 }
 

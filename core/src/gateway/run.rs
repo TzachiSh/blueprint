@@ -160,7 +160,8 @@ impl<S: Store, E: Events> Core<S, E> {
         self.look(&asked, feature, table, who, gone).await
     }
 
-    /// Changes nothing. An ask that waits sleeps until something is saved, and looks again.
+    /// Changes nothing. An ask that waits sleeps until something is saved, and looks again. It ends only when that is news
+    /// for whoever asks.
     async fn look(
         &self,
         asked: &Asked<'_>,
@@ -169,23 +170,28 @@ impl<S: Store, E: Events> Core<S, E> {
         mut who: String,
         gone: impl Future<Output = ()> + Send,
     ) -> Result<Value, No> {
-        let wait = match waits(feature) {
-            true => whole(&asked.args["wait"]),
-            false => None,
-        };
+        let wait = feature.news.and_then(|_| whole(&asked.args["wait"]));
         let mut until = Instant::now() + Duration::from_secs(wait.unwrap_or_default());
         let mut news = self.news.subscribe();
         let mut gone = pin!(gone);
         let mut waits = None;
+        // As it was when the wait began.
+        let mut before = None;
         loop {
             // Before the look: what is saved during it wakes this ask once more.
             let stops = *news.borrow_and_update();
             let (mut got, _) = self.load(asked, feature, Some(&table)).await?;
-            let same = asked.args["mark"] == got.plans.mark.as_str();
+            let asks = self.who(asked, &table, &who);
+            let now = feature.news.map(|news| news(&got, &asks));
+            let same = match &before {
+                None => asked.args["mark"] == got.plans.mark.as_str(),
+                Some(before) => *before == now,
+            };
             if wait.is_none() || !same || stops || Instant::now() >= until {
-                let out = (feature.run)(&mut got, &asked.args, &self.who(asked, &table, &who))?;
+                let out = (feature.run)(&mut got, &asked.args, &asks)?;
                 return Ok(done(asked.id, out));
             }
+            before = Some(now);
             if let (None, Some((project, window))) = (&waits, agent(asked, &table, &who)) {
                 waits = Some(self.agents.waits(project, window, &self.clock));
             }
@@ -324,9 +330,7 @@ impl<S: Store, E: Events> Core<S, E> {
                     got.plan = Some(plan);
                     on.push((place, n));
                 }
-                Load::Plans { .. } => {
-                    got.plans = self.plans(asked.project).await.map_err(refused)?
-                }
+                Load::Plans => got.plans = self.plans(asked.project).await.map_err(refused)?,
                 Load::Project | Load::ChangeProject => return not_built_yet(),
             }
         }
@@ -395,7 +399,7 @@ fn may(asked: &Asked, table: &Table, who: &str) -> Result<(), No> {
         return Ok(());
     }
     table.may(who, asked.project, needs)?;
-    let waits = asked.feature.is_some_and(waits);
+    let waits = asked.feature.is_some_and(|ask| ask.news.is_some());
     let names =
         needs.names_window() || waits && Need::any_names_window(table.can(who, asked.project));
     if names && asked.window.is_empty() {
@@ -415,11 +419,6 @@ fn agent<'a>(asked: &Asked<'a>, table: &Table, who: &str) -> Option<(&'a str, &'
 
 fn not_built_yet<T>() -> Result<T, No> {
     no(code!("not_built_yet"), "do", [])
-}
-
-fn waits(feature: &Ask) -> bool {
-    let waits = |load: &Load| matches!(load, Load::Plans { waits: true });
-    feature.loads.iter().any(waits)
 }
 
 fn changes(load: &Load) -> bool {

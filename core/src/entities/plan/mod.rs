@@ -315,6 +315,22 @@ impl Plan {
         open
     }
 
+    /// The same without what waits for somebody else, or is there only to know.
+    pub fn work_for(&self, can: &[Capability], window: &str, waits: bool) -> Vec<Item> {
+        let mut open = self.open_for(can, window, waits);
+        open.retain(|item| match item {
+            Item::Build(now) => !now.build.is_empty() || !now.have_another_agent_review.is_empty(),
+            Item::Elsewhere(_) => false,
+            _ => true,
+        });
+        open
+    }
+
+    /// Nothing more comes of it.
+    pub fn is_over(&self) -> bool {
+        matches!(self.stage(), Stage::Done | Stage::Dropped)
+    }
+
     fn for_agent(&self, window: &str, unready: Vec<String>) -> Vec<Item> {
         if self.has != window {
             let with_another_window = self.has.clone();

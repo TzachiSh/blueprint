@@ -9,5 +9,6 @@ use super::{Ask, Asks, Load};
 pub const ASKS: Asks = &[Ask {
     name: "say",
     loads: &[Load::ChangePlan { begins: false }],
+    news: None,
     run: run::say,
 }];

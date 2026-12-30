@@ -241,7 +241,7 @@ def answer_that_came_after_the_screen():
 def whether_the_agent_is_there():
     t=T(); agent=lambda t=t: (r:=t.ok(O,"read")["agent"],t.ok(O,"list")["result"][0]["agent"]) and r["is"]
     t.start(); assert agent()=="seen"          # the window that has the plan asked something
-    t.b.s.c=sqlite3.connect(t.f,isolation_level=None,timeout=20,check_same_thread=False); m=t.ok(A,"todo")["mark"]; w=threading.Thread(target=lambda: t.b.handle(A,{"v":VER,"id":"w","do":"todo","project":"p","args":{"wait":1,"mark":m}})); w.start(); time.sleep(.3); assert agent()=="listening"; w.join(); assert agent()=="seen"
+    t.b.s.c=sqlite3.connect(t.f,isolation_level=None,timeout=20,check_same_thread=False); m=t.ok(A,"todo")["mark"]; w=threading.Thread(target=lambda: t.b.handle(A,{"v":VER,"id":"w","do":"todo","project":"p","args":{"wait":1,"mark":m}})); w.start(); time.sleep(.3); assert agent()=="listening"; assert t.b.handle(B,{"v":VER,"id":"b","do":"write","project":"p","plan":"y","args":{"rev":0,"set":{"title":"t"}}})["ok"]; time.sleep(.2); assert agent()=="listening"; w.join(); assert agent()=="seen"          # a plan of another window is no news for it
     t.b=Core(Sql(t.f)); assert agent()=="not heard"; t.ok(O,"todo"); t.ok(B,"todo"); assert agent()=="not heard"          # after a new start. Neither the owner nor another window is this agent
     t.b.handle({**A,"can":{"p":A["can"]["p"],"q":A["can"]["p"]}},{"v":VER,"id":"q","do":"list","project":"q","args":{}}); assert agent()=="not heard"; t.ok(A,"list"); assert agent()=="seen"          # nor is it there in another project
     t=T().start(); t.b.s.c=sqlite3.connect(t.f,isolation_level=None,timeout=20,check_same_thread=False); at=lambda: (r:=t.ok(O,"read"))["agent"]["at"]>=r["result"]["approved"]["at"]

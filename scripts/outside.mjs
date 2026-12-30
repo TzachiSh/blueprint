@@ -496,17 +496,31 @@ const checks = {
       assert.deepEqual(result.find((one) => one.plan === "there").agent, await agent());
     };
     await becomes("seen", 0);
+    const headers = (window) => ({ ...json, authorization: `Bearer ${key("cli")}`, "blueprint-window": window });
     const { mark } = JSON.parse((await cli(["todo", "--json"], "", w7)).out);
     const waits = spawn(bin, ["todo", "--wait", "60", "--mark", mark], { cwd: folder, env: { ...process.env, ...w7 }, stdio: "ignore" });
     await becomes("listening", 3000);
+    // What gives it nothing to do doesn't end its wait. Whoever looks right after each save, as a page does that heard the
+    // bell, never sees a gap.
+    const others = headers("w8");
+    for (let n = 0; n < 20; n++) {
+      const id = `beside-${n}`;
+      const wrote = await fetch(`http://${address}/ask`, { method: "POST", headers: others, body: JSON.stringify({ v: "0.9", id: randomUUID(), do: "write", project, plan: id, args: { rev: 0, set: { title: "t" } } }) });
+      assert.equal((await wrote.json()).ok, true);
+      assert.equal((await agent()).is, "listening", `after ${n} plans of another window`);
+      await ok(key("page"), { do: "say", project, plan: id, args: { on: "plan", words: "w" } });
+      assert.equal((await agent()).is, "listening", `after words on plan ${n} of another window`);
+      await ok(key("page"), { do: "drop", project, plan: id });
+      assert.equal((await agent()).is, "listening", `after the end of plan ${n} of another window`);
+    }
     // It can't say goodbye.
     waits.kill("SIGKILL");
     await becomes("seen", 2000);
     // A client that only stops waiting.
     const stops = new AbortController();
-    const body = JSON.stringify({ v: "0.9", id: randomUUID(), do: "todo", project, args: { wait: 60, mark } });
-    const headers = { ...json, authorization: `Bearer ${key("cli")}`, "blueprint-window": "w7" };
-    const gone = fetch(`http://${address}/ask`, { method: "POST", headers, body, signal: stops.signal }).catch(() => {});
+    const newest = JSON.parse((await cli(["todo", "--json"], "", w7)).out).mark;
+    const body = JSON.stringify({ v: "0.9", id: randomUUID(), do: "todo", project, args: { wait: 60, mark: newest } });
+    const gone = fetch(`http://${address}/ask`, { method: "POST", headers: headers("w7"), body, signal: stops.signal }).catch(() => {});
     await becomes("listening", 3000);
     stops.abort();
     await gone;
@@ -545,18 +559,37 @@ const checks = {
     assert.ok(another.took >= 900, another.out);
   },
 
-  async "with a mark todo --wait comes back after any change, and without one only for work"() {
-    const { mark } = await said(["todo"]);
+  async "with a mark todo --wait comes back when it can do something else, or no longer, and without one only for work"() {
+    // Its helpers build, and it waits for what comes next.
+    const w5 = { CLAUDE_CODE_SESSION_ID: "w5" };
+    const { set } = whole().ask.args;
+    const built = Object.fromEntries(Object.entries(set).filter(([place]) => !place.startsWith("setup/")));
+    assert.equal((await cli(["write", "helpers", "-"], JSON.stringify({ rev: 0, set: built }), w5)).code, 0);
+    assert.equal((await cli(["send", "helpers", "--rev", "1"], "", w5)).code, 0);
+    const of = { project, plan: "helpers" };
+    await ok(key("page"), { do: "approve", ...of, args: { saw: (await ok(key("page"), { do: "read", ...of })).result.view } });
+    const { mark, result } = JSON.parse((await cli(["todo", "--json"], "", w5)).out);
+    assert.ok(result.find((one) => one.plan === "helpers").what[0].build.length > 0);
     const began = Date.now();
-    const flags = said(["todo", "--wait", "30", "--mark", mark]).then(() => Date.now() - began);
-    const typed = said(["todo", JSON.stringify({ wait: 30, mark })]).then(() => Date.now() - began);
+    const marked = [["--wait", "30", "--mark", mark], [JSON.stringify({ wait: 30, mark })]].map(async (how) => {
+      const got = JSON.parse((await cli(["todo", ...how, "--json"], "", w5)).out);
+      return { got, took: Date.now() - began };
+    });
     const work = [["--wait", "5"], ['{"wait":5}']].map((how) => cli(["todo", ...how]));
     await pause(1500);
     // Another window writes a plan: a change, and nothing for this one to do.
     const other = { CLAUDE_CODE_SESSION_ID: "w2" };
     assert.equal((await cli(["write", "of-another", "-"], JSON.stringify({ rev: 0, set: { title: "Another" } }), other)).code, 0);
-    for (const took of await Promise.all([flags, typed])) assert.ok(took > 1400 && took < 5000, `${took} ms`);
     for (const got of await Promise.all(work)) assert.ok(got.took >= 4900, `${got.took} ms: ${got.out}`);
+    // The owner stops the build.
+    const stops = Date.now() - began;
+    await ok(key("page"), { do: "say", ...of, args: { on: "plan", stop: true } });
+    for (const { got, took } of await Promise.all(marked)) {
+      assert.ok(took >= stops && took < stops + 3000, `${took} ms, and the owner stopped it at ${stops} ms`);
+      assert.equal(got.stages.helpers, "with the owner");
+      assert.ok(!got.result.some((one) => one.plan === "helpers"), JSON.stringify(got.result));
+    }
+    await ok(key("page"), { do: "drop", ...of });
   },
 
   async "an agent reads each text of a plan once, and in todo all that its work takes"() {
