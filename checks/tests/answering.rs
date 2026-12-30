@@ -156,6 +156,12 @@ async fn read_gives_what_it_knows() {
 }
 
 #[tokio::test]
+async fn an_older_blueprint_opens_what_it_knows() {
+    let h = new("an_older_blueprint_opens_what_it_knows");
+    answering::an_older_blueprint_opens_what_it_knows(&h).await;
+}
+
+#[tokio::test]
 async fn a_sentence_without_its_mark() {
     answering::a_sentence_without_its_mark(&new("a_sentence_without_its_mark")).await;
 }

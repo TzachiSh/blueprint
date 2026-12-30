@@ -54,7 +54,8 @@ pub struct Plan {
     #[serde(default)]
     wrote: BTreeMap<String, Wrote>,
     /// What they want back, by its place. It is over once they say something else there, or the agent said `not`.
-    #[serde(default)]
+    /// An older Blueprint doesn't know it, and opens the plan as long as there is nothing in it.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     wants: BTreeMap<String, Wish>,
     #[serde(default)]
     stopped: Option<Press>,
