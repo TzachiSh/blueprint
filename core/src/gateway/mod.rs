@@ -8,6 +8,7 @@ mod shape;
 
 use crate::{
     Parts,
+    agents::Agents,
     clock::Clock,
     entities::{
         access::{OWNER, Table},
@@ -35,6 +36,7 @@ pub struct Core<S: Store, E: Events> {
     /// And that of the page's key by itself: only there the owner reads the answer.
     page: String,
     secrets: secrets::Secrets,
+    agents: Agents,
 }
 
 /// Where a plan stands: one record each.
@@ -79,6 +81,7 @@ impl<S: Store, E: Events> Core<S, E> {
     /// It refuses to start when the table of connections is there and can't be read.
     pub async fn open(store: S, events: E, parts: Parts) -> Result<(Self, Option<String>), String> {
         errors::read()?;
+        let clock = Clock::default();
         let core = Self {
             store,
             events,
@@ -86,7 +89,8 @@ impl<S: Store, E: Events> Core<S, E> {
             shapes: shape::Shapes::read()?,
             form: Form::read()?,
             news: watch::Sender::new(false),
-            clock: Clock::default(),
+            agents: Agents::new(clock.latest()),
+            clock,
             made: Vec::new(),
             page: String::new(),
             secrets: secrets::Secrets::default(),
