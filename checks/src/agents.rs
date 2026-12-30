@@ -12,13 +12,14 @@ use blueprint_core::{
 use serde_json::{Value, json};
 use std::{
     future::Future,
+    pin::pin,
     sync::{
         Arc,
         atomic::{AtomicBool, AtomicU64, Ordering},
     },
     time::Duration,
 };
-use tokio::time::sleep;
+use tokio::{sync::Notify, time::sleep};
 
 impl<S: Store> Plan<S> {
     /// What the page hears. `read` and `list` say the same.
@@ -196,6 +197,11 @@ struct Counts<S>(S, Arc<Reads>);
 struct Reads {
     whole: AtomicU64,
     numbers: AtomicU64,
+    /// The next look at the numbers has them, and gives them only after `goes_on`.
+    is_held: AtomicBool,
+    goes_on: Notify,
+    /// The next look at the numbers is refused.
+    is_refused: AtomicBool,
 }
 impl<S: Store> Store for Counts<S> {
     async fn add(&self, done: Done, records: Vec<(Place, u64, Value)>) -> Result<(), Refused> {
@@ -217,8 +223,15 @@ impl<S: Store> Store for Counts<S> {
         kind: &'static str,
         project: &str,
     ) -> Result<Vec<(String, u64)>, Refused> {
+        let numbers = self.0.numbers(kind, project).await;
         self.1.numbers.fetch_add(1, Ordering::SeqCst);
-        self.0.numbers(kind, project).await
+        if self.1.is_held.swap(false, Ordering::SeqCst) {
+            self.1.goes_on.notified().await;
+        }
+        match self.1.is_refused.swap(false, Ordering::SeqCst) {
+            true => Err(Refused::Busy("it is away".into())),
+            false => numbers,
+        }
     }
     async fn find(&self, who: &str, id: &str) -> Result<Option<Done>, Refused> {
         self.0.find(who, id).await
@@ -237,7 +250,8 @@ impl<H: Harness> Harness for Counting<'_, H> {
 }
 
 /// While somebody saves in another project, an agent and the page that wait look, and read no plan whole. What is for
-/// them still ends their wait, and so does another right, which changes no plan.
+/// them still ends their wait, also when it is saved during a look, and so does another right, which changes no plan.
+/// When the store can't say whether something changed, they hear that.
 pub async fn it_reads_no_plan_for_another_project<H: Harness>(h: &H) {
     let reads = Arc::new(Reads::default());
     let plan = Plan::sent(&Counting(h, reads.clone())).await;
@@ -264,7 +278,7 @@ pub async fn it_reads_no_plan_for_another_project<H: Harness>(h: &H) {
         over.fetch_add(1, Ordering::SeqCst);
         answer
     };
-    let write = async |project: &str, name: &str| {
+    let save = async |project: &str, name: &str| {
         let ask = json!({ "v": VERSION, "id": name, "do": "write", "project": project,
             "plan": name, "args": { "rev": 0, "set": full() } });
         let answer = world.core.ask(ANOTHER.0, ANOTHER.1, ask).await;
@@ -274,7 +288,7 @@ pub async fn it_reads_no_plan_for_another_project<H: Harness>(h: &H) {
     // The page begins once the agent has gone on waiting through a plan of another window in its own project.
     let page = async {
         until("the agent waits", &|| whole() == first + 2).await;
-        write("p", "z").await;
+        save("p", "z").await;
         until("the agent saw it", &|| whole() == first + 3).await;
         waits(OWNER).await
     };
@@ -283,7 +297,7 @@ pub async fn it_reads_no_plan_for_another_project<H: Harness>(h: &H) {
         let before = whole();
         for n in 0..5 {
             let looked = looks();
-            write("q", &format!("q{n}")).await;
+            save("q", &format!("q{n}")).await;
             until("both look at the numbers", &|| looks() >= looked + 2).await;
         }
         assert_eq!(whole(), before, "plans were read whole for another project");
@@ -304,16 +318,50 @@ pub async fn it_reads_no_plan_for_another_project<H: Harness>(h: &H) {
     plan.ok(AGENT, "send", json!({ "rev": rev, "handled": handled }))
         .await;
     let mark = plan.ok(AGENT, "todo", json!({})).await["mark"].clone();
-    let args = json!({ "wait": 60, "mark": mark });
-    let taken = async {
-        sleep(Duration::from_millis(200)).await;
+    // Once it begins to look, whatever is saved ends its wait. So nothing here has to pause.
+    let wait = async |mark: &Value, meanwhile: &mut (dyn Future<Output = ()> + Unpin)| {
+        let args = json!({ "wait": 60, "mark": mark });
+        let before = whole();
+        let meanwhile = async {
+            until("the agent waits again", &|| whole() == before + 1).await;
+            meanwhile.await;
+        };
+        let both = async { tokio::join!(plan.ask(AGENT, "todo", args), meanwhile).0 };
+        tokio::time::timeout(Duration::from_secs(20), both).await
+    };
+    let mut taken = pin!(async {
         let write = json!({ "from": "cli", "can": ["write"] });
         world.own("revoke", Some("p"), write).await;
-    };
-    let both = async { tokio::join!(plan.ok(AGENT, "todo", args), taken).0 };
-    let answer = tokio::time::timeout(Duration::from_secs(20), both).await;
+    });
+    let answer = wait(&mark, &mut taken).await;
     let answer = answer.expect("the right that was taken didn't end its wait");
     assert_eq!(answer["mark"], mark, "no plan changed");
+    let write = json!({ "to": "cli", "can": ["write"] });
+    world.own("grant", Some("p"), write).await;
+
+    // The words come after it has read the numbers, and before it sleeps again.
+    let mut between = pin!(async {
+        let looked = looks();
+        reads.is_held.store(true, Ordering::SeqCst);
+        save("q", "held").await;
+        until("it has the numbers", &|| looks() == looked + 1).await;
+        plan.ok(OWNER, "say", json!({ "on": "plan", "words": "just now" }))
+            .await;
+        reads.goes_on.notify_one();
+    });
+    let answer = wait(&mark, &mut between).await;
+    let answer = answer.expect("it slept through what was saved during its look");
+    let words = &answer["result"][0]["what"][0]["words"];
+    assert_eq!(words, "just now", "{answer}");
+
+    let mark = answer["mark"].clone();
+    let mut refused = pin!(async {
+        reads.is_refused.store(true, Ordering::SeqCst);
+        save("q", "refused").await;
+    });
+    let answer = wait(&mark, &mut refused).await;
+    let answer = answer.expect("it slept on, though the store didn't answer");
+    assert_eq!(answer["why"]["code"], "store_busy", "{answer}");
 }
 
 /// Its helpers build while it waits. When the owner opens the plan, it hears at once that nobody may build now.
