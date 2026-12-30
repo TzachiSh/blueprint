@@ -1,7 +1,7 @@
 // The screen where the owner approves: what stands on it, what opens, and what becomes of a yes.
 import { chromium, expect, type Locator, type Page } from "@playwright/test";
 import { test } from "./still.ts";
-import { type Agent, approve, approved, approves, comes, example, letters, marked, plan, progress, sure, Trial, undone } from "./trial.ts";
+import { type Agent, approve, approved, approves, changesAtOnce, comes, example, letters, marked, plan, progress, sure, Trial, undone } from "./trial.ts";
 
 const trial = new Trial();
 test.describe.configure({ mode: "parallel" });
@@ -2636,7 +2636,7 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1440, height: 900
     test("what they type within the five seconds takes the yes back, until it is sent or thrown away", async ({ page }) => {
       await page.goto(`${await agent.sends("asks", example())}/plan`);
       await approves(page);
-      await page.getByRole("button", { name: "Change", exact: true }).click();
+      await changesAtOnce(page);
       await pop(page).getByRole("textbox", { name: "Question or change" }).fill("What about the bills?");
       await pop(page).getByRole("button", { name: "Close" }).click();
       await expect(page.locator(".bar")).toContainText("Not sent: Change");

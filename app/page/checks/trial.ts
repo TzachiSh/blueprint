@@ -195,6 +195,14 @@ export const approves = async (page: Page): Promise<void> => {
   await sure(page).click();
   await expect(page.getByRole("dialog")).toHaveCount(0);
 };
+/**
+ * They press Change right after the yes, with the mouse, where it stands. `click` of Playwright may scroll the page before it presses,
+ * though the bar is always in view. No finger does that, and then something of the plan lies where Approve was.
+ */
+export async function changesAtOnce(page: Page): Promise<void> {
+  const { x, y } = (await page.getByRole("button", { name: "Change", exact: true }).boundingBox())!;
+  await page.mouse.click(x + 5, y + 5);
+}
 /** What stands on top of the plan from the yes on: whose turn it is, Undo and then Stop, and the steps. */
 export const progress = (page: Page) => page.locator(".progress");
 /** The button that opens all of the plan, on the screen after the last question. The question screens have it too, and don't count here. */

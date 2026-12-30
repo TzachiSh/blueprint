@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import AxeBuilder from "@axe-core/playwright";
 import { expect, type Page } from "@playwright/test";
 import { test } from "./still.ts";
-import { type Agent, approve, approves, approved, card, example, marked, next, plan, progress, showSent, Trial, whole } from "./trial.ts";
+import { changesAtOnce, type Agent, approve, approves, approved, card, example, marked, next, plan, progress, showSent, Trial, whole } from "./trial.ts";
 
 const trial = new Trial();
 /** Whatever opens with a press, by that press. */
@@ -719,7 +719,7 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
       await page.goto(`${at}/plan`);
       await approves(page);
       came.length = 0;
-      await page.getByRole("button", { name: "Change", exact: true }).click();
+      await changesAtOnce(page);
       await page.getByRole("textbox").fill("Wait");
       await page.route("**/ask", async (route) => {
         if (route.request().postDataJSON().args?.words !== "Wait") return route.fallback();
