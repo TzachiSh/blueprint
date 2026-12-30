@@ -1,6 +1,6 @@
 // What the owner said and Blueprint didn't save, all kinds in one window. Nothing goes out again and nothing is forgotten without a
 // press of theirs here, or on the place itself.
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { nameAt } from "./approval.tsx";
 import { places } from "./compare.ts";
 import { type Decision, type Here, link, pressed, Swap, useCan, useHere } from "./here.tsx";
@@ -35,6 +35,12 @@ const STATES: Label[] = ["couldNotSave", "changedSince", "goneSince", "approvedS
 type Row = { key: string; one: Said; isSaved?: boolean };
 /** Each keeps its place for as long as the window is open, also when it is over. So nothing comes under a finger. */
 export function Unsaved({ isAway }: { /** Nothing can be saved now. */ isAway: boolean }) {
+  // It opens over the page, so a second press of a quick double press throws nothing away.
+  const [isNew, setNew] = useState(true);
+  useEffect(() => {
+    const soon = setTimeout(() => setNew(false), 333);
+    return () => clearTimeout(soon);
+  }, []);
   const here = useHere();
   const { at, said, now, project, plan, show } = here;
   const can = useCan();
@@ -79,8 +85,8 @@ export function Unsaved({ isAway }: { /** Nothing can be saved now. */ isAway: b
                 <Press className="link" isAway={!isFinal || !(placeOf(here, on) in places(now.screen.plan))} onClick={() => goTo(on)}>{t("goTo")}</Press>
               </div>
               <div className="row">
-                <Press className="ghost" isAway={!can || isFinal || (!isFailed && state !== "sending")} isOff={isAway || !isFailed} onClick={() => one && tries(row, one)}>{t("tryAgain")}</Press>
-                <Press className="ghost" isAway={!isFailed && state !== "sending"} isOff={!isFailed} onClick={() => one && discard(at, one)}>{t("discard")}</Press>
+                <Press className="ghost" isAway={!can || isFinal || (!isFailed && state !== "sending")} isOff={isNew || isAway || !isFailed} onClick={() => one && tries(row, one)}>{t("tryAgain")}</Press>
+                <Press className="ghost" isAway={!isFailed && state !== "sending"} isOff={isNew || !isFailed} onClick={() => one && discard(at, one)}>{t("discard")}</Press>
               </div>
             </li>
           );

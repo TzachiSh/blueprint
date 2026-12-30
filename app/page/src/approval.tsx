@@ -583,6 +583,9 @@ export function ActBar({ says, jump, isOld, children }: { says?: string | undefi
   // It stays the same link while something is on its way.
   const [way, setWay] = useState<string>();
   if (jump && more && way !== more) setWay(more);
+  // Both have the same place. Whichever comes second stands a row higher, so the first one doesn't move.
+  const [below, setBelow] = useState<"lost" | "new">();
+  if (below ? !hasLost && !isOld : hasLost || isOld) setBelow(below ? undefined : hasLost ? "lost" : "new");
   // What is there when the page opens stands there from the start.
   const [isFirst, setFirst] = useState(true);
   useEffect(() => setFirst(false), []);
@@ -600,8 +603,8 @@ export function ActBar({ says, jump, isOld, children }: { says?: string | undefi
             {way && <span className="jump"><Comes key={way} isAway={!jump || !more} isKnown={isFirst} onClick={() => jump?.()}>{way}</Comes></span>}
             {more && !jump && <p>{more}</p>}
           </div>
-          {hasLost && <div className="to-lost" style={lost > 0 ? undefined : { visibility: "hidden" }}><Comes isKnown={isFirst} isAway={lost === 0} onClick={() => open("unsaved")}>{t("notSaved")}</Comes><span className="n">{lost}</span></div>}
-          {isOld && <div className="to-new"><Comes isKnown={isFirst} onClick={show}>{t("showUpdate")}</Comes></div>}
+          {hasLost && <div className={below === "new" ? "to-lost up" : "to-lost"} style={lost > 0 ? undefined : { visibility: "hidden" }}><span className="n">{lost}</span><Comes isKnown={isFirst} isAway={lost === 0} onClick={() => open("unsaved")}>{t("notSaved")}</Comes></div>}
+          {isOld && <div className={below === "lost" ? "to-new up" : "to-new"}><Comes isKnown={isFirst} onClick={show}>{t("showUpdate")}</Comes></div>}
         </div>
         {children}
       </div>

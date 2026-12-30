@@ -1093,6 +1093,10 @@ s {
 .approval :is(.waits > .change, .change.asks) {
   border: 2px solid var(--act);
 }
+/* Its text says already that it was pressed. */
+.change .row > [aria-pressed="true"]::before {
+  content: none;
+}
 .ghost {
   color: var(--act);
 }
@@ -1331,7 +1335,7 @@ p.stage {
   padding: 0 var(--gap-3);
   border-top: 1px solid var(--line);
   display: grid;
-  grid-template: "told told" "lost lost" "more new" / minmax(0, 1fr) auto;
+  grid-template: "told told" "up up" "more side" / minmax(0, 1fr) auto;
   column-gap: var(--gap-3);
   align-items: center;
   max-height: 14rem;
@@ -1358,18 +1362,17 @@ p.stage {
 .act .more-of > p {
   padding-block: var(--gap-2);
 }
-.act .to-new {
-  grid-area: new;
+.act :is(.to-new, .to-lost) {
+  grid-area: side;
+  justify-self: end;
+}
+.act :is(.to-new, .to-lost).up {
+  grid-area: up;
 }
 .act .to-lost {
-  grid-area: lost;
   display: flex;
   gap: var(--gap-2);
   align-items: center;
-}
-/* The line below it keeps its room, so it stays where it is when something comes there. */
-.act .lost-too {
-  grid-template-rows: auto auto minmax(var(--press), auto);
 }
 .act .says.none {
   display: none;
@@ -1818,8 +1821,11 @@ p.stage {
   .act .told:empty {
     display: none;
   }
-  .act .to-new {
-    justify-self: end;
+  .act .to-new, .act .to-new.up {
+    grid-area: new;
+  }
+  .act .to-lost, .act .to-lost.up {
+    grid-area: lost;
   }
   .act :is(.ask, .to-end) {
     grid-area: 1 / 2;
@@ -1888,8 +1894,11 @@ p.stage {
   .act .told:empty {
     display: none;
   }
-  .act .to-new {
-    justify-self: end;
+  .act .to-new, .act .to-new.up {
+    grid-area: new;
+  }
+  .act .to-lost, .act .to-lost.up {
+    grid-area: lost;
   }
   .act :is(.ask, .to-end) {
     grid-area: 1 / 2;

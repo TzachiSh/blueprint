@@ -859,7 +859,7 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1440, height: 900
     };
     /** The link in the bar, and beside it how many. */
     const unsaved = (page: Page) => page.locator(".act .to-lost");
-    const NOT_SAVED = /^Not saved\s*1$/;
+    const NOT_SAVED = /^1\s*Not saved$/;
     const follows = async (page: Page) => {
       await unsaved(page).getByRole("button").click();
       await expect(pop(page)).toBeVisible();
@@ -927,7 +927,7 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1440, height: 900
       const back = await refuses(page);
       await page.goto(at);
       for (const { at: screen, press } of KINDS) if (screen === "plan") await press(page);
-      await expect(unsaved(page)).toHaveText(/4$/);
+      await expect(unsaved(page)).toHaveText(/^4/);
       await follows(page);
       const rows = pop(page).locator(".not-saved li");
       await expect(rows).toHaveCount(4);
@@ -941,6 +941,19 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1440, height: 900
       await expect.poll(async () => (await agent.read("discard")).lines.length).toBe(before.length + 1);
     });
 
+    test("a double press on the link throws nothing away", async ({ page }) => {
+      const at = await agent.sends("double", example());
+      await page.goto(`${at}/plan`);
+      await refuses(page);
+      await page.getByRole("checkbox").first().click();
+      const link = page.locator(".act .to-lost button");
+      await expect(link).toBeEnabled();
+      await link.click();
+      // Whatever lies under the finger then, Discard included, is off for a moment.
+      await page.getByRole("dialog").getByRole("button", { name: "Discard" }).evaluate((one: HTMLElement) => one.click());
+      await expect(page.getByRole("dialog").getByRole("button", { name: "Discard" })).toBeEnabled();
+      await expect(page.getByRole("dialog")).toContainText("Couldn’t be saved");
+    });
     test("nothing can be sent again while Blueprint is away", async ({ page, context }) => {
       const at = await kinds("away");
       await page.goto(at);
@@ -949,8 +962,8 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1440, height: 900
       await page.getByRole("checkbox").click();
       await expect(unsaved(page)).toHaveText(NOT_SAVED, { timeout: 25_000 });
       await follows(page);
-      await expect(act(page, "Try again")).toBeDisabled({ timeout: 25_000 });
-      await expect(pop(page).getByRole("alert")).toContainText("Blueprint doesn’t answer");
+      await expect(pop(page).getByRole("alert")).toContainText("Blueprint doesn’t answer", { timeout: 25_000 });
+      await expect(act(page, "Try again")).toBeDisabled();
       await context.setOffline(false);
       await expect(act(page, "Try again")).toBeEnabled({ timeout: 25_000 });
     });
@@ -999,7 +1012,7 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1440, height: 900
       const told = progress(page).getByRole("alert");
       await expect(told).toHaveText("Not stopped. Press again");
       await page.getByRole("checkbox").click();
-      await expect(unsaved(page)).toHaveText(/2$/);
+      await expect(unsaved(page)).toHaveText(/^2/);
       await expect(told).toBeVisible();
       expect(await stage("runs")).toBe("approved");
       back();
