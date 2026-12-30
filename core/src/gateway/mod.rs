@@ -18,10 +18,7 @@ use crate::{
 };
 use blueprint_contract::{errors, errors::Reader, seal};
 use serde_json::{Value, json};
-use tokio::{
-    sync::watch,
-    time::{Duration, sleep},
-};
+use tokio::sync::watch;
 
 pub use shape::LARGEST_MB;
 
@@ -57,9 +54,6 @@ const PLANS: &str = "plan";
 
 /// So many plans are read at once to make their lines.
 const AT_ONCE: usize = 500;
-
-/// So long it leaves a store alone that refused some of them.
-const AGAIN: Duration = Duration::from_secs(3);
 
 /// Where the table of connections stands: one record for all projects.
 fn table_place() -> Place {
@@ -167,27 +161,27 @@ impl<S: Store, E: Events> Core<S, E> {
         Ok(newest)
     }
 
-    /// The lines that are missing, or that another version of Blueprint made. It goes on beside the asks: until a line is
-    /// there, the list makes it from the whole plan. Each portion is saved by itself, so a start that was broken off goes on
+    /// At a start, before anybody asks: the lines that are missing, or that another version of Blueprint made. So the list
+    /// has no whole plan to read. Each portion is saved by itself, so after a start that was broken off the next one goes on
     /// where it stood. It goes through the plans once: two versions on one store would never be done with each other.
-    pub async fn make_lines(&self) {
-        let mut after = None;
+    /// `told` hears after each portion how many it made.
+    pub async fn make_lines(&self, told: impl Fn(usize)) -> Result<(), String> {
+        let (mut after, mut made) = (None, 0);
         loop {
-            match self.next_lines(after.clone()).await {
-                Ok(None) => return,
-                Ok(last) => after = last,
-                Err(refused) => {
-                    tracing::warn!(why = silent(&refused), "lines");
-                    sleep(AGAIN).await;
-                }
+            let next = self.next_lines(after).await;
+            let (last, many) = next.map_err(|refused| silent(&refused))?;
+            if last.is_none() {
+                return Ok(());
             }
+            (after, made) = (last, made + many);
+            told(made);
         }
     }
 
-    /// Gives the last plan that it made one for, or nothing when none was left.
-    async fn next_lines(&self, after: After) -> Result<After, Refused> {
+    /// Gives the last plan that it made one for, or nothing when none was left, and how many it made.
+    async fn next_lines(&self, after: After) -> Result<(After, usize), Refused> {
         let old = self.store.unlined(&self.made_by, after, AT_ONCE).await?;
-        let last = old.last();
+        let (last, many) = (old.last(), old.len());
         let last = last.map(|(place, _)| (place.project.clone(), place.key.clone()));
         if last.is_some() {
             let lines = old.into_iter().map(|(place, version)| {
@@ -197,7 +191,7 @@ impl<S: Store, E: Events> Core<S, E> {
             });
             self.store.line(lines.collect()).await?;
         }
-        Ok(last)
+        Ok((last, many))
     }
 
     /// Blueprint stops: whoever waits gets an answer now, and nobody waits any more.

@@ -15,8 +15,11 @@ use clap::{Parser, Subcommand};
 use config::Config;
 use keys::{Keys, Whose};
 use serde_json::json;
-use std::{fs, io::ErrorKind, process::ExitCode, sync::Arc};
+use std::{cell::Cell, fs, io::ErrorKind, process::ExitCode, sync::Arc, time::Instant};
 use tokio::net::TcpListener;
+
+/// A start that takes longer says how far it is, each time that so many seconds are over.
+const SAYS: u64 = 3;
 
 #[derive(Parser)]
 #[command(name = "blueprint", version)]
@@ -137,6 +140,15 @@ async fn up(config: Config, keys: &Keys, open: bool, new_owner_key: bool) -> any
     if let Some(key) = owner {
         keys.write(Whose::Owner, &key)?;
     }
+    // After the owner's key is kept: this can take long, and somebody may break it off.
+    let (began, said) = (Instant::now(), Cell::new(0));
+    let told = |made| {
+        let now = began.elapsed().as_secs() / SAYS;
+        if now > said.replace(now) {
+            println!("Blueprint prepares its list of plans, once after an update: {made} so far");
+        }
+    };
+    core.make_lines(told).await.map_err(anyhow::Error::msg)?;
     let owner = keys.read(Whose::Owner)?.unwrap_or_default();
     core.knows(&keys.need(Whose::Page)?, &keys.need(Whose::Cli)?, &owner);
     let code = keys::random()?;
@@ -186,10 +198,15 @@ async fn up(config: Config, keys: &Keys, open: bool, new_owner_key: bool) -> any
         let (store, events) = (store.clone(), events.clone());
         async move { (store.up().await, events.up().await) }
     };
-    let core = Arc::new(core);
-    let lines = core.clone();
-    tokio::spawn(async move { lines.make_lines().await });
-    let ran = server::run(listener, &config.page, config.bell, enter, core, up).await;
+    let ran = server::run(
+        listener,
+        &config.page,
+        config.bell,
+        enter,
+        Arc::new(core),
+        up,
+    )
+    .await;
     let _ = fs::remove_file(door);
     ran
 }

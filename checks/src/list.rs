@@ -460,8 +460,7 @@ pub async fn it_reads_no_whole_plan_and_ends<H: Harness>(h: &H) {
     assert_eq!(next["ok"], true, "the next one isn't held up: {next}");
 }
 
-/// The start doesn't wait for the lines that are missing. When it is broken off among them, or the store refuses some, it
-/// goes on where it stood, and makes none twice.
+/// When a start is broken off among the lines that are missing, the next one goes on where it stood, and makes none twice.
 pub async fn a_start_goes_on_with_the_lines<H: Harness>(h: &H) {
     const ALL: u64 = 1200;
     let plan = Plan::sent(h).await;
@@ -495,22 +494,17 @@ pub async fn a_start_goes_on_with_the_lines<H: Harness>(h: &H) {
             .unwrap_or_else(|said| panic!("it doesn't start: {said}"))
             .0
     };
-    let core = opens().await;
-    assert_eq!(made(), 0, "the start waited for the lines");
-    // The second portion is refused, and there it ends: Blueprint stops before it tries again.
     watch.refuses_at.store(2, Ordering::SeqCst);
-    let ends = tokio::time::timeout(Duration::from_secs(1), core.make_lines()).await;
-    assert!(ends.is_err(), "it said that all were made");
+    let ends = opens().await.make_lines(|_| ()).await;
+    assert!(ends.is_err(), "the store refused some");
     let first = made();
     assert!(first > 0 && first < ALL, "{first}");
-    drop(core);
-    // Then it is refused once more, and this time it tries that portion again.
     let core = opens().await;
-    let next = watch.portions.load(Ordering::SeqCst) + 1;
-    watch.refuses_at.store(next, Ordering::SeqCst);
-    let ends = tokio::time::timeout(Duration::from_secs(20), core.make_lines()).await;
-    ends.expect("it doesn't come to an end");
+    let told = AtomicU64::new(0);
+    let ends = core.make_lines(|made| told.store(made as u64, Ordering::SeqCst));
+    ends.await.expect("the store takes them all");
     assert_eq!(made(), ALL, "each one once");
+    assert_eq!(told.load(Ordering::SeqCst), ALL - first);
     let whole = watch.whole.load(Ordering::SeqCst);
     let ask = json!({ "v": VERSION, "id": "all", "do": "list", "project": "p", "args": {} });
     let got = core.ask(OWNER.0, OWNER.1, ask).await;

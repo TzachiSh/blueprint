@@ -70,7 +70,7 @@ work() {
   export TMPDIR="$BLUEPRINT_HOME" # what is temporary goes with the rest, also when nobody has the time to remove it
   docker compose up --detach --wait
   # What every store has to pass, on this Dolt, and nothing is lost when its container starts again.
-  checks checks::dolt_passes checks::before_a_restart_of_dolt checks::each_save_is_one_commit checks::an_old_database_opens
+  checks checks::dolt_passes checks::before_a_restart_of_dolt checks::each_save_is_one_commit checks::an_old_database_opens checks::a_start_waits_for_a_slow_commit
   docker compose restart dolt
   docker compose up --detach --wait
   checks checks::after_a_restart_of_dolt

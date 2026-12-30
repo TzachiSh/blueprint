@@ -62,7 +62,8 @@ pub(crate) async fn open<H: Harness>(h: &H) -> H::Store {
 async fn start<H: Harness>(h: &H) -> (Core<H::Store, Quiet>, Option<String>) {
     let start = Core::open(open(h).await, Quiet, Parts::default()).await;
     let start = start.unwrap_or_else(|said| panic!("it doesn't start: {said}"));
-    start.0.make_lines().await;
+    let lines = start.0.make_lines(|_| ()).await;
+    lines.unwrap_or_else(|said| panic!("it doesn't make the lines: {said}"));
     start
 }
 

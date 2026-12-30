@@ -8,7 +8,8 @@ mod connections;
 use blueprint_core::ports::{
     After, Done, Line, Lined, Place, Record, Refused, Store, Version, Which,
 };
-use connections::{ALIVE, ANSWER, Connections, HEALTH, within};
+pub(crate) use connections::ANSWER;
+use connections::{ALIVE, Connections, HEALTH, within};
 use serde_json::json;
 use sqlx::{
     Connection, MySql, MySqlConnection,
@@ -439,9 +440,8 @@ impl Store for Dolt {
             .bind(name.into_bytes())
             .bind(made_by)
             .bind(most as u64);
-        let rows = within(ANSWER, rows.fetch_all(&mut *on))
-            .await
-            .map_err(busy)?;
+        // Here and in `line` nobody waits for an answer: it takes as long as the connection holds.
+        let rows = rows.fetch_all(&mut *on).await.map_err(busy)?;
         on.back();
         let plans = rows.into_iter().map(|(project, key, n, value)| {
             let place = Place {
@@ -456,7 +456,7 @@ impl Store for Dolt {
 
     async fn line(&self, lines: Vec<(Place, u64, Line)>) -> Result<(), Refused> {
         let mut on = self.connections.lend().await.map_err(busy)?;
-        let mut all = within(ANSWER, on.begin()).await.map_err(busy)?;
+        let mut all = on.begin().await.map_err(busy)?;
         // One by one: many in one statement take Dolt four to twenty times as long.
         for (place, n, line) in &lines {
             let row = sqlx::query(sql!("queries/line"))
@@ -467,14 +467,10 @@ impl Store for Dolt {
                 .bind(place.project.as_bytes())
                 .bind(place.key.as_bytes())
                 .bind(*n);
-            within(ANSWER, row.execute(&mut *all))
-                .await
-                .map_err(before)?;
+            row.execute(&mut *all).await.map_err(before)?;
         }
         let commit = sqlx::query(sql!("queries/lines_commit"));
-        within(ANSWER, commit.execute(&mut *all))
-            .await
-            .map_err(before)?;
+        commit.execute(&mut *all).await.map_err(before)?;
         if within(ALIVE, all.rollback()).await.is_ok() {
             on.back();
         }
