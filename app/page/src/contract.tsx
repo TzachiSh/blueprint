@@ -135,7 +135,7 @@ export function Unsent() {
 function OneUnsent({ name }: { name: string }) {
   const { draft, left } = useTyped(name);
   return (
-    <div className={draft ? "talk unsent" : "talk"}>
+    <div className={draft ? "talk unsent" : "talk"} data-name={name}>
       <Text>{draft || left?.text}</Text>
       {useCan() && <Sends name={name} send="Send it as words" args={(words) => ({ on: name.replace(/^says /, ""), words })} />}
     </div>

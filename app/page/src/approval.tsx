@@ -229,6 +229,33 @@ function PutBack({ to, isOff }: { to: string; isOff?: boolean }) {
 type Lines = Screen["lines"];
 /** A line of the agent about a change without a reason. It is known by its place, because its words are for the terminal. */
 const isAbout = ({ on, why }: Change) => (line: Lines[number]) => why === undefined && line.by === "agent" && line.on === on && !line.rewritten && !NOT_DONE.test(line.words);
+/** What stands at a place, by its own words: also one that is gone. An answer of theirs is about the place of the line that it answers. */
+function nameAt(here: Here, on: string): string | undefined {
+  const { screen } = here;
+  const line = screen.lines.find(({ n }) => on === `line/${n}`);
+  if (line) return nameAt(here, line.on);
+  const gone = goneAt(screen, on);
+  if (gone) return goneName(here, gone);
+  const one = (places(screen.plan)[on] ?? oldOf(here, on)) as { says?: string; about?: string; what?: string; title?: string } | undefined;
+  return one?.says ?? one?.about ?? one?.what ?? one?.title;
+}
+const Name = ({ on }: { on: string }) => {
+  const name = nameAt(useHere(), on);
+  return name ? <h3 dir="auto">{name}</h3> : null;
+};
+/**
+ * What became of a change without a reason. That they left it like this is said only when they had a line about it since they
+ * approved, and took it. Nobody may have told them: a plan can wait from before Blueprint wrote such lines.
+ */
+function became({ lines, approved }: Screen, { on }: Change): string {
+  const line = lines.findLast((line) => line.by === "agent" && line.on === on && line.rev > (approved?.rev ?? 0) && !NOT_DONE.test(line.words) && line.did !== "taken back");
+  if (!line) return "The agent gave no reason.";
+  const answer = lines.findLast((one) => one.by === "owner" && (one.on === `line/${line.n}` || (one.on === on && one.n > line.n)));
+  if (!answer) return line.closed ? "The agent gave no reason. You left it like this." : "The agent gave no reason.";
+  const said = answer.words === PUT_BACK ? "You asked for it back." : `You answered: “${answer.words}”`;
+  if (!answer.how) return said;
+  return `${said} ${answer.did === "not" ? "The agent didn’t do it" : "The agent"}: ${answer.how}`;
+}
 const askedAt = (lines: Lines, change: Change) => lines.findLast((line) => !line.closed && isAbout(change)(line));
 /** The open lines of the agent about a sentence that they wrote themselves, and that reads differently now. A reason doesn't spare them that. */
 const wroteAt = (lines: Lines) => lines.filter((line) => line.by === "agent" && !line.closed && line.rewritten && !NOT_DONE.test(line.words));
@@ -270,7 +297,7 @@ function Waits({ changes }: { changes: Change[] }) {
                 <p className="why">The agent gave no reason.</p>
                 {can && (
                   <div className="row">
-                    <LeaveOut name={change.isGone ? "Leave it out" : "Keep the change"} to={to} isClosed={!!is?.closed && !isAnswered} isOff={!!is?.closed || isAnswered} say={() => say({ on: to, taken: true })} />
+                    <LeaveOut name={change.isGone ? "Leave it out" : "Keep the change"} to={to} isClosed={!!is?.closed && !isAnswered} isOff={!!is?.closed || isAnswered} say={() => say({ on: to, taken: true }, undefined, change.isGone ? "Leave it out" : "Keep the change")} />
                     <PutBack to={to} isOff={!!is?.closed && !isAnswered} />
                   </div>
                 )}
@@ -282,6 +309,7 @@ function Waits({ changes }: { changes: Change[] }) {
             if (mine) {
               return (
                 <Answers key={line.n} n={line.n} take="All right">
+                  <Name on={mine.on} />
                   <p className="was" dir="auto"><span className="out">You: </span>{mine.words}</p>
                   <p dir="auto" className="text"><b>Not done: </b>{mine.how ?? line.words.replace(NOT_DONE, "")}</p>
                 </Answers>
@@ -302,6 +330,7 @@ function Waits({ changes }: { changes: Change[] }) {
           <h2>The agent answered</h2>
           {done.map((line) => (
             <article className="change" key={line.n}>
+              <Name on={line.on} />
               <p className="was" dir="auto">{line.words}</p>
               <p dir="auto" className="text">{line.how}</p>
             </article>
@@ -329,7 +358,7 @@ function Answers({ n, take, children }: { n: number; take: string; children: Rea
       {children}
       {can && (
         <div className="row">
-          <Press className="ghost" aria-pressed={isClosed && !isAnswered} isOff={goes || isClosed} onClick={() => say({ on, taken: true })}>{take}</Press>
+          <Press className="ghost" aria-pressed={isClosed && !isAnswered} isOff={goes || isClosed} onClick={() => say({ on, taken: true }, undefined, take)}>{take}</Press>
           <Pen name={on} open="Answer it" label="Your answer" send="Send it" args={(words) => ({ on, words })} />
         </div>
       )}
@@ -356,7 +385,7 @@ function Changed({ changes }: { changes: Change[] }) {
         <article className="change" key={change.key} id={`was-${change.on}`}>
           <h3 dir="auto">{change.name ?? (change.isGone ? "Gone" : "Different")}</h3>
           <Differs change={change} />
-          <p className="why" dir="auto">{change.why ?? (screen.lines.some(isAbout(change)) ? "The agent gave no reason. You left it like this." : "You left it like this.")}</p>
+          <p className="why" dir="auto">{change.why ?? became(screen, change)}</p>
           <PutBack to={backAt(screen, change)} />
         </article>
       ))}
@@ -390,7 +419,7 @@ function placeOf(name: string): string[] | undefined {
 type Now = { says: string; jump?: (() => void) | undefined };
 /** What keeps them from approving, or what is so now. */
 function useNow(): Now & { mayApprove: boolean; mayUndo: boolean; label: string } {
-  const { now, screen, can, at, said, project, plan } = useHere();
+  const { now, screen, can, at, said, typed, project, plan } = useHere();
   useSyncExternalStore(watch, version);
   const { stage, lines, not_ready, stopped } = now.screen;
   const { setup = [] } = planOf(now.screen);
@@ -413,10 +442,12 @@ function useNow(): Now & { mayApprove: boolean; mayUndo: boolean; label: string 
     if (card) card.scrollIntoView({ block: "center" });
     else toUnsent(one.field ?? on);
   };
+  /** Where the words are: under what has no field on this screen, in the popup with their field, or at the line of the agent that they answer. */
   const toUnsent = (name: string) => {
+    if (typed.includes(name)) return document.querySelector(`.approval [data-name="${CSS.escape(name)}"]`)?.scrollIntoView({ block: "center" });
     const place = placeOf(name);
     if (place && (place[0] === "ask" || places(screen.plan)[place[1] ?? ""] || goneAt(screen, place[1] ?? ""))) return open(...place);
-    document.querySelector(".approval .unsent, .waits")?.scrollIntoView({ block: "center" });
+    (document.getElementById(name.replace("/", "-")) ?? document.getElementById("waits"))?.scrollIntoView({ block: "center" });
   };
   // Ask stands in the bar itself, and leads to the same field.
   const isAsk = unsent === "plan";
@@ -930,13 +961,17 @@ function OneDecision({ decision, at }: { decision: Decision; at: string }) {
   const say = useSay();
   const can = useCan();
   const { looked } = decisionsOf(here);
-  // To open it is to look at it. That is told once for each text that they open: when it is refused, asking again gives the same.
+  // They looked at it once they go on from it. To open it isn't enough: a late second press on the row before can do that.
   const isOpen = location.hash.split("/").at(-1) === encodeURIComponent(at);
-  const opened = isOpen && can && now.screen.stage === "with the owner" ? (screen.marks[on] ?? "") : undefined;
+  const tells = useRef(() => {});
+  useLayoutEffect(() => {
+    tells.current = () => {
+      if (can && now.screen.stage === "with the owner" && !looked(decision)) say({ on, seen: true, saw: screen.marks[on] ?? "" });
+    };
+  });
   useEffect(() => {
-    if (opened !== undefined && !looked(decision)) say({ on, seen: true, saw: opened });
-    // oxlint-disable-next-line react/exhaustive-deps
-  }, [opened]);
+    if (isOpen) return () => tells.current();
+  }, [isOpen]);
   const lines = (planOf(screen).contract ?? []).filter((line) => decision.settles?.includes(line.key));
   const lost = decision.settles?.filter((key) => !lines.some((line) => line.key === key)) ?? [];
   return (

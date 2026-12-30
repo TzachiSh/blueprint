@@ -65,7 +65,7 @@ export function told(no: Refusal | "away" | "old"): string {
 function named(one: Said): string | undefined {
   const { choose, ready, taken, stop } = argsOf(one);
   if (stop) return "your Stop";
-  if (taken) return "your “All right”";
+  if (taken) return `your “${one.about ?? "All right"}”`;
   if (one.ask.do === "drop") return "that you drop the plan";
   if (choose !== undefined) return `“${choose}” for “${one.about}”`;
   if (ready !== undefined) return `${ready ? "your mark" : "that you took your mark away"} on “${one.about}”`;
@@ -99,17 +99,17 @@ export function markOf({ screen, now }: Pick<Here, "screen" | "now">, on: string
 }
 
 export type SayArgs = Say["args"];
-/** Says something to Blueprint. What becomes of it is in `said`. `field` is where its words stand. */
-export function useSay(): (args: SayArgs | "approve" | "drop", field?: string) => void {
+/** Says something to Blueprint. What becomes of it is in `said`. `field` is where its words stand, and `button` its name, where others do the same. */
+export function useSay(): (args: SayArgs | "approve" | "drop", field?: string, button?: string) => void {
   const { project, plan, at, screen, now } = useHere();
-  return (args, field) => {
+  return (args, field, button) => {
     const ask: Pressed =
       args === "drop" ? { do: args, project, plan }
       : args === "approve" ? { do: args, project, plan, args: { saw: now.screen.view } }
       : { do: "say", project, plan, args };
     const on = typeof args === "object" ? args.on : "";
     const { decisions, setup } = planOf(screen);
-    const about = decisions?.find((one) => on === `decisions/${one.key}`)?.about ?? setup?.find((one) => on === `setup/${one.key}`)?.what;
+    const about = button ?? decisions?.find((one) => on === `decisions/${one.key}`)?.about ?? setup?.find((one) => on === `setup/${one.key}`)?.what;
     say(at, ask, { rev: now.screen.rev, ...(args === "approve" && { was: now.screen.approved?.at }), about, field });
   };
 }

@@ -199,6 +199,132 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1440, height: 900
       await expect(approve(page)).toBeEnabled();
     });
 
+    const LEFT = "You left it like this";
+    test("what they asked back and the agent didn’t do is never told as left by them, and each answer names its requirement", async ({ page }) => {
+      const at = await changed("asked", [1, 2, 3]);
+      await page.goto(at);
+      const waits = page.locator("#waits").getByRole("article");
+      for (const n of [1, 2, 3]) {
+        const one = waits.filter({ hasText: `Old ${n}` });
+        await one.getByRole("button", { name: "Put it back" }).click();
+        await expect(one.getByRole("button", { name: "Sent" })).toBeVisible();
+      }
+      const mine = async () => (await agent.read("asked")).lines.filter((one: { by: string; closed: boolean }) => one.by === "owner" && !one.closed) as { n: number }[];
+      await expect.poll(async () => (await mine()).length).toBe(3);
+      await again("asked", { build: "Middle. One agent" }, { handled: (await mine()).map(({ n }) => ({ n, did: "not", how: "The law forbids it" })) });
+      await page.reload();
+      await expect(waits).toHaveCount(3);
+      for (const n of [1, 2, 3]) await expect(waits.nth(n - 1)).toContainText(`Old ${n}`);
+      const isTold = async () => {
+        for (const n of [1, 2, 3]) {
+          const one = gone(page).filter({ hasText: `Old ${n}` });
+          await expect(one).toContainText("You asked for it back");
+          await expect(one).toContainText("The law forbids it");
+        }
+        await expect(page.getByText(LEFT)).toHaveCount(0);
+      };
+      await isTold();
+      for (const n of [0, 1, 2]) {
+        await waits.nth(n).getByRole("button", { name: "All right" }).click();
+        await expect(waits.nth(n).getByRole("button", { name: "All right" })).toHaveAttribute("aria-pressed", "true");
+      }
+      await expect(approve(page)).toBeEnabled();
+      await page.reload();
+      await expect(waits).toHaveCount(0);
+      await isTold();
+    });
+
+    test("what the agent did names its requirement too", async ({ page }) => {
+      await changed("did");
+      const on = ["contract/orders/l7", "contract/orders/list"];
+      for (const one of on) await trial.ask("page", { do: "say", project: agent.project, plan: "did", args: { on: one, words: "Shorter, please" } });
+      const all = (await agent.read("did")).lines.filter(({ by }: { by: string }) => by === "owner");
+      await again("did", { build: "Middle. One agent" }, { handled: all.map(({ n }: { n: number }) => ({ n, did: "done", how: "It is shorter" })) });
+      await page.goto(`${trial.page}/#/${agent.project}/did/plan`);
+      const answered = page.locator(".answered").getByRole("article");
+      await expect(answered.nth(0)).toContainText("New 7");
+      await expect(answered.nth(1)).toContainText("All orders stand in one list");
+    });
+
+    test("a change that nobody told them of has no reason, and no answer of theirs", async ({ page }) => {
+      const at = await changed("before", [4, 7]);
+      // As a plan is that was sent before Blueprint wrote such lines.
+      await page.route("**/ask", async (route) => {
+        if (route.request().postDataJSON().do !== "read") return route.continue();
+        const got = await (await route.fetch()).json();
+        got.result.lines = got.result.lines.filter(({ by }: { by: string }) => by !== "agent");
+        await route.fulfill({ json: got });
+      });
+      await page.goto(at);
+      await expect(gone(page)).toHaveCount(8);
+      for (const text of ["Old 4", "Old 7"]) {
+        const one = gone(page).filter({ hasText: text });
+        await expect(one).toContainText("The agent gave no reason.");
+        await expect(one.getByRole("button", { name: "Put it back" })).toBeVisible();
+      }
+      await expect(page.getByText(LEFT)).toHaveCount(0);
+    });
+
+    test("“Show it” leads to a sentence that they wrote anew and didn’t send, when its line is gone", async ({ page }) => {
+      const at = `${await agent.sends("anew", plain({ "contract/orders/export": line("The list can be exported"), "setup/key": { what: "Make a key", how: "In its settings" } }))}/plan`;
+      // Another one stands there too, so that not just any words do.
+      for (const [on, opens, words] of [["setup/key", "Say something", "About the key"], ["contract/orders/export", "Rewrite it", "The list can be exported as a table"]] as const) {
+        await page.goto("about:blank");
+        await page.goto(`${at}/whole/${encodeURIComponent(on)}`);
+        await pop(page).getByRole("button", { name: opens }).filter({ visible: true }).click();
+        await pop(page).getByRole("textbox").filter({ visible: true }).fill(words);
+      }
+      await again("anew", { build: "Middle. One agent" }, { remove: ["contract/orders/export", "setup/key"] });
+      await page.goto("about:blank");
+      await page.goto(at);
+      const first = page.locator(".approval .unsent").first();
+      await expect(first).toBeVisible();
+      const words = await first.locator("p").first().innerText();
+      await page.getByRole("button", { name: "Show it" }).click();
+      await page.waitForTimeout(500);
+      await expect(page.getByText(words, { exact: true }).filter({ visible: true }).first()).toBeInViewport({ ratio: 1 });
+      await expect(pop(page)).toHaveCount(0);
+    });
+
+    test("a slow second press on what the agent chose is no look at a decision, and to go on from one is", async ({ page }) => {
+      const at = await agent.sends("slow", plain({ "decisions/d1": small(1), "decisions/d2": small(2), "decisions/d3": small(3) }));
+      const seen = async () => Object.keys((await agent.read("slow")).seen);
+      for (const part of [0.1, 0.5, 0.9]) {
+        await page.goto("about:blank");
+        await page.goto(`${at}/plan`);
+        const { x, y, width, height } = (await page.getByRole("button", { name: /The agent chose/ }).boundingBox())!;
+        await page.mouse.click(x + width / 2, y + height * part);
+        await expect(pop(page)).toBeVisible();
+        await page.waitForTimeout(800);
+        await page.mouse.click(x + width / 2, y + height * part);
+        await page.waitForTimeout(1000);
+        expect(await seen(), `${part} of its height`).toEqual([]);
+      }
+      const leaves = { d1: () => pop(page).getByRole("button", { name: "Back" }).click(), d2: () => page.keyboard.press("Escape"), d3: () => page.mouse.click(2, 2) };
+      const all: string[] = [];
+      for (const [key, leave] of Object.entries(leaves)) {
+        await page.goto("about:blank");
+        await page.goto(`${at}/plan/chose/${encodeURIComponent(`chose/${key}`)}`);
+        await expect(pop(page).getByRole("heading", { level: 2, name: `Small thing ${key.slice(1)}` })).toBeVisible();
+        await leave();
+        all.push(key);
+        await expect.poll(async () => (await seen()).sort()).toEqual(all);
+      }
+    });
+
+    test("a press that isn’t saved is told by the name of its button", async ({ page, context }) => {
+      await page.goto(await changed("named", [4, 7]));
+      const waits = page.locator("#waits");
+      await expect(waits.getByRole("article")).toHaveCount(2);
+      for (const [text, name] of [["Old 4", "Leave it out"], ["Old 7", "Keep the change"]] as const) {
+        await context.setOffline(true);
+        await waits.getByRole("article").filter({ hasText: text }).getByRole("button", { name }).click();
+        await expect(page.getByRole("alert").filter({ visible: true })).toContainText(`“${name}”`, { timeout: 20_000 });
+        await expect(page.getByRole("alert").filter({ visible: true })).not.toContainText("All right");
+        await context.setOffline(false);
+      }
+    });
+
     test("a reason that they approved before was for an earlier change", async ({ page }) => {
       const at = await changed("twice");
       await yes("twice");
@@ -358,7 +484,10 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1440, height: 900
       await page.goto(`${at}/plan`);
       await page.getByRole("button", { name: /The agent chose 2 things/ }).click();
       await pop(page).getByRole("button", { name: /Way 2/ }).click();
+      // They looked at it once they go on from it.
+      await pop(page).getByRole("button", { name: "Back" }).click();
       await expect.poll(async () => Object.keys((await agent.read("way")).seen)).toEqual(["d2"]);
+      await pop(page).getByRole("button", { name: /Way 2/ }).click();
       await pop(page).getByRole("button", { name: "Another way" }).click();
       await pop(page).getByRole("button", { name: "Other 2", exact: true }).click();
       await expect.poll(async () => (await agent.todo("way")).map((one: { words?: string }) => one.words)).toContain("Other 2");
@@ -505,9 +634,9 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1440, height: 900
       await row.click();
       await pop(page).getByRole("button", { name: /The orders of a deleted user/ }).click();
       await expect(pop(page).getByText("They are deleted too").filter({ visible: true }).first()).toBeVisible();
+      await page.goBack();
       await expect.poll(async () => Object.keys((await agent.read("large")).seen).sort()).toEqual(["orders", "who"]);
       // The list doesn't get shorter while they read it.
-      await page.goBack();
       await expect(pop(page).getByRole("button", { name: /The orders of a deleted user/ })).toBeVisible();
     });
 
@@ -966,6 +1095,7 @@ test("a look that is refused is told once, and not again and again", async ({ pa
     await route.fulfill({ json: { id: ask.id, ok: false, why: { field: "on", says: "Not now", instead: "again" } } });
   });
   await page.goto(`${at}/plan/whole/${encodeURIComponent("decisions/orders")}`);
+  await pop(page).getByRole("button", { name: "Back" }).click();
   await expect.poll(() => looks).toBe(1);
   await page.waitForTimeout(3000);
   expect(looks).toBe(1);

@@ -20,7 +20,7 @@ export type Said = {
   by: string;
   /** Of a yes: when the plan was approved before it. An approval from another time is one that came after the press. */
   was?: number | undefined;
-  /** What the decision, or the thing to set up, is about. */
+  /** What the decision, or the thing to set up, is about. Of an answer to a line of the agent: the name of the button. */
   about?: string | undefined;
   /** The name of the field that the words stand in. */
   field?: string | undefined;
