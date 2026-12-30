@@ -7,7 +7,7 @@ use crate::{
 };
 use serde_json::{Map, Value, json};
 
-/// One of seven forms. The schema lets only one of them through, so the field that is there says which.
+/// One of eight forms. The schema lets only one of them through, so the field that is there says which.
 pub fn say(got: &mut Loaded, args: &Value, who: &Who) -> Result<Map<String, Value>, No> {
     let parts = &got.parts.on;
     let plan = got.plan()?;
@@ -18,7 +18,10 @@ pub fn say(got: &mut Loaded, args: &Value, who: &Who) -> Result<Map<String, Valu
     }
     let mut new = Map::new();
     if let Some(words) = text("words") {
-        new.insert("n".into(), json!(plan.words(on, words, &who.by)));
+        new.insert(
+            "n".into(),
+            json!(plan.words(on, words, args["back"] == true, &who.by)),
+        );
     } else if let Some(sentence) = text("says") {
         on_only("says", parts.rewrite)?;
         new.insert("n".into(), json!(plan.rewrite(on, sentence, &who.by)?));

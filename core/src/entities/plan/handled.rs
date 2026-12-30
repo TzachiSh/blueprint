@@ -96,7 +96,9 @@ impl Plan {
         said.handled_rev = Some(self.rev);
         if !one.done {
             let words = format!("Not done, your line {n}: {}", one.how);
-            self.line(SaidBy::Agent, on, &words, by).said.rewritten = line.said.rewritten;
+            let said = &mut self.line(SaidBy::Agent, on, &words, by).said;
+            said.rewritten = line.said.rewritten;
+            said.answers = Some(n);
         }
         Ok(())
     }

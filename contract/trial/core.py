@@ -355,7 +355,7 @@ def send(r,p,a,who):
             if not z and h["did"]=="not": no("handled",f"line {l['n']}: the owner's sentence still stands","write what can stand, and then `not` and why. Or `done`")
         l["closed"]=True; l["did"],l["how"],l["handled_rev"]=h["did"],h["how"],r["rev"]
         if h["did"]=="not":
-            n=line(r,"agent",l["on"],f"Not done, your line {l['n']}: {h['how']}",who,**({"rewritten":True} if "rewritten" in l else {}))
+            n=line(r,"agent",l["on"],f"Not done, your line {l['n']}: {h['how']}",who,answers=l["n"],**({"rewritten":True} if "rewritten" in l else {}))
             if "rewritten" in l: r["last"][k]["not"]={"n":n,"was":content(z)}          # why their sentence doesn't stand, for exactly what stands there now
     if by: no("handled","not handled yet: "+", ".join(map(str,by)),"say how, for each")
     for k in sorted(r["wrote"]):
@@ -372,20 +372,21 @@ def sentence(ds): return [d for d in ds if d[0] in("says","ends","gone")]
 def content(ds): return mark([d[:3] for d in ds])
 def differs_from_last(p,r,k):
     z=r["last"][k]; ds=otherwise(z["line"],find(r["plan"],"contract",k),now(p,k)); return sentence(ds) if z.get("alone") else ds
-def tell(p,r,who):          # what isn't as they said last. One line of the agent for each place, once for each other content. The line has the mark of that content as its `id`, because the words don't repeat a password
+def tell(p,r,who):          # what isn't as they said last. One line of the agent for each place, once for each other content. The line has the mark of that content as `change`, because the words don't repeat a password
     old=(r["approved"] or {"plan":{}})["plan"]; approved=(r["approved"] or {"rev":0})["rev"]; why=lambda pl: {(x["line"]," ".join(x["why"].split())) for x in pl.get("short",{}).get("was",[])}; given={k for k,_ in why(r["plan"])-why(old)}; news={}
     def counts(l): return not l["closed"] or "did" not in l and not any(a["by"]=="owner" and a.get("did")=="done" and (a["on"]==f"line/{l['n']}" or a["on"]==l["on"] and a["n"]>l["n"] and "rewritten" not in a) for a in r["lines"])          # open, or taken, or answered. Not when the agent said `done` to that answer, on the line or later on its place, because it is still so
     for k,z in sorted(r["last"].items()):
         ds=differs_from_last(p,r,k); s=sentence(ds); n=z.get("not")
         if s and n and n["was"]==content(s) and counts(r["lines"][n["n"]-1]): ds=[d for d in ds if d not in s]; s=[]
         own=bool(z["own"] and s)          # a reason doesn't spare them a change of their own sentence
-        if not ds or not own and k in given: continue
+        spared=not own and k in given; at={"contract/"+k,*(f"line/{l['n']}" for l in r["lines"] if l["by"]=="agent" and l["on"]=="contract/"+k)}
+        if not ds or spared and not any(l.get("back") and l.get("did")=="done" and l["rev"]>=approved and l["on"] in at for l in r["lines"]): continue          # they want it back, and the agent said `done`: then a reason is not enough
         x=z["line"] if own else find(old,"contract",k); q=f"\"{x['says']}\""; head=f"You wrote {q}" if own else f"You approved that {q} ends" if x.get("ends") else f"You approved {q}"
-        news["contract/"+k]=(content(ds),head+", and now "+", and ".join(d[3] for d in ds)+("" if own else ". The agent gave no reason"),z["rev"] if own else approved,own)
+        news["contract/"+k]=(content(ds),head+(" and want it back" if spared else "")+", and now "+", and ".join(d[3] for d in ds)+("" if own or spared else ". The agent gave no reason"),z["rev"] if own else approved,own)
     for l in lines(r,"agent"):
-        if "id" in l and news.get(l["on"],("",))[0]!=l["id"]: l["closed"]=True; l["did"]="taken back"
+        if "change" in l and news.get(l["on"],("",))[0]!=l["change"]: l["closed"]=True; l["did"]="taken back"
     for on,(m,w,since,own) in news.items():
-        if not any(l["by"]=="agent" and l["on"]==on and l.get("id")==m and (not l["closed"] or l["rev"]>=since and counts(l)) for l in r["lines"]): line(r,"agent",on,w,who,id=m,**({"rewritten":True} if own else {}))
+        if not any(l["by"]=="agent" and l["on"]==on and l.get("change")==m and (not l["closed"] or l["rev"]>=since and counts(l)) for l in r["lines"]): line(r,"agent",on,w,who,change=m,**({"rewritten":True} if own else {}))
 FREE=("key","step","check","no_check","already")          # no part of what was approved. Every other field is
 def otherwise(was,x,holds_):          # each thing that differs: which, what it was, what it is, and the words for it
     q=lambda v: f'"{v}"' if isinstance(v,str) else json.dumps(v,ensure_ascii=False,separators=(",",":")); out=[]
@@ -412,7 +413,7 @@ add(NEEDS_,LOADS,IN,globals())
 # answer: say
 NEEDS_='answer'
 LOADS={'say': 'plan!, project!'}
-IN={'say':{'oneOf':[{'type': 'object', 'additionalProperties': False, 'required': ['on', 'seen', 'saw'], 'properties': {'on': {'type': 'string', 'pattern': '^decisions/'}, 'seen': {'const': True}, 'saw': {'type': 'string', 'minLength': 1}}}, {'type': 'object', 'additionalProperties': False, 'required': ['on', 'choose', 'saw'], 'properties': {'on': {'type': 'string', 'pattern': '^decisions/'}, 'choose': {'type': 'string', 'minLength': 1}, 'saw': {'type': 'string', 'minLength': 1}}}, {'type': 'object', 'additionalProperties': False, 'required': ['on', 'words'], 'properties': {'on': {'type': 'string', 'minLength': 1}, 'words': {'type': 'string', 'minLength': 1}}}, {'type': 'object', 'additionalProperties': False, 'required': ['on', 'taken'], 'properties': {'on': {'type': 'string', 'pattern': '^line/[0-9]+$'}, 'taken': {'const': True}}},shape(["on","says","saw"],on={"type":"string","pattern":"^contract/"},says={"type":"string","pattern":"\\S"},saw=T),shape(["on","ready","saw"],on={"type":"string","pattern":"^setup/"},ready={"type":"boolean"},saw=T),shape(["on","stop"],on={"const":"plan"},stop=YES)]}}
+IN={'say':{'oneOf':[{'type': 'object', 'additionalProperties': False, 'required': ['on', 'seen', 'saw'], 'properties': {'on': {'type': 'string', 'pattern': '^decisions/'}, 'seen': {'const': True}, 'saw': {'type': 'string', 'minLength': 1}}}, {'type': 'object', 'additionalProperties': False, 'required': ['on', 'choose', 'saw'], 'properties': {'on': {'type': 'string', 'pattern': '^decisions/'}, 'choose': {'type': 'string', 'minLength': 1}, 'saw': {'type': 'string', 'minLength': 1}}}, {'type': 'object', 'additionalProperties': False, 'required': ['on', 'words'], 'properties': {'on': {'type': 'string', 'minLength': 1}, 'words': {'type': 'string', 'minLength': 1}}}, shape(["on","words","back"],on={"type":"string","pattern":"^(contract/|line/[0-9]+$)"},words=T,back=YES),{'type': 'object', 'additionalProperties': False, 'required': ['on', 'taken'], 'properties': {'on': {'type': 'string', 'pattern': '^line/[0-9]+$'}, 'taken': {'const': True}}},shape(["on","says","saw"],on={"type":"string","pattern":"^contract/"},says={"type":"string","pattern":"\\S"},saw=T),shape(["on","ready","saw"],on={"type":"string","pattern":"^setup/"},ready={"type":"boolean"},saw=T),shape(["on","stop"],on={"const":"plan"},stop=YES)]}}
 def say(r,p,a,who):
     pl,new=r['plan'],{}
     on=a.get("on","plan"); its=next((l for l in lines(r,"agent") if on==f"line/{l['n']}"),None); opens=False
@@ -437,7 +438,7 @@ def say(r,p,a,who):
             r["rev"]+=1
     elif "words" in a:
         if its: its["closed"]=True
-        new["n"]=line(r,"owner",on,a["words"],who); opens=True
+        new["n"]=line(r,"owner",on,a["words"],who,**({"back":True} if "back" in a else {})); opens=True
     elif "says" in a:          # their own sentence stands at once, and the agent looks whether the rest still fits
         x=find(pl,"contract",on[9:])
         if a["says"]==x["says"]: no("says","it says that already","another sentence, or words")

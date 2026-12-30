@@ -281,6 +281,15 @@ def an_approval_that_they_stopped_still_counts():
         t=T().approved(); rev=lambda: t.see()["rev"]; now=lambda x,y=None,*h: (t.ok(A,"write",rev=rev(),set={P1:L(x),**(why("new-one/p",y) if y else {})}),t.ok(A,"send",rev=rev(),handled=list(h)),[x["words"] for x in t.what(O) if "line" in x])[2]; return t,now,lambda: t.ok(O,"say",on=f"line/{t.what(O)[0]['line']}",taken=True)
     t,now,take=g(); assert len(now("q"))==1; take(); assert now("p","it was better")==[]; t.approve(); t.ok(O,"say",on="plan",stop=True); a,=now("q"); assert a.startswith("You approved \"p\", and now it says \"q\"")      # what they heard and the reason are from before that approval
     t,now,take=g(); n=t.ok(O,"say",on=P1,says="mine",saw=t.see()["marks"][P1])["n"]; now("q",None,{"n":n,"did":"not","how":"the law"}); take(); t.approve(); t.ok(O,"say",on="plan",stop=True); a,=now("mine"); assert a.startswith("You approved \"q\", and now it says \"mine\"")      # nor does their old sentence count again
+def wanted_back_and_it_isnt():          # a reason is not enough once they want back what they approved
+    def g(back):
+        t=T().approved(); rev=lambda: t.see()["rev"]; w=lambda x,y,*h: (t.ok(A,"write",rev=rev(),set={P1:L(x),**why("new-one/p",y)}),t.ok(A,"send",rev=rev(),handled=list(h))); asks=lambda: [x["words"] for x in t.what(O) if "line" in x]; w("q","shorter"); assert asks()==[]
+        n=t.ok(O,"say",on=P1,words="Put it back",**back)["n"]; return t,w,asks,{"n":n,"did":"done","how":"it is back"}
+    t,w,asks,h=g({}); w("q","shorter",h); assert asks()==[] and "back" not in t.see()["lines"][0]      # other words are no such wish
+    t,w,asks,h=g({"back":True}); w("q","shorter",h); no="You approved \"p\" and want it back, and now it says \"q\""; assert asks()==[no] and t.see()["lines"][0]["back"] and t.see()["lines"][1]["change"]; t.no(O,"approve",saw=t.see()["view"]); w("q","another reason"); assert asks()==[no]; w("p","-"); assert asks()==[]
+    t,w,asks,h=g({"back":True}); w("p","-",h); assert asks()==[]; t,w,asks,h=g({"back":True}); w("q","shorter",{**h,"did":"not"}); assert len(asks())==1 and "Not done" in asks()[0]
+    t,w,asks,h=g({"back":True}); w("r","shorter",h); assert asks()==[no.replace("\"q\"","\"r\"")]; t.ok(O,"say",on="line/2",taken=True); t.ok(A,"send",rev=t.see()["rev"]); assert asks()==[]; t.approve(); w("s","shorter still"); assert asks()==[]      # they took it, and an approval ends the wish
+    t.no(O,"say",on="plan",words="x",back=True)
 def the_same_sentence_again_is_a_new_one():
     t=T().approved(); rev=lambda: t.see()["rev"]; s=lambda *h: t.ok(A,"send",rev=rev(),handled=list(h)); w=lambda x: (t.ok(A,"write",rev=rev(),set={P1:L(x)}),s()); own=lambda x: t.ok(O,"say",on=P1,says=x,saw=t.see()["marks"][P1])["n"]; asks=lambda: [x["words"] for x in t.what(O) if "line" in x]; take=lambda: t.ok(O,"say",on=f"line/{t.what(O)[0]['line']}",taken=True)
     for _ in range(2): n=own("mine"); s({"n":n,"did":"done","how":"-"}); assert asks()==[]; w("q"); assert asks()==["You wrote \"mine\", and now it says \"q\""]; take(); s(); assert asks()==[]

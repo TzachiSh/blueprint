@@ -41,7 +41,7 @@ impl Change {
 
 /// All that they have to hear about one line of the contract.
 struct News {
-    /// Of all the changes, also of what the words leave out. It is the `id` of the line, and by it Blueprint knows what
+    /// Of all the changes, also of what the words leave out. It is `change` on the line, and by it Blueprint knows what
     /// they heard.
     mark: String,
     words: String,
@@ -56,7 +56,9 @@ impl Plan {
         let now = self.news();
         for line in self.lines.iter_mut().filter(|x| x.open_of(SaidBy::Agent)) {
             let said = &mut line.said;
-            if said.id.is_some() && now.get(&said.on).map(|news| &news.mark) != said.id.as_ref() {
+            if said.change.is_some()
+                && now.get(&said.on).map(|news| &news.mark) != said.change.as_ref()
+            {
                 said.closed = true;
                 said.did = Some(SaidDid::TakenBack);
             }
@@ -64,7 +66,7 @@ impl Plan {
         for (on, news) in now {
             if !self.heard(&on, &news) {
                 let said = &mut self.line(SaidBy::Agent, &on, &news.words, by).said;
-                said.id = Some(news.mark);
+                said.change = Some(news.mark);
                 said.rewritten = news.is_about_their_sentence.then_some(true);
             }
         }
@@ -139,12 +141,13 @@ impl Plan {
                 all.retain(|one| !one.is_of_the_sentence());
             }
             let is_theirs = last.is_theirs && all.iter().any(Change::is_of_the_sentence);
-            if all.is_empty() || !is_theirs && has_reason(line) {
+            let in_vain = !is_theirs && has_reason(line);
+            if all.is_empty() || in_vain && !self.want_it_back(&on, approved_at) {
                 return None;
             }
             // What the agent writes around a new sentence is no other matter than it was before that sentence.
             let since = if is_theirs { last.since } else { approved_at };
-            Some((on, last.news(&all, is_theirs, since)))
+            Some((on, last.news(&all, is_theirs, in_vain, since)))
         });
         news.collect()
     }
@@ -154,20 +157,34 @@ impl Plan {
         lines.filter(move |x| x.by == side && x.on == on)
     }
 
+    /// They want back what they approved, and the agent said `done`. Then a reason is not enough. They say it at the place
+    /// or at a line of the agent about it.
+    fn want_it_back(&self, on: &str, since: u64) -> bool {
+        let place = |x: &Said| match x.on.strip_prefix("line/") {
+            Some(n) => self
+                .said_by(SaidBy::Agent, on)
+                .any(|line| line.n.to_string() == n),
+            None => x.on == on,
+        };
+        let mut lines = self.lines.iter().map(|line| &line.said);
+        lines
+            .any(|x| x.back.is_some() && x.rev >= since && x.did == Some(SaidDid::Done) && place(x))
+    }
+
     /// With `not` the agent said why their sentence doesn't stand. That is for what stood there then, and nothing else.
     fn said_why_not(&self, on: &str, since: u64, all: &[Change]) -> bool {
         let now = of_the_sentence(all);
         let told = self.wrote.get(key(on)).and_then(|x| x.told.as_ref());
         let mut nots = self
             .said_by(SaidBy::Agent, on)
-            .filter(|x| x.rewritten.is_some() && x.id.is_none() && x.rev >= since);
+            .filter(|x| x.rewritten.is_some() && x.change.is_none() && x.rev >= since);
         now.is_some() && now.as_ref() == told && nots.any(|x| self.counts(x))
     }
 
     fn heard(&self, on: &str, news: &News) -> bool {
         let mut same = self
             .said_by(SaidBy::Agent, on)
-            .filter(|x| x.id.as_ref() == Some(&news.mark));
+            .filter(|x| x.change.as_ref() == Some(&news.mark));
         same.any(|x| !x.closed || x.rev >= news.since && self.counts(x))
     }
 
@@ -185,7 +202,8 @@ impl Plan {
 }
 
 impl LastWord<'_> {
-    fn news(&self, all: &[Change], is_theirs: bool, since: u64) -> News {
+    /// `in_vain`: the agent gave a reason, and the owner wants it back all the same.
+    fn news(&self, all: &[Change], is_theirs: bool, in_vain: bool, since: u64) -> News {
         let line = match is_theirs {
             true => &self.line,
             false => self.approved.unwrap_or(&self.line),
@@ -198,15 +216,15 @@ impl LastWord<'_> {
         };
         let what: Vec<String> = all.iter().map(in_words).collect();
         let what = what.join(", and ");
-        let why = if is_theirs {
-            ""
-        } else {
-            ". The agent gave no reason"
+        let (back, why) = match (is_theirs, in_vain) {
+            (true, _) => ("", ""),
+            (false, true) => (" and want it back", ""),
+            (false, false) => ("", ". The agent gave no reason"),
         };
         let content = all.iter().map(|one| json!([one.of, one.was, one.now]));
         News {
             mark: mark(&content.collect()),
-            words: format!("{last}, and now {what}{why}"),
+            words: format!("{last}{back}, and now {what}{why}"),
             since,
             is_about_their_sentence: is_theirs,
         }

@@ -6,6 +6,11 @@ use blueprint_checks::last_word::{self, Seen};
 use on_file::new;
 
 #[tokio::test]
+async fn wanted_back_and_it_isnt() {
+    last_word::wanted_back_and_it_isnt(|part: &str| new(&format!("back-{part}"))).await;
+}
+
+#[tokio::test]
 async fn an_approved_text_takes_the_place_of_their_sentence() {
     last_word::an_approved_text_takes_the_place_of_their_sentence(|part| {
         new(&format!("approved-{part}"))

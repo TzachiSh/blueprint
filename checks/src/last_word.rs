@@ -35,6 +35,56 @@ async fn q_approved<H: Harness>(h: &H, more: Value) -> Plan<H::Store> {
     plan
 }
 
+/// "Put it back" isn't done until it is back. A reason is not enough then, and other words on that place are no such wish.
+pub async fn wanted_back_and_it_isnt<H: Harness>(on: impl Fn(&str) -> H) {
+    let with_reason = |says: &str, why: &str| {
+        let mut set = with(says, json!({}));
+        set["short"] = because(why)["short"].clone();
+        set
+    };
+    let line = |words: &str| vec![(P.to_string(), words.to_string())];
+    let told = line("You approved \"p\" and want it back, and now it says \"q\"");
+    for (name, back) in [("other-words", false), ("back", true)] {
+        let plan = Plan::approved(&on(name)).await;
+        assert_eq!(plan.sends(with_reason("q", "shorter")).await, []);
+        let mut say = json!({ "on": P, "words": "Put it back" });
+        if back {
+            say["back"] = json!(true);
+        }
+        let n = plan.ok(OWNER, "say", say).await["n"].clone();
+        plan.send(&[done(&n, "it is back")]).await;
+        if !back {
+            assert_eq!(plan.asked().await, []);
+            plan.approve().await;
+            continue;
+        }
+        assert_eq!(plan.asked().await, told);
+        plan.cant_approve().await;
+        // Another reason doesn't close it. The old text does.
+        assert_eq!(plan.sends(with_reason("q", "really")).await, told);
+        assert_eq!(plan.sends(with("p", json!({}))).await, []);
+        plan.approve().await;
+        // That wish is over with the approval.
+        assert_eq!(plan.sends(with_reason("r", "anew")).await, []);
+    }
+
+    // On a line that they took already. The reason came with the `done`.
+    let plan = Plan::approved(&on("on-a-line")).await;
+    plan.hears(with("q", json!({}))).await;
+    let say = json!({ "on": "line/1", "words": "Put it back", "back": true });
+    let n = plan.ok(OWNER, "say", say).await["n"].clone();
+    plan.write(with_reason("q", "shorter")).await;
+    plan.send(&[done(&n, "it is back")]).await;
+    assert_eq!(plan.asked().await, told);
+    // With `not` they hear why, and nothing else.
+    let say = json!({ "on": "line/3", "words": "Put it back", "back": true });
+    let n = plan.ok(OWNER, "say", say).await["n"].clone();
+    plan.send(&[not(&n, "the law")]).await;
+    let asked = plan.asked().await;
+    assert_eq!(asked.len(), 1, "{asked:?}");
+    assert!(asked[0].1.contains("Not done"), "{asked:?}");
+}
+
 /// Once they approved another text there, that one is what they said last, and not their old sentence.
 pub async fn an_approved_text_takes_the_place_of_their_sentence<H: Harness>(
     on: impl Fn(&str) -> H,
