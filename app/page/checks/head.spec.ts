@@ -202,7 +202,7 @@ test.describe("on a computer", () => {
       })));
       await says(page, state);
     };
-    await looks("Review required");
+    await looks("Not approved yet");
     await yes("each");
     await looks(/\d\d:\d\d · Approved$/);
     await trial.ask("page", { do: "say", project: agent.project, plan: "each", args: { on: "plan", stop: true } });

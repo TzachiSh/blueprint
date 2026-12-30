@@ -18,6 +18,8 @@ export function decisionsOf({ screen, parts, now, said }: Known) {
   const ways = (all: Said[]) => all.flatMap((one) => argsOf(one).choose ?? []);
   /** They looked at it as it is written here, or are saying so. */
   const looked = (d: Decision) => goes(d).length > 0 || now.screen.seen[d.key]?.saw === mark(d);
+  /** Blueprint knows that they looked at it, so their yes says the same. */
+  const reviewed = (d: Decision) => goes(d).some((one) => one.ended !== undefined) || now.screen.seen[d.key]?.saw === mark(d);
   /** They looked at it, and then the agent wrote it anew. What they pressed doesn't count for this text. */
   const anew = (d: Decision) => !!now.screen.seen[d.key] && !looked(d);
   /**
@@ -42,7 +44,7 @@ export function decisionsOf({ screen, parts, now, said }: Known) {
   /** The way that couldn't be saved. */
   const fails = (d: Decision) => ways(pressed(d).filter((one) => one.why)).at(-1);
   const led = all.filter((d) => d.weight === "large" || d.lasting || parts.small_decisions);
-  return { all, led, small: all.filter((d) => !led.includes(d)), looked, standing, chosen, sends, fails, anew, first: led.find((d) => !looked(d)) };
+  return { all, led, small: all.filter((d) => !led.includes(d)), looked, reviewed, standing, chosen, sends, fails, anew, first: led.find((d) => !looked(d)) };
 }
 
 export function DecisionCard({ decision }: { decision: Decision }) {
@@ -140,7 +142,7 @@ export function DecisionCard({ decision }: { decision: Decision }) {
         />
       )}
       {(decision.settles?.length ?? 0) > 0 && (
-        <Fold title="In the contract" note="What follows from it">
+        <Fold title="In the contract" note={many(decision.settles?.length ?? 0, "requirement")}>
           <ul className="plain">
             {settles.map((line) => (
               <li key={line.key}>

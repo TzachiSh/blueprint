@@ -373,7 +373,7 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1440, height: 900
       for (const { what } of lost) await inSight(box, what);
       await expect(box.locator(".before-yes .head-of")).toHaveText("Danger2");
       // The rest opens in place.
-      await expect(box.getByText("Old 1", { exact: true })).toHaveCount(0);
+      await expect(box.getByText("Old 1", { exact: true }).filter({ visible: true })).toHaveCount(0);
       for (const row of [/^Changes 9$/, /^Your setup 1$/]) await box.getByRole("button", { name: row }).click();
       const text = await box.locator(".before-yes").innerText();
       const order = ["Danger", "On Sunday", "Lost for good", lost[0]!.what, lost[1]!.what, "Changes", "Removed", "Old 1", "Replaced", "Old 7", "New 7", "New", "One more", "Your setup", "Nothing is built until this is done", "your mail key"];
@@ -612,7 +612,7 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1440, height: 900
       await approves(page);
       await expect(approved(page)).toBeVisible({ timeout: 10_000 });
       const build = progress(page).getByRole("button", { name: /^Build/ });
-      await expect(build).toHaveText("Build After setup");
+      await expect(build).toHaveText("Build After setup", { useInnerText: true });
       await expect(progress(page).getByText("Nothing is built until this is done")).toBeVisible();
       await expect(progress(page).getByText("Test After build")).toBeVisible();
       await build.click();
@@ -620,7 +620,9 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1440, height: 900
       await progress(page).getByRole("checkbox", { name: /your mail key/ }).click();
       await expect(progress(page).getByRole("heading", { level: 2 })).toHaveText("Agent’s turn");
       // Nobody reported anything, so nothing is said of it.
-      await expect(build).toHaveText(/^Build\s*$/);
+      await expect(build).toHaveText(/^Build\s*$/, { useInnerText: true });
+      // The setup folded, so the tasks moved up. What moved takes no press for a moment.
+      await page.waitForTimeout(800);
       await progress(page).getByRole("button", { name: "The mail" }).click();
       await expect(pop(page).getByRole("heading", { level: 2, name: "The mail" })).toBeVisible();
       // Opened anew it stands there too, and what is done is one line.
@@ -680,8 +682,10 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1440, height: 900
       for (const how of ["mouse", "keyboard"]) {
         const fails = await holdsYes(page, `held-${how}`);
         const box = progress(page).getByRole("checkbox");
-        if (how === "keyboard") await box.focus();
-        else {
+        if (how === "keyboard") {
+          await box.focus();
+          await page.keyboard.press("Tab");
+        } else {
           const { x, y } = (await progress(page).getByRole("heading").boundingBox())!;
           await page.mouse.move(x + 5, y + 5);
           await page.mouse.down();
@@ -691,7 +695,7 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1440, height: 900
         await page.waitForTimeout(500);
         await expect(progress(page).getByRole("heading")).toHaveText("Not approved");
         if (how === "keyboard") {
-          await expect(box).toBeFocused();
+          await expect(progress(page).locator(":focus")).toHaveCount(1);
           await page.locator(".plan-title").focus();
         } else await page.mouse.up();
         await expect(progress(page)).toHaveCount(0);
@@ -746,7 +750,7 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1440, height: 900
       // Nothing more is said of the first one, so it has no arrow.
       await expect(box.locator(".losses > li").first().getByRole("button")).toHaveCount(0);
       await box.getByRole("button", { name: lost[1]!.what }).click();
-      await expect(box.getByText("Backups of 2 have them for thirty days")).toBeVisible();
+      await expect(box.getByText("Backups of 2 have them for thirty days", { exact: true })).toBeVisible();
       await expect(box.getByText("Decided by agent: Way 1")).toBeVisible();
       expect(await places()).toEqual(before);
       await box.getByRole("button", { name: "Show all 9" }).click();
@@ -754,10 +758,10 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1440, height: 900
       expect(await places()).toEqual(before);
       for (const [row, inside] of [["Not reviewed", "Way 2"], ["Your setup", "your mail key"]] as const) {
         await box.getByRole("button", { name: new RegExp(`^${row}`) }).click();
-        await expect(box.getByText(inside, { exact: true })).toBeVisible();
+        await expect(box.locator(".read").getByText(inside, { exact: true })).toBeVisible();
         expect(await places()).toEqual(before);
       }
-      await box.getByRole("button", { name: "Show less" }).click();
+      await box.getByRole("button", { name: "Show all 9" }).click();
       await expect(box.locator(".losses > li")).toHaveCount(3);
       expect(await places()).toEqual(before);
     });
@@ -880,7 +884,7 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1440, height: 900
         await pop(page).getByRole("textbox").fill("All of them");
         await act(page, "This is how it should be").click();
       } },
-      { name: "a box under Setup", at: "plan", says: "Marked as done", about: "Switch it on", press: (page) => page.getByRole("checkbox").click(), has: (got) => "mail" in got.ready },
+      { name: "a box under Setup", at: "plan", says: "Setup: done", about: "Switch it on", press: (page) => page.getByRole("checkbox").click(), has: (got) => "mail" in got.ready },
       { name: "Accept", at: "plan", says: "Accept", about: "New 7", press: (page) => asks(page).getByRole("button", { name: "Accept" }).click(), has: (got) => got.lines.every((line) => line.by !== "agent" || line.closed) },
       { name: "Restore", at: "plan", says: "Restore", about: "Old 2", press: (page) => changes(page).filter({ hasText: "Old 2" }).getByRole("button", { name: "Restore" }).click(), has: (got) => said(got, "Restore it") },
       { name: "Revert", at: "plan", says: "Revert", about: "New 8", press: (page) => changes(page).filter({ hasText: "New 8" }).getByRole("button", { name: "Revert", exact: true }).click(), has: (got) => said(got, "Revert it") },
@@ -1041,7 +1045,7 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1440, height: 900
       await expect(changes(page).filter({ hasText: "Most orders are there" })).toContainText("Every order is there");
       await whole();
       await expect(pop(page).getByRole("button", { name: "Most orders are there" })).toContainText("Every order is there");
-      for (const text of ["The list can be exported", "The newest first"]) {
+      for (const text of [/The list can be exported/i, /The newest first/i]) {
         await pop(page).locator(".to-page").filter({ hasText: text }).filter({ hasText: "Removed" }).click();
         await expect(pop(page).getByRole("heading", { level: 2 }).filter({ visible: true })).toContainText(text);
         await expect(pop(page).getByRole("button", { name: PUT_BACK }).filter({ visible: true })).toBeVisible();
@@ -1061,8 +1065,42 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1440, height: 900
       await expect(pop(page).getByText("They are deleted too").filter({ visible: true }).first()).toBeVisible();
       await page.goBack();
       await expect.poll(async () => Object.keys((await agent.read("large")).seen).sort()).toEqual(["orders", "who"]);
-      // The list doesn't get shorter while they read it.
+      // It stays there, also when the page is opened anew.
+      await page.reload();
       await expect(row).toBeVisible();
+      await expect(row.getByText("Not reviewed", { exact: true }).filter({ visible: true })).toHaveCount(0);
+    });
+
+    test("what they looked at stays on the plan with all that it says, and only “Not reviewed” goes", async ({ page }) => {
+      const lost = "The bills of a deleted user are gone";
+      const all = { "decisions/big": { ...small(1), weight: "large", lost }, "decisions/lasts": { ...small(2), lasting: true }, "decisions/plain": small(3), "contract/orders/a": line("The first"), "contract/orders/b": line("The second"), "setup/key": { what: "Make a key", how: "In its settings", name: "your mail key" }, short: { gets: "A list", lost: [{ what: lost }, { what: "The old lists" }] } };
+      const at = `${await agent.sends("looks", plain(all))}/plan`;
+      await yes("looks");
+      await again("looks", { "contract/orders/a": line("The first, sorted") }, { remove: ["contract/orders/b"] });
+      const tells = async () => {
+        await page.goto("about:blank");
+        await page.goto(at);
+        await expect(approve(page)).toBeVisible();
+        const plan = await page.locator("main.approval").innerText();
+        await page.goto(`${at}/approve`);
+        await expect(pop(page).locator(".before-yes")).toBeVisible();
+        return [plan, await pop(page).locator(".before-yes").innerText()].map((text) => text.replace(/Not reviewed\s*\d*/g, "").replace(/\s+/g, " ").trim());
+      };
+      const before = await tells();
+      expect(before[0]).toContain("Danger");
+      await page.goto(at);
+      const rows = page.locator(".approval").locator(".change .cover, .to-page");
+      const n = await rows.count();
+      expect(n).toBeGreaterThanOrEqual(6);
+      for (let one = 0; one < n; one++) {
+        await rows.nth(one).click();
+        await expect(pop(page)).toBeVisible();
+        await pop(page).getByRole("button", { name: "Close" }).click();
+        await expect(pop(page)).toHaveCount(0);
+      }
+      await expect.poll(async () => Object.keys((await agent.read("looks")).seen).length).toBe(3);
+      expect(await tells()).toEqual(before);
+      await expect(page.getByText("Not reviewed").filter({ visible: true })).toHaveCount(0);
     });
 
     test("the browser ends right after they left, and the plan still says that it waits", async ({ page }) => {

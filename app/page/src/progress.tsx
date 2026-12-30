@@ -1,8 +1,8 @@
 // After the yes: whose turn it is, and how far the plan is. It says only what Blueprint knows.
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useState } from "react";
 import { SetupRows, useNow } from "./approval.tsx";
-import { planOf, useHere, useSay } from "./here.tsx";
-import { Icon, rest, Row, Unfold } from "./pop.tsx";
+import { planOf, Swap, useHere, useSay } from "./here.tsx";
+import { Icon, onceCalm, rest, Row, Unfold, useCame } from "./pop.tsx";
 import { argsOf, isLost, isYes, undo } from "./said.ts";
 import { Press } from "./shell.tsx";
 import { type Label, t } from "./texts.ts";
@@ -23,15 +23,19 @@ export function Progress({ onEnd }: { /** They press Undo or Stop. */ onEnd: () 
   const missing = now.parts.setup ? not_ready.length : 0;
   const of = (key: string) => reports[`steps/${key}`];
   const isStuck = steps.some(({ key }) => of(key) === "stuck");
-  // What they tick stays open until they come again, so that nothing moves under the finger.
-  const [isListed] = useState(missing > 0 || !isApproved);
+  // Once all of it is done it is one line. It folds and opens between two presses, and then the page takes none for a moment.
+  const isWanted = missing > 0 || !isApproved;
+  const [isListed, setListed] = useState(isWanted);
+  useLayoutEffect(() => {
+    if (isListed !== isWanted) return onceCalm(".way-on", () => (rest(), setListed(isWanted)));
+  }, [isListed, isWanted]);
   const n = steps.filter(({ key }) => of(key) === "accepted").length;
   const has = Object.keys(reports).length > 0;
   const isBuilt = has && n === steps.length;
   const says = missing > 0 ? t("afterSetup") : isBuilt ? t("stepDone") : [isStuck && t("stuck"), has && t("countOf", { n, all: steps.length })].filter(Boolean).join(" · ");
   const build: Is = isBuilt ? "done" : isApproved && missing === 0 ? "now" : "later";
   return (
-    <section className="card progress">
+    <section className="card progress" data-is={isListed ? "listed" : "folded"}>
       <div className="turn">
         <h2>{label === t("approve") ? t("notApproved") : !isApproved ? t("approving") : missing > 0 || isStuck ? t("yourTurn") : t("agentTurn")}</h2>
         <UndoOrStop mayUndo={mayUndo} onEnd={onEnd} />
@@ -56,7 +60,7 @@ export function Progress({ onEnd }: { /** They press Undo or Stop. */ onEnd: () 
           <Dot is={build} />
           <div className="stage">
             {steps.length > 0 ? (
-              <Unfold className="ghost unfold" head={<><b>{t("stepBuild")}</b> <small className={isStuck ? "trouble" : undefined}>{says}</small></>}><Tasks /></Unfold>
+              <Unfold className="ghost unfold" head={<><b>{t("stepBuild")}</b> <small className={isStuck ? "trouble" : undefined}><Swap all={[t("afterSetup")]} is={says} /></small></>}><Tasks /></Unfold>
             ) : <p><b>{t("stepBuild")}</b> <small>{says}</small></p>}
           </div>
         </li>
@@ -107,20 +111,13 @@ function UndoOrStop({ mayUndo, onEnd }: { mayUndo: boolean; onEnd: () => void })
     const every = setInterval(look, 200);
     return () => clearInterval(every);
   }, [mayUndo, ends]);
-  // Not when the page opens with Stop: nothing else stood there.
-  const had = useRef(mayUndo);
-  useLayoutEffect(() => {
-    if (mayUndo) had.current = true;
-    else if (mayStop && had.current) {
-      had.current = false;
-      rest();
-    }
-  }, [mayUndo, mayStop]);
+  // A late press on Undo. Not when the page opens with Stop: nothing else stood there.
+  const isNew = useCame(mayStop && !mayUndo);
   return (
     <div className="undo-or-stop">
       {/* The number stands in no text of the button, so that it isn't read out each second. */}
       <Press className="ghost undo" isAway={!mayUndo} onClick={() => (onEnd(), undo(at))}>{t("undo")} <small aria-hidden="true" data-left={left === 1 ? t("second") : t("seconds", { n: left })} /></Press>
-      <Press className="ghost stop" isAway={!mayStop} isOff={goes} onClick={() => (onEnd(), say({ on: "plan", stop: true }))}>{t("stop")}</Press>
+      <Press className="ghost stop" isAway={!mayStop} isOff={goes || isNew} onClick={() => (onEnd(), say({ on: "plan", stop: true }))}>{t("stop")}</Press>
     </div>
   );
 }

@@ -55,16 +55,20 @@ function look(CAN: string) {
   };
 
   /**
-   * After the yes the progress comes, and it goes again when the yes didn't go out, or after Undo or Stop. The owner asked for that. It
-   * is another page at the same address: it never changes during a press, and takes none for a moment. approval.spec.ts looks at that.
+   * After the yes the progress comes, and it goes again when the yes didn't go out, or after Undo or Stop. Its Setup folds once it is
+   * done. The owner asked for that. It is another page at the same address: it never changes during a press, and takes none for a
+   * moment. approval.spec.ts looks at that.
    */
-  const turnOf = () => (document.querySelector("main.approval[data-is]") as HTMLElement | null)?.dataset.is;
+  const turnOf = () => {
+    const page = document.querySelector<HTMLElement>("main.approval[data-is]");
+    return page && `${page.dataset.is} ${page.querySelector<HTMLElement>(".progress")?.dataset.is}`;
+  };
   let turn = turnOf();
 
   const frame = () => {
     requestAnimationFrame(frame);
     const is_ = turnOf();
-    if (turn !== undefined && is_ !== undefined && turn !== is_) forget();
+    if (turn && is_ && turn !== is_) forget();
     turn = is_;
     // A letter in its own font is a little wider. That is over before somebody presses.
     const loaded = [...document.fonts].filter((font) => font.status === "loaded").length;
@@ -119,9 +123,16 @@ function look(CAN: string) {
   /** What somebody opens, and a box that grows while they type, may push away what stands below. */
   const opens = (by: Element) => {
     const { bottom } = by.getBoundingClientRect();
-    for (const [one, { layer, y }] of places) {
-      const isAfter = one.isConnected ? by.compareDocumentPosition(one) & Node.DOCUMENT_POSITION_FOLLOWING : y >= bottom + scrollY - 1;
-      if (!layer && isAfter) places.delete(one);
+    // The same in a window, and only in the part of it that scrolls. Its buttons, its cross and the window itself stay.
+    const layer = layerOf(by);
+    let box = layer && by.parentElement;
+    while (box && box !== layer && getComputedStyle(box).overflowY !== "auto") box = box.parentElement;
+    if (layer && (!box || box === layer)) return;
+    const end = bottom + (box ? box.scrollTop : scrollY);
+    for (const [one, { layer: its, y }] of places) {
+      if (its !== layer || (box && one.isConnected && !box.contains(one))) continue;
+      const isAfter = one.isConnected ? by.compareDocumentPosition(one) & Node.DOCUMENT_POSITION_FOLLOWING : y >= end - 1;
+      if (isAfter) places.delete(one);
     }
   };
   addEventListener("click", ({ target }) => {

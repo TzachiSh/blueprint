@@ -3,7 +3,7 @@ import type { Capability, Parts, Plan, Say, Screen } from "blueprint-sdk";
 import { createContext, type ReactNode, type Ref, useCallback, useContext, useId, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { flushSync } from "react-dom";
 import type { Refusal } from "./blueprint.ts";
-import { fields, type News } from "./compare.ts";
+import { fields, type News, places } from "./compare.ts";
 import { isText, keep, kept, names, version, watch } from "./kept.ts";
 import { argsOf, isBefore, isInDoubt, isYes, leave as leaveUnsaved, type Press as Pressed, type Said, say, textOf, undo } from "./said.ts";
 import { isTheirs } from "./saw.ts";
@@ -55,11 +55,12 @@ export const many = (n: number, one: string, more = `${one}s`) => `${n} ${n === 
 
 // An answer that got lost looks the same as an ask that never arrived.
 export const AWAY = "Blueprint is away. If this isn’t sent yet, nothing is lost: press again when it is back, and it counts once.";
+const CANT = "Blueprint can’t save right now.";
 export function told(no: Refusal | "away" | "old"): string {
   if (no === "away") return AWAY;
   if (no === "old") return "You approved the plan after that, so it doesn’t count any more. Press again if you still want it.";
   if (no.field === "saw") return "The agent wrote this anew since you looked.";
-  if (no.field === "store") return "Blueprint can’t save right now. Press again in a moment.";
+  if (no.field === "store") return `${CANT} Press again in a moment.`;
   if (no.field === "connection") return "Blueprint doesn’t know this page any more. Start it again: blueprint up.";
   return `This was refused: ${no.says}.`;
 }
@@ -82,16 +83,27 @@ function named(one: Said): string | undefined {
   if (ready !== undefined) return `${ready ? "your mark" : "that you took your mark away"} on “${one.about}”`;
   return textOf(one) && `“${textOf(one)}”`;
 }
+/** Whether what they said still has somewhere to go. Words can be said on what is gone, and Restore is about that. */
+export function hasPlace(screen: Screen, one: Said): boolean {
+  const { on = "", choose, words } = argsOf(one);
+  if (on === "plan") return true;
+  if (on.startsWith("line/")) return screen.lines.some(({ n }) => on === `line/${n}`);
+  if (words !== undefined && screen.gone.some((gone) => on === ("decision" in gone ? `decisions/${gone.decision}` : `contract/${gone.line}`))) return true;
+  const place = places(screen.plan)[on] as unknown as Decision | undefined;
+  return !!place && (choose === undefined || place.decided === choose || !!place.instead?.some(({ says }) => says === choose));
+}
 const OLD_YES = "The plan changed since you looked, so nothing is approved. Look at the new one.";
 /** What isn't saved, in one text. All of it is named, because it may be on another screen by then. */
-export function unsaved(at: string, said: Said[], { screen, began }: Here["now"]): string | undefined {
+export function unsaved(at: string, said: Said[], { screen, began }: Here["now"], /** Beside the place itself, so it has no name. */ isThere = false): string | undefined {
   const says: string[] = [];
   const all = said.filter((one) => one.why && !isYes(one));
   const last = all.findLast((one) => argsOf(one).choose) ?? all.at(-1);
   if (last?.why && last.why !== "past") {
     const known = all.flatMap((one) => named(one) ?? []);
-    if (known.length > 0) says.push(`Not saved: ${known.join(", ")}.`);
-    says.push(told(last.why));
+    // More than one stands by name in the window that the link beside this opens. There each has "Try again".
+    if (isThere) says.push("Not saved.");
+    else if (known.length === 1) says.push(`Not saved: ${known[0]}.`);
+    says.push(!hasPlace(screen, last) ? "It isn’t in the plan any more." : typeof last.why === "object" && last.why.field === "store" ? CANT : told(last.why));
     if (typeof last.why === "object" && last.why.field === "saw" && !argsOf(last).choose) says.push("So this didn’t count.");
     if (names(`draft/${at}/`).some((name) => name.replace(/^says /, "") === argsOf(last).on)) says.push("What you typed is still here.");
   }
@@ -268,6 +280,7 @@ export function Field({ field, ...props }: Writes & { field?: Ref<HTMLTextAreaEl
   /** What stands in the field when nobody wrote anything: only spaces, or what stood there at first. */
   const [blank, setBlank] = useState<string>();
   const id = useId();
+  const told = useContext(Told);
   return (
     <div className={draft ? "pen unsent" : "pen"}>
       <label htmlFor={id}>{props.label}</label>
@@ -284,10 +297,13 @@ export function Field({ field, ...props }: Writes & { field?: Ref<HTMLTextAreaEl
           setDraft(isBlank ? "" : value);
         }}
       />
+      {told && <p role="alert" className="trouble" tabIndex={0}>{told}</p>}
       <Sends name={props.name} send={props.send} args={props.args} />
     </div>
   );
 }
+/** What went wrong with a press in this window. A field gives it a part of its own room, so that it covers nothing. */
+export const Told = createContext<string | undefined>(undefined);
 /** It opens below its button, and is open when something stands in it already. */
 export function Pen({ open: opens, ...props }: Writes & { open: string }) {
   const { draft } = useTyped(props.name);
@@ -318,6 +334,7 @@ export function Talk({ on }: { on: string }) {
   return lines.map((line) => <OneLine key={line.n} n={line.n} />);
 }
 
+const [HAS_THIS, TOOK_BACK] = ["The agent has this now.", "You took this back. The agent does nothing with it."];
 /** One line of either side. One of the agent that is open has two answers. */
 export function OneLine({ n }: { n: number }) {
   const { screen, now } = useHere();
@@ -329,6 +346,8 @@ export function OneLine({ n }: { n: number }) {
   const mine = line.by === "owner";
   const open = !line.closed;
   const isClosed = !!now.screen.lines.find((x) => x.n === n)?.closed;
+  // They went back to what stood there, after this came on the screen.
+  const isBack = now.screen.lines.find((x) => x.n === n)?.did === "taken back";
   const isAnswered = now.screen.lines.some((x) => x.on === `line/${n}`);
   return (
     <div className={open && !mine ? "talk hot" : "talk"} id={`line-${n}`}>
@@ -342,7 +361,7 @@ export function OneLine({ n }: { n: number }) {
           {line.how}
         </p>
       )}
-      {mine && open && <p className="quiet">The agent has this now.</p>}
+      {mine && open && <p className="quiet"><Swap all={[HAS_THIS, TOOK_BACK]} is={isBack ? TOOK_BACK : HAS_THIS} /></p>}
       {!mine && open && can && (
         <div className="row">
           <Press className="main" aria-pressed={isClosed && !isAnswered} isOff={busy || isClosed} onClick={() => say({ on: `line/${n}`, taken: true })}>All right</Press>

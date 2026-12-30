@@ -963,6 +963,10 @@ s {
   border-radius: 6px;
   background: var(--danger-soft);
 }
+/* A name that may come can be longer. The room for it lies above, and not between the name and its marks. */
+.to-page > b .swap > * {
+  align-self: end;
+}
 .marks {
   display: flex;
   flex-wrap: wrap;
@@ -1508,9 +1512,10 @@ p.stage {
     z-index: 1;
     inset: auto calc(50% - min(6rem, 13vw)) 8px;
     height: 48px;
-    border: 0;
   }
   .goes-on button {
+    border: 0;
+    height: 100%;
     font-size: min(var(--read-font-size), 7.4vh);
   }
 }
@@ -1538,24 +1543,24 @@ p.stage {
 .read li:first-child {
   border: 0;
 }
+/* It lies over the end of the text, so at the end no room is empty. */
 .goes-on {
   position: sticky;
+  z-index: 1;
+  height: 0;
   bottom: var(--foot);
-  background: var(--card);
   flex: none;
-  display: grid;
-  place-items: center;
-  border-top: 1px solid var(--line);
 }
 .goes-on button {
+  position: absolute;
+  inset: auto 0 0;
+  background: var(--card);
+  border-top: 1px solid var(--line);
   display: inline-flex;
   align-items: center;
   gap: 6px;
   width: 100%;
   justify-content: center;
-}
-.goes-on + footer {
-  border-top: 0;
 }
 
 /* What opens: one popup in the middle, on every screen. Its heading, its cross and what one can do are always in view. */
@@ -1696,30 +1701,40 @@ p.stage {
   line-height: 1.45;
   color: var(--beside);
 }
-/* What went wrong stands in the place of the note, and its room is there from the start. */
-.pop .note {
-  display: grid;
-  align-items: end;
-  min-height: 2.9em;
-}
-.pop .note > * {
-  grid-area: 1 / 1;
-}
+/* What went wrong lies over the end of the text and over the note, as the bar grows upwards. So nothing moves, and no room is empty. */
 .pop .note {
   position: relative;
-}
-/* Without a note or a button there is no room, so a press that failed is told over the end of the text. */
-.pop footer.none .note {
-  min-height: 0;
 }
 .pop .note .trouble {
   position: absolute;
   inset: auto 0 0;
+  margin-inline: -20px;
+  padding: var(--gap-2) 20px;
+  border-top: 1px solid var(--line);
   max-height: 7em;
   overflow: auto;
   background: var(--card);
 }
-.pop .note + .does {
+/* Where a field is open, what went wrong takes the lower part of its room. So it covers nothing that they typed, and nothing moves. */
+.pop textarea:has(+ .trouble) {
+  height: 4.5rem;
+  min-height: 0;
+  margin-bottom: 0;
+}
+.pop textarea + .trouble {
+  height: 3.5rem;
+  margin: 0;
+  overflow: auto;
+}
+.page:has(.pen > .trouble) .note {
+  > .trouble {
+    display: none;
+  }
+  > div {
+    visibility: visible !important;
+  }
+}
+.pop .note:has(> div) + .does {
   margin-top: var(--gap-2);
 }
 .pop .does {
@@ -1858,6 +1873,10 @@ p.stage {
   }
   .pop footer {
     padding: 16px 32px 20px;
+  }
+  .pop .note .trouble {
+    margin-inline: -32px;
+    padding-inline: 32px;
   }
 }
 

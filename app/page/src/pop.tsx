@@ -2,7 +2,7 @@
 // Which page is open stands in the address, so Back goes one step back, and from the first page it closes. Whatever can be pressed on
 // a page stands at its top or its bottom, and never where a row of the page before stood: a late second press meets only text.
 import { type MouseEvent, type ReactNode, type RefObject, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { link } from "./here.tsx";
+import { link, Told } from "./here.tsx";
 import { Press } from "./shell.tsx";
 import { t } from "./texts.ts";
 
@@ -47,13 +47,45 @@ export function back(n: number): void {
 }
 
 /**
- * For a moment no press counts. Something else stands under the finger than when it began to move: the page after a window closed,
- * Stop where Undo was, or a page with a button in its text.
+ * For a moment no press counts on what came or moved on the page itself: another one stood under the finger. Called before it moves.
+ * What stays where it was takes each press.
  */
+const PRESSES = "button, a, label, input";
 let rests = 0;
-export const rest = () => void (rests = performance.now() + 700);
+let still = new Set<Element>();
+export const rest = () => {
+  rests = performance.now() + 700;
+  const stood = [...document.querySelectorAll(`.approval :is(${PRESSES})`)].map((one) => [one, one.getBoundingClientRect()] as const);
+  still = new Set();
+  // Before the change is painted. When they scroll later, that moves nothing.
+  requestAnimationFrame(() => {
+    still = new Set(stood.filter(([one, was]) => {
+      const is = one.getBoundingClientRect();
+      return one.isConnected && Math.abs(was.x - is.x) <= 1 && Math.abs(was.y - is.y) <= 1;
+    }).map(([one]) => one));
+  });
+};
+/**
+ * Whether a button came only now to where another one was. It is off for that moment, so that they see it. `isFirst`: also when it is
+ * there from the start.
+ */
+export function useCame(is: boolean, isFirst = false): boolean {
+  const [came, setCame] = useState(is && isFirst);
+  const [was, setWas] = useState(is);
+  if (was !== is) {
+    setWas(is);
+    setCame(is);
+  }
+  useEffect(() => {
+    if (!came) return;
+    const soon = setTimeout(() => setCame(false), 700);
+    return () => clearTimeout(soon);
+  }, [came]);
+  return came;
+}
 addEventListener("click", (e) => {
-  if (performance.now() >= rests) return;
+  const one = e.target as Element;
+  if (performance.now() >= rests || !one.closest(".approval") || still.has(one.closest(PRESSES) ?? one)) return;
   e.preventDefault();
   e.stopPropagation();
 }, true);
@@ -63,7 +95,15 @@ export const Danger = () => <span className="mark danger"><Icon d={WARNS} />{t("
 
 let isDown = false;
 for (const [type, is] of [["pointerdown", true], ["pointerup", false], ["pointercancel", false]] as const) addEventListener(type, () => void (isDown = is), true);
-export const isPressing = () => isDown;
+/** Does it as soon as nothing is pressed and the keyboard isn't in `box`, unless `isFree` says that it may be there. */
+export function onceCalm(box: string, does: () => void, isFree = () => false): () => void {
+  const tries = () => !isDown && (isFree() || !document.querySelector(`${box} :focus-visible`)) && does();
+  tries();
+  const ends = new AbortController();
+  // A click comes after the end of its press.
+  for (const type of ["pointerup", "pointercancel", "focusout", "keyup"]) addEventListener(type, () => setTimeout(() => !ends.signal.aborted && tries()), { signal: ends.signal });
+  return () => ends.abort();
+}
 /**
  * A link that comes over the page, where something else could be pressed a moment before. It doesn't come during a press, and is off
  * for a third of a second after it came. `isKnown`: it stands there from the start.
@@ -257,11 +297,13 @@ function OnePage({ page: { id, title, body, note, first, does = [], isSure }, to
         <h2 ref={heading} id={titleOf(id)} tabIndex={-1} dir="auto">{title}</h2>
       </header>
       <div className="in" ref={inside} onScroll={(e) => isNow && keeps(e.currentTarget.scrollTop)}>
+        <Told value={isNow && !isSure ? told : undefined}>
         {isSure && (told ? <p role="alert" className="trouble">{told}</p> : had ? <p className="trouble" style={{ visibility: "hidden" }}>{had}</p> : note && <p role="status">{note}</p>)}
         {body}
         {/* Only to read, and at the place where the field opens. */}
         {words && <div className="part unsent"><h3>{t("notSent")}</h3><p dir="auto" className="text">{words}</p></div>}
         {opened.map((n) => <div key={n} className="opened">{does[n]?.opens}</div>)}
+        </Told>
       </div>
       {isSure && <More of={inside} isNow={isNow} />}
       <footer className={(note && !isSure) || does.length > 0 ? undefined : "none"}>

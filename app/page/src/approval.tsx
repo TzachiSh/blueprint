@@ -8,13 +8,13 @@ import { useBlueprint } from "./blueprint.ts";
 import { OneThing, Unsent } from "./contract.tsx";
 import { decisionsOf } from "./decision.tsx";
 import { afterColon, allChanges, type Change, type Hard, hardOf, lostWith, nameOf, reasonsOf, shortOf } from "./facts.ts";
-import { type Decision, Field, type Here, type Line, link, markOf, Pen, planOf, Rest, Swap, Text, useCan, useDraft, useHere, useNews, useOut, useSay, type Writes } from "./here.tsx";
+import { type Decision, Field, type Here, type Line, link, markOf, Pen, planOf, Rest, Swap, Text, unsaved, useCan, useDraft, useHere, useNews, useOut, useSay, type Writes } from "./here.tsx";
 import { aboutPages, Head } from "./head.tsx";
 import { IdRow } from "./id.tsx";
 import { isText, kept, names, version, watch } from "./kept.ts";
-import { argsOf, goesOn, holds, hurry, isBefore, isInDoubt, isLost, isYes, leave, undo } from "./said.ts";
+import { argsOf, goesOn, holds, hurry, isBefore, isInDoubt, isLost, isYes, leave, type Said, undo } from "./said.ts";
 import { hasChanged } from "./saw.ts";
-import { back, Comes, Danger, type Does, Go, Icon, isPressing, open, type Page, Pop, rest, Row, Unfold, WARNS } from "./pop.tsx";
+import { back, Comes, Danger, type Does, Go, Icon, onceCalm, open, type Page, Pop, rest, Row, Unfold, useCame, WARNS } from "./pop.tsx";
 import { Progress, Stopped } from "./progress.tsx";
 import { Press } from "./shell.tsx";
 import { Unsaved } from "./unsaved.tsx";
@@ -76,18 +76,15 @@ function useTurn(wants: Is): [Is, () => void] {
     if (wants === is) return;
     const turn = () => {
       const card = document.querySelector(".progress");
-      if (isPressing() || (!isEnded.current && card?.contains(document.activeElement))) return;
       const box = card?.getBoundingClientRect();
       const one = document.elementsFromPoint(innerWidth / 2, innerHeight / 2).find((at) => at.closest(".approval") && !at.closest(".progress"));
       from.current = mayUndo || (box && box.bottom > 0 && box.top < innerHeight) || !one ? "top" : { one, top: one.getBoundingClientRect().top };
       isEnded.current = false;
+      // After their yes Undo is there, and it counts at once: nothing that changes something lies where they pressed Approve.
+      if (wants !== "given" && from.current === "top") rest();
       setIs(wants);
     };
-    turn();
-    const ends = new AbortController();
-    // A click comes after the end of its press.
-    for (const type of ["pointerup", "pointercancel", "focusout", "keyup"]) addEventListener(type, () => setTimeout(() => !ends.signal.aborted && turn()), { signal: ends.signal });
-    return () => ends.abort();
+    return onceCalm(".progress", turn, () => isEnded.current);
   }, [wants, is, mayUndo]);
   useLayoutEffect(() => {
     const was = from.current;
@@ -97,8 +94,6 @@ function useTurn(wants: Is): [Is, () => void] {
       if (was.one.isConnected) scrollBy(0, was.one.getBoundingClientRect().top - was.top);
       return;
     }
-    // After their yes Undo is there, and it counts at once: nothing that changes something lies where they pressed Approve.
-    if (is !== "given") rest();
     scrollTo(0, 0);
     document.querySelector<HTMLElement>(".plan-title")?.focus({ preventScroll: true });
   }, [is]);
@@ -111,11 +106,9 @@ export function Approval({ path }: { path: string[] }) {
   const { title } = planOf(screen);
   const { gets, shows = [] } = shortOf(screen);
   const changes = allChanges(screen, news);
-  // What they didn't answer as it is written now stands as the agent chose it. It stays there while they look at it.
-  const [chose] = useState(() => {
-    const { led, looked, small } = decisionsOf(here);
-    return [...led.filter((d) => !looked(d)), ...small];
-  });
+  // All of them, also those that they looked at: this is the plan, and not what is left to look at.
+  const { led, small } = decisionsOf(here);
+  const chose = [...led, ...small];
   const pages = usePages(chose, changes, path.at(-1));
   const { label } = useNow();
   const isGiven = label !== t("approve");
@@ -274,8 +267,11 @@ function useBack(to: string, isGone: boolean, isNarrow: boolean): Does {
 function PutBack({ to, isGone, isOff, isNarrow = false }: { to: string; isGone: boolean; isOff?: boolean; /** Beside two others in a window. */ isNarrow?: boolean }) {
   const does = useBack(to, isGone, isNarrow);
   const isOpen = useWaiting();
-  if (!useCan() || !isOpen) return null;
-  return <Press className="ghost" aria-pressed={does.isPressed} isOff={(isOff ?? false) || (does.isOff ?? false)} onClick={does.onClick}>{does.name}</Press>;
+  // After their yes it is off, and it goes with the whole screen. By itself it would move what stands below it.
+  const [wasOpen, setWasOpen] = useState(isOpen);
+  if (isOpen && !wasOpen) setWasOpen(true);
+  if (!useCan() || !wasOpen) return null;
+  return <Press className="ghost" aria-pressed={does.isPressed} isOff={!isOpen || (isOff ?? false) || (does.isOff ?? false)} onClick={does.onClick}>{does.name}</Press>;
 }
 
 type Lines = Screen["lines"];
@@ -297,9 +293,11 @@ const Name = ({ on }: { on: string }) => {
 };
 /** Whether it waits for their yes now. After it nothing is there to answer, and after Stop it is again. */
 function useWaiting(): boolean {
-  const { now } = useHere();
+  const { screen, now } = useHere();
   const { label } = useNow();
-  return now.screen.stage === "with the owner" && label === t("approve");
+  // While the agent writes the next one, this one is still what they look at, so nothing goes from beside their finger.
+  const { stage } = now.screen;
+  return (stage === "with the owner" || (stage === "writing" && screen.stage === "with the owner")) && label === t("approve");
 }
 /** The agent said that it is back, and it isn't. */
 function inVainAt({ lines, approved }: Screen, change: Change): Lines[number] | undefined {
@@ -330,8 +328,9 @@ function whysOf(screen: Screen, change: Change, isOpen: boolean): Pair[] {
   const inVain = inVainAt(screen, change);
   const taken = about?.closed && !lines.some((one) => one.on === `line/${about.n}`) ? [[t("you"), t("accepted")] satisfies Pair] : [];
   if (inVain && answer === undefined) return [[byAgent, why ?? t("noReason")], ...(isOpen ? mine(inVain) : []), ...taken];
-  if (why !== undefined) return [[byAgent, why], ...(answer ? mine(answer) : [])];
-  if (answer) return mine(answer);
+  if (why !== undefined) return [[byAgent, why], ...(answer && (isOpen || !isBack(answer) || answer.closed) ? mine(answer) : [])];
+  // On the card its button says that already.
+  if (answer) return !isOpen && isBack(answer) && !answer.closed ? [[byAgent, t("noReason")]] : mine(answer);
   if (isExample) return [];
   if (isSeen) return [[byAgent, t("noReason")]];
   return [[byAgent, t("noReason")], ...(about?.closed ? [[t("you"), t("accepted")] satisfies Pair] : [])];
@@ -433,6 +432,9 @@ function Changed({ changes, others }: { changes: Change[]; /** So many places th
     return news.some((other) => other.on === on) || screen.lines.some((line) => line.by === "owner" && line.on === on) || kept(`draft/${at}/${on}`, isText) !== undefined;
   }));
   const all = [...shown, ...seen.map((one): Change => ({ key: onOf(one), on: onOf(one), isGone: true, isSeen: true, differs: [{ was: goneName(here, one) }] }))];
+  // A press answers one, and it keeps its place. In a new order they come only when the page is opened anew.
+  const [turn] = useState(() => inTurn(screen, all).map(({ on }) => on));
+  const placeIn = ({ on }: Change) => (turn.includes(on) ? turn.indexOf(on) : turn.length);
   if (all.length + others === 0) return null;
   return (
     <section className="changed" aria-label={t("changes")}>
@@ -440,7 +442,7 @@ function Changed({ changes, others }: { changes: Change[]; /** So many places th
         <small>{t(screen.approved ? "sinceApproval" : "sinceView")}</small>
         {others > 0 && <Press className="link" onClick={() => open("whole")}>{others === 1 ? t("otherOne") : t("otherMany", { n: others })}</Press>}
       </Heading>
-      {inTurn(screen, all).map((change) => <OneChange key={change.on} change={change} />)}
+      {all.toSorted((a, b) => placeIn(a) - placeIn(b)).map((change) => <OneChange key={change.on} change={change} />)}
     </section>
   );
 }
@@ -546,8 +548,7 @@ export function useNow(): Now & { mayApprove: boolean; mayUndo: boolean; label: 
   }
   if (unsent !== undefined) return is(notSent, { jump: toIt });
   if (!can.includes("approve")) return is(t("mayNot"));
-  // The bar itself says that.
-  if (isUnsaved) return is("");
+  if (isUnsaved) return is(t("unsavedBlocks"));
   return is("", { mayApprove: true });
 }
 
@@ -558,9 +559,19 @@ function useAway(): string | undefined {
 }
 /** The bar is behind a popup, so that says it too. */
 function useTold(path: string[]): string | undefined {
-  const { trouble } = useHere();
-  // The window of what isn't saved names each by itself.
-  return useAway() ?? (path.at(-1) === "unsaved" ? undefined : trouble);
+  const { at, said, now } = useHere();
+  const id = path.at(-1);
+  // Only what they pressed here. The bar has the rest, and the window of what isn't saved names each by itself.
+  const place = id?.replace(/^chose\//, "decisions/");
+  const isHere = (one: Said): boolean => {
+    const { on = "", stop } = argsOf(one);
+    if (id === "approve") return isYes(one);
+    if (id === "drop") return one.ask.do === "drop";
+    if (id === "ask") return on === "plan" && !stop;
+    return on === place || now.screen.lines.some((line) => on === `line/${line.n}` && line.on === place);
+  };
+  const isFor = id !== undefined && id !== "unsaved" && !(id === "approve" || id === "drop");
+  return useAway() ?? (id === "unsaved" ? undefined : unsaved(at, said.filter(isHere), now, isFor));
 }
 
 let restsUntil = 0;
@@ -636,45 +647,45 @@ function useHard(): Hard[] | undefined {
 /** All of what is lost for good, by when it happens. The first few stand there at once. */
 function Lost({ all }: { all: Hard[] | undefined }) {
   const { decisions = [] } = planOf(useHere().screen);
-  const [isAll, setAll] = useState(false);
   if (!all) return <h3 className="warns"><Icon d={WARNS} />{t("lostUnknown")}</h3>;
   if (all.length === 0) return <p className="calm">{t("lostNothing")}</p>;
   // Each under its heading, in the order of the agent. What can't be changed later isn't lost, so it comes after the rest.
   const heads = [...new Set(all.toSorted((a, b) => Number(!!a.later) - Number(!!b.later)).map(({ later, when }) => JSON.stringify([!!later, when ?? ""])))];
   const turns = heads.flatMap((head) => all.filter(({ later, when }) => JSON.stringify([!!later, when ?? ""]) === head).map((one) => ({ head, one })));
-  const shown = isAll ? turns : turns.slice(0, FEW);
+  // Each heading once, also where the rest goes on under one that stands there.
+  const list = (some: typeof turns, last?: string) => heads.filter((head) => some.some((one) => one.head === head)).map((head) => {
+    const [isLater, when] = JSON.parse(head) as [boolean, string];
+    return (
+      <Fragment key={head}>
+        {head !== last && when && <h4 dir="auto">{when}</h4>}
+        {head !== last && <p className="quiet">{t(isLater ? "fixed" : "lost")}</p>}
+        <ul className="losses">
+          {some.filter((one) => one.head === head).map(({ one: { what, more, by = [] } }) => {
+            const its = decisions.filter((d) => by.includes(d.key));
+            return (
+              <li key={`${what} ${more}`}>
+                {more || its.length > 0 ? (
+                  <Unfold head={<span dir="auto">{what}</span>}>
+                    <div className="opened-in">
+                      {more && <p dir="auto">{more}</p>}
+                      {its.map((d) => <p key={d.key} className="quiet" dir="auto">{t("decided")}: {nameOf(d)}</p>)}
+                    </div>
+                  </Unfold>
+                ) : <span className="unfold" dir="auto">{what}</span>}
+              </li>
+            );
+          })}
+        </ul>
+      </Fragment>
+    );
+  });
+  const few = turns.slice(0, FEW);
   return (
     <section>
       <div className="head-of"><h3 className="warns"><Icon d={WARNS} />{t("danger")}</h3><span className="n">{all.length}</span></div>
-      {heads.filter((head) => shown.some((one) => one.head === head)).map((head) => {
-        const [isLater, when] = JSON.parse(head) as [boolean, string];
-        return (
-          <Fragment key={head}>
-            {when && <h4 dir="auto">{when}</h4>}
-            <p className="quiet">{t(isLater ? "fixed" : "lost")}</p>
-            <ul className="losses">
-              {shown.filter((one) => one.head === head).map(({ one: { what, more, by = [] } }) => {
-                const its = decisions.filter((d) => by.includes(d.key));
-                return (
-                  <li key={`${what} ${more}`}>
-                    {more || its.length > 0 ? (
-                      <Unfold head={<span dir="auto">{what}</span>}>
-                        <div className="opened-in">
-                          {more && <p dir="auto">{more}</p>}
-                          {its.map((d) => <p key={d.key} className="quiet" dir="auto">{t("decided")}: {nameOf(d)}</p>)}
-                        </div>
-                      </Unfold>
-                    ) : <span className="unfold" dir="auto">{what}</span>}
-                  </li>
-                );
-              })}
-            </ul>
-          </Fragment>
-        );
-      })}
-      {turns.length > FEW && (
-        <Press key={String(isAll)} className="link all" aria-expanded={isAll} onClick={() => setAll(!isAll)}>{isAll ? t("showLess") : t("showAll", { n: turns.length })}<Icon className="i on" d={isAll ? "M5 15l7-7 7 7" : "M5 9l7 7 7-7"} /></Press>
-      )}
+      {list(few)}
+      {/* The rest opens below it, as everywhere. So a second press of a quick double one finds the same line. */}
+      {turns.length > FEW && <Unfold className="link all" head={t("showAll", { n: turns.length })}>{list(turns.slice(FEW), few.at(-1)?.head)}</Unfold>}
     </section>
   );
 }
@@ -682,10 +693,11 @@ function Lost({ all }: { all: Hard[] | undefined }) {
 function BeforeYes({ changes }: { changes: Change[] }) {
   const here = useHere();
   const { screen, now } = here;
-  const { all, looked, standing } = decisionsOf(here);
+  const { all, reviewed, standing } = decisionsOf(here);
   const hard = useHard();
+  const { contract = [] } = planOf(screen);
   const waits = (planOf(screen).setup ?? []).filter(({ key }) => now.screen.not_ready.includes(key));
-  const unseen = all.filter((d) => !looked(d) && standing(d).took === undefined);
+  const unseen = all.filter((d) => !reviewed(d) && standing(d).took === undefined);
   const part = (label: Label, n: number, inside: ReactNode) => n > 0 && <section><Unfold head={<><b>{t(label)}</b> <span className="n">{n}</span></>}>{inside}</Unfold></section>;
   return (
     <div className="before-yes">
@@ -702,11 +714,13 @@ function BeforeYes({ changes }: { changes: Change[] }) {
           ))}
         </ul>
       ))}
+      {/* The first time nothing else tells what the plan says. After that Changes does. */}
+      {!screen.approved && part("requirements", contract.length, <ul className="read">{contract.map((line) => <li key={line.key} dir="auto">{line.says}</li>)}</ul>)}
       {part("notReviewed", unseen.length, <ul className="read">{unseen.map((d) => <li key={d.key} dir="auto">{nameOf(d)}</li>)}</ul>)}
       {part("setup", waits.length, (
         <>
-          <ul className="read">{waits.map((one) => <li key={one.key} dir="auto">{one.name ?? one.what}</li>)}</ul>
           <p className="quiet">{t("setupBlocks")}</p>
+          <ul className="read">{waits.map((one) => <li key={one.key} dir="auto">{one.name ?? one.what}</li>)}</ul>
         </>
       ))}
     </div>
@@ -749,11 +763,11 @@ function Words({ on }: { on: string }) {
   if (lines.length === 0) return null;
   return (
     <Part title={t("messages")}>
-      {lines.map((line) => <Said key={line.n} line={line} />)}
+      {lines.map((line) => <Told key={line.n} line={line} />)}
     </Part>
   );
 }
-const Said = ({ line }: { line: Lines[number] }) => (
+const Told = ({ line }: { line: Lines[number] }) => (
   <Pairs all={[
     [t(line.by === "owner" ? "you" : "agent"), line.words],
     ...(line.by === "owner" && line.how ? [[t("agent"), line.did === "not" ? t("notDone", { how: line.how }) : line.how] satisfies Pair] : []),
@@ -842,7 +856,7 @@ function usePages(chose: Decision[], changes: Change[], page: string | undefined
         {holdsHere.length > 0 && <Part title={t("alsoHolds")}>{holdsHere.map(([key, one]) => <Text key={key}>{one.says}</Text>)}</Part>}
         {plan.assumes && plan.assumes.length > 0 && <Part title={t("assumptions")}><NewsMark on="assumes" />{plan.assumes.map((one, n) => <Text key={n}>{one}</Text>)}<Before on="assumes" /></Part>}
         {plan.short && <ShortTexts of={plan.short} />}
-        {answers.length > 0 && <Part title={t("messages")}>{answers.map((line) => <Said key={line.n} line={line} />)}</Part>}
+        {answers.length > 0 && <Part title={t("messages")}>{answers.map((line) => <Told key={line.n} line={line} />)}</Part>}
         {plan.extensions && <Part title={t("otherSettings")}><Rest of={plan.extensions} but={[]} /></Part>}
         {Object.keys(others).length > 0 && <Part title={t("otherTexts")}><Rest of={others} but={[]} /></Part>}
         {can.includes("approve") && <Part><Row to="drop" className="hot">{t("drop")}</Row></Part>}
@@ -854,7 +868,7 @@ function usePages(chose: Decision[], changes: Change[], page: string | undefined
     id,
     ...(up && { up }),
     title: d.about,
-    body: <><OneDecision decision={d} at={id} /><IdRow on={`decisions/${d.key}`} /></>,
+    body: <OneDecision decision={d} at={id} />,
     does: pen([about(`decisions/${d.key}`)]),
   });
   return [
@@ -991,7 +1005,7 @@ function OneThingOpen({ on }: { on: string }) {
 
 /** What stands, whose it is, and apart from that what became of the last press. All that may come has its room from the start. */
 function DecisionRow({ decision, to, isShort }: { decision: Decision; to: string; /** By its name, when the agent gave it one. */ isShort?: boolean }) {
-  const { standing, sends, fails, looked } = decisionsOf(useHere());
+  const { standing, sends, fails, reviewed } = decisionsOf(useHere());
   const { known, took, stands, isTheirs } = standing(decision);
   // What the agent does with its own way is told in the bar, and the text that they read here stays.
   const text = isTheirs ? (stands ?? t(took === undefined ? "changedHere" : "tookElse")) : decision.decided;
@@ -1000,7 +1014,7 @@ function DecisionRow({ decision, to, isShort }: { decision: Decision; to: string
   const mine = took !== undefined && text === took ? t("yourChoice") : undefined;
   // Their yes covers it from then on.
   const isAsking = useNow().label === t("approve");
-  const whose = mine ?? (looked(decision) || !isAsking ? undefined : t("notReviewed"));
+  const whose = mine ?? (reviewed(decision) || !isAsking ? undefined : t("notReviewed"));
   const loses = !!useHard()?.some(({ by }) => by?.includes(decision.key));
   const mayLose = ways.some(({ says }) => lostWith(decision, says).length > 0);
   const press = sends(decision).length > 0 ? t("sending") : fails(decision) !== undefined ? t("notSaved") : undefined;
@@ -1087,31 +1101,35 @@ const ForAndAgainst = ({ of: { good, bad, lost } }: { of: { good?: string; bad?:
     {lost && <div className="lost"><Danger /><small>{t("lost")}</small><p dir="auto">{lost}</p></div>}
   </>
 );
-/** What the agent chose, and against what. `isAsking`: they can take another way here. */
-function Decided({ decision, isAsking = false }: { decision: Decision; isAsking?: boolean }) {
+/** What the agent chose, and against what. `uses`: the button of a way, where they can take another one here. `first`: the way that they took. */
+function Decided({ decision, uses, first }: { decision: Decision; uses?: (way: string) => ReactNode; first?: string | undefined }) {
+  const own = (
+    <section className={uses ? "part way-of" : "part own"} key="own">
+      <h3>{t("decided")}</h3>
+      <p dir="auto"><b>{decision.decided}</b></p><Text>{decision.why}</Text><ForAndAgainst of={decision} />
+      {uses && (decision.instead?.length ?? 0) > 0 && uses(decision.decided)}
+    </section>
+  );
+  const others = (decision.instead ?? []).map((way) => (
+    <section key={way.says} className="part way-of">
+      <h3>{t(way.says === first ? "yourChoice" : "anotherWay")}</h3>
+      <p dir="auto"><b>{way.says}</b></p><Text>{way.means}</Text><ForAndAgainst of={way} />
+      <Rest of={way} but={["says", "means", ...SHORT]} />
+      {uses?.(way.says)}
+    </section>
+  ));
   return (
     <>
       {decision.lasting && !decision.lost && <Danger />}
       {decision.story && <Text>{decision.story}</Text>}
       {decision.today && <Text>{decision.today}</Text>}
-      <section className="part own">
-        <h3>{t("decided")}</h3>
-        <p dir="auto"><b>{decision.decided}</b></p><Text>{decision.why}</Text><ForAndAgainst of={decision} />
-      </section>
-      {decision.instead?.map((way) => (
-        <section key={way.says} className="part way-of">
-          <h3>{t("anotherWay")}</h3>
-          <p dir="auto"><b>{way.says}</b></p><Text>{way.means}</Text><ForAndAgainst of={way} />
-          <Rest of={way} but={["says", "means", ...SHORT]} />
-          {isAsking && <Use decision={decision} way={way.says} />}
-        </section>
-      ))}
+      {others.filter(({ key }) => key === first)}{own}{others.filter(({ key }) => key !== first)}
       <Rest of={decision} but={["key", "about", "decided", "why", "today", "instead", "weight", "lasting", "settles", ...SHORT]} />
     </>
   );
 }
-/** Takes this way. At the agent's own it is there once they took another one, so that they can go back. */
-function Use({ decision, way }: { decision: Decision; way: string }) {
+/** Takes this way. At the agent's own it can be pressed once they took another one, so that they can go back. */
+function Use({ decision, way, isNew }: { decision: Decision; way: string; /** It stands in the text, where the row before may have been. */ isNew: boolean }) {
   const here = useHere();
   const { standing, sends, fails } = decisionsOf(here);
   const say = useSay();
@@ -1120,15 +1138,17 @@ function Use({ decision, way }: { decision: Decision; way: string }) {
   const going = sends(decision).at(-1);
   // One that couldn't be saved can be pressed again.
   const isTaken = (going ?? (fails(decision) === undefined ? stands : undefined)) === way;
-  const says = going === way ? t("sending") : isTaken ? t("requested") : t("useThis");
+  const isOwn = way === decision.decided;
+  const taken = t(isOwn ? "inPlan" : "requested");
+  const says = going === way ? t("sending") : isTaken ? taken : t("useThis");
   return (
     <Press
       className="ghost use"
-      isOff={isTaken}
+      isOff={isTaken || isNew}
       aria-pressed={stands === way}
       onClick={() => say({ on, choose: way, saw: here.screen.marks[on] ?? "" })}
     >
-      <Swap all={[t("useThis"), t("sending"), t("requested")]} is={says} />
+      <Swap all={[t("useThis"), t("sending"), taken]} is={says} />
     </Press>
   );
 }
@@ -1141,9 +1161,15 @@ function OneDecision({ decision, at }: { decision: Decision; at: string }) {
   const can = useCan();
   const isWaiting = useWaiting();
   const { looked, standing, sends } = decisionsOf(here);
-  const isElse = (sends(decision).at(-1) ?? standing(decision).stands ?? decision.decided) !== decision.decided;
+  const stands = sends(decision).at(-1) ?? standing(decision).stands ?? decision.decided;
+  const isElse = stands !== decision.decided;
   // They looked at it once they go on from it. To open it isn't enough: a late second press on the row before can do that.
   const isOpen = location.hash.split("/").at(-1) === encodeURIComponent(at);
+  const isNew = useCame(isOpen, true);
+  // Their own way comes first when the window opens. It doesn't go there under their finger.
+  const first = isElse ? stands : undefined;
+  const [turn, setTurn] = useState({ isOpen, first });
+  if (turn.isOpen !== isOpen) setTurn({ isOpen, first });
   const tells = useRef(() => {});
   useLayoutEffect(() => {
     tells.current = () => {
@@ -1152,8 +1178,6 @@ function OneDecision({ decision, at }: { decision: Decision; at: string }) {
   });
   useEffect(() => {
     if (!isOpen) return;
-    // "Use this instead" stands in the text, where the row before may have been.
-    rest();
     return () => tells.current();
   }, [isOpen]);
   const lines = (planOf(screen).contract ?? []).filter((line) => decision.settles?.includes(line.key));
@@ -1161,15 +1185,16 @@ function OneDecision({ decision, at }: { decision: Decision; at: string }) {
   return (
     <>
       <NewsMark on={on} />
-      <Decided decision={decision} isAsking={can && isWaiting} />
+      <Decided
+        decision={decision}
+        first={turn.first}
+        {...(can && isWaiting && { uses: (way: string) => <Use decision={decision} way={way} isNew={isNew} /> })}
+      />
       {(lines.length > 0 || lost.length > 0) && (
-        <Part title={t("inPlan")}>{lines.map((line) => <Text key={line.key}>{line.says}</Text>)}{lost.map((key) => <p key={key}><code>{key}</code> {t("lineMissing")}</p>)}</Part>
+        <Part title={<Swap all={[t("inPlan"), t("inPlanUntil")]} is={t(isElse ? "inPlanUntil" : "inPlan")} />}>{lines.map((line) => <Text key={line.key}>{line.says}</Text>)}{lost.map((key) => <p key={key}><code>{key}</code> {t("lineMissing")}</p>)}</Part>
       )}
       <Before on={on} /><Words on={on} />
-      {/* The way back to the agent's own, once they took another. At the end it moves nothing. */}
-      {can && isWaiting && isElse && (
-        <section className="part way-of"><h3>{t("decided")}</h3><p dir="auto"><b>{decision.decided}</b></p><Use decision={decision} way={decision.decided} /></section>
-      )}
+      <IdRow on={on} />
     </>
   );
 }

@@ -45,7 +45,7 @@ export function IdRow({ on }: { on?: string }) {
   return (
     <div className="id-row">
       {/* Where nothing can be copied, all of it stands there to be taken by hand. */}
-      <p><small>{t("id")}</small> <code ref={code} dir="ltr">{now === "marked" ? whole : (on ?? plan)}</code></p>
+      <p><small>{t("id")}</small> <code ref={code} dir="ltr">{now === "marked" ? whole : (on ?? whole)}</code></p>
       <Press className="link" aria-label={`${t(now === "copy" ? "copyId" : now)}: ${whole}`} onClick={() => void press()}>
         <Swap all={[t("copy"), t("copied"), t("marked")]} is={t(now)} />
       </Press>
