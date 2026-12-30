@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState } from "react";
 import { type Decision, Fold, type Here, link, many, NewsTag, Pen, planOf, Rest, Swap, Talk, Text, useCan, useHere, useNews, useSay, Was } from "./here.tsx";
 import { argsOf, type Said, wayOn } from "./said.ts";
-import { Danger } from "./pop.tsx";
+import { Danger, Ends } from "./pop.tsx";
 import { Press } from "./shell.tsx";
 import { ForAndAgainst, SHORT } from "./short.tsx";
 
@@ -147,6 +147,7 @@ export function DecisionCard({ decision }: { decision: Decision }) {
             {settles.map((line) => (
               <li key={line.key}>
                 <Text>{line.says}</Text>
+                {line.ends && <Ends />}
                 {line.detail && <Text className="quiet">{line.detail}</Text>}
               </li>
             ))}

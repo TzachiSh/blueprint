@@ -225,7 +225,8 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
         if (schema.type === "boolean") return true;
         if (schema.type === "string") return word(path);
         if (schema.type === "array") return [fill(schema.items ?? {}, path)];
-        const of = Object.entries(schema.properties ?? {}).map(([name, one]) => [name, fill(one, `${path}.${name}`)]);
+        // A reason is about one place only: a requirement, a decision or a step.
+        const of = Object.entries(schema.properties ?? {}).filter(([name]) => path !== "short.was" || !["decision", "step"].includes(name)).map(([name, one]) => [name, fill(one, `${path}.${name}`)]);
         return { ...Object.fromEntries(of), [`odd${path.replace(/\W/g, "")}`]: word(`${path}.odd`) };
       };
       const set: Record<string, unknown> = { odd: word("odd"), "extensions/client": { odd: word("extensions") } };
@@ -255,7 +256,7 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
       }
       expect(words.length).toBeGreaterThan(40);
       expect(words.filter((one) => !shown.includes(one))).toEqual([]);
-      for (const one of ["Goes away", "entity", "So today", "Danger"]) expect(shown).toContain(one);
+      for (const one of ["Large", "Goes away", "entity", "So today", "Danger"]) expect(shown).toContain(one);
       // What a thing uses and what a step waits for, by name.
       expect(shown).toMatch(/Uses: Zothername/);
       expect(shown).toMatch(/After these\s+Zotherstep/);

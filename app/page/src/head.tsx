@@ -6,7 +6,7 @@ import { type RefObject, useEffect, useLayoutEffect, useRef, useState } from "re
 import { same } from "./compare.ts";
 import { type Here, planOf, Rest, Text, useHere } from "./here.tsx";
 import { IdRow } from "./id.tsx";
-import { Go, Icon, open, type Page, Row } from "./pop.tsx";
+import { Ends, Go, Icon, open, type Page, Row } from "./pop.tsx";
 import { Press } from "./shell.tsx";
 import { type Label, t } from "./texts.ts";
 import "./head.css";
@@ -184,7 +184,7 @@ function Approved({ plan: all }: { plan: Screen["plan"] }) {
       <p dir="auto"><b>{title}</b></p>
       {parts.map(([label, texts]) => {
         const there = texts.filter((one) => !!one);
-        return there.length > 0 && <section className="part" key={label}><h3>{t(label)}</h3><ul className="was-approved">{there.map((one, n) => <li key={n}><Text>{one}</Text></li>)}</ul></section>;
+        return there.length > 0 && <section className="part" key={label}><h3>{t(label)}</h3><ul className="was-approved">{there.map((one, n) => <li key={n}><Text>{one}</Text>{label === "requirements" && contract.some(({ says, ends }) => ends && says === one) && <Ends />}</li>)}</ul></section>;
       })}
       <Rest of={all as Record<string, unknown>} but={shown} />
       <p className="quiet">{t("notHere")}</p>

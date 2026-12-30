@@ -1224,7 +1224,12 @@ s {
   grid-area: 1 / 1;
 }
 .pop .does > .shares {
-  flex: 1 1 auto;
+  flex: 1;
+}
+/* As wide as each other, and none narrower than its longest word. What doesn't fit goes to the next line. */
+.pop .does :is(button, .shares) {
+  min-width: min-content;
+  overflow-wrap: normal;
 }
 .uses {
   display: flex;

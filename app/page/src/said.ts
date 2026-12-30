@@ -146,8 +146,6 @@ export function useSaid(at: string, now: Now | undefined): [Said[], boolean] {
 
 /** So long the owner can take back a yes, and whatever else has an Undo. */
 const UNDO = 5000;
-/** Longer than anybody reads, and not longer than a timer can wait. */
-const HOLDS = 1e9;
 let last = 0;
 /** No two presses of a page have the same. */
 const tick = () => (last = Math.max(Date.now(), last + 1));
@@ -191,12 +189,6 @@ export const leave = (at: string, fits: (one: Said) => boolean) => saidOn(at).fi
 export const undo = (at: string) => saidOn(at).filter(isYesWaiting).forEach((one) => forget(at, one));
 /** Takes back this press and no other. */
 export const takeBack = (at: string, { id }: Said) => saidOn(at).filter((one) => one.id === id && isWaiting(one)).forEach((one) => forget(at, one));
-/** Something covers the Undo, so the five seconds wait. After that they begin again. A page that closes meanwhile sends the yes. */
-export const holds = (at: string) => saidOn(at).filter(isYesWaiting).forEach((one) => put(at, { ...one, turn: tick() + HOLDS }));
-export function goesOn(at: string): void {
-  for (const one of saidOn(at).filter(isYesWaiting)) put(at, { ...one, turn: tick() + UNDO });
-  void run(at);
-}
 /** They leave the screen with the Undo, so whatever has one takes its turn at once. */
 export function hurry(at: string): void {
   for (const one of saidOn(at).filter(isWaiting)) put(at, { ...one, turn: tick() });
@@ -240,11 +232,6 @@ const run = (at: string): Promise<void> =>
       if (!one) return;
       const wait = one.turn - Date.now();
       if (hasUndo(one) && !one.isOut && wait > 0) return void setTimeout(run, wait, at);
-      if (isYes(one) && all.some((other) => !isYes(other))) {
-        // Another tab has something with its Undo. The yes goes when that is over.
-        const stop = watch(() => (stop(), void run(at)));
-        return;
-      }
       if (isYes(one) && saidOn(at).some(isLost)) {
         end(at, one, "past");
         continue;
@@ -355,11 +342,10 @@ document.addEventListener("visibilitychange", () => {
   plans().forEach(sendAll);
   plans().forEach(hurry);
 });
-// They did press Approve. When nothing stands in its way, it still goes out while the page closes. What else has to go before it
-// may not have arrived, so then it waits here, and is told.
+// They did press Approve. When nothing stands in its way, it still goes out while the page closes. All others went when it was hidden,
+// and that comes first.
 addEventListener("pagehide", () => {
   for (const at of plans()) {
-    sendAll(at);
     const all = saidOn(at);
     const [one, ...others] = all.filter((one) => one.ended === undefined);
     if (one && isYesWaiting(one) && others.length === 0 && !all.some(isLost)) void goesOut(at, one, true);

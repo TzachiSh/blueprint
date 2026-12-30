@@ -31,6 +31,8 @@ export type Change = {
   isStep?: boolean;
   /** It is said to be so today, and wasn't when they approved it. So nobody builds it. */
   isAlready?: boolean;
+  /** The plan says that it holds no more. */
+  isEnds?: boolean;
   /** Nothing is asked of them, so it has no reason that is missing and no way back. */
   isFree?: boolean;
   /** The last sentence there is one that they wrote. */
@@ -70,10 +72,13 @@ function differ(old: Line[], contract: Line[], more: (was: Line) => { isTheirs: 
     const now = contract.find(({ key }) => key === was.key);
     const { isTheirs, ...reason } = more(was);
     const one = { key: was.key, on: `contract/${was.key}`, ...reason, ...(isTheirs && was.says !== now?.says && { isMine: true }) };
-    if (!now || !!now.ends !== !!was.ends) {
-      const isGone = !now || !!now.ends;
-      return [{ ...one, isGone, differs: [{ was: was.says, now: isGone ? undefined : now?.says }] }];
+    if (!now) return [{ ...one, isGone: true, differs: [{ was: was.says }] }];
+    if (now.ends && !was.ends) return [{ ...one, isGone: true, isEnds: true, differs: [{ was: was.says }] }];
+    if (was.ends && !now.ends) {
+      const stays = { was: t("ends"), now: t("stays") };
+      return [{ ...one, isGone: false, differs: was.says === now.says ? [{ of: now.says, ...stays }] : [{ was: was.says, now: now.says }, stays] }];
     }
+    const isEnds = !!now.ends;
     const differs: Differs[] = [];
     if (was.says !== now.says) differs.push({ was: was.says, now: now.says });
     if (was.detail !== now.detail) differs.push({ of: t("reliesOn"), was: was.detail, now: now.detail });
@@ -96,7 +101,7 @@ function differ(old: Line[], contract: Line[], more: (was: Line) => { isTheirs: 
     if (differs.length === 0) return isAlready ? [{ ...one, isGone: false, isAlready, isFree: true, differs: [{ of: now.says }] }] : [];
     // Which line it is, when its sentence is as it was.
     if (differs[0]?.of) differs.unshift({ of: now.says });
-    return [{ ...one, isGone: false, ...(isExample && { isExample }), ...(isAlready && { isAlready }), differs }];
+    return [{ ...one, isGone: false, ...(isExample && { isExample }), ...(isAlready && { isAlready }), ...(isEnds && { isEnds }), differs }];
   });
 }
 
@@ -128,21 +133,28 @@ export function withoutMoves(news: News[]): News[] {
   const steps = news.filter(({ on }) => on.startsWith("steps/"));
   const added = steps.filter(({ was }) => was === undefined);
   const moved = new Map<string, string>();
+  // How it is built inside is no change of its own, but nothing hides it.
+  const inside: News[] = [];
   for (const { on, was, now } of steps) {
     if (now !== undefined) continue;
     const at = added.findIndex((one) => readsSame(was as Step, one.now as Step));
-    if (at >= 0) moved.set(on.slice("steps/".length), added.splice(at, 1)[0]!.on.slice("steps/".length));
+    if (at < 0) continue;
+    const [is] = added.splice(at, 1);
+    if (!is) continue;
+    moved.set(on.slice("steps/".length), is.on.slice("steps/".length));
+    if ((was as Step).inside !== (is.now as Step).inside) inside.push({ ...is, was });
   }
   if (moved.size === 0) return news;
   const to = (key: unknown) => moved.get(key as string) ?? key;
   const [from, into] = [new Set(moved.keys()), new Set(moved.values())];
-  return news.filter(({ on, was, now }) => {
+  const others = news.filter(({ on, was, now }) => {
     const [part, key = ""] = on.split("/");
     if (part === "steps" && (now === undefined ? from : into).has(key)) return false;
     if (!isObject(was) || !isObject(now)) return true;
     const { step, depends_on: after } = was;
     return !same({ ...was, ...(step !== undefined && { step: to(step) }), ...(Array.isArray(after) && { depends_on: after.map(to) }) }, now);
   });
+  return [...others, ...inside];
 }
 /**
  * What goes together on one card, the first of it first: the requirements that changed with their step, and the step below them.
@@ -180,7 +192,7 @@ function turned(screen: Screen, old: Decision[]): Change[] {
 export function allChanges(screen: Screen, news: News[]): Change[] {
   const old = screen.approved?.plan as unknown as Partial<Plan> | undefined;
   const { contract = [] } = planOf(screen);
-  const isNew = (line: Line): Change => ({ key: line.key, on: `contract/${line.key}`, isGone: false, isNew: true, differs: [{ now: line.says }] });
+  const isNew = (line: Line): Change => ({ key: line.key, on: `contract/${line.key}`, isGone: false, isNew: true, ...(line.ends && { isEnds: true }), differs: [{ now: line.says }] });
   if (old) {
     const added = contract.filter(({ key }) => !old.contract?.some((one) => one.key === key));
     return [

@@ -41,6 +41,8 @@ function look(CAN: string) {
    * seconds, before anything goes out: approval.spec.ts looks at that.
    */
   const hasUndo = (one: Element) => one.matches(".pop .uses > .use");
+  /** A row of a long Setup, where Approve of the window was. It only opens a window, and that holds no yes back. */
+  const isSetup = (by: Element, one: Element) => by.matches(".pop.sure .main") && one.matches(".progress .part-of > .to-page");
   /**
    * Undo of one press, and what stood in its place: the head of its card, Change or Answer. Those only open something. Whatever sends
    * may never stand there.
@@ -138,7 +140,7 @@ function look(CAN: string) {
       for (const one of now.keys()) {
         const [a, b] = [left.box, one.getBoundingClientRect()];
         const [x, right, y, bottom] = [Math.max(a.x, b.x), Math.min(a.right, b.right), Math.max(a.y, b.y), Math.min(a.bottom, b.bottom)];
-        if (!one.matches(CAN) || right - x <= 1 || bottom - y <= 1 || isSame(left.name, nameOf(one)) || onlyOpens(left.by, one) || isCopy(left.by, one) || hasUndo(one)) continue;
+        if (!one.matches(CAN) || right - x <= 1 || bottom - y <= 1 || isSame(left.name, nameOf(one)) || onlyOpens(left.by, one) || isCopy(left.by, one) || hasUndo(one) || isSetup(left.by, one)) continue;
         // What the bar covers can't be pressed.
         if (one.contains(document.elementFromPoint((x + right) / 2, (y + bottom) / 2))) tell(`"${nameOf(one)}" stands where "${left.name}" stood on the screen before`);
       }

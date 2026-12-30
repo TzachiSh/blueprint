@@ -1229,18 +1229,87 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1440, height: 900
       for (const text of ["Press Export", "Press Export in the menu"]) await expect(pop(page).getByText(text, { exact: true }).filter({ visible: true }).first()).toBeVisible();
     });
 
-    test("what is open stops the five seconds, and they begin again", async ({ page }) => {
-      const at = await agent.sends("holds", example());
+    test("a window that they open after the yes doesn’t hold it back", async ({ page }) => {
+      const at = await agent.sends("open-after", example());
       await page.goto(`${at}/plan`);
       await approves(page);
       await page.getByRole("button", { name: "Whole plan" }).click();
-      await page.waitForTimeout(6000);
-      expect(await stage("holds")).toBe("with the owner");
-      await page.keyboard.press("Escape");
-      await expect(undo(page)).toBeVisible();
-      await page.waitForTimeout(3000);
-      expect(await stage("holds")).toBe("with the owner");
-      await expect.poll(() => stage("holds")).toBe("approved");
+      await expect.poll(() => stage("open-after"), { timeout: 9000 }).toBe("approved");
+    });
+
+    test("with twelve things to set up a slow second press on Approve changes nothing, and the plan is approved", async ({ page }) => {
+      const setup = Object.fromEntries(Array.from({ length: 12 }, (_, n) => [`setup/k${n + 1}`, { what: `Make key ${n + 1}`, how: "In its settings", name: `Key ${n + 1}` }]));
+      const at = await agent.sends("many-keys", plain({ ...setup, short: { gets: "A list", lost: [] } }));
+      await page.goto(`${at}/plan`);
+      await approve(page).click();
+      const box = (await sure(page).boundingBox())!;
+      const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
+      await page.mouse.click(x, y);
+      await page.waitForTimeout(900);
+      await page.mouse.click(x, y);
+      await expect.poll(() => stage("many-keys"), { timeout: 9000 }).toBe("approved");
+      expect((await agent.read("many-keys")).ready).toEqual({});
+    });
+
+    test("a requirement that ends says so wherever it stands, and never reads like one that holds", async ({ page }) => {
+      const [only, ends] = [line("Only an admin sees the addresses"), { ...line("Only an admin sees the addresses"), ends: true }];
+      const says = only.says;
+      const known = (more: object = {}) => ({ "decisions/d1": { ...small(1), settles: ["orders/admin"] }, short: { gets: "A list", lost: [] }, ...more });
+      /** Each place that is in sight with this sentence: crossed out, and "Ends" beside it. */
+      const isTold = async (where: Locator) => {
+        const all = where.getByText(says, { exact: true }).filter({ visible: true });
+        await expect(all.first()).toBeVisible();
+        for (const one of await all.all()) {
+          if (await one.evaluate((it) => !!it.closest("h1, h2"))) continue;
+          await expect(one.locator("xpath=ancestor-or-self::s")).toHaveCount(1);
+          await expect(one.locator("xpath=ancestor::*[.//*[normalize-space()='Ends']][1]")).toHaveCount(1);
+        }
+      };
+      const at = await agent.sends("first-ends", plain(known({ "contract/orders/admin": ends })));
+      await page.goto(`${at}/plan`);
+      await approve(page).click();
+      await pop(page).getByRole("button", { name: /^Requirements 2$/ }).click();
+      await isTold(pop(page).locator(".before-yes"));
+      for (const on of ["whole", `whole/${encodeURIComponent("decisions/d1")}`]) {
+        await page.goto("about:blank");
+        await page.goto(`${at}/plan/${on}`);
+        await isTold(pop(page));
+      }
+      await page.goto(`${at}/plan/whole/${encodeURIComponent("contract/orders/admin")}`);
+      await expect(pop(page).getByText("Ends", { exact: true }).filter({ visible: true })).toHaveCount(1);
+      // It is new since the approval, only to end.
+      const next = await agent.sends("then-ends", plain(known({ "contract/orders/admin": undefined, "decisions/d1": small(1) })));
+      await yes("then-ends");
+      await again("then-ends", { "contract/orders/admin": ends });
+      await page.goto("about:blank");
+      await page.goto(`${next}/plan`);
+      const card = changes(page).filter({ hasText: says });
+      await isTold(card);
+      await expect(card.getByText("New", { exact: true })).toHaveCount(0);
+      await approve(page).click();
+      await pop(page).getByRole("button", { name: /^Changes 1$/ }).click();
+      await isTold(pop(page).locator(".both"));
+      // They approved that it ends, and now it stays.
+      await page.goto("about:blank");
+      await yes("then-ends");
+      await again("then-ends", { "contract/orders/admin": only, short: { gets: "A list", lost: [], was: [{ line: "orders/admin", name: "Who sees them", why: "The law asks for it" }] } });
+      await page.goto(`${next}/plan`);
+      for (const text of ["Before", "Ends", "After", "Stays", "The law asks for it"]) await expect(card.getByText(text, { exact: true })).toBeVisible();
+      await approve(page).click();
+      await pop(page).getByRole("button", { name: /^Changes 1$/ }).click();
+      for (const text of ["Ends", "Stays"]) await expect(pop(page).locator(".both").getByText(text, { exact: true })).toBeVisible();
+    });
+
+    test("a step with another key that is built otherwise inside is one of the other changes", async ({ page }) => {
+      const step = (inside: string) => ({ title: "Send the mail", inside, checks: [{ does: "Buy something", gives: "A mail comes" }] });
+      const at = await agent.sends("moved", plain({ "steps/mail": step("With our own server"), short: { gets: "A list", lost: [] } }));
+      await yes("moved");
+      await again("moved", { "steps/post": step("All addresses go to another company, which sends them") }, { remove: ["steps/mail"] });
+      await page.goto(`${at}/plan`);
+      await expect(changes(page)).toHaveCount(0);
+      await page.getByRole("button", { name: "1 other change" }).click();
+      await expect(marked(page)).toHaveCount(1);
+      await expect(pop(page).locator('.to-page[data-to="steps/post"]').filter({ visible: true })).toContainText("Replaced");
     });
 
     test("after five seconds it says what the building waits for, and offers Stop", async ({ page }) => {
@@ -2001,6 +2070,49 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1440, height: 900
       }
     });
 
+    /** The words in sight that break, or go over the edge in a row. */
+    const broken = (page: Page, within = "dialog[open]") => page.evaluate((within) => {
+      const all = new Set<string>();
+      const root = document.querySelector(within) ?? document.body;
+      const texts = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+      for (let one = texts.nextNode(); one; one = texts.nextNode()) {
+        if (!one.parentElement?.checkVisibility({ visibilityProperty: true })) continue;
+        for (const word of (one.textContent ?? "").matchAll(/[^\s\u200b-]+/g)) {
+          const range = document.createRange();
+          range.setStart(one, word.index);
+          range.setEnd(one, word.index + word[0].length);
+          if (new Set([...range.getClientRects()].map((box) => Math.round(box.top))).size > 1) all.add(word[0]);
+          else if (one.parentElement.closest(".to-page, .part-of") && range.getBoundingClientRect().right > innerWidth) all.add(`${word[0]} goes over the edge`);
+        }
+      }
+      return [...all];
+    }, within);
+
+    test("no word breaks in the buttons of the details, also beside Undo", async ({ page }) => {
+      const at = await changed("beside", [1]);
+      for (const [width, size] of [[390, 100], [320, 100], [320, 200]] as const) {
+        await page.goto("about:blank");
+        await page.setViewportSize({ width, height: 700 });
+        await letters(page, size);
+        await page.goto(at);
+        for (const [n, name] of [[7, "Revert"], [3, "Restore"]] as const) {
+          await one(page, n).locator(".cover").click();
+          await expect(act(page, name)).toBeVisible();
+          const places = () => pop(page).locator(".does button").evaluateAll((all) => all.map((one) => JSON.stringify(one.getBoundingClientRect())));
+          const before = await places();
+          expect.soft(await broken(page, "dialog[open] .page:not([hidden]) .does"), `${width} ${size} ${name}`).toEqual([]);
+          await act(page, name).click();
+          const undo = pop(page).getByRole("button", { name: "Undo" });
+          await expect(undo).toBeVisible();
+          expect.soft(await broken(page, "dialog[open] .page:not([hidden]) .does"), `${width} ${size} ${name}, with Undo`).toEqual([]);
+          expect.soft(await places(), `${width} ${size} ${name}: nothing moves`).toEqual(before);
+          await undo.click();
+          await expect(act(page, name)).toBeEnabled();
+          await pop(page).getByRole("button", { name: "Close" }).click();
+        }
+      }
+    });
+
     test("in a narrow window with large letters no word breaks, and none of a row is cut off", async ({ page }) => {
       const step = (what: string) => ({ what, how: "In its settings", name: what });
       const at = await agent.sends("words", plain({ "decisions/d1": small(1), "setup/one": step("Switch on the service"), "contract/orders/more": line("Each order has its day"), short: { gets: "A list", lost: [] } }));
@@ -2009,37 +2121,21 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1440, height: 900
       await page.setViewportSize({ width: 320, height: 640 });
       await letters(page, 200);
       await page.goto(`${at}/plan`);
-      const broken = () => page.evaluate(() => {
-        const all = new Set<string>();
-        const root = document.querySelector("dialog[open]") ?? document.body;
-        const texts = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
-        for (let one = texts.nextNode(); one; one = texts.nextNode()) {
-          if (!one.parentElement?.checkVisibility({ visibilityProperty: true })) continue;
-          for (const word of (one.textContent ?? "").matchAll(/[^\s\u200b-]+/g)) {
-            const range = document.createRange();
-            range.setStart(one, word.index);
-            range.setEnd(one, word.index + word[0].length);
-            if (new Set([...range.getClientRects()].map((box) => Math.round(box.top))).size > 1) all.add(word[0]);
-            else if (one.parentElement.closest(".to-page, .part-of") && range.getBoundingClientRect().right > innerWidth) all.add(`${word[0]} goes over the edge`);
-          }
-        }
-        return [...all];
-      });
       const row = page.locator('.approval .to-page[data-to="setup/one"]');
       await expect(row).toContainText("Replaced");
-      expect.soft(await broken(), "the screen").toEqual([]);
+      expect.soft(await broken(page), "the screen").toEqual([]);
       await approve(page).click();
       await pop(page).getByRole("button", { name: /^Your setup/ }).click();
-      expect.soft(await broken(), "the window of Approve").toEqual([]);
+      expect.soft(await broken(page), "the window of Approve").toEqual([]);
       await sure(page).click();
       await expect(progress(page)).toBeVisible();
       await expect(approved(page)).toBeVisible({ timeout: 20_000 });
       await expect(progress(page).getByRole("checkbox")).toHaveCount(2);
-      expect.soft(await broken(), "the progress").toEqual([]);
+      expect.soft(await broken(page), "the progress").toEqual([]);
       await page.goto("about:blank");
       await page.goto(`${at}/plan/whole`);
       await expect(pop(page)).toBeVisible();
-      expect.soft(await broken(), "the whole plan").toEqual([]);
+      expect.soft(await broken(page), "the whole plan").toEqual([]);
     });
 
     /** The card of one of the eight, its button, and its own Undo. */
@@ -2143,7 +2239,7 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1440, height: 900
         left: (tab) => tab.evaluate(() => void (location.hash = "#/")),
         closed: (tab) => tab.close({ runBeforeUnload: true }),
         gone: (tab) => tab.goto("about:blank"),
-        // Hidden, and right then the phone ends the browser.
+        // Hidden, and right then the phone ends the browser: that tells the page nothing.
         hidden: async (tab) => {
           await tab.evaluate(() => {
             Object.defineProperty(document, "visibilityState", { value: "hidden" });
@@ -2156,6 +2252,7 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1440, height: 900
         const at = await changed(how, [1, 2]);
         const tab = await context.newPage();
         await trial.known(tab);
+        if (how === "hidden") await tab.addInitScript(() => addEventListener("pagehide", (e) => e.stopImmediatePropagation(), true));
         await tab.goto(at);
         for (const n of [3, 4, 5]) await press(tab, n, "Restore").click();
         for (const n of [1, 2]) await press(tab, n, "Accept").click();
@@ -2185,7 +2282,7 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1440, height: 900
       await use.first().click();
       await use.last().click();
       await tab.close({ runBeforeUnload: true });
-      const chosen = async () => (await agent.read("last-way")).lines.filter((line: { chosen?: boolean; closed?: unknown }) => line.chosen && !line.closed).map(({ words }: { words: string }) => words);
+      const chosen = async () => (await agent.read("last-way")).lines.filter((line: { chosen?: boolean }) => line.chosen).map(({ words }: { words: string }) => words);
       await expect.poll(chosen).toEqual(["Third 1"]);
     });
 
