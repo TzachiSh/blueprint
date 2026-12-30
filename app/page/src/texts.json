@@ -106,6 +106,7 @@
   "otherTexts": { "text": "Other texts", "description": "Heading in the whole plan: what this page has no place for" },
   "project": { "text": "Project", "description": "Name of the part of the requirements that hold everywhere" },
   "ends": { "text": "Ends", "description": "Mark on a requirement that stops holding with this plan" },
+  "already": { "text": "So today", "description": "Mark on a requirement that holds already and that nobody wrote down before" },
   "yourWords": { "text": "Your words", "description": "Mark on a requirement that the owner wrote" },
   "secret": { "text": "Secret", "description": "At a setting that is a password or a key. Its value is never in a plan" },
   "default": { "text": "Default", "description": "At a setting, before the value that it has at first" },

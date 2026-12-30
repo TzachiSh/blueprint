@@ -1,7 +1,7 @@
 // The card on top of the projects: what waits for the owner, why, and one press that goes there.
 import { expect, type Page } from "@playwright/test";
 import { test } from "./still.ts";
-import { type Agent, example, plan, Trial } from "./trial.ts";
+import { type Agent, example, plan, progress, Trial } from "./trial.ts";
 
 const trial = new Trial();
 const now = (page: Page) => page.locator("#now");
@@ -109,19 +109,19 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
       await expect(page.locator(`a[href="#/${a.project}/first"]`)).toContainText("Waits for your yes");
       await now(page).getByRole("button", { name: "Set it up" }).click();
       await expect(page).toHaveURL(new RegExp(`#/${b.project}/second/plan$`));
-      await expect(page.locator("#setup").getByRole("heading").first()).toBeInViewport({ ratio: 1 });
-      await expect(page.locator("#setup").getByRole("checkbox").first()).toBeInViewport({ ratio: 1 });
+      await expect(progress(page).getByRole("heading", { name: "Your turn" })).toBeInViewport({ ratio: 1 });
+      await expect(progress(page).getByRole("checkbox").first()).toBeInViewport({ ratio: 1 });
       // It leads there once. Whoever scrolled since is left where they are, over a reload, Back and news.
       const top = () => page.evaluate(() => scrollY);
       await page.evaluate(() => scrollTo(0, 40));
       await page.reload();
-      await expect(page.locator("#setup")).toBeAttached();
+      await expect(progress(page).getByRole("checkbox").first()).toBeAttached();
       await draws(page);
       expect(await top()).toBeLessThanOrEqual(40);
       await page.goto(home);
       await expect(now(page)).toBeVisible();
       await page.goBack();
-      await expect(page.locator("#setup")).toBeAttached();
+      await expect(progress(page).getByRole("checkbox").first()).toBeAttached();
       await draws(page);
       expect(await top()).toBeLessThanOrEqual(40);
       await page.evaluate(() => scrollTo(0, 40));

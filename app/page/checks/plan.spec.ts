@@ -137,8 +137,11 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
       const mail = page.getByRole("checkbox", { name: /the switch at the mail service/ });
       await expect(progress(page).getByRole("heading", { level: 2 })).toHaveText("Your turn");
       await mail.click();
-      await expect(mail).toBeChecked();
+      // Once all of it is done, Setup is one line.
+      await expect(progress(page).getByRole("button", { name: /^Setup/ })).toHaveText("Setup Done");
       expect(Object.keys((await agent.read("story")).ready)).toEqual(["mail"]);
+      await progress(page).getByRole("button", { name: /^Setup/ }).click();
+      await expect(mail).toBeChecked();
       await page.getByRole("button", { name: "Stop", exact: true }).click();
       await expect(page.getByText("Nobody builds until you approve again.")).toBeVisible();
       expect((await agent.read("story")).stage).toBe("with the owner");
@@ -250,7 +253,7 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
       }
       expect(words.length).toBeGreaterThan(40);
       expect(words.filter((one) => !shown.includes(one))).toEqual([]);
-      for (const one of ["Goes away", "entity", "Today: ", "Danger"]) expect(shown).toContain(one);
+      for (const one of ["Goes away", "entity", "So today", "Danger"]) expect(shown).toContain(one);
       // What a thing uses and what a step waits for, by name.
       expect(shown).toMatch(/Uses: Zothername/);
       expect(shown).toMatch(/After these\s+Zotherstep/);
@@ -704,6 +707,8 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
 
       // Words take back a yes that waits its five seconds, also when they are slow and get lost.
       await page.goto(`${at}/plan`);
+      // Approve comes where Next was, and takes no press in its first third of a second.
+      await page.waitForTimeout(400);
       await approves(page);
       came.length = 0;
       await page.getByRole("button", { name: "Change", exact: true }).click();
@@ -713,7 +718,7 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
         await page.waitForTimeout(3000);
         await route.abort();
       });
-      await pop(page).getByRole("button", { name: "Send it to the agent" }).click();
+      await pop(page).getByRole("button", { name: "Send", exact: true }).click();
       await expect(pop(page).getByRole("alert")).toContainText("Not saved", { timeout: 25_000 });
       await closes(page);
       await expect(approve(page)).toBeDisabled();
@@ -735,13 +740,13 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
       await page.getByRole("button", { name: "Change", exact: true }).click();
       const field = page.getByRole("textbox");
       await field.fill("First words");
-      await page.getByRole("button", { name: "Send it to the agent" }).click();
+      await page.getByRole("button", { name: "Send", exact: true }).click();
       await field.pressSequentially(" and more");
       // All of it stays, because what they typed may belong to what is sent already.
-      await expect(page.getByRole("button", { name: "Send it to the agent" })).toBeEnabled();
+      await expect(page.getByRole("button", { name: "Send", exact: true })).toBeEnabled();
       await expect(field).toHaveValue("First words and more");
       expect(await words()).toEqual(["First words"]);
-      await page.getByRole("button", { name: "Send it to the agent" }).click();
+      await page.getByRole("button", { name: "Send", exact: true }).click();
       await expect(field).toHaveValue("First words and more");
       await expect.poll(words).toEqual(["First words", "First words and more"]);
 
@@ -838,7 +843,7 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
       await expect(card(page).getByText("Written anew since you looked")).toBeVisible();
       await expect(card(page).getByRole("status")).toContainText("You take “They are deleted too”.");
       // The agent still writes, so the whole plan stands on the screen itself.
-      await page.goto(`${at}/plan`);
+      await page.getByRole("link", { name: "To the end" }).click();
       const writing = page.locator(".go", { hasText: "The orders of a deleted user" });
       await expect(writing.getByText("Your way", { exact: true })).toBeVisible();
       await expect(writing).toContainText("They are deleted too", { useInnerText: true });

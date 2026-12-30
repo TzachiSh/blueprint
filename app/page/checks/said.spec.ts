@@ -38,7 +38,7 @@ const opensWhole = async (page: Page) => {
 const closesPop = (page: Page) => page.getByRole("button", { name: "Close" }).click();
 /** Where they say something about the whole plan. */
 const asksAgent = (page: Page) => page.getByRole("button", { name: "Change", exact: true }).click();
-const sendsIt = (page: Page) => pop(page).getByRole("button", { name: "Send it to the agent" });
+const sendsIt = (page: Page) => pop(page).getByRole("button", { name: "Send", exact: true });
 /** The bar tells it, and with a popup open that does too. */
 const alertIn = (page: Page) => page.locator(".bar").getByRole("alert");
 

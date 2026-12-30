@@ -3,7 +3,7 @@
 // progress stands on top.
 import type { Screen } from "blueprint-sdk";
 import { Fragment, type ReactNode, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
-import { fields, headOf, type News, places } from "./compare.ts";
+import { fields, headOf, kindOf, type News, places } from "./compare.ts";
 import { useBlueprint } from "./blueprint.ts";
 import { OneThing, Unsent } from "./contract.tsx";
 import { decisionsOf } from "./decision.tsx";
@@ -43,13 +43,21 @@ function OtherNews() {
   const { news, screen } = useHere();
   const marked = /^(decisions|contract|things|setup|steps)\/|^(about|why|today|assumes|build|short)$/;
   const others = news.filter(({ on, now }) => (now === undefined ? !goneAt(screen, on) : !marked.test(on)));
-  return others.map(({ on, was, now }) => (
-    <Part key={on}>
-      <Mark is={now === undefined ? "removed" : was === undefined ? "new" : "replaced"} on={on} />
-      {now === undefined ? <p className="text" dir="auto"><s>{headOf(on, was)}</s></p> : <p dir="auto">{headOf(on, now)}</p>}
-      {now !== undefined && <Before on={on} />}
-    </Part>
-  ));
+  return others.map(({ on, was, now }) => {
+    const isWords = typeof (now ?? was) === "string";
+    return (
+      <Part key={on}>
+        <Mark is={now === undefined ? "removed" : was === undefined ? "new" : "replaced"} on={on} />
+        <p className="quiet">{isWords ? headOf(on, undefined) : (kindOf(on) ?? on)}</p>
+        {isWords ? (
+          <>
+            {was !== undefined && <p className="text" dir="auto"><s>{was as string}</s></p>}
+            {now !== undefined && <Text>{now}</Text>}
+          </>
+        ) : now === undefined ? <p className="text" dir="auto"><s>{headOf(on, was)}</s></p> : <Before on={on} />}
+      </Part>
+    );
+  });
 }
 const Heading = ({ label, n, children }: { label: Label; n?: number; children?: ReactNode }) => (
   <div className="head-of"><h2>{t(label)}</h2>{n !== undefined && <span className="n">{n}</span>}{children}</div>
@@ -1086,7 +1094,7 @@ function LineRow({ line }: { line: Line }) {
       <LineMark on={on} />
       {was !== undefined && was !== line.says && <s dir="auto">{was}</s>}
       <span dir="auto" className="text">{line.ends ? <s>{line.says}</s> : line.says}</span>
-      {(line.ends || isMine) && <span className="marks">{line.ends && <span className="mark danger">{t("ends")}</span>}{isMine && <span className="mark mine">{t("yourWords")}</span>}</span>}
+      {(line.ends || line.already || isMine) && <span className="marks">{line.already && <span className="mark">{t("already")}</span>}{line.ends && <span className="mark danger">{t("ends")}</span>}{isMine && <span className="mark mine">{t("yourWords")}</span>}</span>}
       {setting && (
         <span className="setting">
           <code>{setting.name}</code> {setting.type}
