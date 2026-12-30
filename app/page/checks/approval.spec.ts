@@ -1243,11 +1243,20 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1440, height: 900
       await page.goto(`${at}/plan`);
       await approve(page).click();
       const box = (await sure(page).boundingBox())!;
-      const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
-      await page.mouse.click(x, y);
-      await page.waitForTimeout(900);
-      await page.mouse.click(x, y);
+      await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+      // A row where Approve was, and a point of it there that isn't the gap between two.
+      const row = () => page.evaluate(([x, y, width, height]) => {
+        for (let part = 1; part < 20; part++) {
+          const at: [number, number] = [x + width / 2, y + (height * part) / 20];
+          if (document.elementFromPoint(...at)?.closest(".progress .to-page:not([aria-disabled=true])")) return at;
+        }
+        return null;
+      }, [box.x, box.y, box.width, box.height] as const);
+      await expect.poll(row).not.toBeNull();
+      await page.mouse.click(...(await row())!);
+      await expect(pop(page).getByRole("heading", { name: /^Make key/ })).toBeVisible();
       await expect.poll(() => stage("many-keys"), { timeout: 9000 }).toBe("approved");
+      await expect(pop(page)).toBeVisible();
       expect((await agent.read("many-keys")).ready).toEqual({});
     });
 
