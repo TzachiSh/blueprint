@@ -90,8 +90,8 @@ export function see(at: string, screen: Screen, only?: string[]): void {
 }
 
 /** What the page is drawn from. What the owner presses on it shows where they pressed, and isn't in here. */
-const drawn = ({ plan, gone, today, holds, lines }: Screen) =>
-  [plan, gone, today, holds, lines.filter((line) => line.by === "agent" || line.how).map((line) => [line.n, line.how])];
+const drawn = ({ plan, today, holds, lines }: Screen) =>
+  [plan, today, holds, lines.filter((line) => line.by === "agent" || line.how).map((line) => [line.n, line.how])];
 export const hasChanged = (old: Screen, now: Screen): boolean => old !== now && !same(drawn(old), drawn(now));
 
 /**

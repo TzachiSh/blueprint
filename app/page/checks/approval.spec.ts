@@ -1031,6 +1031,14 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1440, height: 900
       }
     });
 
+    test("their own yes for a plan with something taken out is no newer plan", async ({ page }) => {
+      await page.goto(await changed("own-yes"));
+      await approves(page);
+      await expect(approved(page)).toBeVisible({ timeout: 15_000 });
+      await page.waitForTimeout(1500);
+      await expect(page.getByRole("button", { name: "Show the new one" }).filter({ visible: true })).toHaveCount(0);
+    });
+
     test("a sentence of their own that the agent changed stands under Changes, also after they took it", async ({ page }) => {
       const at = await agent.sends("own", plain({ short: { gets: "A list", lost: [] } }));
       await yes("own");

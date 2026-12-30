@@ -1599,10 +1599,10 @@ p.stage {
   display: flex;
   align-items: center;
   height: var(--press);
-  max-width: calc(100% - 5.5rem);
+  max-width: calc(100% - min(5.5rem, 34vw));
   margin: 0;
   padding-inline-start: 20px;
-  font-size: min(var(--small-font-size), 4.4vw);
+  font-size: min(var(--small-font-size), 4.7vw);
   font-weight: 600;
   line-height: 1.2;
   pointer-events: none;
