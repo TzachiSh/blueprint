@@ -12,7 +12,7 @@ import { type Decision, Field, type Here, type Line, link, markOf, Pen, planOf, 
 import { aboutPages, Head } from "./head.tsx";
 import { IdRow } from "./id.tsx";
 import { isText, kept, names, version, watch } from "./kept.ts";
-import { argsOf, goesOn, holds, hurry, isBefore, isInDoubt, isLost, isYes, leave, type Said, undo } from "./said.ts";
+import { argsOf, goesOn, holds, hurry, isBefore, isInDoubt, isLost, isYes, leave, type Said } from "./said.ts";
 import { hasChanged } from "./saw.ts";
 import { back, Comes, Danger, type Does, Go, Icon, onceCalm, open, type Page, Pop, rest, Row, Unfold, useCame, WARNS } from "./pop.tsx";
 import { Progress, Stopped } from "./progress.tsx";
@@ -230,7 +230,6 @@ function Chose({ all }: { all: Decision[] }) {
   );
 }
 
-const isWritten = ({ differs: [first] }: Change) => first?.of === undefined;
 /** How a requirement was, and how it is now. One that is gone or new has only one text. */
 function Differs({ change: { differs, isGone, isNew } }: { change: Change }) {
   return differs.map(({ of, was, now }, n) => (
@@ -506,7 +505,7 @@ function placeOf(name: string): string[] | undefined {
 type Now = { says: string; jump?: (() => void) | undefined };
 /** What keeps them from approving, or what is so now. */
 export function useNow(): Now & { mayApprove: boolean; mayUndo: boolean; label: string } {
-  const { now, screen, can, at, said, typed, project, plan } = useHere();
+  const { now, screen, can, at, said, typed } = useHere();
   useSyncExternalStore(watch, version);
   const { stage, lines } = now.screen;
   // Once a Stop is saved they may approve again, also when that hasn't come back yet.

@@ -472,12 +472,12 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
     /** Something that the owner says in another browser. */
     const says = async (id: string, on: string, args: object) =>
       trial.ask("page", { do: "say", project: agent.project, plan: id, args: { on, ...args, saw: (await agent.read(id)).marks[on] } });
-    const approves = async (id: string) =>
+    const approvesElsewhere = async (id: string) =>
       trial.ask("page", { do: "approve", project: agent.project, plan: id, args: { saw: (await agent.read(id)).view } });
     type State = { stage: string; ready: Record<string, unknown>; lines: { on: string; closed: boolean }[] };
     const AGAIN: { name: string; at: string; before?: (id: string) => Promise<unknown>; press: (page: Page) => Promise<unknown>; between: (id: string) => Promise<unknown>; stands: (is: State) => boolean }[] = [
       {
-        name: "Stop", at: "plan", before: approves, between: approves,
+        name: "Stop", at: "plan", before: approvesElsewhere, between: approvesElsewhere,
         press: (page) => page.getByRole("button", { name: "Stop", exact: true }).click(),
         stands: ({ stage }) => stage === "with the owner",
       },

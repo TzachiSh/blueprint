@@ -10,7 +10,7 @@ import { type Decision, type Here, Keeps, link, many, planOf, Stays, type Still,
 import { Head } from "./head.tsx";
 import { isText, kept as keptAt, names, version, watch } from "./kept.ts";
 import { arrive, hasChanged, look as looked, newsOf, see } from "./saw.ts";
-import { argsOf, hurry, isInDoubt, isLost, isYes, type Said, textOf, undo, useSaid } from "./said.ts";
+import { hurry, isInDoubt, isLost, isYes, type Said, textOf, undo, useSaid } from "./said.ts";
 import { open } from "./pop.tsx";
 import { Bar, NotLetIn, Press, Problem, State, Top, Waiting } from "./shell.tsx";
 
@@ -227,7 +227,7 @@ function PlanBar({ children, ...others }: { children: ReactNode; jump?: (() => v
 function NextBar({ on, decision }: { on: string; decision: Decision | undefined }) {
   const here = useHere();
   const { project, plan, screen, can, now } = here;
-  const { led, looked, chosen, sends } = decisionsOf(here);
+  const { led, looked } = decisionsOf(here);
   const say = useSay();
   const [draft] = useDraft(on);
   const words = decision ? draft.trim() : "";
