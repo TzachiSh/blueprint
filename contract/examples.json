@@ -179,22 +179,22 @@
     "set": {
      "title": "An admin can delete a user",
      "about": "A user can be removed for good",
-     "why": "People ask for it",
-     "today": "There is no way to do it",
+     "why": "Dana wrote to us on 28 December that she wants to be deleted, and no admin could do it. Two others asked for the same in November",
+     "today": "An admin sees all users in a list and can't remove one. Whoever asks to be deleted can still sign in",
      "build": "Small. One agent",
      "decisions/orders": {
-      "about": "The orders of a deleted user",
+      "about": "What happens to the orders of a deleted user?",
       "decided": "They stay, without the name",
-      "why": "The sums in the reports stay right. Nobody sees any more whose they were",
-      "today": "Every order shows a name",
+      "why": "Dana's account is gone. Her two orders stay in the sales, without her name and address. The cost: when she asks about a lamp later, nobody can find her order, and the name can't be put back on it. I didn't check whether the law wants the name on old orders",
+      "today": "Dana ordered a lamp in May and a second one in June, and now she asks to be deleted. No admin can do that, and both orders show her name",
       "instead": [
        {
         "says": "They are deleted too",
-        "means": "Nothing of the person is left. The sums in the reports change"
+        "means": "Dana's account and both orders are gone, so nothing shows that she bought the lamps. The cost: the sales of May and June get smaller, and the orders can't be brought back"
        },
        {
         "says": "A user who has orders can't be deleted",
-        "means": "No order changes. Somebody who asks to be deleted stays"
+        "means": "The orders and the sales stay as they are. The cost: Dana is told no, and her account stays"
        }
       ],
       "weight": "large",
@@ -204,13 +204,14 @@
       ]
      },
      "decisions/ask": {
-      "about": "Before a user is deleted",
+      "about": "What happens when an admin presses Delete?",
       "decided": "It asks once",
-      "why": "One press too many would delete somebody for good",
+      "why": "Avi presses Delete by mistake and reads: Delete Dana for good? Nothing happens unless he presses a second time. The cost: a second press each time",
+      "today": "Avi, an admin, sees Dana in the list of users. There is nothing to press that removes her",
       "instead": [
        {
         "says": "The admin types the name",
-        "means": "Safer, and slower"
+        "means": "Avi has to type the name Dana before she is deleted, so he notices when it is the wrong person. The cost: it takes longer each time"
        }
       ],
       "weight": "small",
@@ -307,7 +308,7 @@
    "id": "r8",
    "ok": true,
    "rev": 2,
-   "words": 287
+   "words": 479
   }
  },
  {
@@ -388,23 +389,23 @@
      "id": "delete-user",
      "title": "An admin can delete a user",
      "about": "A user can be removed for good",
-     "why": "People ask for it",
-     "today": "There is no way to do it",
+     "why": "Dana wrote to us on 28 December that she wants to be deleted, and no admin could do it. Two others asked for the same in November",
+     "today": "An admin sees all users in a list and can't remove one. Whoever asks to be deleted can still sign in",
      "build": "Small. One agent",
      "decisions": [
       {
-       "about": "The orders of a deleted user",
+       "about": "What happens to the orders of a deleted user?",
        "decided": "They stay, without the name",
-       "why": "The sums in the reports stay right. Nobody sees any more whose they were",
-       "today": "Every order shows a name",
+       "why": "Dana's account is gone. Her two orders stay in the sales, without her name and address. The cost: when she asks about a lamp later, nobody can find her order, and the name can't be put back on it. I didn't check whether the law wants the name on old orders",
+       "today": "Dana ordered a lamp in May and a second one in June, and now she asks to be deleted. No admin can do that, and both orders show her name",
        "instead": [
         {
          "says": "They are deleted too",
-         "means": "Nothing of the person is left. The sums in the reports change"
+         "means": "Dana's account and both orders are gone, so nothing shows that she bought the lamps. The cost: the sales of May and June get smaller, and the orders can't be brought back"
         },
         {
          "says": "A user who has orders can't be deleted",
-         "means": "No order changes. Somebody who asks to be deleted stays"
+         "means": "The orders and the sales stay as they are. The cost: Dana is told no, and her account stays"
         }
        ],
        "weight": "large",
@@ -415,13 +416,14 @@
        "key": "orders"
       },
       {
-       "about": "Before a user is deleted",
+       "about": "What happens when an admin presses Delete?",
        "decided": "It asks once",
-       "why": "One press too many would delete somebody for good",
+       "why": "Avi presses Delete by mistake and reads: Delete Dana for good? Nothing happens unless he presses a second time. The cost: a second press each time",
+       "today": "Avi, an admin, sees Dana in the list of users. There is nothing to press that removes her",
        "instead": [
         {
          "says": "The admin types the name",
-         "means": "Safer, and slower"
+         "means": "Avi has to type the name Dana before she is deleted, so he notices when it is the wrong person. The cost: it takes longer each time"
         }
        ],
        "weight": "small",
@@ -554,10 +556,10 @@
      "mail"
     ],
     "next": [],
-    "view": "a18633b083",
+    "view": "780480d618",
     "marks": {
-     "decisions/orders": "2a4da673d5",
-     "decisions/ask": "d80c102402",
+     "decisions/orders": "cf565dfea8",
+     "decisions/ask": "674e29272d",
      "contract/delete-user/gone": "31fcf51dc8",
      "contract/delete-user/admin": "6881879bac",
      "contract/delete-user/orders": "dc89970152",
@@ -591,7 +593,7 @@
    "args": {
     "on": "decisions/ask",
     "seen": true,
-    "saw": "d80c102402"
+    "saw": "674e29272d"
    }
   },
   "answer": {
@@ -611,7 +613,7 @@
    "args": {
     "on": "decisions/orders",
     "choose": "They are deleted too",
-    "saw": "2a4da673d5"
+    "saw": "cf565dfea8"
    }
   },
   "answer": {
@@ -729,14 +731,14 @@
       }
      },
      "decisions/orders": {
-      "about": "The orders of a deleted user",
+      "about": "What happens to the orders of a deleted user?",
       "decided": "They are deleted too",
-      "why": "You want nothing of the person to be left. The sums in the reports change",
-      "today": "Every order shows a name",
+      "why": "Dana's account and both orders are gone, so nothing shows that she bought the lamps. The cost: the sales of May and June get smaller, and the orders can't be brought back",
+      "today": "Dana ordered a lamp in May and a second one in June, and now she asks to be deleted. No admin can do that, and both orders show her name",
       "instead": [
        {
         "says": "They stay, without the name",
-        "means": "The sums stay right"
+        "means": "Dana's account is gone. Her two orders stay in the sales, without her name and address. The cost: when she asks about a lamp later, nobody can find her order"
        }
       ],
       "weight": "large",
@@ -760,7 +762,7 @@
    "id": "r17",
    "ok": true,
    "rev": 4,
-   "words": 264
+   "words": 433
   }
  },
  {
@@ -853,7 +855,7 @@
    "project": "shop",
    "plan": "delete-user",
    "args": {
-    "saw": "4ff97b6a80"
+    "saw": "e0645b0521"
    }
   },
   "answer": {
@@ -1003,7 +1005,7 @@
    "project": "shop",
    "plan": "delete-user",
    "args": {
-    "saw": "7cbf8ffb0b"
+    "saw": "2f9ad55add"
    }
   },
   "answer": {

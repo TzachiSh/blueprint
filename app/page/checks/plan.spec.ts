@@ -619,7 +619,7 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
         await expect(approve(page)).toBeDisabled();
         if (!isSaved) {
           await expect(yes!).toBeHidden();
-          await expect(page.locator(".bar").getByRole("alert")).toContainText(`Not saved: “${way}” for “The orders of a deleted user”.`);
+          await expect(page.locator(".bar").getByRole("alert")).toContainText(`Not saved: “${way}” for “What happens to the orders of a deleted user?”.`);
           await expect(page.locator(".bar").getByRole("alert")).toContainText(says);
           expect(await open()).toEqual([]);
           // Pressed again, it is saved.
