@@ -37,6 +37,16 @@ const changesAt = (page: Page, { x, y, width, height }: { x: number; y: number; 
     }
     return [...met];
   }, [x, y, width, height, BUTTONS] as const);
+/** Whatever takes a press there, also a row that only opens something: behind an open window the yes would wait. */
+const pressableAt = (page: Page, { x, y, width, height }: { x: number; y: number; width: number; height: number }) =>
+  page.evaluate(([x, y, width, height, BUTTONS]) => {
+    const met = new Set<string>();
+    for (let part = 0; part <= 44; part++) {
+      const one = document.elementFromPoint(x + (width * (part % 9)) / 8, y + (height * Math.floor(part / 9)) / 4)?.closest<HTMLElement>(BUTTONS);
+      if (one && !one.matches("[aria-disabled=true]")) met.add(one.textContent || one.tagName);
+    }
+    return [...met];
+  }, [x, y, width, height, BUTTONS] as const);
 const ASKED = /^(Restore|Revert) requested$/;
 
 for (const [name, viewport] of Object.entries({ wide: { width: 1440, height: 900 }, phone: { width: 390, height: 844 } })) {
@@ -707,7 +717,8 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1440, height: 900
       const lost = Array.from({ length: 30 }, (_, n) => ({ what: `Record ${n + 1}` }));
       const fails = await holdsYes(page, "reads", { short: { gets: "A list", lost } });
       const last = page.locator(".approval > *").last();
-      await page.evaluate(() => scrollTo(0, document.documentElement.scrollHeight));
+      await page.mouse.wheel(0, 20_000);
+      await expect.poll(() => page.evaluate(() => scrollY + innerHeight >= document.documentElement.scrollHeight - 1)).toBe(true);
       expect(await progress(page).evaluate((one) => one.getBoundingClientRect().bottom)).toBeLessThan(0);
       const { y } = (await last.boundingBox())!;
       fails();
@@ -776,8 +787,9 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1440, height: 900
       await agent.run({ do: "send", plan: "count", args: { rev } });
       await page.goto("about:blank");
       await page.goto(`${at}/plan`);
-      await expect(changes(page)).toHaveCount(1);
-      await page.getByRole("button", { name: "4 other changes" }).click();
+      // The requirement, and the step that is gone.
+      await expect(changes(page)).toHaveCount(2);
+      await page.getByRole("button", { name: "3 other changes" }).click();
       const top = pop(page).locator(".head-of").first();
       await expect(top).toHaveText("Changes5");
       const on = await marked(page).evaluateAll((all) => all.map((one) => (one as HTMLElement).dataset.on).sort());
@@ -794,12 +806,12 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1440, height: 900
       await approve(page).click();
       await expect(sure(page)).toBeVisible();
       const sureAt = await sure(page).boundingBox();
-      await expect(pop(page).getByRole("button", { name: /^Changes 1$/ })).toBeVisible();
-      const others = pop(page).getByRole("button", { name: "4 other changes" });
+      await expect(pop(page).getByRole("button", { name: /^Changes 2$/ })).toBeVisible();
+      const others = pop(page).getByRole("button", { name: "3 other changes" });
       await others.click();
       const list = pop(page).locator(".before-yes .read li");
       expect((await list.allInnerTexts()).map((one) => one.split("\n").filter(Boolean)).sort()).toEqual([
-        ["Removed", "Step", "One more step"], ["Replaced", "Odd", "One", "Two"], ["Replaced", "Short texts"], ["Replaced", "Title", first.title, "Another title"],
+        ["Replaced", "Odd", "One", "Two"], ["Replaced", "Short texts"], ["Replaced", "Title", first.title, "Another title"],
       ]);
       expect(await sure(page).boundingBox()).toEqual(sureAt);
     });
@@ -874,12 +886,32 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1440, height: 900
       const before = await sure(page).boundingBox();
       for (const row of rows) await row.click();
       expect(await sure(page).boundingBox()).toEqual(before);
-      // Where More may cover them they stand in one line, so whoever sees one sees both.
-      for (const [width, height] of name === "phone" ? [[320, 640], [844, 390]] : [[1280, 460], [1280, 720]]) {
-        await opens(width!, height!);
-        const [one, other] = await Promise.all(rows.map(async (row) => (await row.boundingBox())!));
-        expect(Math.abs(one!.y - other!.y), `${width} by ${height}`).toBeLessThan(1);
-        expect(one!.x + one!.width).toBeLessThanOrEqual(other!.x);
+      // Where they are further down they stand in one line beside More, until they are in sight.
+      for (const percent of [100, 200]) {
+        await letters(page, percent);
+        for (const [width, height] of name === "phone" ? [[320, 640], [390, 844], [844, 390], [640, 360]] : [[1280, 460], [1280, 720], [1440, 900]]) {
+          const where = `${width} by ${height}, ${percent} %`;
+          await opens(width!, height!);
+          const both = pop(page).getByText("Changes 1 · 2 other changes", { exact: true });
+          const isThere = async (one: Locator) => one.evaluate((one) => {
+            const range = document.createRange();
+            range.selectNodeContents(one);
+            const window_ = one.closest("dialog")!.getBoundingClientRect();
+            return one.checkVisibility({ visibilityProperty: true }) && [...range.getClientRects()].every(({ left, right, top, bottom }) => left >= window_.left && right <= window_.right && top >= window_.top && bottom <= window_.bottom);
+          });
+          const isFree = async (row: Locator) => row.evaluate((one) => {
+            const { left, top, bottom } = one.getBoundingClientRect();
+            return [top + 2, bottom - 2].every((y) => one.contains(document.elementFromPoint(left + 8, y)));
+          });
+          const more = pop(page).getByRole("button", { name: "More" });
+          const areRows = async () => (await Promise.all(rows.map(isFree))).every(Boolean);
+          expect((await isThere(both)) || (await areRows()), where).toBe(true);
+          for (let turn = 0; turn < 40 && (await isThere(both)); turn++) {
+            await more.click();
+            await page.waitForTimeout(60);
+          }
+          expect(await isThere(both), where).toBe(false);
+        }
       }
     });
 
@@ -966,6 +998,158 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1440, height: 900
       await looks(1);
       await again("turned", { today: "Another one" });
       await looks(2);
+    });
+
+    test("a way that the agent turned from has its reason on the card, and without one it waits for them", async ({ page }) => {
+      const one = small(1);
+      const other = { ...one, decided: "Other 1", name: "Other 1", instead: [{ says: "Way 1", means: "Shorter" }] };
+      const list = { ...line("All orders stand in one list"), detail: "In the other way" };
+      for (const why of ["It was too slow", undefined]) {
+        const id = why ? "why" : "no-why";
+        const at = await agent.sends(id, plain({ "decisions/d1": one, short: { gets: "A list", lost: [] } }));
+        await trial.ask("page", { do: "say", project: agent.project, plan: id, args: { on: "decisions/d1", choose: "Other 1", saw: (await agent.read(id)).marks["decisions/d1"] } });
+        await again(id, { "decisions/d1": other, "contract/orders/list": list }, { handled: [{ n: (await agent.read(id)).lines[0].n, did: "done", how: "It is so now" }] });
+        await yes(id);
+        await again(id, { "decisions/d1": one, ...(why && { short: { gets: "A list", lost: [], was: [{ decision: "d1", name: "The other way", why }] } }) });
+        await page.goto(`${at}/plan`);
+        const card = changes(page);
+        await expect(card).toHaveCount(1);
+        await expect(card).toContainText(why ?? "No reason given");
+        await expect(page.locator("#waits")).toHaveCount(0);
+        await expect(card.getByRole("button", { name: "Accept" })).toHaveCount(why ? 0 : 1);
+        await expect(page.getByRole("button", { name: /other changes?$/ })).toHaveCount(0);
+        if (!why) {
+          await expect(approve(page)).toBeDisabled();
+          await expect(jump(page)).toHaveText("1 change needs your answer");
+          await card.getByRole("button", { name: "Accept" }).click();
+        }
+        await expect(approve(page)).toBeEnabled({ timeout: 15_000 });
+        if (!why) continue;
+        // They want their way back.
+        await card.getByRole("button", { name: "Revert" }).click();
+        await expect.poll(async () => (await agent.read(id)).lines.some((one: { on: string; back?: boolean }) => one.on === "decisions/d1" && one.back), { timeout: 15_000 }).toBe(true);
+      }
+    });
+
+    test("a sentence of their own that the agent changed stands under Changes, also after they took it", async ({ page }) => {
+      const at = await agent.sends("own", plain({ short: { gets: "A list", lost: [] } }));
+      await yes("own");
+      const on = "contract/orders/list";
+      await trial.ask("page", { do: "say", project: agent.project, plan: "own", args: { on, says: "Only open orders stand there", saw: (await agent.read("own")).marks[on] } });
+      const mine = (await agent.read("own")).lines.find((one: { by: string }) => one.by === "owner");
+      await again("own", { [on]: line("Orders of this year stand there") }, { handled: [{ n: mine.n, did: "not", how: "The old ones are elsewhere" }] });
+      await page.goto(`${at}/plan`);
+      const takes = page.locator("#waits").getByRole("button", { name: /^(Take it|All right)$/ }).and(page.locator(":not([aria-disabled=true])"));
+      await expect(takes.first()).toBeVisible();
+      while ((await takes.count()) > 0) {
+        const n = await takes.count();
+        await takes.first().click();
+        await expect(takes).toHaveCount(n - 1, { timeout: 15_000 });
+      }
+      await expect(approve(page)).toBeEnabled({ timeout: 15_000 });
+      await page.goto("about:blank");
+      await page.goto(`${at}/plan`);
+      await expect(changes(page)).toHaveCount(1);
+      for (const text of ["Your words", "Orders of this year stand there", "“Only open orders stand there”", "Accepted"]) await expect(changes(page)).toContainText(text);
+      await expect(changes(page).locator("s")).toHaveText("All orders stand in one list");
+      await approve(page).click();
+      await expect(pop(page).getByRole("button", { name: /^Changes 1$/ })).toBeVisible();
+    });
+
+    test("words that aren't saved stay known when they had typed others there meanwhile", async ({ page }) => {
+      const at = await agent.sends("words", plain({ short: { gets: "A list", lost: [] } }));
+      const fails = Promise.withResolvers<void>();
+      await page.route("**/ask", async (route) => {
+        const ask = route.request().postDataJSON();
+        if (ask.do !== "say" || ask.args.words !== "The first one") return route.continue();
+        await fails.promise;
+        await route.fulfill({ json: { id: ask.id, ok: false, why: { code: "store_busy", field: "store", says: "it is away", instead: "again" } } });
+      });
+      await page.goto(`${at}/plan/ask`);
+      const field = pop(page).getByRole("textbox").filter({ visible: true });
+      await field.fill("The first one");
+      await act(page, "Send").click();
+      await field.fill("The second one");
+      fails.resolve();
+      await expect(page.locator(".act .to-lost")).toContainText("1", { timeout: 15_000 });
+      await act(page, "Send").click();
+      await expect.poll(async () => (await agent.read("words")).lines.map((one: { words: string }) => one.words), { timeout: 15_000 }).toEqual(["The second one"]);
+      await page.goto("about:blank");
+      await page.goto(`${at}/plan`);
+      await expect(page.locator(".act .to-lost")).toContainText("1");
+      await comes(page);
+      await page.locator(".act .to-lost button").click();
+      await expect(pop(page)).toContainText("“The first one”");
+    });
+
+    test("what the agent didn't state is said, also beside the loss of a decision", async ({ page }) => {
+      const lost = "The old orders are gone";
+      for (const [id, more] of [["lost", { ...small(1), lost }], ["lasting", { ...small(1), lasting: true }]] as const) {
+        const { rev: _, ...set } = plain({ "decisions/d1": more, short: { gets: "A list" } }) as Record<string, unknown>;
+        await page.goto(`${await agent.sends(id, set)}/plan/approve`);
+        await expect(pop(page).getByText("Danger: not stated by the agent"), id).toBeVisible();
+        await expect(pop(page).locator(".losses > li"), id).toHaveCount(1);
+      }
+    });
+
+    test("a step that is gone, new or tried otherwise stands under Changes, with its requirement, and asks for nothing", async ({ page }) => {
+      const check = (gives: string) => [{ does: "Look", gives }];
+      const steps = {
+        "steps/gone": { title: "The old way out", checks: check("It is there") }, "steps/mail": { title: "The mail" }, "steps/tried": { title: "The button", checks: check("It is blue") },
+        "steps/moves": { title: "The same step", checks: check("It works") }, "steps/files": { title: "Its files", checks: check("They are there"), files: ["one.ts"] }, "steps/bare": { title: "No reason for this", checks: check("It runs") },
+      };
+      const mail = { ...line("A mail goes out"), step: "mail" };
+      const at = await agent.sends("steps", plain({ ...steps, "contract/orders/mail": mail, "contract/orders/more": { ...mail, says: "The mail has a link" }, "contract/orders/moves": { ...line("It stays"), step: "moves" }, short: { gets: "A list", lost: [] } }));
+      await yes("steps");
+      const was = [{ step: "gone", why: "Nobody used it" }, { line: "orders/mail", name: "The mail", why: "Mail is off" }];
+      await again("steps", {
+        "steps/tried": { ...steps["steps/tried"], checks: check("It is green") }, "steps/moved": steps["steps/moves"], "contract/orders/moves": { ...line("It stays"), step: "moved" },
+        "steps/files": { ...steps["steps/files"], files: ["two.ts"] }, "steps/new": { title: "A new step", checks: check("It is new") }, short: { gets: "A list", lost: [], was },
+      }, { remove: ["steps/gone", "steps/mail", "steps/bare", "steps/moves", "contract/orders/mail", "contract/orders/more"] });
+      await page.goto(`${at}/plan`);
+      const card = (text: string) => changes(page).filter({ hasText: text });
+      await expect(changes(page)).toHaveCount(5);
+      await expect(page.locator(".changed > .head-of")).toContainText(/^Changes5since approval1 other change$/);
+      // Both requirements went with their step: one card, each with its own reason and answer, and the step comes last.
+      const together = card("A mail goes out");
+      await expect(together.locator(".one")).toHaveCount(3);
+      await expect(together.locator(".one").first()).toContainText("Mail is off");
+      await expect(together.locator(".one").nth(1)).toContainText("No reason given");
+      await expect(together.locator(".one").last()).toContainText("The mail");
+      await expect(together.locator(".one").last().getByRole("button")).toHaveCount(1);
+      await expect(together.getByRole("button", { name: "Accept" })).toHaveCount(1);
+      await expect(card("The old way out")).toContainText("Nobody used it");
+      await expect(card("No reason for this")).toContainText("Removed by agent");
+      for (const text of ["The old way out", "No reason for this", "The button", "A new step"]) {
+        await expect(card(text)).not.toContainText("No reason given");
+        await expect(card(text).getByRole("button", { name: /Accept|Restore|Revert/ })).toHaveCount(0);
+      }
+      for (const text of ["It is blue", "It is green"]) await expect(card("The button")).toContainText(text);
+      // Only the requirement without a reason keeps them from approving.
+      await expect(jump(page)).toHaveText("1 change needs your answer");
+      await together.getByRole("button", { name: "Accept" }).click();
+      await expect(approve(page)).toBeEnabled({ timeout: 15_000 });
+      await card("The old way out").locator(".cover").click();
+      await expect(pop(page).getByText("It is there", { exact: true })).toBeVisible();
+      await expect(act(page, "Change")).toBeVisible();
+      await expect(act(page, "Restore")).toHaveCount(0);
+      await page.keyboard.press("Escape");
+      await page.getByRole("button", { name: "Whole plan" }).click();
+      await expect(pop(page).locator(".head-of").first()).toHaveText("Changes6");
+      await expect(marked(page)).toHaveCount(6);
+      await page.keyboard.press("Escape");
+      await comes(page);
+      await approve(page).click();
+      await pop(page).getByRole("button", { name: /^Changes 5$/ }).click();
+      await expect(pop(page).locator(".both .read > li")).toHaveCount(5);
+      await expect(pop(page).getByRole("button", { name: "1 other change" })).toBeVisible();
+      await page.getByRole("button", { name: "Close" }).click();
+      // They may say something on a step that is gone.
+      await card("The old way out").locator(".cover").click();
+      await act(page, "Change").click();
+      await pop(page).getByRole("textbox").filter({ visible: true }).fill("Keep it");
+      await act(page, "Send").click();
+      await expect.poll(async () => (await agent.read("steps")).lines.some((one: { on: string; words: string }) => one.on === "steps/gone" && one.words === "Keep it"), { timeout: 15_000 }).toBe(true);
     });
 
     test("a Restore that isn't saved stays known when a question goes out on the same place", async ({ page }) => {
@@ -1283,9 +1467,15 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1440, height: 900
         await expect(has("Go to it")).toHaveCount(set ? 1 : 0);
         expect(said(await agent.read("since"), "Other 1")).toBe(false);
         if (set) {
+          // A quick press after it, where the ways of the question come, chooses none.
+          await page.evaluate(() => addEventListener("hashchange", () => requestAnimationFrame(() => requestAnimationFrame(() => {
+            for (const way of document.querySelectorAll<HTMLElement>(".card.one .way")) way.click();
+          })), { once: true }));
           await has("Go to it").click();
           await expect(page.locator(".card.one")).toContainText("why" in set ? "Another reason" : "A third");
           await expect(unsaved(page)).toHaveText(NOT_SAVED);
+          expect((await agent.read("since")).lines.filter(({ by }: { by: string }) => by === "owner")).toEqual([]);
+          await expect(page.locator('.card.one .way[aria-pressed="true"]')).toHaveCount(0);
         } else {
           await has("Discard").click();
           await closes(page);
@@ -1334,9 +1524,10 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1440, height: 900
       await expect(pop(page).getByRole("button", { name: "Most orders are there" })).toContainText("Every order is there");
       for (const text of [/The list can be exported/i, /The newest first/i]) {
         await pop(page).locator(".to-page").filter({ hasText: text }).filter({ hasText: "Removed" }).click();
-        await expect(pop(page).getByRole("heading", { level: 2 }).filter({ visible: true })).toContainText(text);
+        await expect(pop(page).locator(".page > header h2").filter({ visible: true })).toContainText(text);
         await expect(pop(page).getByRole("button", { name: PUT_BACK }).filter({ visible: true })).toBeVisible();
         // Below the finger another row may lie by now, so the plan is opened anew.
+        await page.goto("about:blank");
         await page.goto(at);
         await whole();
       }
@@ -1413,7 +1604,7 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1440, height: 900
         expect(await stage(id)).toBe("with the owner");
         await page.unroute("**/ask");
         await next.close();
-        await page.goto(`${trial.page}/#/`);
+        await page.goto("about:blank");
       }
     });
 
@@ -1737,7 +1928,7 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1440, height: 900
       await page.waitForTimeout(6000);
       expect(await stage("asks")).toBe("with the owner");
       await page.getByRole("button", { name: "Change", exact: true }).click();
-      await pop(page).getByRole("button", { name: "Throw it away" }).filter({ visible: true }).click();
+      await pop(page).getByRole("button", { name: "Discard" }).filter({ visible: true }).click();
       await pop(page).getByRole("button", { name: "Close" }).click();
       await expect(approve(page)).toBeEnabled();
     });
@@ -1884,13 +2075,13 @@ for (const [width, height, letters] of [[844, 390, 16], [1280, 460, 16], [1440, 
     await page.mouse.click(its.x + its.width / 2, its.y + its.height / 2);
     await expect(pop(page)).toHaveCount(0);
     await expect(progress(page).getByRole("heading", { level: 2, name: "Approving" })).toBeInViewport();
-    expect(await changesAt(page, its)).toEqual([]);
+    expect(await pressableAt(page, its)).toEqual([]);
     await page.mouse.click(its.x + its.width / 2, its.y + its.height / 2);
     await expect(pop(page)).toHaveCount(0);
     for (const wait of [700, 1500, 5000]) {
       await page.waitForTimeout(wait);
       expect(await place()).toEqual(at);
-      expect(await changesAt(page, its)).toEqual([]);
+      expect(await pressableAt(page, its)).toEqual([]);
       await page.mouse.click(x, y);
       await expect(pop(page)).toHaveCount(0);
     }

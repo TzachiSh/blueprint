@@ -913,7 +913,7 @@ function usePages(chose: Decision[], { changes, cards, others, all }: Changes, p
   const name = (key: string) => (key === "project" ? t("project") : (things.find((one) => one.key === key)?.name ?? key));
 
   const goneHere = (kind: "line" | "decision") => screen.gone.filter((one) => kind in one).map((one) => (
-    <Row key={onOf(one)} to={onOf(one)}>{all.has(onOf(one)) && <Mark is="removed" on={onOf(one)} />}<s dir="auto">{goneName(here, one)}</s></Row>
+    <Row key={onOf(one)} to={onOf(one)}>{all.has(onOf(one)) && <Mark is="removed" on={besides(here).has(onOf(one)) ? undefined : onOf(one)} />}<s dir="auto">{goneName(here, one)}</s></Row>
   ));
   const backOf = (on: string) => {
     const change = changes.find((one) => one.on === on && !one.isNew && !one.isExample);
@@ -1102,7 +1102,7 @@ function usePages(chose: Decision[], { changes, cards, others, all }: Changes, p
       body: <BeforeYes key={String(page === "approve")} changes={cards} others={others} />,
       note: label === t("approve") && says,
       does: [
-        { name: t("cancel"), onClick: () => back(1) },
+        { name: t("cancel"), is: "ghost cancel", onClick: () => back(1) },
         { name: t("approve"), is: "main", isOff: !mayApprove || !!away, onClick: () => say("approve") },
       ],
     },

@@ -34,13 +34,13 @@ function look(CAN: string) {
     }
     return layers.get(one) ?? null;
   };
-  /** The page that a row of a window opens may have the Copy of its ID where the row was. It changes nothing in the plan. */
-  const isCopy = (by: Element, one: Element) => by.matches(".pop .to-page") && one.matches(".pop .id-row > button");
+  /** The page that a row or “Go to it” of a window opens may have the Copy of its ID where that was. It changes nothing in the plan. */
+  const isCopy = (by: Element, one: Element) => by.matches(".pop .to-page, .not-saved .state .link") && one.matches(".pop .id-row > button");
   /**
-   * The way of a decision, where the row before stood. It takes no press at first, and after a late one the way back stands above it:
+   * The way of a decision, where the row or “Go to it” before stood. It takes no press at first, and after a late one the way back stands above it:
    * approval.spec.ts looks at both.
    */
-  const isWay = (by: Element, one: Element) => by.matches(".pop .to-page") && one.matches(".pop .use");
+  const isWay = (by: Element, one: Element) => (by.matches(".pop .to-page") && one.matches(".pop .use")) || (by.matches(".not-saved .state .link") && one.matches(".card.one .way"));
   /** The one box in a layer that scrolls, when this stands in it. */
   const boxOf = (one: Element, layer: Element): Element | undefined => {
     for (let at = one.parentElement; at && layer.contains(at); at = at.parentElement) {
@@ -77,7 +77,11 @@ function look(CAN: string) {
   const frame = () => {
     requestAnimationFrame(frame);
     const is_ = turnOf();
-    if (turn && is_ && turn !== is_) forget();
+    if (turn && is_ && turn !== is_) {
+      forget();
+      // Right after the yes nothing may lie where Approve was. When the progress goes again, that press is long over.
+      if (!turn.endsWith(" undefined")) left = undefined;
+    }
     turn = is_;
     // A letter in its own font is a little wider. That is over before somebody presses.
     const loaded = [...document.fonts].filter((font) => font.status === "loaded").length;
@@ -116,9 +120,9 @@ function look(CAN: string) {
         }
       }
     }
-    // The cross of a popup lies over whatever the page has there, wherever that was scrolled to. page.tsx ignores the second
+    // Only the cross and Cancel: where Approve of the window was, nothing of the plan may lie. The two lie over whatever the page has there, wherever that was scrolled to. page.tsx ignores the second
     // press of a double one, and approval.spec.ts presses twice with a button under it.
-    if (left?.isGone && left.by.closest("dialog:not([open])")) left = undefined;
+    if (left?.isGone && left.by.matches(".x, .does > .cancel") && left.by.closest("dialog:not([open])")) left = undefined;
     if (left?.isGone) {
       for (const one of now.keys()) {
         const [a, b] = [left.box, one.getBoundingClientRect()];
@@ -168,6 +172,8 @@ function look(CAN: string) {
     if (left) left.isGone = true;
   }, true);
   addEventListener("resize", forget);
+  // Whoever scrolls or goes on with the keyboard has let go of what they pressed.
+  for (const type of ["wheel", "keydown"]) addEventListener(type, () => void (left = undefined), true);
   requestAnimationFrame(frame);
 }
 

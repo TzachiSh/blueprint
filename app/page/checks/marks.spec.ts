@@ -42,8 +42,8 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
     /** The whole plan opens over the screen where they approve. */
     const opens = async (page: Page, at: string) => {
       await page.goto(`${at}/plan`);
-      await expect(whole(page)).toBeVisible();
-      if (await page.getByRole("button", { name: "Whole plan" }).count()) await whole(page).click();
+      // While the agent writes there is no Approve, and the whole plan opens all the same.
+      await page.locator("#page:has(.bar) .plan-head").getByRole("button", { name: "Whole plan" }).click();
       await expect(row(page)).toBeVisible();
     };
     /** They close it, and ask for the new plan. */

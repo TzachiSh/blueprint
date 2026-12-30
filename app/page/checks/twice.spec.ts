@@ -79,7 +79,7 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
           await expect(approve(page)).toBeEnabled();
         } },
         // The second press meets what is beside the popup, which closes it when it is one of its own.
-        { name: "Ask", at: "/plan", isNext: true, after: async (page, got) => {
+        { name: "Change", at: "/plan", isNext: true, after: async (page, got) => {
           expect([got.stage, got.lines]).toEqual(["with the owner", []]);
           await expect(page.getByRole("dialog").getByRole("textbox")).toBeVisible();
         } },
@@ -165,9 +165,9 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
       await line.getByRole("button", { name: /^Change/ }).click();
       await field.fill("First");
       const typed = () => page.evaluate((start) => Object.keys(localStorage).filter((one) => one.startsWith(start)).length, `blueprint/draft/${agent.project}/stays/`);
-      await line.getByRole("button", { name: "Throw it away" }).click();
+      await line.getByRole("button", { name: "Discard" }).click();
       expect(await typed()).toBe(0);
-      await line.getByRole("button", { name: "Put it back" }).click();
+      await line.getByRole("button", { name: "Undo discard" }).click();
       expect(await typed()).toBe(1);
       await page.goto(`${at}/decide/orders`);
       await expect(card(page)).toBeVisible();
@@ -175,7 +175,7 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
       await line.getByRole("button", { name: /^Change/ }).click();
       await expect(field).toHaveValue("First");
       await expect(page.locator("#waits")).toHaveCount(0);
-      await line.getByRole("button", { name: "Throw it away" }).click();
+      await line.getByRole("button", { name: "Discard" }).click();
       await page.reload();
       await expect(line).toBeVisible();
       await expect(field).toHaveCount(0);

@@ -722,7 +722,10 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
         await expect(pop(page).getByText("Your choice", { exact: true }).filter({ visible: true })).toHaveCount(1, { timeout: 15_000 });
         await closesPop(page);
         await asksAgent(page);
-        await expect(pop(page).getByRole("definition").filter({ hasText: /^Not on a Friday$/ })).toHaveCount(1);
+        // Among the messages when they arrived before the page was read, and else in their field, as sent.
+        const isThere = pop(page).getByRole("definition").filter({ hasText: /^Not on a Friday$/ }).or(pop(page).locator('.pen:has(textarea):has([aria-pressed="true"])').filter({ has: page.getByRole("button", { name: "Send", exact: true, pressed: true }) }));
+        await expect(isThere).toHaveCount(1);
+        if (await isThere.locator("textarea").count()) await expect(isThere.getByRole("textbox")).toHaveValue("Not on a Friday");
         expect(await lines("browser")).toEqual(["They are deleted too", "Not on a Friday"]);
         // Pressed again, the yes counts, and nothing is left to tell.
         await page.goto(`${yes}/plan`);

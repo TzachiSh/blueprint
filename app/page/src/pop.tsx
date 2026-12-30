@@ -2,6 +2,7 @@
 // Which page is open stands in the address, so Back goes one step back, and from the first page it closes. Whatever can be pressed on
 // a page stands at its top or its bottom, and never where a row of the page before stood: a late second press meets only text.
 import { type MouseEvent, type ReactNode, type RefObject, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { link, Told } from "./here.tsx";
 import { Press } from "./shell.tsx";
 import { t } from "./texts.ts";
@@ -87,7 +88,7 @@ export function useCame(is: boolean, isFirst = false): boolean {
 }
 addEventListener("click", (e) => {
   const one = e.target as Element;
-  if (performance.now() >= rests || !one.closest(".approval") || still.has(one.closest(PRESSES) ?? one)) return;
+  if (performance.now() >= rests || !one.closest(".approval, .card.one") || still.has(one.closest(PRESSES) ?? one)) return;
   e.preventDefault();
   e.stopPropagation();
 }, true);
@@ -357,22 +358,28 @@ function More({ of, isNow, ahead }: { of: RefObject<HTMLDivElement | null>; isNo
   const look = useCallback(() => {
     if (!of.current) return;
     const { scrollTop, clientHeight, scrollHeight } = scroller(of.current);
-    setMore(scrollTop + clientHeight < scrollHeight - 8);
+    const isBelow = scrollTop + clientHeight < scrollHeight - 8;
+    setMore(isBelow);
     const last = [...of.current.querySelectorAll(".both .unfold")].at(-1);
     const end = Math.min(...[...(strip.current?.children ?? [])].map((one) => one.getBoundingClientRect().top));
-    setAhead(!!last && last.getBoundingClientRect().bottom > end + 1);
+    setAhead(isBelow && !!last && last.getBoundingClientRect().bottom > end + 1);
   }, [of]);
   useLayoutEffect(look);
   useEffect(() => {
     const box = of.current;
     if (!box || !isNow) return;
-    const sees = new ResizeObserver(look);
+    // In the same frame, or a row would stand free for one before More lies over it.
+    const looks = () => flushSync(look);
+    const sees = new ResizeObserver(looks);
+    const opens = new MutationObserver(looks);
+    opens.observe(box, { childList: true, subtree: true });
     // What opens in place makes the text longer, and the box keeps its size. So each part of the text is watched too.
     for (const one of [box, ...box.children]) sees.observe(one);
     for (const one of [box, box.parentElement]) one?.addEventListener("scroll", look, { passive: true });
     look();
     return () => {
       sees.disconnect();
+      opens.disconnect();
       for (const one of [box, box.parentElement]) one?.removeEventListener("scroll", look);
     };
   });

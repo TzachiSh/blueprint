@@ -57,11 +57,11 @@ test("the page hears again by itself after all its connections were silent for f
         return ends.signal;
       };
     });
-    /** Two seconds at a time, so that what comes over the network has its turn between them. */
-    const pass = async (seconds: number) => {
+    /** Two seconds at a time, so that what comes over the network has its turn between them: `real` milliseconds for each two seconds. */
+    const pass = async (seconds: number, real = 20) => {
       for (let gone = 0; gone < seconds; gone += 2) {
         await page.clock.runFor(2000);
-        await page.waitForTimeout(20);
+        await page.waitForTimeout(real);
       }
     };
     await page.goto(`${at}/plan`);
@@ -75,7 +75,8 @@ test("the page hears again by itself after all its connections were silent for f
     // From now on each new connection works.
     between.isSilent = false;
     await agent.run({ do: "write", plan: "one", args: { rev: 1, set: { title: "Another title" } } });
-    await pass(60);
+    // An answer that takes 0.15 real seconds would come after the limit of the page, which goes by its own clock.
+    await pass(60, 250);
     await expect(away).toHaveCount(0);
     await expect(page.getByRole("button", { name: "Show the new one" })).toBeVisible();
   } finally {
