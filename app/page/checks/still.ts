@@ -36,6 +36,11 @@ function look(CAN: string) {
   };
   /** The page that a row of a window opens may have the Copy of its ID where the row was. It changes nothing in the plan. */
   const isCopy = (by: Element, one: Element) => by.matches(".pop .to-page") && one.matches(".pop .id-row > button");
+  /**
+   * The way of a decision, where the row before stood. It takes no press at first, and after a late one the way back stands above it:
+   * approval.spec.ts looks at both.
+   */
+  const isWay = (by: Element, one: Element) => by.matches(".pop .to-page") && one.matches(".pop .use");
   /** The one box in a layer that scrolls, when this stands in it. */
   const boxOf = (one: Element, layer: Element): Element | undefined => {
     for (let at = one.parentElement; at && layer.contains(at); at = at.parentElement) {
@@ -83,7 +88,7 @@ function look(CAN: string) {
     for (const one of document.querySelectorAll(CAN)) {
       if (!one.checkVisibility({ visibilityProperty: true })) continue;
       now.set(one, placeOf(one));
-      for (const link of [".to-new", ".to-lost"]) if (one.matches(`.act ${link} > button`)) isLink.set(one, link);
+      for (const link of [".to-new", ".to-lost", ".jump"]) if (one.matches(`.act ${link} > button`)) isLink.set(one, link);
       // What covers the page may not grow over it.
       const layer = layerOf(one);
       if (layer && layer !== one) now.set(layer, { ...placeOf(layer), name: `the ${layer.className}`, layer });
@@ -104,6 +109,8 @@ function look(CAN: string) {
           // The two links of the bar share a place, one after the other. What comes there may open something, never change something.
           const isLinkAfter = (after: string, before: string) => one.matches(`.act ${after} > button`) && isLink.get(other) === before && !now.has(other);
           if (isLinkAfter(".to-new", ".to-lost") || isLinkAfter(".to-lost", ".to-new")) continue;
+          // The third one says what else waits, once the first is answered. It only leads there.
+          if (isLinkAfter(".jump", ".jump")) continue;
           if (other === one || other.contains(one) || one.contains(other) || !meet(is, stood) || (was && meet(was, stood))) continue;
           tell(`${is.name} stands where ${stood.name} stood`);
         }
@@ -116,7 +123,7 @@ function look(CAN: string) {
       for (const one of now.keys()) {
         const [a, b] = [left.box, one.getBoundingClientRect()];
         const [x, right, y, bottom] = [Math.max(a.x, b.x), Math.min(a.right, b.right), Math.max(a.y, b.y), Math.min(a.bottom, b.bottom)];
-        if (!one.matches(CAN) || right - x <= 1 || bottom - y <= 1 || isSame(left.name, nameOf(one)) || onlyOpens(left.by, one) || isCopy(left.by, one)) continue;
+        if (!one.matches(CAN) || right - x <= 1 || bottom - y <= 1 || isSame(left.name, nameOf(one)) || onlyOpens(left.by, one) || isCopy(left.by, one) || isWay(left.by, one)) continue;
         // What the bar covers can't be pressed.
         if (one.contains(document.elementFromPoint((x + right) / 2, (y + bottom) / 2))) tell(`"${nameOf(one)}" stands where "${left.name}" stood on the screen before`);
       }

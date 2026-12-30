@@ -419,7 +419,7 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1440, height: 900
       await expect(pop(page).getByRole("heading", { level: 2 }).filter({ visible: true })).toHaveText("A deleted user can't sign in");
       await expect(pop(page).getByText("It says that there is no such user")).toBeVisible();
       await pop(page).getByRole("button", { name: "Back" }).click();
-      await expect(pop(page).getByRole("heading", { level: 2, name: "An admin can delete a user" })).toBeVisible();
+      await expect(pop(page).getByRole("heading", { level: 2, name: example().short.gets })).toBeVisible();
       await page.keyboard.press("Escape");
       await page.getByRole("button", { name: "Change", exact: true }).click();
       await pop(page).getByRole("textbox").fill("Why not today?");
@@ -772,7 +772,7 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1440, height: 900
       await approves(page);
       await expect.poll(() => stage("count"), { timeout: 15_000 }).toBe("approved");
       const ask = "contract/delete-user/ask";
-      const { rev } = await agent.run({ do: "write", plan: "count", args: { rev: (await agent.read("count")).rev, set: { title: "Another title", odd: "Two", short: { ...first.short, was: [{ line: "delete-user/ask", name: "Asked twice", why: "One press is quickly done" }] }, [ask]: { ...first[ask], says: "It asks twice" } }, remove: ["steps/more"] } });
+      const { rev } = await agent.run({ do: "write", plan: "count", args: { rev: (await agent.read("count")).rev, set: { title: "Another title", odd: "Two", short: { ...first.short, limit: "Only in the list", was: [{ line: "delete-user/ask", name: "Asked twice", why: "One press is quickly done" }] }, [ask]: { ...first[ask], says: "It asks twice" } }, remove: ["steps/more"] } });
       await agent.run({ do: "send", plan: "count", args: { rev } });
       await page.goto("about:blank");
       await page.goto(`${at}/plan`);
@@ -805,11 +805,11 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1440, height: 900
     });
 
     test("the link to what is marked below is right when all stand on top and when none does", async ({ page }) => {
+      await page.goto("about:blank");
       for (const [id, set, says] of [["top", { title: "Another title" }, undefined], ["none", { about: "Another one", why: "Another reason" }, "2 below"]] as const) {
         const at = await agent.sends(`below-${id}`, plain({}));
         await yes(`below-${id}`);
         await again(`below-${id}`, set);
-        await page.goto(at);
         await page.goto(`${at}/plan/whole`);
         await expect(pop(page).locator(".head-of").first()).toHaveText(`Changes${Object.keys(set).length}`);
         const link = pop(page).getByRole("button", { name: /below$/ });
@@ -829,6 +829,88 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1440, height: 900
       await expect(pop(page).getByText("Orders in a list", { exact: true }).filter({ visible: true })).toBeVisible();
     });
 
+    test("the reason of a change that counts already isn't a change of its own", async ({ page }) => {
+      const at = await agent.sends("reason", plain({ short: { gets: "A list", lost: [] } }));
+      await yes("reason");
+      const was = [{ line: "orders/list", name: "The list", why: "It was too long" }];
+      await again("reason", { "contract/orders/list": line("Open orders stand in one list"), short: { gets: "A list", lost: [], was } });
+      await page.goto(`${at}/plan`);
+      await expect(changes(page)).toHaveCount(1);
+      await expect(changes(page)).toContainText("It was too long");
+      await expect(page.getByRole("button", { name: /other changes?$/ })).toHaveCount(0);
+      await page.getByRole("button", { name: "Whole plan" }).click();
+      await expect(pop(page).locator(".head-of").first()).toHaveText("Changes1");
+      await expect(marked(page)).toHaveCount(1);
+      // A reason for what isn't different is new by itself, and so is any other text there.
+      for (const short of [{ gets: "A list", lost: [], was: [...was, { line: "orders/other", name: "Another", why: "It stands nowhere" }] }, { gets: "A long list", lost: [], was }]) {
+        await again("reason", { short });
+        await page.goto("about:blank");
+        await page.goto(`${at}/plan`);
+        await expect(page.getByRole("button", { name: "1 other change", exact: true })).toBeVisible();
+      }
+    });
+
+    test("what changed is in sight in the window of Approve, also below nine losses", async ({ page }) => {
+      const lost = Array.from({ length: 9 }, (_, n) => ({ what: `The name, the address and the phone number of buyer ${n + 1}`, when: "When a user is deleted" }));
+      const at = await agent.sends("sight", plain({ short: { gets: "A list", lost } }));
+      await yes("sight");
+      await again("sight", { title: "Another title", why: "Another reason", "contract/orders/list": line("Open orders stand in one list"), short: { gets: "A list", lost, was: [{ line: "orders/list", name: "The list", why: "It was too long" }] } });
+      const rows = [/^Changes 1$/, "2 other changes"].map((name) => pop(page).getByRole("button", { name }));
+      const opens = async (width: number, height: number) => {
+        await page.goto("about:blank");
+        await page.setViewportSize({ width, height });
+        await page.goto(`${at}/plan`);
+        await approve(page).click();
+        await expect(sure(page)).toBeInViewport({ ratio: 1 });
+      };
+      await opens(viewport.width, viewport.height);
+      for (const row of rows) {
+        // Nothing lies over it, at its upper and its lower edge.
+        expect(await row.evaluate((one) => {
+          const { left, top, bottom } = one.getBoundingClientRect();
+          return [top + 2, bottom - 2].every((y) => one.contains(document.elementFromPoint(left + 8, y)));
+        })).toBe(true);
+      }
+      const before = await sure(page).boundingBox();
+      for (const row of rows) await row.click();
+      expect(await sure(page).boundingBox()).toEqual(before);
+      // Where More may cover them they stand in one line, so whoever sees one sees both.
+      for (const [width, height] of name === "phone" ? [[320, 640], [844, 390]] : [[1280, 460], [1280, 720]]) {
+        await opens(width!, height!);
+        const [one, other] = await Promise.all(rows.map(async (row) => (await row.boundingBox())!));
+        expect(Math.abs(one!.y - other!.y), `${width} by ${height}`).toBeLessThan(1);
+        expect(one!.x + one!.width).toBeLessThanOrEqual(other!.x);
+      }
+    });
+
+    test("a late second press on the row of a decision chooses nothing at first, and later it can be taken back in sight", async ({ page }) => {
+      const at = await agent.sends("late", plain({ "decisions/d1": small(1), short: { gets: "A list", lost: [] } }));
+      const way = (name: string) => pop(page).locator(".way-of").filter({ has: page.getByText(name, { exact: true }) }).getByRole("button");
+      const said = async () => (await agent.read("late")).lines.map((one: { words: string }) => one.words);
+      for (const isLate of [false, true]) {
+        await page.goto("about:blank");
+        await page.goto(`${at}/plan/whole`);
+        await pop(page).locator('.to-page[data-to="decisions/d1"]').filter({ visible: true }).click();
+        await expect(way("Other 1")).toBeVisible();
+        if (isLate) await page.waitForTimeout(900);
+        const { x, y, width, height } = (await way("Other 1").boundingBox())!;
+        await page.mouse.click(x + width / 2, y + height / 2);
+        if (!isLate) {
+          await page.waitForTimeout(1200);
+          expect(await said()).toEqual([]);
+          await expect(way("Other 1")).toHaveText(/Use this instead/);
+        }
+      }
+      await expect(way("Other 1")).toHaveAccessibleName(/Sending|Requested/);
+      await expect(way("Other 1")).toBeInViewport({ ratio: 1 });
+      await expect.poll(said).toEqual(["Other 1"]);
+      // Nobody scrolled.
+      await expect(way("Way 1")).toBeInViewport({ ratio: 1 });
+      await way("Way 1").click();
+      await expect(way("Way 1")).toHaveAccessibleName("In the plan");
+      await expect(way("Other 1")).toHaveAccessibleName("Use this instead");
+    });
+
     test("a changed example stands under Changes, old beside new, and Approve doesn’t wait", async ({ page }) => {
       const tried = (does: string) => ({ says: "The list can be exported", step: "list", check: { does, gives: "A file" } });
       await agent.sends("example", plain({ "contract/orders/export": tried("Press Export"), short: { gets: "A list", lost: [] } }));
@@ -840,6 +922,12 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1440, height: 900
       await expect(asks(page)).toHaveCount(0);
       await expect(changes(page)).not.toContainText("No reason given");
       await expect(approve(page)).toBeEnabled();
+      // The whole plan names what isn't as it was, because the sentence is.
+      await page.getByRole("button", { name: "Whole plan" }).click();
+      const row = page.locator('.pop .to-page[data-to="contract/orders/export"]').filter({ visible: true });
+      await expect(row).toContainText("Test");
+      await row.click();
+      for (const text of ["Press Export", "Press Export in the menu"]) await expect(pop(page).getByText(text, { exact: true }).filter({ visible: true }).first()).toBeVisible();
     });
 
     test("what is open stops the five seconds, and they begin again", async ({ page }) => {

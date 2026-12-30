@@ -1,7 +1,7 @@
 // What Blueprint says by itself about a plan that waits for a yes: how much is gone or different, what the agent chose, and
 // what can't be undone. It counts and compares. The names and the reasons are the agent's words.
 import type { Plan, Screen } from "blueprint-sdk";
-import { compare, type News, same } from "./compare.ts";
+import { compare, fieldName, isObject, type News, same } from "./compare.ts";
 import { type Decision, type Line, planOf } from "./here.tsx";
 import { t } from "./texts.ts";
 
@@ -71,7 +71,7 @@ function differ(old: Line[], contract: Line[], more: (was: Line) => { isTheirs: 
     // Any other field counts too, also one that this page doesn't know. The step is how it is built.
     const text = (value: unknown) => (value === undefined || typeof value === "string" ? value : JSON.stringify(value));
     for (const { on, was: old, now: is } of compare(was, now)) {
-      if (!["key", "says", "detail", "setting", "ends", "step", "check", "no_check", "already"].includes(on)) differs.push({ of: on, was: text(old), now: text(is) });
+      if (!["key", "says", "detail", "setting", "ends", "step", "check", "no_check", "already"].includes(on)) differs.push({ of: fieldName(on), was: text(old), now: text(is) });
     }
     const isExample = differs.length === 0;
     if (isExample) {
@@ -104,6 +104,18 @@ export function allChanges(screen: Screen, news: News[]): Change[] {
     ...differ(before, contract, () => ({ isTheirs: false })).map((one) => ({ ...one, isSeen: true })),
     ...lines.flatMap(({ was, now }) => (was === undefined && now !== undefined ? [isNew(now as Line)] : [])),
   ];
+}
+
+/**
+ * The news without the short texts, when all that is new in them is the reason of a change that counts already: its card has the reason.
+ */
+export function withoutReasons(screen: Screen, news: News[]): News[] {
+  const changed = new Set([...allChanges(screen, news), ...news].map(({ on }) => on));
+  return news.filter(({ on, was, now }) => {
+    if (on !== "short" || !isObject(was) || !isObject(now)) return true;
+    const [{ was: before, ...old }, { was: reasons, ...is }] = [was as Short, now as Short];
+    return !same(old, is) || (reasons ?? []).some((one) => !before?.some((other) => same(one, other)) && !changed.has(`contract/${one.line}`));
+  });
 }
 
 export type Hard = { what: string; when?: string | undefined; more?: string | undefined; later?: boolean | undefined; /** The decisions that lose it. */ by?: string[] };

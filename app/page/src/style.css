@@ -1436,6 +1436,30 @@ p.stage {
   /* One height, whatever opens in it, so Approve never moves. */
   height: min(34.5rem, 100dvh - var(--clear) - 20px);
 }
+/* What changed is in sight before the last press, also below three losses of three lines. */
+#page > .pop.sure:has(.both > section) {
+  height: min(42rem, 100dvh - var(--clear) - 20px);
+}
+/* Where More may cover it, both stand in one line: whoever sees one sees the other. */
+@media (max-width: 22.5em), (max-height: 47em) {
+  .both {
+    display: grid;
+    grid-template-columns: auto auto;
+    column-gap: var(--gap-4, 16px);
+  }
+  .before-yes .both:has(> section) {
+    border-top: 1px solid var(--line);
+  }
+  .both > section {
+    display: contents;
+  }
+  .both .unfold {
+    grid-row: 1;
+  }
+  .both .read {
+    grid-column: 1 / -1;
+  }
+}
 .before-yes h3 {
   display: flex;
   align-items: center;

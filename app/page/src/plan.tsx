@@ -9,6 +9,7 @@ import { DecisionCard, decisionsOf } from "./decision.tsx";
 import { type Decision, type Here, Keeps, link, many, planOf, Stays, type Still, told, unsaved, useDraft, useHere, useOut, useSay, Where } from "./here.tsx";
 import { Head } from "./head.tsx";
 import { isText, kept as keptAt, names, version, watch } from "./kept.ts";
+import { withoutReasons } from "./facts.ts";
 import { arrive, hasChanged, look as looked, newsOf, see } from "./saw.ts";
 import { hurry, isInDoubt, isLost, isYes, type Said, textOf, undo, useSaid } from "./said.ts";
 import { open } from "./pop.tsx";
@@ -59,7 +60,7 @@ export function PlanPage({ project, plan, view }: { project: string; plan: strin
     const { screen, parts, can } = now;
     const base = arrive(at, screen);
     const { first } = decisionsOf({ screen, parts, now, said });
-    setKept({ of, turn: (kept?.turn ?? 0) + 1, screen, parts, can, news: newsOf(screen, base), isAll: base.baseAll, typed: typedElsewhere(at, now, said), first });
+    setKept({ of, turn: (kept?.turn ?? 0) + 1, screen, parts, can, news: withoutReasons(screen, newsOf(screen, base)), isAll: base.baseAll, typed: typedElsewhere(at, now, said), first });
   };
   const still = kept?.of === of ? kept : undefined;
   const [steps, goOn] = useSteps(look, false, !!kept);

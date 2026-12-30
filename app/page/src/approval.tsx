@@ -772,6 +772,7 @@ function BeforeYes({ changes, others }: { /** With a card on the screen. */ chan
   return (
     <div className="before-yes">
       <Lost all={hard} />
+      <div className="both">
       {part("changes", screen.approved ? changes.length : 0, (
         <ul className="read">
           {inTurn(screen, changes).map((one) => (
@@ -785,6 +786,7 @@ function BeforeYes({ changes, others }: { /** With a card on the screen. */ chan
         </ul>
       ))}
       {screen.approved && others.length > 0 && <section><Unfold head={<b>{others.length === 1 ? t("otherOne") : t("otherMany", { n: others.length })}</b>}><Others all={others} /></Unfold></section>}
+      </div>
       {/* In place of Changes the first time: then they approve all that the plan says. */}
       {!screen.approved && part("requirements", contract.length, <ul className="read">{contract.map((line) => <li key={line.key} dir="auto">{line.says}</li>)}</ul>)}
       {part("notReviewed", unseen.length, <ul className="read">{unseen.map((d) => <li key={d.key} dir="auto">{nameOf(d)}</li>)}</ul>)}
@@ -1129,15 +1131,19 @@ function DecisionRow({ decision, to, isShort }: { decision: Decision; to: string
 }
 
 function LineRow({ line }: { line: Line }) {
-  const { screen } = useHere();
+  const { screen, news } = useHere();
   const on = `contract/${line.key}`;
   const today = screen.today[line.key];
   const was = ((useNews(on)?.was ?? places(screen.approved?.plan ?? {})[on]) as Line | undefined)?.says;
+  const change = allChanges(screen, news).find((one) => one.on === on);
+  // Its sentence is as it was, so the row names what isn't. The page behind it has the old and the new one.
+  const what = change && !change.isNew && was === line.says ? change.differs.flatMap(({ of, was, now }) => (of && (was !== undefined || now !== undefined) ? [of] : [])) : [];
   const { setting } = line;
   const isMine = screen.wrote[line.key]?.says === line.says;
   return (
     <Row to={on}>
       <LineMark on={on} />
+      {what.length > 0 && <span className="quiet" dir="auto">{what.join(", ")}</span>}
       {was !== undefined && was !== line.says && <s dir="auto">{was}</s>}
       <span dir="auto" className="text">{line.ends ? <s>{line.says}</s> : line.says}</span>
       {(line.ends || line.already || isMine) && <span className="marks">{line.already && <span className="mark">{t("already")}</span>}{line.ends && <span className="mark danger">{t("ends")}</span>}{isMine && <span className="mark mine">{t("yourWords")}</span>}</span>}
