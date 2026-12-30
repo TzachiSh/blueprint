@@ -7,7 +7,7 @@ import { fields, headOf, kindOf, type News, places } from "./compare.ts";
 import { useBlueprint } from "./blueprint.ts";
 import { OneThing, Unsent } from "./contract.tsx";
 import { decisionsOf } from "./decision.tsx";
-import { afterColon, allChanges, placeOf as reasonOn, together, type Change, type Hard, hardOf, lostWith, nameOf, reasonsOf, shortOf, standOf } from "./facts.ts";
+import { afterColon, allChanges, placeOf as reasonOn, together, type Change, type Hard, hardOf, hasStayed, lostWith, nameOf, oldOf, reasonsOf, shortOf } from "./facts.ts";
 import { type Decision, Field, type Here, isAccepted, type Line, link, markOf, Pen, planOf, Rest, Swap, Text, unsaved, useCan, useDraft, useHere, useNews, useOut, useSay, type Writes } from "./here.tsx";
 import { aboutPages, Head } from "./head.tsx";
 import { IdRow } from "./id.tsx";
@@ -17,7 +17,7 @@ import { Undo } from "./undo.tsx";
 import { hasChanged } from "./saw.ts";
 import { back, Comes, CROSS, Danger, type Does, Go, Icon, onceCalm, open, type Page, Pop, rest, Row, Unfold, WARNS } from "./pop.tsx";
 import { Progress, Stopped } from "./progress.tsx";
-import { Removed, Rule, Says, Stand } from "./rule.tsx";
+import { Left, Removed, Rule, Says, Stand } from "./rule.tsx";
 import { Press } from "./shell.tsx";
 import { Unsaved } from "./unsaved.tsx";
 import { SHORT } from "./short.tsx";
@@ -128,10 +128,6 @@ const Pairs = ({ all }: { all: Pair[] }) => (
 type Gone = Screen["gone"][number];
 const onOf = (one: Gone) => ("decision" in one ? `decisions/${one.decision}` : `contract/${one.line}`);
 const goneAt = ({ gone }: Screen, on: string) => gone.find((one) => onOf(one) === on);
-/** What stood there, when they saw or approved it. Blueprint itself keeps only one sentence of what is gone. */
-const oldOf = ({ news, screen }: Here, on: string) => (news.find((one) => one.on === on)?.was ?? places(screen.approved?.plan ?? {})[on]) as unknown;
-/** The plan would have ended it and leaves it out now, so it holds on. */
-const hasStayed = (here: Here, on: string) => on.startsWith("contract/") && standOf({ was: oldOf(here, on) as Line | undefined }) === "stays";
 /** Of a decision also what it was about: what was decided says little by itself. */
 function goneName(here: Here, one: Gone): string {
   const old = "decision" in one ? (oldOf(here, onOf(one)) as Decision | undefined) : undefined;
@@ -977,7 +973,7 @@ function usePages(chose: Decision[], { changes, cards, others, all }: Changes, p
   const goneHere = (kind: "line" | "decision") => screen.gone.filter((one) => kind in one).map((one) => (
     <Row key={onOf(one)} to={onOf(one)}>
       {all.has(onOf(one)) && <Mark is={hasStayed(here, onOf(one)) ? "replaced" : "removed"} on={besides(here).has(onOf(one)) ? undefined : onOf(one)} />}
-      {hasStayed(here, onOf(one)) ? <><span dir="auto" className="text">{goneName(here, one)}</span><span className="quiet">{t("stays")}</span></> : <s dir="auto">{goneName(here, one)}</s>}
+      <Left on={onOf(one)}>{goneName(here, one)}</Left>
     </Row>
   ));
   const backOf = (on: string) => {
@@ -1095,7 +1091,7 @@ function usePages(chose: Decision[], { changes, cards, others, all }: Changes, p
           </>
         ),
         note: isWaiting && t("backNote"),
-        first: backOf(on)?.does ?? <PutBack to={on} isGone isNarrow />,
+        first: backOf(on)?.does ?? <PutBack to={on} isGone={!hasStayed(here, on)} isNarrow />,
         does: pen([{ ...about(on), undo: backOf(on)?.undo ?? undoAt(here.said, on) }]),
       };
     }),

@@ -7,8 +7,10 @@ import { type Decision, Fold, type Line, link, many, NewsTag, OneLine, Pen, plan
 import { CHANGED, decisionsOf, TOOK } from "./decision.tsx";
 import { argsOf } from "./said.ts";
 import { Danger } from "./pop.tsx";
-import { Rule, Says, Stand } from "./rule.tsx";
+import { hasStayed, standOf } from "./facts.ts";
+import { Left, Rule, Says, Stand } from "./rule.tsx";
 import { Press } from "./shell.tsx";
+import { t } from "./texts.ts";
 
 export function Whole() {
   const { screen, now } = useHere();
@@ -104,19 +106,20 @@ export function Changes() {
 }
 
 function OneChange({ news }: { news: News }) {
-  const { project, plan } = useHere();
+  const here = useHere();
+  const { project, plan } = here;
   const { on, was, now } = news;
   const kind = kindOf(on);
   const head = headOf(on, now ?? was);
   // When the sentence itself is as it was, the names of what isn't.
-  const others = fields(news);
+  const others = fields(news).filter((name) => name !== "ends" || !on.startsWith("contract/"));
   const inside = was !== undefined && !others.includes(headField(on) ?? "") ? others.join(", ") : "";
   return (
     <li dir="auto" data-on={on}>
       {kind && <small>{kind}: </small>}
-      {now === undefined ? <><span className="tag hot">Taken out</span> <s>{head}</s></>
+      {now === undefined ? <>{!hasStayed(here, on) && <span className="tag hot">Taken out</span>} <Left on={on}>{head}</Left></>
         : on.startsWith("decisions/") ? <a href={link(project, plan, "decide", on.slice("decisions/".length))}>{head}</a>
-        : on.startsWith("contract/") ? <Rule line={now as Line} />
+        : on.startsWith("contract/") ? <><Rule line={now as Line} />{standOf({ was: was as Line | undefined, now: now as Line }) === "stays" && <span className="quiet"> {t("stays")}</span>}</>
         : head}
       {inside && <small> ({inside})</small>}
     </li>
@@ -236,9 +239,10 @@ function TakenOut({ gone }: { gone: Gone[] }) {
 }
 function OneGone({ on, was }: { on: string; was: string }) {
   const can = useCan();
+  const isGone = !hasStayed(useHere(), on);
   return (
     <div className="gone">
-      <p><span className="tag hot">Taken out</span> <s dir="auto">{was}</s></p>
+      <p>{isGone && <span className="tag hot">Taken out</span>} <Left on={on}>{was}</Left></p>
       <Talk on={on} />
       {can && <Pen name={on} open="Say something" label="About what was taken out" send="Send it to the agent" args={(words) => ({ on, words })} />}
     </div>

@@ -30,9 +30,10 @@ const toldOf = (page: Page, says: string) =>
     while (texts.nextNode()) {
       const one = texts.currentNode.parentElement;
       if (texts.currentNode.textContent?.trim() !== says || !one?.checkVisibility({ visibilityProperty: true, opacityProperty: true })) continue;
-      const row = one.closest("li, .to-page, .one, .part, .page");
-      const isRemoved = [...(row?.querySelectorAll(".mark") ?? [])].some((mark) => mark.textContent === "Removed");
-      all.push(`${one.closest("s") ? "crossed out" : "plain"}, ${isRemoved ? "Removed" : "no mark"}`);
+      const row = one.closest("li, .to-page, .one, .gone, .part, .page");
+      const isRemoved = [...(row?.querySelectorAll(".mark, .tag") ?? [])].some((mark) => ["Removed", "Taken out"].includes(mark.textContent));
+      const isStays = [...(row?.querySelectorAll("*") ?? [])].some((it) => it.textContent === "Stays");
+      all.push(`${one.closest("s") ? "crossed out" : "plain"}, ${isRemoved ? "Removed" : "no mark"}${isStays ? ", Stays" : ""}`);
     }
     return [...new Set(all)];
   }, says);
@@ -126,5 +127,45 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1440, height: 900
       await expect(page.getByText("This is the contract")).toBeVisible();
       await tells(page, "Only two admins see the addresses");
     });
+
+    for (const [how, isApproved] of [["that they approved so", true], ["in a plan that they never approved", false]] as const) {
+      test(`one that would have ended, ${how}, and is left out, stays in every place that tells what changed`, async ({ page }) => {
+        test.setTimeout(60_000);
+        const on = "contract/orders/admin";
+        const at = await agent.sends("left", plain({ [on]: line(ADMIN, { ends: true }), short: short("Nobody needs it") }));
+        if (isApproved) await yes("left");
+        // They see that it ends.
+        await page.goto(`${at}/plan/whole`);
+        await tells(page);
+        const writes = async (args: object) => agent.run({ do: "write", plan: "left", args: { rev: (await agent.read("left")).rev, ...args } });
+        const stays = (to: string) => expect.poll(() => toldOf(page, ADMIN), to).toEqual(["plain, no mark, Stays"]);
+        const draft = async () => {
+          await goes(page, `${at}/plan`);
+          await expect(page.getByText("This is the contract")).toBeVisible();
+        };
+        // In the draft it is there and doesn't end, and then it isn't there.
+        await writes({ set: { [on]: line(ADMIN), short: short() } });
+        await draft();
+        await expect(page.locator(".changes li").filter({ hasText: ADMIN })).toHaveText(`${ADMIN} Stays`);
+        const { rev } = await writes({ set: { why: "Another reason" }, remove: [on] });
+        await draft();
+        await stays("the draft");
+        await expect(page.getByText("Taken out")).toHaveCount(0);
+        await agent.run({ do: "send", plan: "left", args: { rev } });
+        await goes(page, `${at}/plan`);
+        await stays("the screen");
+        // The window of Approve has what changed only when they approved it before.
+        for (const to of isApproved ? ["whole", "approve"] : ["whole"]) {
+          await goes(page, `${at}/plan/${to}`);
+          await expect(pop(page)).toBeVisible();
+          await unfolds(page);
+          await stays(to);
+        }
+        // Its own page has the old one too, with its mark.
+        await goes(page, `${at}/plan/whole/${encodeURIComponent(on)}`);
+        await expect.poll(() => toldOf(page, ADMIN)).toContain("plain, Removed, Stays");
+        await expect(pop(page).getByRole("button", { name: "Revert" }).filter({ visible: true })).toBeVisible();
+      });
+    }
   });
 }

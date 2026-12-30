@@ -1,8 +1,8 @@
 // What Blueprint says by itself about a plan that waits for a yes: how much is gone or different, what the agent chose, and
 // what can't be undone. It counts and compares. The names and the reasons are the agent's words.
 import type { Plan, Screen } from "blueprint-sdk";
-import { compare, fieldName, isObject, type News, same } from "./compare.ts";
-import { type Decision, type Line, planOf } from "./here.tsx";
+import { compare, fieldName, isObject, type News, places, same } from "./compare.ts";
+import { type Decision, type Here, type Line, planOf } from "./here.tsx";
 import { t } from "./texts.ts";
 
 export type Short = NonNullable<Plan["short"]>;
@@ -23,6 +23,12 @@ export function standOf({ was, now }: { was?: Line | undefined; now?: Line | und
   if (was?.ends) return "stays";
   return now ? "holds" : "gone";
 }
+
+type Known = Pick<Here, "news" | "screen">;
+/** What stood there, when they saw or approved it. Blueprint itself keeps only one sentence of what is gone. */
+export const oldOf = ({ news, screen }: Known, on: string): unknown => news.find((one) => one.on === on)?.was ?? places(screen.approved?.plan ?? {})[on];
+/** Of a place that isn't in the plan any more: the plan would have ended it, so it holds on. */
+export const hasStayed = (here: Known, on: string) => on.startsWith("contract/") && standOf({ was: oldOf(here, on) as Line | undefined }) === "stays";
 
 /** One text of a line, as they approved it and as it is now. Nothing: it wasn't there, or isn't any more. */
 export type Differs = { of?: string; was?: string | undefined; now?: string | undefined; /** Its `of` or `now` is the sentence of one that ends. */ isEnded?: boolean };
