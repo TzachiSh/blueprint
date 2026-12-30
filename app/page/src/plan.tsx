@@ -11,7 +11,7 @@ import { Head } from "./head.tsx";
 import { isText, kept as keptAt, names } from "./kept.ts";
 import { withoutMoves, withoutReasons } from "./facts.ts";
 import { arrive, hasChanged, look as looked, newsOf, see } from "./saw.ts";
-import { type Said, textOf, useSaid } from "./said.ts";
+import { isBehind as isBehindIt, type Said, textOf, useSaid } from "./said.ts";
 import { t } from "./texts.ts";
 import { Bar, NotLetIn, Press, Problem, State, Top, Waiting } from "./shell.tsx";
 
@@ -51,7 +51,7 @@ export function PlanPage({ project, plan, view }: { project: string; plan: strin
   const now = useMemo(() => known && { screen: got?.[0]?.result as Screen, parts: known.parts, can: known.can, began }, [got, known, began]);
   const [said, isSettled] = useSaid(at, now);
   // What became of it shows only in a look that begins after its end.
-  const isBehind = said.some((one) => (one.ended ?? 0) > began);
+  const isBehind = said.some((one) => isBehindIt(one, began));
   useEffect(() => {
     if (isBehind) again();
   }, [isBehind, began, again]);

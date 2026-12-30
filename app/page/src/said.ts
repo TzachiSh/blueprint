@@ -1,11 +1,12 @@
 // What the owner said and the plan doesn't have yet. It is kept in the browser before it goes out, and leaves this list only
 // when a look shows that the plan has it, or when the owner lets it go. The page has no other record of it: whatever it shows
-// as on its way or not saved is read from here, in every tab and after every reload.
+// as on its way or not saved is read from here, in every tab and after every reload. What another tab takes out
+// has no more way to go, and each tab goes on showing it until a look of its own tells what became of it.
 import type { Asked, Screen } from "blueprint-sdk";
 import { useEffect, useLayoutEffect, useMemo, useSyncExternalStore } from "react";
 import { ask as send, type Refusal, refusal } from "./blueprint.ts";
 import { isObject, same } from "./compare.ts";
-import { isText, keep, kept, names, version, watch } from "./kept.ts";
+import { isText, keep, kept, names, read, version, watch, whenTaken } from "./kept.ts";
 
 export type Press = Extract<Asked, { do: "say" | "approve" | "drop" }>;
 export type Said = {
@@ -34,6 +35,8 @@ export type Said = {
   isInField?: boolean;
   /** Why it isn't saved. `past`: a yes, and something that they said before it isn't saved. `old`: they approved since. */
   why?: Refusal | "away" | "past" | "old";
+  /** When another tab took it out. That is never kept: this tab shows it as it was until a look of its own that began later. */
+  gone?: number;
 };
 type Args = { on?: string; saw?: string; choose?: string; words?: string; back?: true; says?: string; ready?: boolean; taken?: true; stop?: true };
 export const argsOf = ({ ask }: Said): Args => (ask.do === "say" ? ask.args : {});
@@ -90,10 +93,26 @@ const isSaid = (x: unknown): x is Said =>
 const draftOf = (at: string, { field }: Said) => `draft/${at}/${field}`;
 /** Each has a key of its own, so two tabs never write over each other's. */
 const put = (at: string, one: Said) => keep(`said/${at}/${one.id}`, one);
-const forget = (at: string, one: Said) => keep(`said/${at}/${one.id}`, undefined);
+const forget = (at: string, one: Said) => {
+  gone.delete(`${at}/${one.id}`);
+  keep(`said/${at}/${one.id}`, undefined);
+};
 /** All of a plan, in the order in which they go out. */
 const saidOn = (at: string): Said[] =>
   names(`said/${at}/`).flatMap((id) => kept(`said/${at}/${id}`, isSaid) ?? []).sort((a, b) => a.turn - b.turn);
+
+/** What another tab took out and this one still shows. */
+const gone = new Map<string, Said>();
+whenTaken((key, was) => {
+  const one = key.startsWith("said/") ? read(was, isSaid) : undefined;
+  if (one) gone.set(key.slice("said/".length), { ...one, gone: Date.now() });
+});
+/** All that this tab shows. Only what `saidOn` has can still go out. */
+function shownOn(at: string): Said[] {
+  const all = saidOn(at);
+  const others = [...gone].filter(([key, { id }]) => key === `${at}/${id}` && !all.some((one) => one.id === id)).map(([, one]) => one);
+  return [...all, ...others].sort((a, b) => a.turn - b.turn);
+}
 
 /** This page. Its lock is free again once it closed, however that came about. */
 const ME = crypto.randomUUID();
@@ -113,9 +132,11 @@ type Now = { screen: Screen; began: number };
  */
 const isThere = (one: Said, now: Now) =>
   isLine(now.screen, one) || (one.ended !== undefined && now.began >= one.ended && (!one.why || stands(now.screen, one)));
+/** Its end came later than this look began, so the next one tells what became of it. */
+export const isBehind = ({ ended = 0, gone = 0 }: Said, began: number) => Math.max(ended, gone) > began;
 /** Nobody has to be told of it any more. Whoever empties the field throws the words away. */
 const isOver = (at: string, one: Said, now: Now) =>
-  isThere(one, now) || (!!one.why && (now.screen.stage === "dropped" || (one.field !== undefined && !kept(draftOf(at, one), isText))));
+  isThere(one, now) || (one.gone !== undefined && now.began >= one.gone) || (!!one.why && (now.screen.stage === "dropped" || (one.field !== undefined && !kept(draftOf(at, one), isText))));
 function settle(at: string, one: Said, now: Now): void {
   forget(at, one);
   if (!isThere(one, now)) return;
@@ -132,12 +153,12 @@ function settle(at: string, one: Said, now: Now): void {
 export function useSaid(at: string, now: Now | undefined): [Said[], boolean] {
   const news = useSyncExternalStore(watch, version);
   // oxlint-disable-next-line react/exhaustive-deps
-  const all = useMemo(() => saidOn(at), [at, news]);
+  const all = useMemo(() => shownOn(at), [at, news]);
   const over = now ? all.filter((one) => isOver(at, one, now)) : [];
   useLayoutEffect(() => {
     if (now) for (const one of over) settle(at, one, now);
   });
-  const waits = now && all.filter((one) => one.ended === undefined).map(({ id }) => id).join();
+  const waits = now && all.filter((one) => one.ended === undefined && one.gone === undefined).map(({ id }) => id).join();
   useEffect(() => {
     if (waits) void run(at);
   }, [at, waits]);
@@ -170,7 +191,7 @@ export function say(at: string, ask: Press, more: Pick<Said, "rev" | "was" | "ab
 export const isIn = (screen: Screen, one: Said) => isLine(screen, one) || stands(screen, one);
 /** The same press once more, for the text that they saw then. What else isn't saved stays as it is. */
 export function again(at: string, old: Said, rev: number): string {
-  const { isOut: _, ended: __, isInField: ___, hasUndo: ____, why, ...one } = old;
+  const { isOut: _, ended: __, isInField: ___, hasUndo: ____, gone: _____, why, ...one } = old;
   // Words count once, also when only their answer got lost. Every other press sets how something stands now.
   const id = argsOf(old).words !== undefined && why !== "old" ? old.id : crypto.randomUUID();
   undo(at);
@@ -184,11 +205,11 @@ export function discard(at: string, one: Said): void {
   forget(at, one);
 }
 /** They saw what became of it, and nothing is lost with it. What isn't saved goes only with `discard` or another press on its place. */
-export const leave = (at: string, fits: (one: Said) => boolean) => saidOn(at).filter((one) => one.why && fits(one)).forEach((one) => forget(at, one));
+export const leave = (at: string, fits: (one: Said) => boolean) => shownOn(at).filter((one) => one.why && fits(one)).forEach((one) => forget(at, one));
 /** Takes back the yes. */
-export const undo = (at: string) => saidOn(at).filter(isYesWaiting).forEach((one) => forget(at, one));
+export const undo = (at: string) => shownOn(at).filter(isYesWaiting).forEach((one) => forget(at, one));
 /** Takes back this press and no other. */
-export const takeBack = (at: string, { id }: Said) => saidOn(at).filter((one) => one.id === id && isWaiting(one)).forEach((one) => forget(at, one));
+export const takeBack = (at: string, { id }: Said) => shownOn(at).filter((one) => one.id === id && isWaiting(one)).forEach((one) => forget(at, one));
 /** They leave the screen with the Undo, so whatever has one takes its turn at once. */
 export function hurry(at: string): void {
   for (const one of saidOn(at).filter(isWaiting)) put(at, { ...one, turn: tick() });
