@@ -1828,3 +1828,6 @@ p.stage {
   display: block;
   margin-top: var(--gap-1);
 }
+.for > .lost {
+  display: grid;
+}

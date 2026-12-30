@@ -232,6 +232,8 @@ function NextBar({ on, decision }: { on: string; decision: Decision | undefined 
   const words = decision ? draft.trim() : "";
   const isGoing = useOut((one) => one.field === on && textOf(one) === words);
   const isNew = !!words && !isGoing;
+  // What is typed has no other place that says it. A way tells of its own press.
+  const isOut = useOut((one) => one.field === on);
   const at = led.findIndex((d) => d === decision);
   const next = [...led.slice(at + 1), ...led.slice(0, Math.max(at, 0))].find((d) => !looked(d));
   const whole = link(project, plan, "plan");
@@ -244,7 +246,7 @@ function NextBar({ on, decision }: { on: string; decision: Decision | undefined 
     location.hash = next ? link(project, plan, "decide", next.key) : whole;
   };
   return (
-    <ActBar isOld={hasChanged(screen, now.screen) || isBuilt(screen) !== isBuilt(now.screen)}>
+    <ActBar says={isOut ? "What you said is on its way." : undefined} isOld={hasChanged(screen, now.screen) || isBuilt(screen) !== isBuilt(now.screen)}>
       <a className="ghost to-end" href={whole}>To the end</a>
       <Press className="main to-next" onClick={go}>{isNew ? "Send, and next" : "Next"}</Press>
     </ActBar>

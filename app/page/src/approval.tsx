@@ -1039,7 +1039,7 @@ function Requirement({ line }: { line: Line }) {
 const ForAndAgainst = ({ of: { good, bad, lost } }: { of: { good?: string; bad?: string; lost?: string } }) => (
   <>
     {(good || bad) && <Pairs all={[...(good ? [[t("good"), good] satisfies Pair] : []), ...(bad ? [[t("bad"), bad] satisfies Pair] : [])]} />}
-    {lost && <div className="lost"><Danger /><p dir="auto">{lost}</p></div>}
+    {lost && <div className="lost"><Danger /><small>{t("lost")}</small><p dir="auto">{lost}</p></div>}
   </>
 );
 /** What the agent chose, and against what. `isAsking`: they can take another way here. */
