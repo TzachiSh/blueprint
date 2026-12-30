@@ -360,7 +360,7 @@ def life(seed,turns=120):
 def took(seed,turns=90):
     """One decision, in any order: the owner takes a way, the agent does it or says `not`, turns to another one, takes the decision out, gives a reason or not, and the owner takes the line, wants it back, stops and approves. The game keeps for itself which way is theirs.
     At each approval another way than theirs was heard, or has a reason. And they hear nothing when it is as they took it, or when they took none."""
-    R=random.Random(f"took{seed}"); b=Core(Sql(tempfile.mkdtemp()+"/x.db")); i=[0]; log=[]; cnt=dict.fromkeys(("approved","took","turned back","heard","with a reason","not","the agent's own","wanted back","and it isn't","an old reason"),0); D="decisions/d"; W=A["w1"]
+    R=random.Random(f"took{seed}"); b=Core(Sql(tempfile.mkdtemp()+"/x.db")); i=[0]; log=[]; cnt=dict.fromkeys(("approved","took","turned back","heard","with a reason","not","the agent's own","wanted back","and it isn't","an old reason","taken again"),0); D="decisions/d"; W=A["w1"]
     def bad(w): raise AssertionError(f"took {seed}: {w}\n"+"\n".join(map(str,log[-14:])))
     def go(who,do,**a):
         i[0]+=1; r=b.handle(who,{"v":VER,"id":str(i[0]),"do":do,"project":"p","plan":"x","args":a}); log.append((who["name"],do,a,r.get("why") or "ok"))
@@ -372,15 +372,17 @@ def took(seed,turns=90):
     def writes(x,**more):
         cnt["n"]=cnt.get("n",0)+1; go(W,"write",rev=see()["rev"],**({"set":{D:way(x),"contract/n/m":text(f"for {x} {cnt['n']}"),**more}} if x else {"remove":[D],"set":more}))
     go(W,"write",rev=0,set={"title":"t","about":"a","why":"w","today":"t","build":"b","steps/s1":{"title":"s","depends_on":[]},"contract/n/m":text("m"),D:way("a"),"things/n":{"name":"n","label":"feature","about":"a","state":"new","uses":[]}}); go(W,"send",rev=1)
-    ways=[]; approved=None; why=None; old=None; heard=set(); want=None          # `want`: which line of theirs wants what back, and whether the agent said `done`. `ways`: those that the agent did, with whether it was after the last approval, and the reason that stood there then. `heard`: what stood there when they heard it
+    ways=[]; approved=None; why=None; old=None; heard={}; want=None          # `want`: which line of theirs wants what back, and whether the agent said `done`. `ways`: those that the agent did, with whether it was after the last approval, and the reason that stood there then. `heard`: what stood there when they heard it
     def theirs(): return ways[-1][0] if ways and (ways[-1][1] or approved==ways[-1][0]) else None
     must=lambda: want[1] if want and want[2] else theirs()
     def fresh(): return bool(why) and why.strip()!=old and not(ways and why.strip()==ways[-1][2])          # a reason that came after what it speaks of
     for t in range(turns):
         v=see(); x=here(v); mine=[l for l in v["lines"] if l["by"]=="owner" and not l["closed"]]; agents=[l for l in v["lines"] if l["by"]=="agent" and not l["closed"]]; act=R.random(); choice=next((l for l in mine if l.get("chosen")),None)
-        if act<.1 and x:
+        if x and theirs() and x!=theirs() and not mine and not agents and R.random()<.5:          # the agent goes back to their way, they take it once more, and it turns to the same as before
+            y=theirs(); writes(y); go(O,"say",on=D,choose=y,saw=see()["marks"][D]).get("n") and bad("there is nothing to do for it"); want=None; heard.clear(); ways[:]=[[*w[:2],why and why.strip()] for w in ways if w[0]==y]; writes(x); cnt["taken again"]+=1
+        elif act<.1 and x:
             y=R.choice("abc"); n=go(O,"say",on=D,choose=y,saw=v["marks"][D]).get("n"); cnt["took"]+=1; want=None
-            if not n: cnt["the agent's own"]+=1; ways[:]=[[*w[:2],why and why.strip()] for w in ways if w[0]==y]
+            if not n: cnt["the agent's own"]+=1; ways and ways[-1][0]==y and heard.clear(); ways[:]=[[*w[:2],why and why.strip()] for w in ways if w[0]==y]; ways and heard.clear()
         elif act<.28 and not choice: writes(R.choice(["a","b","c",None]) if x else R.choice("abc"))
         elif act<.4 and not choice: why=R.choice([None,"r1","r2"," r1 ","r3"]); go(W,"write",rev=v["rev"],set={"short":{"was":[{"decision":"d","why":why}] if why else []}})
         elif act<.43 and (theirs() or approved):
@@ -409,7 +411,8 @@ def took(seed,turns=90):
             if wanted and m!=x: cnt["and it isn't"]+=1; told or x in heard or bad("`done`, and what they want back isn't there")
             if told and told[0]["words"].split('"')[0] not in(("You took ","You approved ") if wanted else ("You took ",)): bad("the line says something else than what they did")
             if told and f'"{m}"{" and want it back" if wanted else ""}, and now {"it says "+chr(34)+x+chr(34) if x else "it is taken out"}' not in told[0]["words"]: bad("the line hasn't both ways")
-            if told: heard.add(x)
+            if told and told[0]["n"]>len(v["lines"]) and x in heard and v["lines"][heard[x]-1].get("did")!="taken back": bad("they heard that already")
+            if told: heard[x]=told[0]["n"]
         elif not agents:
             go(O,"approve",saw=v["view"]); cnt["approved"]+=1; m=must(); new=fresh() and not(want and want[2]); cnt["an old reason"]+=bool(m and m!=x and why and not new)
             if m and m!=x:

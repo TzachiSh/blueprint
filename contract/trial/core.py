@@ -399,7 +399,7 @@ def send(r,p,a,who):
             if z and h["did"]=="done": no("sentence_changed","handled",line=l["n"])
             if not z and h["did"]=="not": no("sentence_stands","handled",line=l["n"])
         l["closed"]=True; l["did"],l["how"],l["handled_rev"]=h["did"],h["how"],r["rev"]
-        if "lines" in l and h["did"]=="done": l["overruled"]=whys_at(r,l["on"])
+        if "lines" in l and h["did"]=="done": l["overruled"]=overruled_at(r,l["on"])
         if h["did"]=="not":
             r["wants"]={k:z for k,z in r["wants"].items() if z["n"]!=l["n"]}
             n=line(r,"agent",l["on"],f"Not done, your line {l['n']}: {h['how']}",who,answers=l["n"],**({"rewritten":True} if "rewritten" in l else {}))
@@ -429,9 +429,10 @@ def their_way(r,on):          # the way that they took last and that the agent d
     l=next((l for l in reversed(r["lines"]) if l["on"]==on and "lines" in l and "over" not in l and l.get("did")=="done"),None); a=r["approved"]
     return l and (not a or l["handled_rev"]>=a["rev"] or (stands(a["plan"],on) or {}).get("says")==l["words"]) and l
 def whys(pl): return {("contract/"+x["line"] if "line" in x else "decisions/"+x["decision"]," ".join(x["why"].split())) for x in pl.get("short",{}).get("was",[]) if "step" not in x}
-def whys_at(r,on): return sorted(w for k,w in whys(r["plan"]) if k==on)          # once they take a way, these are overruled there
+def overruled_at(r,on): return {"heard":max([l["n"] for l in r["lines"] if l["by"]=="agent" and l["on"]==on and "change" in l],default=0),"reasons":sorted(w for k,w in whys(r["plan"]) if k==on)}          # once they take a way, this counts for nothing there
+def overruled(r,on): return (their_way(r,on) or {}).get("overruled",{"heard":0,"reasons":[]})
 def tell(p,r,who):          # what isn't as they said last. One line of the agent for each place, once for each other content. The line has the mark of that content as `change`, because the words don't repeat a password
-    old=(r["approved"] or {"plan":{}})["plan"]; approved=(r["approved"] or {"rev":0})["rev"]; given={k for k,w in whys(r["plan"])-whys(old) if w not in (their_way(r,k) or {}).get("overruled",[])}; news={}
+    old=(r["approved"] or {"plan":{}})["plan"]; approved=(r["approved"] or {"rev":0})["rev"]; given={k for k,w in whys(r["plan"])-whys(old) if w not in overruled(r,k)["reasons"]}; news={}
     def counts(l): return not l["closed"] or "did" not in l and not any(a["by"]=="owner" and a.get("did")=="done" and a["n"]>l["n"] and "rewritten" not in a and place_of(r,a["on"])==l["on"] for a in r["lines"])          # open, or taken, or answered. Not when the agent said `done` to that answer, because it is still so
     for on,z in r["wants"].items():
         k=on.partition("/")[2]; x=z["line"]; ds=otherwise(without(x,"alone","way"),stands(r["plan"],on),now(p,k) if on.startswith("contract/") else None); ds=sentence(ds) if "alone" in x else ds; q=f"\"{x['says']}\""
@@ -450,7 +451,7 @@ def tell(p,r,who):          # what isn't as they said last. One line of the agen
     for l in lines(r,"agent"):
         if "change" in l and news.get(l["on"],("",))[0]!=l["change"]: l["closed"]=True; l["did"]="taken back"
     for on,(m,w,since,own) in sorted(news.items()):
-        if not any(l["by"]=="agent" and l["on"]==on and l.get("change")==m and (not l["closed"] or l["rev"]>=since and counts(l)) for l in r["lines"]): line(r,"agent",on,w,who,change=m,**({"rewritten":True} if own else {}))
+        if not any(l["by"]=="agent" and l["on"]==on and l.get("change")==m and (not l["closed"] or l["n"]>overruled(r,on)["heard"] and l["rev"]>=since and counts(l)) for l in r["lines"]): line(r,"agent",on,w,who,change=m,**({"rewritten":True} if own else {}))
 FREE=("key","step","check","no_check","already")          # no part of what was approved. Every other field is
 def otherwise(was,x,holds_):          # each thing that differs: which, what it was, what it is, and the words for it
     q=lambda v: f'"{v}"' if isinstance(v,str) else json.dumps(v,ensure_ascii=False,separators=(",",":")); out=[]
@@ -502,7 +503,7 @@ def say(r,p,a,who):
             r["rev"]+=1
         if "n" not in new:          # nothing to do for the agent's own way. An earlier one of theirs is over with it
             for l in r["lines"]:
-                if l["on"]==on and "lines" in l: l.update({"over":True} if l["words"]!=a["choose"] else {"overruled":whys_at(r,on)})
+                if l["on"]==on and "lines" in l: l.update({"over":True} if l["words"]!=a["choose"] else {"overruled":overruled_at(r,on)})
     elif "words" in a:
         if "back" in a:          # it takes the place of a sentence and of a way that the agent didn't handle yet, and an open line about a change is for what they said before
             q=place_of(r,on); x=q and was_there(r,q)

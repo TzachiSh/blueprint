@@ -367,6 +367,10 @@ def a_reason_from_before_the_way():
     b=Back(); took(b); b.w(set={D:d("a"),**because("r")}); assert b.send()==[]; took(b); b.w(set={D:d("a")}); assert b.send()==turned; b.w(set=because(" r ")); assert b.send()==turned; b.w(set=because("r2")); assert b.send()==[]          # they overruled "r"
     b=Back(); took(b,**because("you took b")); b.w(set={D:d("a")}); assert b.send()==turned
     b=Back(); took(b); b.w(set={D:d("a"),**because("r")}); b.send(); b.w(set={D:d("b")}); b.send(); assert b.t.choose("b") is None; b.w(set={D:d("a")}); assert b.send()==turned          # also when the agent had nothing to do for it
+    b=Back(); took(b); b.w(set={D:d("a")}); assert b.send()==turned; b.take()
+    for _ in range(2):          # and what they had heard. Once for each time that they take it, and no more
+        b.w(set={D:d("b")}); assert b.send()==[]; b.w(set={D:d("a")}); assert b.send()==[]; b.w(set={D:d("b")}); b.send(); assert b.t.choose("b") is None; assert b.send()==[]; b.w(set={D:d("a")}); assert b.send()==turned; b.take(); assert b.send()==[]
+    b.w(set={D:d("b")}); assert b.t.choose("b") is None; b.w(set={D:d("a")}); assert b.send()==turned; b.t.cant(); b.w(set={D:d("b")}); assert b.t.choose("b") is None; b.w(set={D:d("a")}); assert b.send()==turned          # one that is open stays the only one
 def a_step_goes_without_a_reason():
     for was in([],[{"step":"s2","why":"s1 does it too"}]):
         b=Back(); b.w(set={P1:{**L("p"),"step":"s1"},"short":{"was":was}},remove=["steps/s2"]); assert b.send()==[]; v=b.t.see(); assert v["plan"]["short"]["was"]==was and "steps/s2" in v["changed"]; b.t.approve(); assert b.t.see()["plan"]["short"]["was"]==was

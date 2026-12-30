@@ -80,7 +80,7 @@ impl Plan {
                 wrote.told = now;
             }
         }
-        let overruled = self.reasons_at(on);
+        let overruled = self.overruled_at(on);
         if let Some(chose) = self.lines[at].chose.as_mut().filter(|_| one.done) {
             chose.overruled = overruled;
         }

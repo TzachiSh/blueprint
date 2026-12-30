@@ -1,7 +1,7 @@
 //! What the owner said last at a place, and what stands there now. Where the two differ they hear it, before they can
 //! approve: in one line for each place, and once for each other content.
 
-use super::{Line, Plan, answers::key};
+use super::{Line, Overruled, Plan, answers::key};
 use crate::{clock::By, mark::mark};
 use blueprint_contract::asks::{Gone, Said, SaidBy, SaidDid};
 use serde_json::{Map, Value, json};
@@ -200,8 +200,7 @@ impl Plan {
         let old = self.approved.as_ref().map(|x| reasons(&x.plan));
         let (old, new) = (old.unwrap_or_default(), reasons(&self.plan));
         let has_reason = |on: &str| {
-            let overruled = self.way(on).and_then(|line| line.chose.as_ref());
-            let overruled = overruled.map_or(&[][..], |chose| &chose.overruled);
+            let overruled = self.overruled(on).map_or(&[][..], |x| &x.reasons);
             let mut new = new.difference(&old).filter(|(of, _)| of == on);
             new.any(|(_, why)| !overruled.contains(why))
         };
@@ -240,10 +239,20 @@ impl Plan {
         news.collect()
     }
 
-    /// The reasons that stand at this place now.
-    pub(super) fn reasons_at(&self, on: &str) -> Vec<String> {
+    /// What stands at this decision now and what they heard there. Once they take a way, it counts for nothing.
+    pub(super) fn overruled_at(&self, on: &str) -> Option<Overruled> {
         let all = reasons(&self.plan).into_iter();
-        all.filter(|(of, _)| of == on).map(|(_, why)| why).collect()
+        let reasons: Vec<_> = all.filter(|(of, _)| of == on).map(|(_, why)| why).collect();
+        let told = self.said_by(SaidBy::Agent, on);
+        let heard = told
+            .filter(|x| x.change.is_some())
+            .last()
+            .map_or(0, |x| x.n);
+        (heard > 0 || !reasons.is_empty()).then_some(Overruled { heard, reasons })
+    }
+
+    fn overruled(&self, on: &str) -> Option<&Overruled> {
+        self.way(on)?.chose.as_ref()?.overruled.as_ref()
     }
 
     fn said_by(&self, side: SaidBy, on: &str) -> impl Iterator<Item = &Said> {
@@ -265,7 +274,8 @@ impl Plan {
         let mut same = self
             .said_by(SaidBy::Agent, on)
             .filter(|x| x.change.as_ref() == Some(&news.mark));
-        same.any(|x| !x.closed || x.rev >= news.since && self.counts(x))
+        let overruled = self.overruled(on).map_or(0, |x| x.heard);
+        same.any(|x| !x.closed || x.n > overruled && x.rev >= news.since && self.counts(x))
     }
 
     /// They have this line of the agent open, took it, or got an answer about it. Whatever they say about that place once

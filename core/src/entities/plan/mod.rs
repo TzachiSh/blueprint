@@ -96,10 +96,18 @@ struct Chose {
     /// more. An older Blueprint can't open a plan that has it.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     is_over: bool,
-    /// The reasons that stood at this decision already when the agent did this way. They took it after them, so none of
-    /// them is a reason to turn away from it. An older Blueprint can't open a plan that has it.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    overruled: Vec<String>,
+    /// What was there before they took this way last. An older Blueprint can't open a plan that has it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    overruled: Option<Overruled>,
+}
+
+/// What counts for nothing at a decision, because they took their way after it.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Overruled {
+    /// The last line about a change that they had by then.
+    heard: u64,
+    reasons: Vec<String>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]

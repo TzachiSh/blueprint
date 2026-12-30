@@ -56,7 +56,7 @@ impl Plan {
                 }
                 self.rev += 1;
             }
-            let overruled = self.reasons_at(on);
+            let overruled = self.overruled_at(on);
             for line in self.lines.iter_mut().filter(|line| line.said.on == on) {
                 match line.chose.as_mut() {
                     Some(chose) if line.said.words == way => chose.overruled = overruled.clone(),
@@ -72,7 +72,7 @@ impl Plan {
             settles: settles(&decision),
             contract: contract.map(|(key, x)| (key.into(), says(x))).collect(),
             is_over: false,
-            overruled: Vec::new(),
+            overruled: None,
         };
         let line = self.line(SaidBy::Owner, on, way, by);
         line.chose = Some(chose);

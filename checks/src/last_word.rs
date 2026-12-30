@@ -404,6 +404,17 @@ pub async fn a_reason_from_before_the_way<H: Harness>(on: impl Fn(&str) -> H) {
     let say = json!({ "on": D, "choose": "b", "saw": plan.see().await["marks"][D] });
     assert!(plan.ok(OWNER, "say", say).await.get("n").is_none());
     plan.turns_to("a", &[TURNED]).await;
+
+    // The same for what they had heard. Once for each time that they take it, and no more.
+    for _ in 0..2 {
+        plan.take(&plan.todo(OWNER).await[0]["line"]).await;
+        plan.turns_to("b", &[]).await;
+        plan.turns_to("a", &[]).await;
+        plan.turns_to("b", &[]).await;
+        let say = json!({ "on": D, "choose": "b", "saw": plan.see().await["marks"][D] });
+        plan.ok(OWNER, "say", say).await;
+        plan.turns_to("a", &[TURNED]).await;
+    }
 }
 
 /// What was agreed on is the contract. So a step can go, and the reason is there when the agent gave one.
