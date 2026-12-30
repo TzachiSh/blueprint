@@ -14,6 +14,12 @@ async fn an_approved_text_takes_the_place_of_their_sentence() {
 }
 
 #[tokio::test]
+async fn an_approval_that_they_stopped_still_counts() {
+    last_word::an_approval_that_they_stopped_still_counts(|part| new(&format!("still-{part}")))
+        .await;
+}
+
+#[tokio::test]
 async fn the_same_sentence_again_is_a_new_one() {
     last_word::the_same_sentence_again_is_a_new_one(&new("again")).await;
 }

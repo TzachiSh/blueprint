@@ -276,6 +276,11 @@ def an_approved_text_takes_the_place_of_their_sentence():          # what they s
     pl,now,take=start(); a,=now(says="mine"); assert a.startswith("You approved \"q\", and now it says \"mine\""); take(); w.approves(pl); a,=now(says="r",why="shorter"); assert a=="You wrote \"mine\", and now it says \"r\""      # approved again, so it is theirs again, and a reason doesn't spare them that
     pl,now,take=start(); a,=now(says="r"); assert a.startswith("You approved \"q\", and now it says \"r\""); take(); assert now(says="q")==[] and now(says="s",why="shorter")==[]
     pl,now,take=start(ends=True); a,=now(says="q"); assert a.startswith("You approved that \"q\" ends, and now it stays")
+def an_approval_that_they_stopped_still_counts():
+    def g():
+        t=T().approved(); rev=lambda: t.see()["rev"]; now=lambda x,y=None,*h: (t.ok(A,"write",rev=rev(),set={P1:L(x),**(why("new-one/p",y) if y else {})}),t.ok(A,"send",rev=rev(),handled=list(h)),[x["words"] for x in t.what(O) if "line" in x])[2]; return t,now,lambda: t.ok(O,"say",on=f"line/{t.what(O)[0]['line']}",taken=True)
+    t,now,take=g(); assert len(now("q"))==1; take(); assert now("p","it was better")==[]; t.approve(); t.ok(O,"say",on="plan",stop=True); a,=now("q"); assert a.startswith("You approved \"p\", and now it says \"q\"")      # what they heard and the reason are from before that approval
+    t,now,take=g(); n=t.ok(O,"say",on=P1,says="mine",saw=t.see()["marks"][P1])["n"]; now("q",None,{"n":n,"did":"not","how":"the law"}); take(); t.approve(); t.ok(O,"say",on="plan",stop=True); a,=now("mine"); assert a.startswith("You approved \"q\", and now it says \"mine\"")      # nor does their old sentence count again
 def the_same_sentence_again_is_a_new_one():
     t=T().approved(); rev=lambda: t.see()["rev"]; s=lambda *h: t.ok(A,"send",rev=rev(),handled=list(h)); w=lambda x: (t.ok(A,"write",rev=rev(),set={P1:L(x)}),s()); own=lambda x: t.ok(O,"say",on=P1,says=x,saw=t.see()["marks"][P1])["n"]; asks=lambda: [x["words"] for x in t.what(O) if "line" in x]; take=lambda: t.ok(O,"say",on=f"line/{t.what(O)[0]['line']}",taken=True)
     for _ in range(2): n=own("mine"); s({"n":n,"did":"done","how":"-"}); assert asks()==[]; w("q"); assert asks()==["You wrote \"mine\", and now it says \"q\""]; take(); s(); assert asks()==[]
