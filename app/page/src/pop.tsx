@@ -22,6 +22,8 @@ export type Page = {
   first?: ReactNode;
   /** It asks for a yes. Its buttons stand above the one that opened it, and only they, the cross, Escape and Back close it. */
   isSure?: boolean;
+  /** What stands in `.both`, in a few words. They are in sight beside More for as long as that part is further down. */
+  ahead?: string;
   does?: Does[];
 };
 
@@ -267,7 +269,7 @@ export function Pop({ pages, path, told }: { pages: Page[]; path: string[]; told
   );
 }
 
-function OnePage({ page: { id, title, body, note, first, does = [], isSure }, told, isNow, isTurned, hasButtons, keeps }: { page: Page; /** What went wrong with a press. */ told: string | undefined; isNow: boolean; isTurned: boolean; /** Some page of this window has. */ hasButtons: boolean; keeps: (top: number) => void }) {
+function OnePage({ page: { id, title, body, note, first, does = [], isSure, ahead }, told, isNow, isTurned, hasButtons, keeps }: { page: Page; /** What went wrong with a press. */ told: string | undefined; isNow: boolean; isTurned: boolean; /** Some page of this window has. */ hasButtons: boolean; keeps: (top: number) => void }) {
   // What opens stands below what is open already, so nothing moves.
   const [opened, setOpened] = useState<number[]>([]);
   // What wasn't sent when they came is the one thing to do here, in the left half: "Show it" in the bar lies under the right one.
@@ -310,7 +312,7 @@ function OnePage({ page: { id, title, body, note, first, does = [], isSure }, to
         </Told>
       </div>
       {isSure && <div className="over-end" role="status">{over && <p role={told ? "alert" : undefined} className={told ? "trouble" : undefined}>{over}</p>}</div>}
-      {isSure && <More of={inside} isNow={isNow} />}
+      {isSure && <More of={inside} isNow={isNow} ahead={ahead} />}
       <footer className={isBare ? "none" : undefined}>
         {!isSure && (
           <div className="note">
@@ -348,12 +350,17 @@ function OnePage({ page: { id, title, body, note, first, does = [], isSure }, to
 /** With very large letters the whole page scrolls. */
 const scroller = (box: HTMLElement) => (box.closest(".tight") ? (box.parentElement ?? box) : box);
 /** That the list goes on below, and the way there. */
-function More({ of, isNow }: { of: RefObject<HTMLDivElement | null>; isNow: boolean }) {
+function More({ of, isNow, ahead }: { of: RefObject<HTMLDivElement | null>; isNow: boolean; ahead?: string | undefined }) {
   const [isMore, setMore] = useState(false);
+  const [isAhead, setAhead] = useState(false);
+  const strip = useRef<HTMLDivElement>(null);
   const look = useCallback(() => {
     if (!of.current) return;
     const { scrollTop, clientHeight, scrollHeight } = scroller(of.current);
     setMore(scrollTop + clientHeight < scrollHeight - 8);
+    const last = [...of.current.querySelectorAll(".both .unfold")].at(-1);
+    const end = Math.min(...[...(strip.current?.children ?? [])].map((one) => one.getBoundingClientRect().top));
+    setAhead(!!last && last.getBoundingClientRect().bottom > end + 1);
   }, [of]);
   useLayoutEffect(look);
   useEffect(() => {
@@ -370,7 +377,8 @@ function More({ of, isNow }: { of: RefObject<HTMLDivElement | null>; isNow: bool
     };
   });
   return (
-    <div className="goes-on">
+    <div className="goes-on" ref={strip}>
+      {ahead && <p style={isAhead ? undefined : { visibility: "hidden" }}>{ahead}</p>}
       <Press className="link" isAway={!isMore} onClick={() => of.current && scroller(of.current).scrollBy(0, scroller(of.current).clientHeight * 0.6)}>{t("more")}<Icon className="i on" d="M5 9l7 7 7-7" /></Press>
     </div>
   );

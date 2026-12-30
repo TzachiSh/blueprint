@@ -9,7 +9,7 @@ import { DecisionCard, decisionsOf } from "./decision.tsx";
 import { type Decision, type Here, Keeps, link, planOf, Stays, type Still, told, unsaved, useDraft, useHere, useOut, useSay, Where } from "./here.tsx";
 import { Head } from "./head.tsx";
 import { isText, kept as keptAt, names } from "./kept.ts";
-import { withoutReasons } from "./facts.ts";
+import { withoutMoves, withoutReasons } from "./facts.ts";
 import { arrive, hasChanged, look as looked, newsOf, see } from "./saw.ts";
 import { type Said, textOf, useSaid } from "./said.ts";
 import { t } from "./texts.ts";
@@ -31,6 +31,7 @@ function typedElsewhere(at: string, { screen, parts, can }: Here["now"], said: S
   const hasField = (name: string) => {
     if (name.startsWith("says ")) return parts.rewrite && name.slice("says ".length) in all;
     if (name === "plan" || (name in all && (isForAYes(screen) || !name.startsWith("decisions/")))) return true;
+    if (screen.approved && name in places(screen.approved.plan)) return true;
     if (screen.gone.some((one) => name === ("decision" in one ? `decisions/${one.decision}` : `contract/${one.line}`))) return true;
     return screen.lines.some((line) => line.by === "agent" && !line.closed && name === `line/${line.n}`);
   };
@@ -63,7 +64,7 @@ export function PlanPage({ project, plan, view }: { project: string; plan: strin
     const { screen, parts, can } = now;
     const base = arrive(at, screen);
     const { first } = decisionsOf({ screen, parts, now, said });
-    setKept({ of, turn: (kept?.turn ?? 0) + 1, screen, parts, can, news: withoutReasons(screen, newsOf(screen, base)), isAll: base.baseAll, typed: typedElsewhere(at, now, said), first });
+    setKept({ of, turn: (kept?.turn ?? 0) + 1, screen, parts, can, news: withoutReasons(screen, withoutMoves(newsOf(screen, base))), isAll: base.baseAll, typed: typedElsewhere(at, now, said), first });
   };
   const still = kept?.of === of ? kept : undefined;
   const [steps, goOn] = useSteps(look, false, !!kept);
@@ -239,7 +240,7 @@ function NextBar({ on, decision }: { on: string; decision: Decision | undefined 
     location.hash = next ? link(project, plan, "decide", next.key) : whole;
   };
   return (
-    <ActBar says={isOut ? "What you said is on its way." : undefined} isOld={hasChanged(screen, now.screen) || isBuilt(screen) !== isBuilt(now.screen)}>
+    <ActBar says={isOut ? t("outGoing") : undefined} isOld={hasChanged(screen, now.screen) || isBuilt(screen) !== isBuilt(now.screen)}>
       <a className="ghost to-end" href={whole}>To the end</a>
       <Press className="main to-next" onClick={go}>{isNew ? "Send, and next" : "Next"}</Press>
     </ActBar>

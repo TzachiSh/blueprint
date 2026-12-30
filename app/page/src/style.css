@@ -1077,7 +1077,23 @@ s {
   gap: var(--gap-2);
   margin: var(--gap-1) 0 0;
 }
-.approval :is(.waits > .change, .change.asks) {
+/* One card, and below it what goes with it. */
+.approval .changed > .change {
+  padding: 0;
+  gap: 0;
+}
+.one {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--gap-2);
+  align-content: start;
+  padding: var(--gap-4);
+}
+.one + .one {
+  border-top: 1px solid var(--line);
+}
+.approval :is(.waits > .change, .change:has(> .asks)) {
   border: 2px solid var(--act);
 }
 /* Its text says already that it was pressed. */
@@ -1208,6 +1224,19 @@ s {
 }
 .dot.now {
   border: 0.45rem solid var(--act);
+}
+/*
+ * Where Approve of the window was, a late second press meets nothing: a page that it opened would hold the yes back. So the plan begins
+ * below the screen, and in a low window the way on does too.
+ */
+.after-yes {
+  min-height: calc(100svh - 4rem);
+}
+@media (max-height: 40em) {
+  .after-yes .turn {
+    min-height: calc(100svh - 5rem);
+    align-content: start;
+  }
 }
 .stage {
   display: grid;
@@ -1402,26 +1431,6 @@ p.stage {
 #page > .pop.sure:has(.both > section) {
   height: min(42rem, 100dvh - var(--clear) - 20px);
 }
-/* Where More may cover it, both stand in one line: whoever sees one sees the other. */
-@media (max-width: 22.5em), (max-height: 47em) {
-  .both {
-    display: grid;
-    grid-template-columns: auto auto;
-    column-gap: var(--gap-4, 16px);
-  }
-  .before-yes .both:has(> section) {
-    border-top: 1px solid var(--line);
-  }
-  .both > section {
-    display: contents;
-  }
-  .both .unfold {
-    grid-row: 1;
-  }
-  .both .read {
-    grid-column: 1 / -1;
-  }
-}
 .before-yes h3 {
   display: flex;
   align-items: center;
@@ -1531,7 +1540,20 @@ p.stage {
     inset: auto calc(50% - min(6rem, 13vw)) 8px;
     height: 48px;
   }
+  .sure .goes-on > p {
+    inset: auto auto calc(100% + 9px) 50%;
+    translate: -50%;
+    justify-content: center;
+    width: min(40rem, 100vw - 32px);
+    max-width: none;
+    height: 1.9rem;
+    padding: 0;
+    font-size: min(var(--small-font-size), 6vh);
+    background: var(--card);
+    border-top: 1px solid var(--line);
+  }
   .sure .goes-on button {
+    justify-content: center;
     border: 0;
     height: 100%;
     font-size: min(var(--read-font-size), 7.4vh);
@@ -1568,6 +1590,26 @@ p.stage {
   height: 0;
   bottom: var(--foot);
   flex: none;
+}
+/* What changed, in one line beside More, while it is further down. */
+.goes-on > p {
+  position: absolute;
+  z-index: 1;
+  inset: auto auto 0 0;
+  display: flex;
+  align-items: center;
+  height: var(--press);
+  max-width: calc(100% - 5.5rem);
+  margin: 0;
+  padding-inline-start: 20px;
+  font-size: min(var(--small-font-size), 4.4vw);
+  font-weight: 600;
+  line-height: 1.2;
+  pointer-events: none;
+}
+.goes-on > p + button {
+  justify-content: flex-end;
+  padding-inline: 20px;
 }
 /* What is so now, above More. */
 .over-end {
@@ -1943,6 +1985,12 @@ p.stage {
     padding: 16px 32px 20px;
   }
   .over-end > p {
+    padding-inline: 32px;
+  }
+  .goes-on > p {
+    padding-inline-start: 32px;
+  }
+  .goes-on > p + button {
     padding-inline: 32px;
   }
   .pop .note .trouble {

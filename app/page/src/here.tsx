@@ -53,20 +53,18 @@ export const planOf = (screen: Screen) => screen.plan as unknown as Partial<Plan
 export const link = (...parts: string[]) => `#/${parts.map(encodeURIComponent).join("/")}`;
 export const many = (n: number, one: string, more = `${one}s`) => `${n} ${n === 1 ? one : more}`;
 
-// An answer that got lost looks the same as an ask that never arrived.
-export const AWAY = "Blueprint is away. If this isn’t sent yet, nothing is lost: press again when it is back, and it counts once.";
-const [CANT, AGAIN] = ["Blueprint can’t save right now.", "Press again in a moment."];
 /** What isn't saved only for now. */
 function unsure(one: Said, began: number): string | undefined {
   const is = passes(one, began);
-  return is && (is === "cant" ? CANT : "This may be saved. Blueprint looks whether it is.");
+  return is && t(is === "cant" ? "outCant" : "outMaybe");
 }
 export function told(no: Refusal | "away" | "old"): string {
-  if (no === "away") return AWAY;
-  if (no === "old") return "You approved the plan after that, so it doesn’t count any more. Press again if you still want it.";
-  if (no.field === "saw") return "The agent wrote this anew since you looked.";
-  if (no.field === "connection") return "Blueprint doesn’t know this page any more. Start it again: blueprint up.";
-  return `This was refused: ${no.says}.`;
+  // An answer that got lost looks the same as an ask that never arrived.
+  if (no === "away") return t("outAway");
+  if (no === "old") return t("outOld");
+  if (no.field === "saw") return t("outAnew");
+  if (no.field === "connection") return t("outPage");
+  return t("outRefused", { says: no.says });
 }
 /** What they pressed or wrote, by itself. */
 export function pressed(one: Said): string {
@@ -80,23 +78,24 @@ export function pressed(one: Said): string {
 }
 function named(one: Said): string | undefined {
   const { choose, ready, taken, stop } = argsOf(one);
-  if (stop) return "your Stop";
-  if (taken) return `your “${one.about ?? "All right"}”`;
-  if (one.ask.do === "drop") return "that you drop the plan";
-  if (choose !== undefined) return `“${choose}” for “${one.about}”`;
-  if (ready !== undefined) return `${ready ? "your mark" : "that you took your mark away"} on “${one.about}”`;
-  return textOf(one) && `“${textOf(one)}”`;
+  if (stop) return t("itsStop");
+  if (taken) return t("itsButton", { name: one.about ?? t("allRight") });
+  if (one.ask.do === "drop") return t("itsDrop");
+  if (choose !== undefined) return t("itsWay", { way: choose, about: one.about ?? "" });
+  if (ready !== undefined) return t(ready ? "itsMark" : "itsNoMark", { about: one.about ?? "" });
+  const words = textOf(one);
+  return words && t("itsWords", { words });
 }
 /** Whether what they said still has somewhere to go. Words can be said on what is gone, and Restore is about that. */
 export function hasPlace(screen: Screen, one: Said): boolean {
   const { on = "", choose, words } = argsOf(one);
   if (on === "plan") return true;
   if (on.startsWith("line/")) return screen.lines.some(({ n }) => on === `line/${n}`);
+  if (words !== undefined && screen.approved && on in places(screen.approved.plan)) return true;
   if (words !== undefined && screen.gone.some((gone) => on === ("decision" in gone ? `decisions/${gone.decision}` : `contract/${gone.line}`))) return true;
   const place = places(screen.plan)[on] as unknown as Decision | undefined;
   return !!place && (choose === undefined || place.decided === choose || !!place.instead?.some(({ says }) => says === choose));
 }
-const OLD_YES = "The plan changed since you looked, so nothing is approved. Look at the new one.";
 /** What isn't saved, in one text. All of it is named, because it may be on another screen by then. */
 export function unsaved(at: string, said: Said[], { screen, began }: Here["now"], /** Beside the place itself, so it has no name. */ isThere = false): string | undefined {
   const says: string[] = [];
@@ -105,18 +104,18 @@ export function unsaved(at: string, said: Said[], { screen, began }: Here["now"]
   if (last?.why && last.why !== "past") {
     const known = all.flatMap((one) => named(one) ?? []);
     // More than one stands by name in the window that the link beside this opens. There each has "Try again".
-    if (isThere) says.push("Not saved.");
-    else if (known.length === 1) says.push(`Not saved: ${known[0]}.`);
-    says.push(!hasPlace(screen, last) ? "It isn’t in the plan any more." : unsure(last, began) ?? told(last.why));
-    if (typeof last.why === "object" && last.why.field === "saw" && !argsOf(last).choose) says.push("So this didn’t count.");
-    if (names(`draft/${at}/`).some((name) => name.replace(/^says /, "") === argsOf(last).on)) says.push("What you typed is still here.");
+    if (isThere) says.push(t("outNot"));
+    else if (known.length === 1) says.push(t("outNotOf", { what: known[0] ?? "" }));
+    says.push(!hasPlace(screen, last) ? t("outNoPlace") : unsure(last, began) ?? told(last.why));
+    if (typeof last.why === "object" && last.why.field === "saw" && !argsOf(last).choose) says.push(t("outNoCount"));
+    if (names(`draft/${at}/`).some((name) => name.replace(/^says /, "") === argsOf(last).on)) says.push(t("outTyped"));
   }
   const yes = said.findLast((one) => isYes(one) && one.why && !isInDoubt(one, began));
   const no = yes?.why;
-  if (yes && isBefore(yes, screen)) says.push(OLD_YES);
-  else if (no === "past") says.push("Something that you said isn’t saved, so nothing is approved.");
-  else if (no === "away") says.push("Not approved. Your yes didn’t go out. Press again.");
-  else if (typeof no === "object") says.push(no.field === "saw" ? OLD_YES : `Not approved. ${yes && passes(yes, began) ? `${CANT} ${AGAIN}` : told(no)}`);
+  if (yes && isBefore(yes, screen)) says.push(t("outNewer"));
+  else if (no === "past") says.push(t("outPast"));
+  else if (no === "away") says.push(t("outYes"));
+  else if (typeof no === "object") says.push(no.field === "saw" ? t("outNewer") : t("outYesNot", { why: yes && passes(yes, began) ? `${t("outCant")} ${t("outAgain")}` : told(no) }));
   return says.length > 0 ? says.join(" ") : undefined;
 }
 
@@ -262,8 +261,8 @@ export function Sends({ name, send, args }: { name: string; send: string; args: 
   return (
     <div className="row">
       <Press className="main" aria-pressed={!busy && !!left?.isSent} isOff={busy || !draft} onClick={() => say(args(draft.trim()), name)}>{send}</Press>
-      <Press className="ghost" aria-pressed={left ? !left.isSent : false} isAway={!draft && !left} isOff={busy || !draft} onClick={throwAway}>Throw it away</Press>
-      <Press className="link" isAway={!left || left.isSent} onClick={() => left && setDraft(left.text)}>Put it back</Press>
+      <Press className="ghost" aria-pressed={left ? !left.isSent : false} isAway={!draft && !left} isOff={busy || !draft} onClick={throwAway}>{t("discard")}</Press>
+      <Press className="link" isAway={!left || left.isSent} onClick={() => left && setDraft(left.text)}>{t("undoDiscard")}</Press>
     </div>
   );
 }

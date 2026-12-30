@@ -27,6 +27,8 @@ export type Change = {
   isSeen?: boolean;
   /** Only how it is tried reads differently. The agent owes no reason, and Blueprint can't tell whether it went back. */
   isExample?: boolean;
+  /** It is a step. What they agree on are the requirements, so it asks for nothing: no reason, and no answer. */
+  isStep?: boolean;
   /** The last sentence there is one that they wrote. */
   isMine?: boolean;
   differs: Differs[];
@@ -44,7 +46,7 @@ export function reasonsOf(screen: Screen) {
 }
 type Reason = NonNullable<Short["was"]>[number];
 /** What a reason is about: a requirement or a decision. */
-export const placeOf = (one: Reason): string => ("decision" in one ? `decisions/${one.decision}` : `contract/${one.line}`);
+export const placeOf = (one: Reason): string => ("decision" in one ? `decisions/${one.decision}` : "step" in one ? `steps/${one.step}` : `contract/${one.line}`);
 
 /** The requirements that aren't as they approved them. `isMine`: their last word there is a sentence of their own. */
 export function changesOf(screen: Screen): Change[] {
@@ -93,6 +95,68 @@ function differ(old: Line[], contract: Line[], more: (was: Line) => { isTheirs: 
   });
 }
 
+type Step = NonNullable<Plan["steps"]>[number];
+const stepAt = (value: unknown) => value as Step | undefined;
+const readsSame = (a: Step, b: Step) => a.title === b.title && same(a.checks ?? [], b.checks ?? []);
+/** The steps that are gone or new, or whose title or checks read otherwise. The files and how it is built inside are a guess, and no change here. */
+function stepsOf(screen: Screen, news: News[]): Change[] {
+  const reasons = reasonsOf(screen);
+  return news.filter(({ on }) => on.startsWith("steps/")).flatMap(({ on, was, now }): Change[] => {
+    const [old, is] = [stepAt(was), stepAt(now)];
+    const why = reasons.findLast((one) => placeOf(one) === on)?.why;
+    const one = { key: on.slice("steps/".length), on, isStep: true, isGone: !is, why, ...(!screen.approved && { isSeen: true }) };
+    if (!old || !is) return [{ ...one, ...(!old && { isNew: true }), differs: [{ was: old?.title, now: is?.title }] }];
+    if (readsSame(old, is)) return [];
+    const differs: Differs[] = old.title === is.title ? [{ of: is.title }] : [{ was: old.title, now: is.title }];
+    const [before, after] = [old.checks ?? [], is.checks ?? []];
+    for (let n = 0; n < Math.max(before.length, after.length); n++) {
+      const [a, b] = [before[n], after[n]];
+      if (same(a, b)) continue;
+      if (a?.does !== b?.does) differs.push({ of: t("test"), was: a?.does, now: b?.does });
+      if (a?.gives !== b?.gives) differs.push({ of: t("expected"), was: a?.gives, now: b?.gives });
+    }
+    return [{ ...one, differs }];
+  });
+}
+/** The news without the steps that only moved to another key, and without what follows from that alone. */
+export function withoutMoves(news: News[]): News[] {
+  const steps = news.filter(({ on }) => on.startsWith("steps/"));
+  const added = steps.filter(({ was }) => was === undefined);
+  const moved = new Map<string, string>();
+  for (const { on, was, now } of steps) {
+    if (now !== undefined) continue;
+    const at = added.findIndex((one) => readsSame(was as Step, one.now as Step));
+    if (at >= 0) moved.set(on.slice("steps/".length), added.splice(at, 1)[0]!.on.slice("steps/".length));
+  }
+  if (moved.size === 0) return news;
+  const to = (key: unknown) => moved.get(key as string) ?? key;
+  const [from, into] = [new Set(moved.keys()), new Set(moved.values())];
+  return news.filter(({ on, was, now }) => {
+    const [part, key = ""] = on.split("/");
+    if (part === "steps" && (now === undefined ? from : into).has(key)) return false;
+    if (!isObject(was) || !isObject(now)) return true;
+    const { step, depends_on: after } = was;
+    return !same({ ...was, ...(step !== undefined && { step: to(step) }), ...(Array.isArray(after) && { depends_on: after.map(to) }) }, now);
+  });
+}
+/**
+ * What goes together on one card, the first of it first: the requirements that changed with their step, and the step below them.
+ */
+export function together(changes: Change[], news: News[]): Change[][] {
+  const stepsAt = new Map(news.map(({ on, was, now }) => [on, [now, was].flatMap((one) => (one as Line | undefined)?.step ?? [])]));
+  const all = new Map<Change, Change[]>();
+  const steps = changes.filter(({ isStep }) => isStep);
+  for (const change of changes) {
+    if (change.isStep) continue;
+    const its = change.on.startsWith("contract/") && steps.find(({ key }) => stepsAt.get(change.on)?.[0] === key) || steps.find(({ key }) => stepsAt.get(change.on)?.includes(key));
+    const first = its && [...all.values()].find((some) => some.includes(its));
+    if (first) first.splice(-1, 0, change);
+    else all.set(change, its ? [change, its] : [change]);
+  }
+  for (const step of steps) if (![...all.values()].some((some) => some.includes(step))) all.set(step, [step]);
+  return [...all.values()];
+}
+
 /** A decision that they approved, and that goes another way now or is gone. */
 function turned(screen: Screen, old: Decision[]): Change[] {
   const { decisions = [] } = planOf(screen);
@@ -105,7 +169,7 @@ function turned(screen: Screen, old: Decision[]): Change[] {
 }
 
 /**
- * What is new, replaced or removed among the requirements, and the decisions that go another way: since the approval, with what they
+ * What is new, replaced or removed among the requirements and the steps, and the decisions that go another way: since the approval, with what they
  * wrote themselves. Of a plan that they never approved: since they saw it last, where what they wrote is nothing new to them.
  */
 export function allChanges(screen: Screen, news: News[]): Change[] {
@@ -114,13 +178,19 @@ export function allChanges(screen: Screen, news: News[]): Change[] {
   const isNew = (line: Line): Change => ({ key: line.key, on: `contract/${line.key}`, isGone: false, isNew: true, differs: [{ now: line.says }] });
   if (old) {
     const added = contract.filter(({ key }) => !old.contract?.some((one) => one.key === key));
-    return [...changesOf(screen), ...turned(screen, old.decisions ?? []), ...added.map((line) => ({ ...isNew(line), ...(screen.wrote[line.key] && { isMine: true }) }))];
+    return [
+      ...changesOf(screen),
+      ...turned(screen, old.decisions ?? []),
+      ...added.map((line) => ({ ...isNew(line), ...(screen.wrote[line.key] && { isMine: true }) })),
+      ...stepsOf(screen, news),
+    ];
   }
   const lines = news.filter(({ on }) => on.startsWith("contract/"));
   const before = lines.flatMap(({ was }) => (was === undefined ? [] : [was as Line]));
   return [
     ...differ(before, contract, () => ({ isTheirs: false })).map((one) => ({ ...one, isSeen: true })),
     ...lines.flatMap(({ was, now }) => (was === undefined && now !== undefined ? [isNew(now as Line)] : [])),
+    ...stepsOf(screen, news),
   ];
 }
 
@@ -146,8 +216,8 @@ export function lostWith(d: Decision, way = d.decided): string[] {
   const texts = its.flatMap(({ lost }) => lost ?? []);
   return texts.length === 0 && d.lasting ? [nameOf({ name: its[0]?.name, about: d.about, decided: way })] : texts;
 }
-/** What can't be undone, or nothing when the agent didn't say. The very same words are said once: rather once too often than left out. */
-export function hardOf(screen: Screen, stands: (d: Decision) => string | undefined): Hard[] | undefined {
+/** What can't be undone. `isStated`: the agent said what is lost with the plan itself, also when that is nothing. The very same words are said once: rather once too often than left out. */
+export function hardOf(screen: Screen, stands: (d: Decision) => string | undefined): { all: Hard[]; isStated: boolean } {
   const { lost } = shortOf(screen);
   const all: Hard[] = (lost ?? []).map((one) => ({ ...one }));
   for (const d of planOf(screen).decisions ?? []) {
@@ -157,6 +227,6 @@ export function hardOf(screen: Screen, stands: (d: Decision) => string | undefin
       for (const one of same) one.by = [...(one.by ?? []), d.key];
     }
   }
-  return all.length > 0 || lost ? all : undefined;
+  return { all, isStated: !!lost };
 }
 export const day = (at: string) => new Date(at).toLocaleDateString("en", { month: "short", day: "numeric" });

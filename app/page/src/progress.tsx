@@ -15,6 +15,8 @@ const dayAndTime = (at: number) => new Date(at).toLocaleString("en", { month: "s
 export function Progress({ onEnd }: { /** They press Undo or Stop. */ onEnd: () => void }) {
   const { screen, now, said } = useHere();
   const { label, mayUndo } = useNow();
+  // They just pressed Approve in the window. See .after-yes.
+  const [isAfterYes] = useState(mayUndo);
   // They think that nobody builds.
   const isNotStopped = said.some((one) => isLost(one) && argsOf(one).stop);
   const { approved, not_ready, reports } = now.screen;
@@ -35,6 +37,7 @@ export function Progress({ onEnd }: { /** They press Undo or Stop. */ onEnd: () 
   const says = missing > 0 ? t("afterSetup") : isBuilt ? t("stepDone") : [isStuck && t("stuck"), has && t("countOf", { n, all: steps.length })].filter(Boolean).join(" · ");
   const build: Is = isBuilt ? "done" : isApproved && missing === 0 ? "now" : "later";
   return (
+    <div className={isAfterYes ? "after-yes" : undefined}>
     <section className="card progress" data-is={isListed ? "listed" : "folded"}>
       <div className="turn">
         <h2>{label === t("approve") ? t("notApproved") : !isApproved ? t("approving") : missing > 0 || isStuck ? t("yourTurn") : t("agentTurn")}</h2>
@@ -67,6 +70,7 @@ export function Progress({ onEnd }: { /** They press Undo or Stop. */ onEnd: () 
         <li><Dot is="later" /><p className="stage"><b>{t("stepTest")}</b> {!isBuilt && <small>{t("afterBuild")}</small>}</p></li>
       </ol>
     </section>
+    </div>
   );
 }
 
