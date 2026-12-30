@@ -561,7 +561,12 @@ async fn of_the_plan<S: Store>(plan: &Plan<S>, mark: &str) -> Vec<Value> {
     let named = json!({ "to": mark, "can": ["read"], "key": seal("key of another") });
     plan.world.own("grant", Some("p"), named).await;
     let list = json!({ "v": VERSION, "id": "l", "do": "list" });
-    all.push(plan.world.core.ask("key of another", "", list).await);
+    let mut listed = plan.world.core.ask("key of another", "", list).await;
+    // The list names the window that has a plan, whatever it is called. Nothing else in it has the secret.
+    let line = listed["result"][0].as_object_mut();
+    let has = line.and_then(|line| line.remove("has"));
+    assert_eq!(has, Some(json!(mark)), "{listed}");
+    all.push(listed);
     came_up(
         &all,
         &[
