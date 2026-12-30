@@ -5,6 +5,7 @@ use crate::{
     features::{Loaded, Who},
     no,
 };
+use blueprint_contract::code;
 use serde_json::{Map, Value, json};
 
 /// One of eight forms. The schema lets only one of them through, so the field that is there says which.
@@ -18,10 +19,11 @@ pub fn say(got: &mut Loaded, args: &Value, who: &Who) -> Result<Map<String, Valu
     }
     let mut new = Map::new();
     if let Some(words) = text("words") {
-        new.insert(
-            "n".into(),
-            json!(plan.words(on, words, args["back"] == true, &who.by)),
-        );
+        let n = match args["back"] == true {
+            true => plan.want_back(on, words, &who.by)?,
+            false => plan.words(on, words, &who.by),
+        };
+        new.insert("n".into(), json!(n));
     } else if let Some(sentence) = text("says") {
         on_only("says", parts.rewrite)?;
         new.insert("n".into(), json!(plan.rewrite(on, sentence, &who.by)?));
@@ -49,6 +51,6 @@ pub fn say(got: &mut Loaded, args: &Value, who: &Who) -> Result<Map<String, Valu
 fn on_only(field: &str, on: bool) -> Result<(), No> {
     match on {
         true => Ok(()),
-        false => no(field, "that is turned off here", "words"),
+        false => no(code!("turned_off"), field, []),
     }
 }

@@ -585,7 +585,7 @@
        "properties": {
         "on": {
          "type": "string",
-         "pattern": "^(contract/|line/[0-9]+$)"
+         "minLength": 1
         },
         "words": {
          "type": "string",
@@ -1206,23 +1206,24 @@
    ],
    "properties": {
     "id": {
-     "type": [
-      "string",
-      "null"
-     ]
+     "$ref": "#/$defs/Id"
     },
     "ok": {
      "type": "boolean"
     },
     "why": {
      "type": "object",
-     "additionalProperties": false,
      "required": [
+      "code",
       "field",
       "says",
       "instead"
      ],
      "properties": {
+      "code": {
+       "type": "string",
+       "description": "Its name in errors.json"
+      },
       "field": {
        "type": "string"
       },
@@ -1231,6 +1232,10 @@
       },
       "instead": {
        "type": "string"
+      },
+      "details": {
+       "type": "object",
+       "description": "The facts of this error, by their names. errors.json says for each code what they are"
       }
      }
     }
@@ -1532,7 +1537,7 @@
     },
     "back": {
      "const": true,
-     "description": "On words of the owner: they want back what they approved there"
+     "description": "On words of the owner: they want back what they approved there, or what was taken out"
     },
     "answers": {
      "type": "integer",
@@ -2058,6 +2063,9 @@
      "const": true
     },
     "rewritten": {
+     "const": true
+    },
+    "back": {
      "const": true
     }
    }

@@ -11,6 +11,40 @@ async fn wanted_back_and_it_isnt() {
 }
 
 #[tokio::test]
+async fn a_false_done_is_heard_on_any_line() {
+    last_word::a_false_done_is_heard_on_any_line(|part| new(&format!("any-{part}"))).await;
+}
+
+#[tokio::test]
+async fn back_takes_the_place_of_their_sentence() {
+    last_word::back_takes_the_place_of_their_sentence(|part| new(&format!("sentence-{part}")))
+        .await;
+}
+
+#[tokio::test]
+async fn a_decision_that_they_want_back() {
+    last_word::a_decision_that_they_want_back(|part| new(&format!("decision-{part}"))).await;
+}
+
+#[tokio::test]
+async fn taken_out_before_an_approval_and_wanted_back() {
+    last_word::taken_out_before_an_approval_and_wanted_back(|part| {
+        new(&format!("unapproved-{part}"))
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn a_wish_is_for_one_place() {
+    last_word::a_wish_is_for_one_place(|part| new(&format!("one-{part}"))).await;
+}
+
+#[tokio::test]
+async fn nothing_to_want_back() {
+    last_word::nothing_to_want_back(&new("nothing")).await;
+}
+
+#[tokio::test]
 async fn an_approved_text_takes_the_place_of_their_sentence() {
     last_word::an_approved_text_takes_the_place_of_their_sentence(|part| {
         new(&format!("approved-{part}"))
@@ -63,6 +97,8 @@ async fn a_lines_whole_life() {
         all.ends += seen.ends;
         all.gone += seen.gone;
         all.secret += seen.secret;
+        all.wanted += seen.wanted;
+        all.in_vain += seen.in_vain;
     }
     println!("{all:?}");
     let each = [
@@ -74,6 +110,8 @@ async fn a_lines_whole_life() {
         all.ends,
         all.gone,
         all.secret,
+        all.wanted - all.in_vain,
+        all.in_vain,
     ];
     assert!(each.iter().all(|n| *n > 0), "{all:?}");
 }

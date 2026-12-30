@@ -102,7 +102,8 @@ work() {
   "$bin" health
   # Through the CLI and over HTTP. What it wrote is still there after another restart of Dolt.
   node scripts/outside.mjs "$bin" before
-  docker compose restart dolt
+  docker compose stop dolt
+  node scripts/outside.mjs "$bin" away
   docker compose up --detach --wait
   node scripts/outside.mjs "$bin" after
   # In a browser. Some checks start another Blueprint, with a database of its own: on port ${ports}5 to stop it, and on

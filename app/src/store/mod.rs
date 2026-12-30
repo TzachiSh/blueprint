@@ -151,7 +151,8 @@ async fn known(on: &mut MySqlConnection, who: &str, id: &str) -> Result<Option<D
     let Some((mark, answer)) = within(ANSWER, row.fetch_optional(on)).await.map_err(busy)? else {
         return Ok(None);
     };
-    let unreadable = |e| Refused::Busy(format!("the answer of this id can't be read: {e}"));
+    // It was saved. The answer to it is what nobody can tell any more.
+    let unreadable = |e| Refused::Unknown(format!("the answer of this id can't be read: {e}"));
     Ok(Some(Done {
         who: who.to_owned(),
         id: id.to_owned(),

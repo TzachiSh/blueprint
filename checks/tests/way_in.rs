@@ -63,3 +63,8 @@ async fn a_busy_store() {
 async fn a_start_without_the_store() {
     way_in::a_start_without_the_store(&new("a_start_without_the_store")).await;
 }
+
+#[tokio::test]
+async fn each_fault_of_a_key_has_its_code() {
+    way_in::each_fault_of_a_key_has_its_code(&new("codes")).await;
+}
