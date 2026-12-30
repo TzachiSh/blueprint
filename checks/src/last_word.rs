@@ -417,6 +417,78 @@ pub async fn a_wish_is_for_one_place<H: Harness>(on: impl Fn(&str) -> H) {
 }
 
 /// Where nothing was approved or taken out, only `back` is refused, and the words can go without it.
+/// A `not` from before the approval, a sentence of theirs and words on another place say nothing about this change.
+pub async fn what_was_said_before_counts_only_for_that<H: Harness>(on: impl Fn(&str) -> H) {
+    let approved = async |name: &str| {
+        let plan = Plan::that_can_lose(&on(name)).await;
+        plan.approve().await;
+        plan
+    };
+    let open = async |plan: &Plan<H::Store>| plan.todo(OWNER).await[0]["line"].clone();
+
+    let plan = approved("not").await;
+    let n = plan.rewrite("mine").await;
+    plan.write(with("q", json!({}))).await;
+    plan.not_and_told(&n).await;
+    plan.take(&open(&plan).await).await;
+    assert_eq!(plan.sends(with("mine", json!({}))).await, []);
+    plan.approve().await;
+    plan.sends(with("q", json!({}))).await;
+    plan.told(&[r#"You wrote "mine", and now it says "q""#])
+        .await;
+
+    let plan = approved("sentence").await;
+    plan.sends(with("p", json!({ "detail": "d" }))).await;
+    plan.take(&open(&plan).await).await;
+    let n = plan.rewrite("mine").await;
+    plan.done_and_told(&n, &[]).await;
+
+    let plan = approved("elsewhere").await;
+    plan.sends(with("q", json!({}))).await;
+    plan.take(&open(&plan).await).await;
+    let n = plan.words("steps/s1", "smaller").await;
+    plan.done_and_told(&n, &[]).await;
+
+    // The same text in place of another one is another change.
+    let plan = approved("marks").await;
+    let mut marks = BTreeSet::new();
+    for says in ["q", "r", "q"] {
+        plan.sends(with(says, json!({}))).await;
+        let n = open(&plan).await;
+        let lines = plan.see().await["lines"].clone();
+        let told = &lines[n.as_u64().unwrap() as usize - 1];
+        marks.insert(told["change"].as_str().unwrap().to_string());
+        plan.take(&n).await;
+        plan.approve().await;
+    }
+    assert_eq!(marks.len(), 3);
+}
+
+/// Something was taken out, but not there.
+pub async fn another_place_was_taken_out<H: Harness>(h: &H) {
+    let plan = Plan::that_can_lose(h).await;
+    let refused = async |on: &str| {
+        let say = json!({ "on": on, "words": "w", "back": true });
+        let why = plan.no(OWNER, "say", say).await;
+        assert_eq!(why["code"], "nothing_to_want_back", "{on}: {why}");
+    };
+    plan.remove(&[P]).await;
+    plan.send(&[]).await;
+    for on in [
+        D,
+        M,
+        "decisions/new-one/p",
+        "decisions/p",
+        "steps/new-one/p",
+    ] {
+        refused(on).await;
+    }
+    plan.write(with("p", json!({}))).await;
+    plan.remove(&[D]).await;
+    plan.send(&[]).await;
+    refused("contract/d").await;
+}
+
 pub async fn nothing_to_want_back<H: Harness>(h: &H) {
     let plan = Plan::sent(h).await;
     let n = plan.words("steps/s1", "smaller").await;
