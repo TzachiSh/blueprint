@@ -504,6 +504,72 @@ pub async fn the_way_that_counts_is_their_last<H: Harness>(on: impl Fn(&str) -> 
     }
 }
 
+/// They say what has to stand there, by a way, a sentence or `back`. That answers what the agent said of it and is open.
+pub async fn what_they_want_there_answers_the_open_line<H: Harness>(on: impl Fn(&str) -> H) {
+    for own in [false, true] {
+        let turned = async |name: &str| {
+            let plan = Plan::that_can_lose(&on(&format!("{name}-{own}"))).await;
+            plan.takes(own, "b", "for b").await;
+            plan.turns_to("a", &[TURNED]).await;
+            plan
+        };
+        let agrees = async |plan: &Plan<H::Store>| {
+            assert!(plan.choose("a").await.is_null());
+            plan.told(&[]).await;
+            plan.approve().await;
+        };
+
+        agrees(&turned("agrees").await).await;
+        let plan = turned("taken-first").await;
+        plan.take(&plan.todo(OWNER).await[0]["line"]).await;
+        agrees(&plan).await;
+
+        // Two at once, and one press answers both.
+        let plan = turned("two").await;
+        let n = plan.choose("c").await;
+        plan.told(&[]).await;
+        plan.send(&[not(&n, "h")]).await;
+        let why = format!("Not done, your line {n}: h");
+        plan.told(&[&why, TURNED]).await;
+        agrees(&plan).await;
+
+        // They said something else there, and why not is still to be read.
+        let plan = turned("other-words").await;
+        let n = plan.words(D, "shorter").await;
+        plan.send(&[not(&n, "h")]).await;
+        assert!(plan.choose("a").await.is_null());
+        plan.told(&[&format!("Not done, your line {n}: h")]).await;
+
+        // The line that they had said "b". Since then they took "a".
+        let gone = |way: &str| {
+            format!(r#"You took "{way}", and now it is taken out. The agent gave no reason"#)
+        };
+        let plan = turned("gone").await;
+        plan.take(&plan.todo(OWNER).await[0]["line"]).await;
+        plan.remove(&[D]).await;
+        plan.send(&[]).await;
+        plan.told(&[&gone("b")]).await;
+        plan.write(json!({ D: way("a") })).await;
+        assert!(plan.choose("a").await.is_null());
+        plan.remove(&[D]).await;
+        plan.send(&[]).await;
+        plan.told(&[&gone("a")]).await;
+    }
+
+    // Their own sentence, with a change that is open, and with why the agent didn't put it back.
+    for name in ["change", "not"] {
+        let plan = Plan::approved(&on(name)).await;
+        plan.hears(with("q", json!({}))).await;
+        if name == "not" {
+            plan.not_and_told(&plan.back("line/1").await).await;
+        }
+        let n = plan.rewrite("mine").await;
+        plan.told(&[]).await;
+        plan.done_and_told(&n, &[]).await;
+        plan.approve().await;
+    }
+}
+
 /// What they want back at a decision is the way that they took, as the line says it.
 pub async fn back_to_the_way_that_they_took<H: Harness>(on: impl Fn(&str) -> H) {
     for own in [false, true] {
