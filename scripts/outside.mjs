@@ -978,8 +978,8 @@ const away = {
       assert.ok(["store_busy", "store_away"].includes(why.code), JSON.stringify(why));
       assert.match(why.says, /database/);
       assert.doesNotMatch(JSON.stringify(why), /key/);
-      // Without the database it still knows by the key that the owner reads this.
-      assert.doesNotMatch(why.instead, /same ask/);
+      // Without the database it still knows by the key who reads this: the page's words are for the page only.
+      assert[whose === "page" ? "doesNotMatch" : "match"](why.instead, /same ask/);
     }
     // One that was saved before Dolt stopped. Nobody can look that up now, so nobody says that it wasn't.
     const { again } = JSON.parse(readFileSync(kept, "utf8"));

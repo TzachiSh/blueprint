@@ -33,8 +33,8 @@ pub struct Core<S: Store, E: Events> {
     clock: Clock,
     /// The hashes of the keys that whoever runs Blueprint made for the page and the CLI.
     made: Vec<String>,
-    /// And of those by which the owner asks: the page's key and their own.
-    owners: Vec<String>,
+    /// And that of the page's key by itself: only there the owner reads the answer.
+    page: String,
     secrets: secrets::Secrets,
     agents: Agents,
 }
@@ -92,7 +92,7 @@ impl<S: Store, E: Events> Core<S, E> {
             agents: Agents::new(clock.latest()),
             clock,
             made: Vec::new(),
-            owners: Vec::new(),
+            page: String::new(),
             secrets: secrets::Secrets::default(),
         };
         // Before the key: it is given only once, so nothing may fail after it.
@@ -103,11 +103,11 @@ impl<S: Store, E: Events> Core<S, E> {
         Ok((core, key))
     }
 
-    /// The keys that whoever runs Blueprint has. By them it knows, also without the store, that the owner reads the
-    /// answer. And only whoever has the right key of the page or the CLI hears that nobody let it in yet.
+    /// The keys that whoever runs Blueprint has. By the page's it knows, also without the store, that the owner reads
+    /// the answer there. And only whoever has the right key of the page or the CLI hears that nobody let it in yet.
     pub fn knows(&mut self, page: &str, cli: &str, owner: &str) {
         self.made = vec![seal(page), seal(cli)];
-        self.owners = vec![seal(page), seal(owner)];
+        self.page = seal(page);
         self.hides([page, cli, owner].map(String::from));
     }
 
@@ -135,7 +135,7 @@ impl<S: Store, E: Events> Core<S, E> {
 
     /// Who reads the answer to an ask with this key.
     pub fn reader(&self, key: &str) -> Reader {
-        match !key.is_empty() && self.owners.contains(&seal(key)) {
+        match !key.is_empty() && self.page == seal(key) {
             true => Reader::Owner,
             false => Reader::Program,
         }
