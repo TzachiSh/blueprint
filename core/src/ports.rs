@@ -142,10 +142,7 @@ pub trait Store: Send + Sync + 'static {
         most: usize,
     ) -> impl Future<Output = Result<Vec<(Place, Option<Value>)>, Refused>> + Send;
     /// Lines for plans that are there: all of these or none. It makes no new version of a plan.
-    fn line(
-        &self,
-        lines: Vec<(Place, Line)>,
-    ) -> impl Future<Output = Result<(), Refused>> + Send;
+    fn line(&self, lines: Vec<(Place, Line)>) -> impl Future<Output = Result<(), Refused>> + Send;
     fn find(
         &self,
         who: &str,

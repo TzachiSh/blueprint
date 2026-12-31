@@ -139,7 +139,9 @@ async fn up(config: Config, keys: &Keys, open: bool, new_owner_key: bool) -> any
     }
     // After the owner's key is kept: this can take long, and somebody may break it off.
     let told = |many| {
-        println!("Blueprint makes its list of plans, once after an update: {many}. With many it takes minutes");
+        println!(
+            "Blueprint makes its list of plans, once after an update: {many}. With many it takes minutes"
+        );
     };
     core.make_lines(told).await.map_err(anyhow::Error::msg)?;
     let owner = keys.read(Whose::Owner)?.unwrap_or_default();

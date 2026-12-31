@@ -423,7 +423,10 @@ impl<S: Store, E: Events> Core<S, E> {
         }
         let page = Page::read(&asked.args)?;
         let who = who_is(table, asked.key, &self.made)?;
-        let all = table.map(|table| table.projects(&who)).into_iter().flatten();
+        let all = table
+            .map(|table| table.projects(&who))
+            .into_iter()
+            .flatten();
         let all =
             all.filter(|(_, can)| asked.shape.needs.is_some_and(|needs| can.contains(&needs)));
         let projects: Vec<String> = all.map(|(project, _)| project.to_string()).collect();

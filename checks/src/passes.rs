@@ -694,7 +694,12 @@ async fn lines<H: Harness>(h: &H) -> Says {
     let (p, q) = ("lines", "lines\u{5d0}");
     let saves = [
         (p, "a", 0, Some(its_line(false, "first"))),
-        (p, "a", 1, Some(its_line(true, "\u{5e9}\u{5dc}\u{5d5}\u{5dd} \"a\""))),
+        (
+            p,
+            "a",
+            1,
+            Some(its_line(true, "\u{5e9}\u{5dc}\u{5d5}\u{5dd} \"a\"")),
+        ),
         (p, "b", 0, Some(its_line(false, "b"))),
         (p, "c", 0, Some(its_line(false, "c"))),
         (q, "a", 0, Some(its_line(false, "q"))),
@@ -726,12 +731,37 @@ async fn lines<H: Harness>(h: &H) -> Says {
     let q_a = format!("{q}/a q false");
     for (what, projects, which, should) in [
         ("the open ones of one", vec![p], Which::Open, vec![&a]),
-        ("the open ones of two", vec![p, q], Which::Open, vec![&a, &q_b]),
+        (
+            "the open ones of two",
+            vec![p, q],
+            Which::Open,
+            vec![&a, &q_b],
+        ),
         ("of none", vec![], Which::Open, vec![]),
-        ("the others", vec![q, p], done_ones(None, 9), vec![&b, &c, &q_a]),
-        ("a page of them", vec![p, q], done_ones(None, 2), vec![&b, &c]),
-        ("the next one", vec![p, q], done_ones(Some((p, "b")), 2), vec![&c, &q_a]),
-        ("after the last", vec![p, q], done_ones(Some((q, "a")), 2), vec![]),
+        (
+            "the others",
+            vec![q, p],
+            done_ones(None, 9),
+            vec![&b, &c, &q_a],
+        ),
+        (
+            "a page of them",
+            vec![p, q],
+            done_ones(None, 2),
+            vec![&b, &c],
+        ),
+        (
+            "the next one",
+            vec![p, q],
+            done_ones(Some((p, "b")), 2),
+            vec![&c, &q_a],
+        ),
+        (
+            "after the last",
+            vec![p, q],
+            done_ones(Some((q, "a")), 2),
+            vec![],
+        ),
     ] {
         let got = given(&s, &projects, which).await?;
         if got.iter().ne(should.iter().copied()) {
@@ -741,20 +771,40 @@ async fn lines<H: Harness>(h: &H) -> Says {
     // What has no line, or one of another make, is found one after the other, by project and name.
     for (made_by, should) in [
         ("one", vec![(p, "old"), (q, "old")]),
-        ("two", vec![(p, "a"), (p, "b"), (p, "c"), (p, "old"), (q, "a"), (q, "b"), (q, "old")]),
+        (
+            "two",
+            vec![
+                (p, "a"),
+                (p, "b"),
+                (p, "c"),
+                (p, "old"),
+                (q, "a"),
+                (q, "b"),
+                (q, "old"),
+            ],
+        ),
     ] {
         let (mut after, mut found) = (None, Vec::new());
         while let [(place, value)] = &s.unlined(made_by, after, 1).await.map_err(told)?[..] {
             let of_these = place.project == p || place.project == q;
-            if of_these && value.as_ref().is_none_or(|value| value[0] != place.key.as_str()) {
+            if of_these
+                && value
+                    .as_ref()
+                    .is_none_or(|value| value[0] != place.key.as_str())
+            {
                 return Err(format!("{place:?} came with {value:?}"));
             }
             after = Some((place.project.clone(), place.key.clone()));
             found.extend(of_these.then(|| (place.project.clone(), place.key.clone())));
         }
-        let found: Vec<(&str, &str)> = found.iter().map(|(p, key)| (p.as_str(), key.as_str())).collect();
+        let found: Vec<(&str, &str)> = found
+            .iter()
+            .map(|(p, key)| (p.as_str(), key.as_str()))
+            .collect();
         if found != should {
-            return Err(format!("not made by {made_by:?} are {found:?}, and it should be {should:?}"));
+            return Err(format!(
+                "not made by {made_by:?} are {found:?}, and it should be {should:?}"
+            ));
         }
     }
     let made = [p, q].map(|project| (plan(project, "old"), its_line(true, "made")));
@@ -763,10 +813,15 @@ async fn lines<H: Harness>(h: &H) -> Says {
     let (old, q_old) = (format!("{p}/old made true"), format!("{q}/old made true"));
     let should = [&a, &old, &q_b, &q_old];
     if got.iter().ne(should) {
-        return Err(format!("after the lines were made: {got:?}, and it should be {should:?}"));
+        return Err(format!(
+            "after the lines were made: {got:?}, and it should be {should:?}"
+        ));
     }
     match s.get(&plan(p, "old"), None).await.map_err(told)? {
-        Some(Version { n: 1, value: Some(value) }) if value == json!(["old", 0]) => Ok(()),
+        Some(Version {
+            n: 1,
+            value: Some(value),
+        }) if value == json!(["old", 0]) => Ok(()),
         other => Err(format!("a line changed its plan: {}", short(&other))),
     }
 }
