@@ -154,7 +154,7 @@ impl Plan {
         }
     }
 
-    /// Nothing when it isn't a plan that this version knows. There is no older version to bring up yet.
+    /// Nothing when it isn't a plan that this version knows.
     pub fn read(record: &Value, form: &Form) -> Option<Self> {
         let plan: Self = serde_json::from_value(record.clone()).ok()?;
         let approved = &record["approved"];
