@@ -31,7 +31,7 @@ fn open(path: &Path) -> std::io::Result<File> {
 pub fn start(path: &Path, parts: &Parts) -> anyhow::Result<()> {
     let file = open(path)
         .with_context(|| format!("{}, which is `telemetry` in config.toml", path.display()))?;
-    let slow = slow::Slow::start(file.try_clone()?)?;
+    let slow = slow::Slow::start()?;
     let lines = tracing_subscriber::fmt().json().with_writer(file);
     lines.finish().with(slow).init();
     // Of the guide only a hash, because it can be anybody's text.

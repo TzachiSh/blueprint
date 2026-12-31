@@ -5,8 +5,7 @@
 use serde_json::{Map, Value, json};
 use std::{
     collections::HashMap,
-    fs::{self, File},
-    io::Write,
+    fs,
     sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError},
     thread,
     time::{Duration, Instant},
@@ -18,12 +17,8 @@ use tracing::{
 };
 use tracing_subscriber::{
     Layer,
-    fmt::{
-        format::Writer,
-        time::{FormatTime, SystemTime},
-    },
     layer::Context,
-    registry::LookupSpan,
+    registry::{LookupSpan, SpanRef},
 };
 
 /// From here on a step is a slow one. What hangs is told at most once in this time: each line has all of it.
@@ -67,14 +62,14 @@ struct Steps {
 pub struct Slow(Arc<(Mutex<Steps>, Condvar)>);
 
 impl Slow {
-    pub fn start(file: File) -> std::io::Result<Self> {
+    pub fn start() -> std::io::Result<Self> {
         let slow = Self::default();
         let its = slow.clone();
         let name = thread::Builder::new().name("slow steps".into());
         name.spawn(move || {
             let mut told = None;
             loop {
-                its.look(&file, &mut told);
+                its.look(&mut told);
                 thread::sleep(LOOK);
             }
         })?;
@@ -86,7 +81,7 @@ impl Slow {
     }
 
     /// Nobody waits for this lock while something is read or written.
-    fn look(&self, file: &File, told: &mut Option<Instant>) {
+    fn look(&self, told: &mut Option<Instant>) {
         let nothing = |steps: &mut Steps| steps.now.is_empty() && steps.ended.is_empty();
         drop(self.0.1.wait_while(self.steps(), nothing));
         let disk = Disk::now();
@@ -109,7 +104,7 @@ impl Slow {
         drop(steps);
 
         if !hang.is_empty() {
-            write(file, "slow steps hang", hang, disk);
+            tell("slow steps hang", hang, disk);
         }
         if !ended.is_empty() {
             let ended = ended.into_iter().map(|(step, took)| {
@@ -117,7 +112,7 @@ impl Slow {
                 told["answered"] = step.answered.into();
                 (told, took, step.disk)
             });
-            write(file, "slow steps ended", ended.collect(), disk);
+            tell("slow steps ended", ended.collect(), disk);
         }
     }
 }
@@ -152,35 +147,24 @@ impl Disk {
     }
 }
 
-/// One line, like the others in this file. When it can't be written it is lost, and nothing else.
-/// The library that writes the others would tell that on the error output, and break when that is full too.
-fn write(
-    mut file: &File,
-    message: &str,
-    mut steps: Vec<(Value, Duration, Option<Disk>)>,
-    disk: Option<Disk>,
-) {
+/// One line, through `tracing` like every other. What is a list or an object there is JSON text, as `parts` is at the start.
+fn tell(message: &str, mut steps: Vec<(Value, Duration, Option<Disk>)>, disk: Option<Disk>) {
     steps.sort_by_key(|(_, took, _)| std::cmp::Reverse(*took));
     let more = steps.len().saturating_sub(MOST);
     let since = steps.iter().filter_map(|(.., disk)| *disk);
     let since = since.min_by_key(|disk| disk.at);
     steps.truncate(MOST);
-    let steps: Vec<_> = steps.into_iter().map(|(told, ..)| told).collect();
-    // Empty where this computer doesn't say it, or when all was over before the thread looked.
-    let disk = disk.zip(since).map(|(now, since)| {
+    let steps: Value = steps.into_iter().map(|(told, ..)| told).collect();
+    // `null` where this computer doesn't say it, or when all was over before the thread looked.
+    let disk = json!(disk.zip(since).map(|(now, since)| {
         let ms = |now: u64, then: u64| now.saturating_sub(then) / 1000;
         json!({
             "of_ms": now.at.duration_since(since.at).as_millis(),
             "some_wait_ms": ms(now.some, since.some),
             "all_wait_ms": ms(now.full, since.full),
         })
-    });
-    let fields = json!({ "message": message, "steps": steps, "more": more, "disk": disk });
-    let mut time = String::new();
-    let _ = SystemTime.format_time(&mut Writer::new(&mut time));
-    let line =
-        json!({ "timestamp": time, "level": "WARN", "fields": fields, "target": module_path!() });
-    let _ = file.write_all(format!("{line}\n").as_bytes());
+    }));
+    tracing::warn!(%steps, more, %disk, "{message}");
 }
 
 /// What a span says of itself.
@@ -218,9 +202,7 @@ impl<S: Subscriber + for<'a> LookupSpan<'a>> Layer<S> for Slow {
             span.extensions_mut().insert(Ask(ask));
         }
         let Some(step) = said.step else { return };
-        let of = |span: tracing_subscriber::registry::SpanRef<'_, S>| {
-            span.extensions().get::<Ask>().map(|Ask(id)| id.clone())
-        };
+        let of = |span: SpanRef<'_, S>| span.extensions().get::<Ask>().map(|Ask(id)| id.clone());
         let step = Step {
             ask: span.scope().find_map(of),
             step,

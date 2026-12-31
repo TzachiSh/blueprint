@@ -996,9 +996,14 @@ const checks = {
   async "the log tells which step at the store hangs, while it hangs and when it ended"() {
     let holds = () => undefined;
     const { here, send, end } = await behind("held", (sent) => holds(sent));
+    // In a line of the log the steps are JSON text.
+    const slow = () => {
+      const lines = file("held/telemetry.jsonl").trim().split("\n").map((line) => JSON.parse(line).fields);
+      return lines.filter((line) => line.steps).map((line) => ({ ...line, steps: JSON.parse(line.steps) }));
+    };
     const told = (message, id) => {
-      const lines = file("held/telemetry.jsonl").trim().split("\n").map((line) => JSON.parse(line));
-      return lines.filter((line) => line.fields.message === message && line.fields.steps.some((step) => step.id === id));
+      const lines = slow().filter((line) => line.message === message);
+      return lines.map((line) => line.steps).filter((steps) => steps.some((step) => step.id === id));
     };
     const list = { do: "list", project: "held" };
     const save = (id, plan) =>
@@ -1012,11 +1017,11 @@ const checks = {
       assert.ok(held > 0 && Date.now() - held < 3000, `${query} wasn't held, or this check was too slow`);
       const [hangs] = told("slow steps hang", id);
       assert.ok(hangs, `${query}: nothing while it hangs`);
-      const is = ({ steps }) => steps.find((one) => one.id === id);
-      assert.deepEqual([is(hangs.fields).step, is(hangs.fields).query], [step, query]);
+      const is = (steps) => steps.find((one) => one.id === id);
+      assert.deepEqual([is(hangs).step, is(hangs).query], [step, query]);
       assert.equal((await answer).ok, true, query);
       await pause(500);
-      const ended = told("slow steps ended", id).map((line) => is(line.fields));
+      const ended = told("slow steps ended", id).map(is);
       const [one] = ended.filter((one) => one.query === query);
       assert.ok(one?.answered && one.ms >= 2900 && one.ms < 6000, JSON.stringify(ended));
     };
@@ -1034,7 +1039,7 @@ const checks = {
       const last = randomUUID();
       const sixth = send({ ...list, id: last });
       await pause(2500);
-      const { steps } = told("slow steps hang", last)[0].fields;
+      const [steps] = told("slow steps hang", last);
       assert.equal(steps.find((one) => one.id === last).step, "waiting for a connection");
       assert.equal(steps.filter((one) => one.query === "queries/plans").length, 5, JSON.stringify(steps));
       holds = () => undefined;
@@ -1046,13 +1051,12 @@ const checks = {
       save(cut, "two").catch(() => {});
       await pause(2000);
       await end();
-      assert.equal(told("slow steps hang", cut)[0]?.fields.steps[0].step, "committing");
+      assert.equal(told("slow steps hang", cut)[0]?.[0].step, "committing");
 
       const log = file("held/telemetry.jsonl");
       for (const secret of [sentence, key("page"), key("cli"), key("owner"), "/checks@", "insert into"]) assert.ok(!log.includes(secret), secret);
       // What is quick is never told alone.
-      const slow = log.trim().split("\n").map((line) => JSON.parse(line)).filter((line) => line.fields.steps);
-      for (const { fields } of slow) assert.ok(fields.steps[0].ms >= 1000, JSON.stringify(fields));
+      for (const line of slow()) assert.ok(line.steps[0].ms >= 1000, JSON.stringify(line));
     } finally {
       await end();
     }
