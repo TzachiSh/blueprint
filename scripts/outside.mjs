@@ -146,7 +146,8 @@ function everything() {
 /**
  * Another Blueprint on the store of the first one, with its keys and a project of this name. What it sends to Dolt goes
  * through `does`, which says what becomes of that connection: "answers" loses its answers, "both" also what is sent, and a
- * number holds this back for so many milliseconds. Nothing: all goes through. Its port is free until the checks in the browser.
+ * number holds this back for so many milliseconds. Nothing: all goes through. It also gets the connection, to break it.
+ * Its port is free until the checks in the browser.
  */
 async function behind(name, does) {
   const at = join(home, name);
@@ -159,7 +160,7 @@ async function behind(name, does) {
     open.add(dies);
     from.on("close", () => open.delete(dies));
     from.on("data", (sent) => {
-      const becomes = silent ?? does(sent);
+      const becomes = silent ?? does(sent, from);
       if (typeof becomes === "number") {
         from.pause();
         // This check doesn't wait for one that is held longer than it needs.
@@ -995,7 +996,7 @@ const checks = {
 
   async "the log tells which step at the store hangs, while it hangs and when it ended"() {
     let holds = () => undefined;
-    const { here, send, end } = await behind("held", (sent) => holds(sent));
+    const { here, send, end } = await behind("held", (sent, from) => holds(sent, from));
     // In a line of the log the steps are JSON text.
     const slow = () => {
       const lines = file("held/telemetry.jsonl").trim().split("\n").map((line) => JSON.parse(line).fields);
@@ -1031,6 +1032,19 @@ const checks = {
       const [read, commit] = [randomUUID(), randomUUID()];
       await once(read, plans, () => send({ ...list, id: read }), "reading", "queries/plans");
       await once(commit, `ask "${commit}"`, () => save(commit, "one"), "committing", "queries/commit");
+
+      // The connection breaks while the commit hangs. Dolt gave no answer, and the log says so.
+      const broken = randomUUID();
+      holds = (sent, from) => {
+        if (!sent.includes(`ask "${broken}"`)) return undefined;
+        holds = () => undefined;
+        setTimeout(() => from.destroy(), 2000);
+        return 60_000;
+      };
+      await save(broken, "broken");
+      await pause(500);
+      const [ends] = told("slow steps ended", broken).map((steps) => steps.find((one) => one.id === broken));
+      assert.deepEqual([ends?.step, ends?.answered], ["committing", false], JSON.stringify(ends));
 
       // All five connections hang, so a sixth ask waits for one of them. One line has them all.
       holds = (sent) => (sent.includes(plans) ? 3000 : undefined);

@@ -143,7 +143,7 @@ fn late(_: Elapsed) -> sqlx::Error {
 }
 
 /// All that waits for Dolt goes through here, so that whoever hears `tracing` knows what it is at each moment: the kind of
-/// step, and the file of the statement under sql/. Never a value. `answered` stays empty when no answer came in time.
+/// step, and the file of the statement under sql/. Never a value. `answered` stays empty when none came, in time or at all.
 pub async fn step<T>(
     step: &'static str,
     query: &'static str,
@@ -152,7 +152,9 @@ pub async fn step<T>(
     let span = tracing::info_span!("store", step, query, answered = Empty);
     let does = async {
         let done = does.await;
-        if !matches!(&done, Err(sqlx::Error::Io(e)) if e.kind() == TimedOut) {
+        // Also a refusal by Dolt, no row, and one that can't be read. Not a connection that broke, or that nobody took.
+        use sqlx::Error::{ColumnDecode, Database, RowNotFound};
+        if let Ok(_) | Err(Database(_) | RowNotFound | ColumnDecode { .. }) = &done {
             Span::current().record("answered", true);
         }
         done

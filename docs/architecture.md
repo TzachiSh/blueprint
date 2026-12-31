@@ -105,7 +105,7 @@ We find out on real projects what helps. So each of these can be turned off or r
 4. The gateway saves the record, the `id` and the answer together. Only then it tells the events.
 5. NATS says "look again", and the page asks again. An agent hears it in its open `todo`, or the next time it asks.
 
-One `id` goes the whole way, and every line in the telemetry has it.
+One `id` goes the whole way, and every line in the telemetry about an ask has it. A line about slow steps has it at each step.
 
 ## Settled
 - **Saved first, told after.** A crash between the two loses the bell, and not the approval. The other way round, an agent could build on an approval that isn't there.
