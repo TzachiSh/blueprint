@@ -6,7 +6,7 @@ use crate::{
     store::{ANSWER, Dolt},
 };
 use blueprint_checks::passes::{Harness, passes};
-use blueprint_core::ports::{Done, Line, Place, Record, Refused, Store, Version};
+use blueprint_core::ports::{Done, Line, Place, Record, Refused, Store, Version, Which};
 use serde_json::{Value, json};
 use sqlx::{Connection, MySqlConnection, Row, mysql::MySqlRow};
 use std::{
@@ -198,6 +198,43 @@ async fn a_start_waits_for_a_slow_commit() {
     assert!(began.elapsed() > ANSWER, "the commit wasn't slow");
     let left = store.unlined("one", None, 10).await.expect("unlined");
     assert!(left.is_empty(), "a line is missing");
+}
+
+/// It is given empty, as that of a plan that can't be read, and the others as they are. The next start makes it anew.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs Docker: scripts/up.sh"]
+async fn a_line_that_broke_hides_no_other() {
+    let on = database("broken_line", "create database broken_line").await;
+    let store = on.open().await.expect("Dolt opens");
+    let line = Line {
+        is_open: true,
+        short: json!({ "title": "t" }),
+        made_by: "one".into(),
+    };
+    for (n, key) in ["a", "b"].into_iter().enumerate() {
+        let record = Record {
+            place: place("plan", "p", key),
+            on: 0,
+            value: json!(key),
+            line: Some(line.clone()),
+        };
+        let saved = store.add(ask("w", &n.to_string(), json!(n)), vec![record]);
+        saved.await.expect("a save");
+    }
+    let spoil = "update plans set line = '{broken' where name = 'a'";
+    let mut dolt = beside(&on.0).await;
+    let spoiled = sqlx::raw_sql(spoil).execute(&mut dolt).await.expect(spoil);
+    assert_eq!(spoiled.rows_affected(), 1);
+    let lines = store.lines(&["p".into()], Which::Open).await;
+    let lines = lines.expect("the others are given");
+    let lines: BTreeMap<String, Value> = lines
+        .into_iter()
+        .map(|one| (one.key, one.line.short))
+        .collect();
+    let should = [("a".into(), Value::Null), ("b".into(), line.short)];
+    assert_eq!(lines, BTreeMap::from(should));
+    let broken = store.unlined("one", None, 9).await.expect("unlined");
+    assert_eq!(broken, [(place("plan", "p", "a"), Some(json!("a")))]);
 }
 
 /// The connection and the id are in the commit. No text is, no key and no answer: only a plan and a project may be pushed.
