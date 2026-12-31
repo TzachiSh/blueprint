@@ -760,6 +760,90 @@ pub async fn it_reads_no_whole_plan_and_ends<H: Harness>(h: &H) {
     assert_eq!(next["ok"], true, "the next one isn't held up: {next}");
 }
 
+/// Two plans of one project can't be read, one that broke in the store and one with a field that nobody knows. What the other
+/// project gets stays the same, to the word.
+pub async fn a_broken_plan_touches_no_other_project<H: Harness>(h: &H) {
+    let plan = Plan::sent(h).await;
+    also_in(&plan.world, "q").await;
+    for name in ["bad", "fine"] {
+        plan.also("q", name, true).await;
+    }
+    let all = async |plan: &Plan<H::Store>| {
+        let mut got = Vec::new();
+        for name in ["list", "todo", "read"] {
+            got.push(plan.ok(OWNER, name, json!({})).await);
+        }
+        let list = plan.list(OWNER, json!({})).await;
+        assert_eq!(list["ok"], true, "{list}");
+        let mine = |line: &&Value| line["project"] == "p";
+        got.push(
+            list["result"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .filter(mine)
+                .cloned()
+                .collect(),
+        );
+        got.push(list["projects"]["p"].clone());
+        for one in &mut got {
+            one.as_object_mut().and_then(|one| one.remove("id"));
+            // Nobody was heard since the start, and each start has its own time.
+            for at in ["/agent", "/result/0/agent", "/0/agent"] {
+                let agent = one.pointer_mut(at).and_then(Value::as_object_mut);
+                agent.and_then(|agent| agent.remove("since"));
+            }
+        }
+        got
+    };
+    // Compared after a start, because the other one is too.
+    let plan = plan.again(h, async {}).await;
+    let before = all(&plan).await;
+    assert_eq!(before[3].as_array().map(Vec::len), Some(1), "{before:?}");
+
+    let breaks = async {
+        let place = |key: &str| Place {
+            kind: "plan",
+            project: "q".into(),
+            key: key.into(),
+        };
+        let store = open(h).await;
+        let fine = store.get(&place("fine"), None).await.unwrap().unwrap();
+        let mut value = fine.value.unwrap();
+        value["plan"]["id"] = json!("unknown");
+        value["nobody knows it"] = json!(1);
+        let done = Done {
+            who: "another/".into(),
+            id: "unknown".into(),
+            mark: String::new(),
+            answer: json!({}),
+        };
+        store
+            .add(done, vec![(place("unknown"), 0, value).into()])
+            .await
+            .unwrap();
+        drop(store);
+        h.spoil(&place("bad")).await.expect("it is spoiled");
+    };
+    let plan = plan.again(h, breaks).await;
+    let made = plan.world.core.make_lines(|_| ()).await;
+    made.expect("a plan that can't be read has a line too");
+    assert_eq!(all(&plan).await, before);
+
+    let list = plan.list(OWNER, json!({})).await;
+    let theirs = list["result"].as_array().unwrap().iter();
+    let theirs: BTreeMap<&str, bool> = theirs
+        .filter(|line| line["project"] == "q")
+        .map(|line| (line["plan"].as_str().unwrap(), line["unreadable"] == true))
+        .collect();
+    assert!(theirs["unknown"], "{list}");
+    assert!(!theirs["fine"], "{list}");
+    let ask = json!({ "v": VERSION, "id": "q", "do": "todo", "project": "q" });
+    let todo = plan.world.core.ask(OWNER.0, OWNER.1, ask).await;
+    assert_eq!(todo["unreadable"], json!(["bad", "unknown"]), "{todo}");
+    assert_eq!(todo["result"][0]["plan"], "fine", "{todo}");
+}
+
 /// The plans that were there before there were lines get theirs at a start, all or none. Then nothing is left to make, until the
 /// code that makes them is another one.
 pub async fn a_start_makes_all_lines_or_none<H: Harness>(h: &H) {

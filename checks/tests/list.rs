@@ -31,6 +31,12 @@ async fn it_reads_no_whole_plan_and_ends() {
 }
 
 #[tokio::test]
+async fn a_broken_plan_touches_no_other_project() {
+    list::a_broken_plan_touches_no_other_project(&new("a_broken_plan_touches_no_other_project"))
+        .await;
+}
+
+#[tokio::test]
 async fn a_start_makes_all_lines_or_none() {
     list::a_start_makes_all_lines_or_none(&new("a_start_makes_all_lines_or_none")).await;
 }
