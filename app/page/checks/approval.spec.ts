@@ -2900,7 +2900,7 @@ test("a look that is refused is told once, and not again and again", async ({ pa
     const ask = route.request().postDataJSON();
     if (!ask.args?.seen) return route.continue();
     looks++;
-    await route.fulfill({ json: { id: ask.id, ok: false, why: { field: "on", says: "Not now", instead: "again" } } });
+    await route.fulfill({ json: { id: ask.id, ok: false, why: { code: "not_in_plan", field: "on", says: "Not now", instead: "again" } } });
   });
   await page.goto(`${at}/plan/whole/${encodeURIComponent("decisions/orders")}`);
   await pop(page).getByRole("button", { name: "Back" }).click();
