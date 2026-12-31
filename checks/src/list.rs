@@ -744,10 +744,7 @@ pub async fn it_reads_no_whole_plan_and_ends<H: Harness>(h: &H) {
         let got = plan.world.core.ask(CLI, "w1", ask).await;
         let took = began.elapsed();
         assert_eq!(got["why"]["code"], "store_busy", "{got}");
-        assert!(
-            took >= Duration::from_secs(9) && took < Duration::from_secs(12),
-            "{project:?}: {took:?}"
-        );
+        assert!(took <= Duration::from_secs(10), "{project:?}: {took:?}");
     }
     let next = plan.list((CLI, "w1"), json!({})).await;
     assert_eq!(next["ok"], true, "the next one isn't held up: {next}");
