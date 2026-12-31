@@ -2,10 +2,13 @@
 import { type ComponentProps, type ReactNode, useRef, useState } from "react";
 import { useBlueprint } from "./blueprint.ts";
 
-/** `isShort`: on a phone it takes one line, from the start. */
-export function Top({ path, isShort }: { path: { name: string; to?: string | undefined }[]; isShort?: boolean }) {
+/**
+ * `isAsking`: nobody knows yet which screen comes, and it may have something else where a link would stand.
+ */
+export function Top({ path, isAsking }: { path: { name: string; to?: string | undefined }[]; isAsking?: boolean }) {
+  if (isAsking) return <nav className="top" aria-label="Where you are"><span>Blueprint</span>{path.map(({ name }, n) => <span key={n} dir="auto">{name}</span>)}</nav>;
   return (
-    <nav className={isShort ? "top short" : "top"} aria-label="Where you are">
+    <nav className="top" aria-label="Where you are">
       <a href="#/">Blueprint</a>
       {path.map((one, n) => (one.to ? <a key={n} href={one.to} dir="auto">{one.name}</a> : <b key={n} aria-current="page" dir="auto">{one.name}</b>))}
     </nav>
@@ -30,10 +33,8 @@ type Does = (() => void) | undefined;
  * What is so now, and what the owner does. Only here something appears by itself, because the bar has one size, and
  * each of its buttons a place of its own.
  */
-export function Bar(props: { trouble?: string | undefined; show?: Does; jump?: Does; undo?: Does; stop?: Does; children: ReactNode; does?: ReactNode }) {
+export function Bar({ trouble, show, children }: { trouble?: string | undefined; show?: Does; children: ReactNode }) {
   const { health } = useBlueprint();
-  const { trouble, show, jump, undo, stop } = props;
-  const more = Object.entries({ "Show the new one": show, "Show it": jump, Undo: undo, Stop: stop });
   return (
     <footer className="bar">
       <div>
@@ -42,13 +43,10 @@ export function Bar(props: { trouble?: string | undefined; show?: Does; jump?: D
             {trouble && <p role="alert" className="trouble">{trouble}</p>}
             {health === "away" && <p className="trouble">Blueprint is away. What you see is from before, and what you type stays here.</p>}
             {health !== undefined && health !== "away" && !health.store && <p className="trouble">The store is away, so nothing can be saved right now. What you type stays here.</p>}
-            {props.children}
+            {children}
           </div>
-          <div className="more" hidden={more.every(([, does]) => !does)}>
-            {more.map(([name, does]) => <Press key={name} isAway={!does} onClick={does}>{name}</Press>)}
-          </div>
+          <div className="more" hidden={!show}><Press onClick={show}>Show the new one</Press></div>
         </div>
-        {props.does && <div className="do">{props.does}</div>}
       </div>
     </footer>
   );

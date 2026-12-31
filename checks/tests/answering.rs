@@ -80,6 +80,28 @@ async fn taken_out_line_shows() {
 }
 
 #[tokio::test]
+async fn what_was_approved_doesnt_go_without_a_reason() {
+    answering::what_was_approved_doesnt_go_without_a_reason(new).await;
+}
+
+#[tokio::test]
+async fn a_second_change_is_heard_too() {
+    let part = |part: &str| new(&format!("a_second_change-{part}"));
+    answering::a_second_change_is_heard_too(part).await;
+}
+
+#[tokio::test]
+async fn what_was_heard_doesnt_count_for_ever() {
+    let part = |part: &str| new(&format!("heard-{part}"));
+    answering::what_was_heard_doesnt_count_for_ever(part).await;
+}
+
+#[tokio::test]
+async fn each_part_of_a_line_needs_a_reason() {
+    answering::each_part_of_a_line_needs_a_reason(new).await;
+}
+
+#[tokio::test]
 async fn what_was_put_back_isnt_taken_out() {
     answering::what_was_put_back_isnt_taken_out(&new("what_was_put_back_isnt_taken_out")).await;
 }
@@ -131,6 +153,12 @@ async fn the_owner_rewrites_a_line() {
 async fn read_gives_what_it_knows() {
     answering::read_gives_what_it_knows(|part| new(&format!("read_gives_what_it_knows-{part}")))
         .await;
+}
+
+#[tokio::test]
+async fn an_older_blueprint_opens_what_it_knows() {
+    let h = new("an_older_blueprint_opens_what_it_knows");
+    answering::an_older_blueprint_opens_what_it_knows(&h).await;
 }
 
 #[tokio::test]

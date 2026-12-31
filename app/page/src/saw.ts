@@ -71,7 +71,7 @@ export function arrive(at: string, screen: Screen): Saw {
   if (isOver(screen)) return { rev: screen.rev, seen: now, all: true, content: now, base: now, baseAll: true };
   let saw: Saw = load(at) ?? { rev: 0, seen: {}, all: false, content: now, base: {}, baseAll: false };
   const { approved } = screen;
-  if (approved && approved.rev > saw.rev) {
+  if (approved && approved.rev >= saw.rev) {
     const seen = places(approved.plan);
     saw = { rev: approved.rev, seen, all: true, content: seen, base: seen, baseAll: true };
   }
@@ -90,10 +90,15 @@ export function see(at: string, screen: Screen, only?: string[]): void {
 }
 
 /** What the page is drawn from. What the owner presses on it shows where they pressed, and isn't in here. */
-const drawn = ({ plan, gone, today, holds, lines }: Screen) =>
-  [plan, gone, today, holds, lines.filter((line) => line.by === "agent" || line.how).map((line) => [line.n, line.how])];
+const drawn = ({ plan, today, holds, lines }: Screen) =>
+  [plan, today, holds, lines.filter((line) => line.by === "agent" || line.how).map((line) => [line.n, line.how])];
 export const hasChanged = (old: Screen, now: Screen): boolean => old !== now && !same(drawn(old), drawn(now));
 
-/** Every place that isn't as the owner last saw it. What they never saw can't be compared. */
+/**
+ * Every place that isn't as they approved it, whatever they looked at since. Of a plan that they never approved, or that is over: every
+ * place that isn't as they last saw it. What they never saw can't be compared.
+ */
 export const newsOf = (screen: Screen, { base, baseAll }: Base): News[] =>
-  compare(base, places(screen.plan)).filter(({ on }) => baseAll || on in base);
+  screen.approved && !isOver(screen)
+    ? compare(places(screen.approved.plan), places(screen.plan))
+    : compare(base, places(screen.plan)).filter(({ on }) => baseAll || on in base);

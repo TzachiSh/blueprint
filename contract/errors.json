@@ -543,6 +543,15 @@
     "says": "There is no such way here",
     "instead": "Take one that stands there, or write words"
   },
+  "nothing_to_want_back": {
+    "when": "Words with `back` on a place where nothing was approved, taken out or is to end",
+    "says": "nothing that was approved or taken out stands behind this place",
+    "instead": "the same words without `back`",
+    "owner": {
+      "says": "There is nothing here that could come back",
+      "instead": "Write in words what you want"
+    }
+  },
   "says_that_already": {
     "when": "Their sentence is the one that stands",
     "says": "It says that already",

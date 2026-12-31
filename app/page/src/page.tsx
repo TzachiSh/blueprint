@@ -7,7 +7,7 @@ import { useBlueprint, useLook, useSteps } from "./blueprint.ts";
 import { same } from "./compare.ts";
 import { link, many, told } from "./here.tsx";
 import { PlanPage } from "./plan.tsx";
-import { resume } from "./said.ts";
+import { type Fate, fates, resume } from "./said.ts";
 import { Bar, NotLetIn, Press, Problem, Start, State, Top, Waiting } from "./shell.tsx";
 
 /** The address: #/<project>/<plan>, and what of it. */
@@ -53,7 +53,7 @@ export function Page() {
 
 type Waits = { says: string; why: string; words?: string; more?: string; does: string; to: string[]; turn: number };
 /** What a plan waits for, when that is the owner. What holds up an agent has the first turn. `why` says only what `todo` tells. */
-function waitsFor(what: Item[]): Waits | undefined {
+function waitsFor(what: Item[], fate: Fate | undefined): Waits | undefined {
   const words = what.flatMap((one) => ("line" in one ? [one.words] : []));
   const missing = what.flatMap((one) => ("set up" in one ? one["set up"] : []));
   const sent = what.find((one) => "approve" in one);
@@ -63,6 +63,13 @@ function waitsFor(what: Item[]): Waits | undefined {
   if (missing.length > 0) {
     return { says: "Waits for your setup", why: `You approved it. The building waits for ${many(missing.length, "thing")} that only you can set up.`, does: "Set it up", to: ["plan", "setup"], turn: 1 };
   }
+  if (sent && (fate === "before" || (typeof fate === "object" && fate.field === "saw"))) {
+    return { says: "Your yes didn’t count", why: "There is a newer version, and your yes was for the one before. It isn’t approved.", does: "Open the new one", to: ["plan"], turn: -1 };
+  }
+  if (sent && fate) {
+    const why = fate === "past" ? "something that you said before isn’t saved" : typeof fate === "object" ? "Blueprint couldn’t save it" : "Blueprint was away";
+    return { says: "Your yes didn’t go out", why: `You pressed Approve, and ${why}. It isn’t approved.`, does: "Approve it again", to: ["plan"], turn: -1 };
+  }
   if (sent) {
     return { says: "Waits for your yes", why: `${sent.handled.length > 0 ? "The agent worked on what you said. " : ""}Nobody builds it before your yes.`, does: "Go through it", to: [], turn: 2 };
   }
@@ -70,12 +77,15 @@ function waitsFor(what: Item[]): Waits | undefined {
 }
 
 /** What stands there of one project. Those that wait for the owner come first. */
-function drawn(name: string, list: ListGives, todo: TodoGives) {
-  const waits = new Map(todo.result.map((one) => [one.plan, waitsFor(one.what)]));
-  const plans = list.result.map(({ plan, title, stage }) => ({ plan, title: title ?? plan, stage, waits: waits.get(plan) }));
+function drawn(name: string, list: ListGives, todo: TodoGives, became: Record<string, Fate>) {
+  const fateOf = (plan: string) => became[`${encodeURIComponent(name)}/${plan}`];
+  // With a yes on its way, nobody knows whether the plan still waits for one.
+  const open = new Set(todo.result.filter(({ plan, what }) => fateOf(plan) === "open" && what.some((one) => "approve" in one)).map(({ plan }) => plan));
+  const waits = new Map(todo.result.filter(({ plan }) => !open.has(plan)).map((one) => [one.plan, waitsFor(one.what, fateOf(one.plan))]));
+  const plans = list.result.map(({ plan, title, stage }) => ({ plan, title: title ?? plan, stage, isOpen: open.has(plan), waits: waits.get(plan) }));
   const unreadable = list.unreadable ?? [];
   // Whoever may not approve isn't told what waits for a yes, and nobody knows what a plan waits for that can't be read.
-  const isAll = list.can.includes("answer") && list.can.includes("approve") && unreadable.length === 0;
+  const isAll = list.can.includes("answer") && list.can.includes("approve") && unreadable.length === 0 && open.size === 0;
   return { name, plans: plans.sort((a, b) => Number(!!b.waits) - Number(!!a.waits)), unreadable, isAll };
 }
 type Drawn = ReturnType<typeof drawn>;
@@ -87,9 +97,14 @@ const hasNoPlan = (all?: Drawn[]) => !!all?.every(({ plans, unreadable }) => pla
 
 function Projects() {
   const { health } = useBlueprint();
-  const look = useLook([{ do: "list" }], eachOf);
-  const { got, no, away, isOld } = look;
-  const now = got && namesOf(got).map((name, n) => drawn(name, got[2 * n + 1] as unknown as ListGives, got[2 * n + 2] as unknown as TodoGives));
+  const look = useLook([{ do: "list" }], eachOf, fates);
+  const { got, no, away, isOld, again, first: became } = look;
+  useEffect(() => {
+    let isHere = true;
+    for (const one of became?.open ?? []) void one.then(() => isHere && again());
+    return () => void (isHere = false);
+  }, [became, again]);
+  const now = !got || !became ? undefined : namesOf(got).map((name, n) => drawn(name, got[2 * n + 1] as unknown as ListGives, got[2 * n + 2] as unknown as TodoGives, became.all));
   // As with a plan: what is on the screen stays until the owner wants the new one.
   const [still, setStill] = useState<Drawn[]>([]);
   const [steps, goOn] = useSteps(look, hasNoPlan(still.length > 0 ? still : now), still.length > 0);
@@ -112,7 +127,7 @@ function Projects() {
   const show = now && !same(still, now) ? take : undefined;
   return (
     <>
-      <Top path={[]} />
+      <Top isAsking path={[]} />
       <header className="head"><h1>Projects</h1></header>
       {says}
       <Bar show={show} trouble={trouble}>
@@ -167,11 +182,11 @@ function OneProject({ project: { name, plans, unreadable } }: { project: Drawn }
       <h2 dir="auto">{name}</h2>
       {plans.length === 0 && <p className="quiet">No plan yet. Ask your agent for something, and its plan stands here.</p>}
       <ul className="plain">
-        {plans.map(({ plan, title, stage, waits }) => (
+        {plans.map(({ plan, title, stage, isOpen, waits }) => (
           <li key={plan}>
             <a className="go" href={link(name, plan)}>
               <b dir="auto">{title}</b>
-              <span className={waits ? "tag hot" : "tag"}>{waits?.says ?? STAGES[stage]}</span>
+              <span className={waits ? "tag hot" : "tag"}>{waits?.says ?? (isOpen ? "Your yes is on its way" : STAGES[stage])}</span>
             </a>
           </li>
         ))}

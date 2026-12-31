@@ -107,7 +107,8 @@ export function begin(): void {
   addEventListener("hashchange", () => location.hash.startsWith("#code=") && location.reload());
 }
 
-export type Refusal = { field: string; says: string; instead: string };
+/** A program goes by `code`, and never by a sentence. */
+export type Refusal = { code?: string; field: string; says: string; instead: string };
 export const refusal = (answer?: Answer): Refusal | undefined =>
   answer && !answer.ok ? (answer.why as Refusal) : undefined;
 
@@ -150,17 +151,17 @@ const answers = (asks: Asked[], ends: AbortController[]): Promise<Answer[]> =>
 const over = (ends: AbortController[]) => ends.toReversed().forEach((one) => one.abort());
 
 /**
- * Asks all of these together, then what `more` makes of their answers, and again whenever there is news. All that is one look: it is good
+ * Asks all of these together, once `before` gave its `first`, then what `more` makes of their answers, and again whenever there is news. All that is one look: it is good
  * when every answer is, and what became of it stays until the next one ends. What a component asks first is what it asks for as long as it is
  * there, and other asks later are ignored: give it a `key` of what it asks about, as `PlanPage` has. While Blueprint is away the last answer
  * stays. News that comes during a look waits for its end: when each one began the look anew, many of them at once would leave the page
  * without any. When the look is over, or the component goes, what it still asks ends.
  */
-export function useLook(asks: Asked[], more?: (got: Answer[]) => Asked[]): Look {
+export function useLook<First = undefined>(asks: Asked[], more?: (got: Answer[]) => Asked[], before?: () => Promise<First>): Look & { first?: First | undefined } {
   const { news, entered, aways } = useBlueprint();
   const [mine, setMine] = useState(0);
-  const [look, setLook] = useState<Omit<Look, "again" | "isOld"> & { aways: number }>({ hadKey: hasKey(), away: false, began: 0, aways: 0 });
-  const [what] = useState({ asks, more });
+  const [look, setLook] = useState<Omit<Look, "again" | "isOld"> & { aways: number; first?: First | undefined }>({ hadKey: hasKey(), away: false, began: 0, aways: 0 });
+  const [what] = useState({ asks, more, before });
   /** The look that is under way, and whether there was news since it began. */
   const now = useRef<{ hasNews: boolean; ends: AbortController[] }>(undefined);
   const again = useCallback(() => setMine((n) => n + 1), []);
@@ -174,7 +175,7 @@ export function useLook(asks: Asked[], more?: (got: Answer[]) => Asked[]): Look 
       now.current.hasNews = true;
       return;
     }
-    const began = Date.now();
+    let began = Date.now();
     const { aways } = state;
     const hadKey = hasKey();
     const me = { hasNews: false, ends: [] as AbortController[] };
@@ -186,13 +187,17 @@ export function useLook(asks: Asked[], more?: (got: Answer[]) => Asked[]): Look 
       else if (me.hasNews) again();
     };
     const whole = async () => {
-      const first = await answers(what.asks, me.ends);
-      return what.more ? [...first, ...(await answers(what.more(first), me.ends))] : first;
+      const first = await what.before?.();
+      // They left in the meantime, and nobody would end what is asked now.
+      if (now.current !== me) return { first, got: [] };
+      if (what.before) began = Date.now();
+      const got = await answers(what.asks, me.ends);
+      return { first, got: what.more ? [...got, ...(await answers(what.more(got), me.ends))] : got };
     };
     whole().then(
-      (got) => {
+      ({ first, got }) => {
         if (now.current !== me) return;
-        setLook({ got, hadKey, away: false, began, aways });
+        setLook({ first, got, hadKey, away: false, began, aways });
         end(false);
       },
       (e: unknown) => {

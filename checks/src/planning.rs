@@ -128,6 +128,7 @@ pub async fn guide<H: Harness>(h: &H) {
             "\"decisions/<key>\"",
             "\"contract/<thing>/<line>\"",
             "\"build\"",
+            "\"short\"?: {\"gets\"?: ",
         ] {
             assert!(text.contains(place), "{place} isn't in {answer}");
         }
@@ -264,6 +265,47 @@ pub async fn a_line_has_an_example<H: Harness>(h: &H) {
     plan.no(AGENT, "write", json!({ "rev": 2, "set": set }))
         .await;
     plan.ok(AGENT, "send", json!({ "rev": 2 })).await;
+}
+
+/// They may be missing, each of them alone too, and an empty `lost` says something else than none. What the owner reads
+/// is what the agent wrote, with the fields that nobody knows.
+pub async fn the_short_texts<H: Harness>(h: &H) {
+    // `sent` is a plan without any.
+    let plan = Plan::sent(h).await;
+    let mut asks = decision(json!("a"), json!("b"));
+    for (field, text) in [("name", "n"), ("good", "g"), ("bad", "b"), ("lost", "l")] {
+        asks[field] = json!(text);
+        asks["instead"][0][field] = json!(text);
+    }
+    asks["story"] = json!("s");
+    let short = json!({ "gets": "g", "shows": [{ "of": "o", "now": "n", "then": "t" }, { "now": "n", "then": "t" }],
+        "limit": "l", "lost": [{ "what": "w", "when": "w", "more": "m", "later": true }, { "what": "w" }],
+        "was": [{ "line": "new-one/p", "name": "n", "why": "w" }], "odd": "kept" });
+    let setup = json!({ "what": "w", "name": "n" });
+    let set = json!({ "short": short, "decisions/d": asks, "setup/k": setup });
+    plan.ok(AGENT, "write", json!({ "rev": 1, "set": set }))
+        .await;
+    plan.ok(AGENT, "send", json!({ "rev": 2 })).await;
+    let see = plan.see().await["plan"].clone();
+    assert_eq!(see["short"], short);
+    let decision = &see["decisions"][0];
+    assert_eq!(
+        (&decision["story"], &decision["lost"]),
+        (&json!("s"), &json!("l"))
+    );
+    assert_eq!(decision["instead"][0]["bad"], "b");
+    assert_eq!(see["setup"][0]["name"], "n");
+    let mut rev = 2;
+    for short in [json!({}), json!({ "lost": [] }), json!({ "gets": "g" })] {
+        let write = json!({ "rev": rev, "set": { "short": short } });
+        plan.ok(AGENT, "write", write).await;
+        rev += 1;
+        plan.ok(AGENT, "send", json!({ "rev": rev })).await;
+        assert_eq!(plan.see().await["plan"]["short"], short);
+    }
+    let out = json!({ "rev": rev, "remove": ["short"] });
+    plan.ok(AGENT, "write", out).await;
+    plan.ok(AGENT, "send", json!({ "rev": rev + 1 })).await;
 }
 
 pub async fn too_much_or_no_text<H: Harness>(h: &H) {

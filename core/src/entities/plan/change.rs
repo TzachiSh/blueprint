@@ -236,6 +236,7 @@ fn refuse<const N: usize>(
 fn words(value: &Value) -> usize {
     const NOT_READ: &[&str] = &[
         "key",
+        "line",
         "state",
         "step",
         "depends_on",

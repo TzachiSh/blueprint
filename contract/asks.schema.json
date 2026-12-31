@@ -579,6 +579,28 @@
        "additionalProperties": false,
        "required": [
         "on",
+        "words",
+        "back"
+       ],
+       "properties": {
+        "on": {
+         "type": "string",
+         "minLength": 1
+        },
+        "words": {
+         "type": "string",
+         "minLength": 1
+        },
+        "back": {
+         "const": true
+        }
+       }
+      },
+      {
+       "type": "object",
+       "additionalProperties": false,
+       "required": [
+        "on",
         "taken"
        ],
        "properties": {
@@ -1542,7 +1564,7 @@
     },
     "id": {
      "type": "string",
-     "description": "On a line of the owner: the ask that it came with. A line from before 28 December 2026 has none"
+     "description": "On a line of the owner: the ask that it came with. A line from before 28 December 2026 has none."
     },
     "chosen": {
      "const": true,
@@ -1568,6 +1590,19 @@
     },
     "rewritten": {
      "const": true
+    },
+    "back": {
+     "const": true,
+     "description": "On words of the owner: they want back what they approved there, or what was taken out"
+    },
+    "answers": {
+     "type": "integer",
+     "minimum": 0,
+     "description": "On a line of the agent that says why it didn't do what a line of the owner asked: the number of that line"
+    },
+    "change": {
+     "type": "string",
+     "description": "On a line of the agent about a change of what the owner approved, wrote or took, or about a line that the plan ends: the mark of all that changed"
     },
     "offers": {
      "$ref": "#/$defs/Agreed",
@@ -2088,6 +2123,9 @@
      "const": true
     },
     "rewritten": {
+     "const": true
+    },
+    "back": {
      "const": true
     }
    }

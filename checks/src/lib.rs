@@ -8,6 +8,7 @@
 
 pub mod agents;
 pub mod answering;
+pub mod last_word;
 pub mod passes;
 pub mod planning;
 pub mod refusals;

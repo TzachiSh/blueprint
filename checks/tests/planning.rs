@@ -26,6 +26,11 @@ async fn a_line_has_an_example() {
 }
 
 #[tokio::test]
+async fn the_short_texts() {
+    planning::the_short_texts(&new("the_short_texts")).await;
+}
+
+#[tokio::test]
 async fn too_much_or_no_text() {
     planning::too_much_or_no_text(&new("too_much_or_no_text")).await;
 }
