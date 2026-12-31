@@ -19,7 +19,7 @@ blueprint/
       report/          report
       grant/           grant, revoke, connections
     entities/        what it knows, with one owner each
-      plan/            what a plan is, what is open on it, where it stands, bringing an old one up
+      plan/            what a plan is, what is open on it, where it stands
       project/         what is known: the things and their contracts. One record for each project
       access/          who is connected, with which key, and what each may do where
     ports            what it needs from outside: store, events
@@ -33,7 +33,7 @@ blueprint/
     server/          listens on this computer, hands each ask to the core, gives the page its key, serves the page
     store/           Dolt, and its backup. sql/ has its SQL
     events/          NATS
-    telemetry/       notes what the core did in a file on this computer. `blueprint trace <id>` reads them
+    telemetry/       notes what the core did in a file on this computer, and what the store waits for when that takes long. `blueprint trace <id>` reads them
     cli/             what the agent and the owner type
     page/            React
     plugin/          for Claude Code: a hook and a skill. .claude-plugin/ at the root says where it is
@@ -100,12 +100,12 @@ We find out on real projects what helps. So each of these can be turned off or r
 
 **How an ask goes through them:**
 1. The sdk sends it to the server, which hands it to the gateway.
-2. The gateway asks `access` who it is and whether they may. It loads what the feature names and hands it over.
+2. The gateway puts asks that change the same record in line, in the order in which they came, and one waits there for 15 seconds at most. It asks `access` who it is and whether they may, and once more when an ask had to wait there. It loads what the feature names and hands it over.
 3. The feature gives back the answer and the changed record, or a refusal.
 4. The gateway saves the record, the `id` and the answer together. Only then it tells the events.
 5. NATS says "look again", and the page asks again. An agent hears it in its open `todo`, or the next time it asks.
 
-One `id` goes the whole way, and every line in the telemetry has it.
+One `id` goes the whole way, and every line in the telemetry about an ask has it. A line about slow steps has it at each step.
 
 ## Settled
 - **Saved first, told after.** A crash between the two loses the bell, and not the approval. The other way round, an agent could build on an approval that isn't there.
@@ -122,7 +122,7 @@ One `id` goes the whole way, and every line in the telemetry has it.
 - **One core for each store.** A second start on the same address says that one is running. On another one nothing stops it, and then a `wait` in one core doesn't hear what the other saves.
 - **The page is served from a folder.** If it isn't built, the server says how to build it.
 - **Only the page listens to NATS.** The CLI waits with `todo`, so nothing stops without NATS.
-- **The core says what it does through `tracing`** and doesn't know where that goes. The app writes them into a file. Sending them on with OpenTelemetry comes later, as a setting that is off.
+- **The core says what it does through `tracing`** and doesn't know where that goes. The app writes them into a file. A step at the store that takes over a second is told there while it hangs and when it ended, with all that hangs beside it and how long programs waited for the disk. A thread of its own writes that, and not the ask. Sending the lines on with OpenTelemetry comes later, as a setting that is off.
 - **The backup is the store's:** `dolt backup`. The settings and the keys aren't in it.
 - **Dolt keeps the versions.** A record is one row, and each save is one Dolt commit that names the connection and the `id` of the ask. An old version comes from Dolt's history. The core knows only the number of a version, so a simpler store can keep them its own way.
 - **No branches and no tags.** A plan and the project are saved in one commit, and the approved plan stands in its record.
@@ -138,7 +138,7 @@ One `id` goes the whole way, and every line in the telemetry has it.
 - What was confirmed is there after a kill, many times.
 - Texts, depth and numbers come back exactly.
 - Every version stays.
-- `list` gives one project only.
+- `list` gives one project only, and `numbers` the same records with their numbers.
 - A record that can't be read doesn't hide the others.
 
 ## What a change touches
@@ -147,8 +147,8 @@ One `id` goes the whole way, and every line in the telemetry has it.
 | A new ask | `contract/`, one folder in `features/`, one line that turns it on, and a button or a command. If an agent has to hear of it, also `entities/plan` |
 | An error says something else | `contract/errors.json` |
 | A new error | The same, and the place that refuses with it |
-| A new field in the plan | `contract/`, and its place on the page. The form in the guide follows by itself. If it needs a rule, `guide.md`. Old plans open |
-| A field gets another name | `contract/`, one function in `entities/plan` that brings an old plan up and keeps what the owner said, and whoever shows it. This is the hardest change |
+| A new field in the plan | `contract/`, and its place on the page. The form in the guide follows by itself. If it needs a rule, `guide.md` |
+| A field gets another name | `contract/`, and every place that has the old name. What is saved moves to the new one in one step, with what the owner said. This is the hardest change |
 | Another store | One folder in `app/`, and one line in `main` |
 | Without NATS | One line in `main` |
 | Login, and several people | The server gives each person a key. A second owner also needs `contract/`, `access` and the gateway |

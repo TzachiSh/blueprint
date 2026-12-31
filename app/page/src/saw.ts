@@ -20,12 +20,12 @@ type Saw = {
 /** What the plan on the screen is compared with. */
 export type Base = Pick<Saw, "base" | "baseAll">;
 
-/** How it is kept: `seen` once, and of the others only what differs. Another number for another shape. */
+/** How it is kept: `seen` once, and of the others only what differs. */
 type Differs = Record<string, [] | [unknown]>;
-type Stored = { v: 2; rev: number; seen: Places; all: boolean; content: Differs; base: Differs; baseAll: boolean };
+type Stored = { rev: number; seen: Places; all: boolean; content: Differs; base: Differs; baseAll: boolean };
 const isDiffers = (x: unknown): x is Differs => isObject(x) && Object.values(x).every((one) => Array.isArray(one) && one.length < 2);
 const isStored = (x: unknown): x is Stored =>
-  isObject(x) && x.v === 2 && typeof x.rev === "number" && typeof x.all === "boolean" && typeof x.baseAll === "boolean" &&
+  isObject(x) && typeof x.rev === "number" && typeof x.all === "boolean" && typeof x.baseAll === "boolean" &&
   isObject(x.seen) && isDiffers(x.content) && isDiffers(x.base);
 
 const differs = (from: Places, to: Places): Differs =>
@@ -44,7 +44,7 @@ function load(at: string): Saw | undefined {
   return is && { ...is, content: apply(is.seen, is.content), base: apply(is.seen, is.base) };
 }
 function save(at: string, { rev, seen, all, content, base, baseAll }: Saw): void {
-  const is: Stored = { v: 2, rev, seen, all, content: differs(seen, content), base: differs(seen, base), baseAll };
+  const is: Stored = { rev, seen, all, content: differs(seen, content), base: differs(seen, base), baseAll };
   if (!same(is, kept(`saw/${at}`, isStored))) keep(`saw/${at}`, is);
 }
 
