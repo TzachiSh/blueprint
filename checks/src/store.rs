@@ -203,7 +203,10 @@ impl Store for Small {
 
     async fn lines(&self, projects: &[String], which: Which) -> Result<Vec<Lined>, Refused> {
         let kept = self.kept()?;
-        let of_them = kept.lines.iter().filter(|((_, p, _), _)| projects.contains(p));
+        let of_them = kept
+            .lines
+            .iter()
+            .filter(|((_, p, _), _)| projects.contains(p));
         let lines = of_them.map(|((_, project, key), line)| Lined {
             project: project.clone(),
             key: key.clone(),

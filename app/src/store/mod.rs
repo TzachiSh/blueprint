@@ -180,16 +180,17 @@ type Row<'q> = QueryAs<'q, MySql, (u64, String), MySqlArguments>;
 /// Project, name, line, made_by.
 type LineRow = (Vec<u8>, Vec<u8>, String, String);
 
-fn lined((project, key, short, made_by): LineRow, is_open: bool) -> anyhow::Result<Lined> {
-    Ok(Lined {
+/// One that can't be read any more hides no other: it is empty, as that of a plan that can't be read.
+fn lined((project, key, short, made_by): LineRow, is_open: bool) -> Lined {
+    Lined {
         project: text(&project),
         key: text(&key),
         line: Line {
             is_open,
-            short: serde_json::from_str(&short)?,
+            short: serde_json::from_str(&short).unwrap_or_default(),
             made_by,
         },
-    })
+    }
 }
 
 fn text(name: &[u8]) -> String {
@@ -410,8 +411,7 @@ impl Store for Dolt {
             .await
             .map_err(busy)?;
         on.back();
-        let lines = rows.into_iter().map(|row| lined(row, is_open));
-        lines.collect::<Result<_, _>>().map_err(busy)
+        Ok(rows.into_iter().map(|row| lined(row, is_open)).collect())
     }
 
     async fn unlined(

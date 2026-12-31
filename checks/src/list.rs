@@ -39,18 +39,27 @@ async fn compared<S: Store>(
     let (owners, first, second) = (what(OWNER).await, what(AGENT).await, what(ANOTHER).await);
     let p = ["p".to_string()];
     let mut lines = store.lines(&p, Which::Open).await.unwrap();
-    let done = Which::Done { after: None, most: 1000 };
+    let done = Which::Done {
+        after: None,
+        most: 1000,
+    };
     lines.extend(store.lines(&p, done).await.unwrap());
     let count = lines.len();
     let lines: BTreeMap<String, Line> = lines.into_iter().map(|one| (one.key, one.line)).collect();
     let plans = list["result"].as_array().unwrap();
     let unreadable = list["unreadable"].as_array().into_iter().flatten();
     let unreadable: Vec<&str> = unreadable.map(|name| name.as_str().unwrap()).collect();
-    let mut names: Vec<&str> = plans.iter().map(|one| one["plan"].as_str().unwrap()).collect();
+    let mut names: Vec<&str> = plans
+        .iter()
+        .map(|one| one["plan"].as_str().unwrap())
+        .collect();
     names.extend(&unreadable);
     names.sort();
     if count != lines.len() || !lines.keys().eq(&names) {
-        return Err(format!("{count} lines for {:?}, and the plans are {names:?}", lines.keys()));
+        return Err(format!(
+            "{count} lines for {:?}, and the plans are {names:?}",
+            lines.keys()
+        ));
     }
     for name in unreadable {
         let line = &lines[name];
@@ -69,9 +78,10 @@ async fn compared<S: Store>(
             let asks = items.iter().filter(|one| one.get("line").is_some());
             asks.cloned().collect()
         };
-        let mut should: BTreeMap<&str, Value> = ["title", "stage", "has", "steps", "accepted", "bugs"]
-            .map(|field| (field, one[field].clone()))
-            .into();
+        let mut should: BTreeMap<&str, Value> =
+            ["title", "stage", "has", "steps", "accepted", "bugs"]
+                .map(|field| (field, one[field].clone()))
+                .into();
         let mut is_open = false;
         // Of a dropped one `todo` says nothing.
         if stage != "dropped" {
@@ -81,7 +91,11 @@ async fn compared<S: Store>(
                 let words = first["words"].as_str().unwrap().chars();
                 words.take(200).collect::<String>()
             });
-            let agents = of(if one["has"] == ANOTHER.1 { &second } else { &first });
+            let agents = of(if one["has"] == ANOTHER.1 {
+                &second
+            } else {
+                &first
+            });
             let is_agents_turn = !asks(&agents).is_empty();
             is_open = stage != "done" || !waits.is_empty() || is_agents_turn;
             should.insert("words", json!(words));
@@ -100,7 +114,10 @@ async fn compared<S: Store>(
         }
         for (field, should) in should {
             if line.short[field] != should {
-                return Err(format!("{name}, {field}: {should} is right, and the line is {}", line.short));
+                return Err(format!(
+                    "{name}, {field}: {should} is right, and the line is {}",
+                    line.short
+                ));
             }
         }
     }
@@ -125,7 +142,8 @@ async fn goes<S: Store>(plan: &Plan<S>, step: usize) {
         }
         3 => {
             let how = "אבג ".repeat(300);
-            plan.send(&[json!({ "n": 1, "did": "not", "how": how })]).await;
+            plan.send(&[json!({ "n": 1, "did": "not", "how": how })])
+                .await;
         }
         4 => {
             let todo = plan.ok(OWNER, "todo", json!({})).await;
@@ -183,8 +201,18 @@ pub async fn a_line_says_what_list_and_todo_say<H: Harness>(h: &H) {
     // No ask makes a plan done yet. So these come beside the core, and a start makes their lines.
     for (from, name, field, value) in [
         ("at-6", "done", "state", json!("done")),
-        ("at-2", "done-and-waits-for-the-agent", "state", json!("done")),
-        ("at-3", "done-and-waits-for-the-owner", "state", json!("done")),
+        (
+            "at-2",
+            "done-and-waits-for-the-agent",
+            "state",
+            json!("done"),
+        ),
+        (
+            "at-3",
+            "done-and-waits-for-the-owner",
+            "state",
+            json!("done"),
+        ),
         ("at-1", "unreadable", "nobody knows it", json!(1)),
     ] {
         let place = |key: &str| Place {
@@ -208,12 +236,18 @@ pub async fn a_line_says_what_list_and_todo_say<H: Harness>(h: &H) {
     assert!(compared(&*store, &plan).await.is_err(), "four have no line");
     let made = plan.world.core.make_lines(|_| ()).await;
     made.expect("the store takes them");
-    let lines = compared(&*store, &plan).await.unwrap_or_else(|said| panic!("{said}"));
+    let lines = compared(&*store, &plan)
+        .await
+        .unwrap_or_else(|said| panic!("{said}"));
     assert_eq!(lines.len(), STEPS + 4);
     stages.insert(lines["done"].short["stage"].to_string());
     let all: Value = serde_json::from_str(blueprint_contract::ASKS).unwrap();
     let all = all["$defs"]["Stage"]["enum"].as_array().unwrap().iter();
-    assert_eq!(stages, all.map(Value::to_string).collect(), "a stage is missing");
+    assert_eq!(
+        stages,
+        all.map(Value::to_string).collect(),
+        "a stage is missing"
+    );
 
     // And it tells when one line is wrong, in whichever field.
     let puts = async |name: &str, line: &Line| {
@@ -252,11 +286,21 @@ pub async fn a_line_says_what_list_and_todo_say<H: Harness>(h: &H) {
         assert!(told > 0, "a wrong {field} is in no comparison");
         // Not all of these can be seen by `list` and `todo` in each stage.
         if !["words", "asks", "is_agents_turn", "handled", "unready"].contains(&field) {
-            let all = lines.values().filter(|line| field == "is_open" || !line.short.is_null());
-            assert_eq!(told, all.count(), "a wrong {field} wasn't told for each plan");
+            let all = lines
+                .values()
+                .filter(|line| field == "is_open" || !line.short.is_null());
+            assert_eq!(
+                told,
+                all.count(),
+                "a wrong {field} wasn't told for each plan"
+            );
         }
     }
-    assert_eq!(compared(&*store, &plan).await, Ok(lines), "all are right again");
+    assert_eq!(
+        compared(&*store, &plan).await,
+        Ok(lines),
+        "all are right again"
+    );
 }
 
 /// Always this one store: the smallest one forgets the lines of a start when it is opened again.
@@ -378,7 +422,11 @@ pub async fn a_start_makes_all_lines_or_none<H: Harness>(h: &H) {
     let lines = async |which| store.lines(&p, which).await.unwrap().len();
     let ends = opens().await.make_lines(|_| ()).await;
     assert!(ends.is_err(), "the store refused them");
-    assert_eq!(lines(Which::Open).await, 1, "only the one that was saved with its line");
+    assert_eq!(
+        lines(Which::Open).await,
+        1,
+        "only the one that was saved with its line"
+    );
     refuses.store(false, Ordering::SeqCst);
 
     let core = opens().await;
@@ -393,10 +441,16 @@ pub async fn a_start_makes_all_lines_or_none<H: Harness>(h: &H) {
     let open = store.lines(&p, Which::Open).await.unwrap();
     assert_eq!(open.len(), ALL);
     let unknown = open.iter().find(|one| one.key == "unknown");
-    assert!(unknown.is_some_and(|one| one.line.short.is_null()), "it can't be read");
+    assert!(
+        unknown.is_some_and(|one| one.line.short.is_null()),
+        "it can't be read"
+    );
     let other = open.iter().find(|one| one.key == "other");
     assert_eq!(other.unwrap().line.short["title"], value["plan"]["title"]);
-    let done = Which::Done { after: None, most: 9 };
+    let done = Which::Done {
+        after: None,
+        most: 9,
+    };
     let done = store.lines(&p, done).await.unwrap();
     let names: Vec<&str> = done.iter().map(|one| one.key.as_str()).collect();
     assert_eq!(names, ["gone"]);

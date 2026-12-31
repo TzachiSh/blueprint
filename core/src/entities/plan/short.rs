@@ -4,7 +4,7 @@ use super::Plan;
 use crate::ports::Line;
 use blueprint_contract::asks::{SaidBy, Stage};
 use serde::Serialize;
-use serde_json::{Value, json};
+use serde_json::json;
 use sha2::{Digest, Sha256};
 
 /// All that decides what a line says. scripts/rules.sh looks that no file of this folder is missing.
