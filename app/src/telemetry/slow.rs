@@ -91,17 +91,13 @@ impl Slow {
         for step in steps.now.values_mut() {
             step.disk = step.disk.or(disk);
         }
-        let now = Instant::now();
-        let mut all: Vec<_> = steps.now.values_mut().collect();
-        all.sort_by_key(|step| step.began);
-        // Only those that a line names. The next ones get their line when they are among them.
-        let is_new = |step: &&mut Step| !step.is_told && now - step.began >= LONG;
+        let is_new = |step: &Step| !step.is_told && step.began.elapsed() >= LONG;
         let mut hang = Vec::new();
-        if told.is_none_or(|told| now - told >= LONG) && all.iter().take(MOST).any(is_new) {
-            *told = Some(now);
-            for (place, step) in all.into_iter().enumerate() {
-                let took = now - step.began;
-                step.is_told |= place < MOST && took >= LONG;
+        if told.is_none_or(|told| told.elapsed() >= LONG) && steps.now.values().any(is_new) {
+            *told = Some(Instant::now());
+            for step in steps.now.values_mut() {
+                let took = step.began.elapsed();
+                step.is_told |= took >= LONG;
                 hang.push((step.told(took), took, step.disk));
             }
         }
