@@ -10,10 +10,10 @@ use crate::{
         plan::{Plan, line},
     },
     fault::says,
-    features::{Ask, Load, Loaded, ON, Plans, Who, whole},
+    features::{Ask, Lines, Load, Loaded, ON, Page, Plans, Who, whole},
     mark::mark,
     no,
-    ports::{Done, Events, Place, Record, Refused, Store},
+    ports::{Done, Events, Place, Record, Refused, Store, Which},
 };
 use blueprint_contract::{asks::Capability, code, errors::refusal};
 use serde_json::{Map, Value, json};
@@ -95,7 +95,16 @@ impl<S: Store, E: Events> Core<S, E> {
         gone: impl Future<Output = ()> + Send,
     ) -> Value {
         let id = its.text.as_str();
-        match self.answer(key, window, &ask, its, gone).await {
+        let limit = feature(ask["do"].as_str()).and_then(|one| one.limit);
+        let answer = self.answer(key, window, &ask, its, gone);
+        let answer = match limit {
+            // Its connection to the store goes with it, and the next ask gets another one.
+            Some(limit) => timeout(limit, answer)
+                .await
+                .unwrap_or_else(|_| no(code!("store_busy"), "store", [])),
+            None => answer.await,
+        };
+        match answer {
             Ok(answer) => {
                 tracing::info!(id, ok = true, "out");
                 answer
@@ -146,7 +155,7 @@ impl<S: Store, E: Events> Core<S, E> {
             window,
             name,
             shape,
-            feature: ON.iter().copied().flatten().find(|ask| ask.name == name),
+            feature: feature(Some(name)),
             project: field("project"),
             plan: field("plan"),
             args: fields.get("args").cloned().unwrap_or_else(|| json!({})),
@@ -198,6 +207,16 @@ impl<S: Store, E: Events> Core<S, E> {
             if !is_as_before {
                 let (mut got, _) = self.load(asked, feature, Some(&table)).await?;
                 let now = feature.news.map(|news| news(&got, &asks));
+                if feature.loads.contains(&Load::Lines) {
+                    // It is about many projects, and what may be read there can be another by now.
+                    let newest = self.table().await.map_err(refused)?.1;
+                    if newest.as_ref() != Some(&table) {
+                        who = who_is(newest.as_ref(), asked.key, &self.made)?;
+                        table = newest.unwrap_or(table);
+                        may(asked, &table, &who)?;
+                        continue;
+                    }
+                }
                 let same = match &before {
                     None => asked.args["mark"] == got.plans.mark.as_str(),
                     Some(before) => before.news == now,
@@ -338,6 +357,7 @@ impl<S: Store, E: Events> Core<S, E> {
             access: None,
             plan: None,
             plans: Plans::default(),
+            lines: Lines::default(),
         };
         for load in feature.loads {
             match *load {
@@ -359,6 +379,11 @@ impl<S: Store, E: Events> Core<S, E> {
                     on.push((place, n));
                 }
                 Load::Plans => got.plans = self.plans(asked.project).await.map_err(refused)?,
+                Load::Lines => {
+                    let table = table.cloned();
+                    got.lines = self.lines(asked, table.as_ref()).await?;
+                    got.access = table;
+                }
                 Load::Project | Load::ChangeProject => return not_built_yet(),
             }
         }
@@ -383,6 +408,38 @@ impl<S: Store, E: Events> Core<S, E> {
             Some(plan) => Ok((place, version.n, plan)),
             None => no(code!("plan_unreadable"), "plan", []),
         }
+    }
+
+    /// The lines for one page of all projects where whoever asks may do what the ask needs. The list of one project has its
+    /// plans, and takes nothing.
+    async fn lines(&self, asked: &Asked<'_>, table: Option<&Table>) -> Result<Lines, No> {
+        if asked.project.is_some() {
+            let args = asked.args.as_object().into_iter().flatten();
+            let args = args.map(|(name, _)| format!("args/{name}"));
+            return match args.min() {
+                Some(field) => no(code!("field_unknown"), field, []),
+                None => Ok(Lines::default()),
+            };
+        }
+        let page = Page::read(&asked.args)?;
+        let who = who_is(table, asked.key, &self.made)?;
+        let all = table.map(|table| table.projects(&who)).into_iter().flatten();
+        let all =
+            all.filter(|(_, can)| asked.shape.needs.is_some_and(|needs| can.contains(&needs)));
+        let projects: Vec<String> = all.map(|(project, _)| project.to_string()).collect();
+        if projects.is_empty() {
+            return Ok(Lines::default());
+        }
+        let open = self.store.lines(&projects, Which::Open).await;
+        let open = open.map_err(refused)?;
+        let done = match page.done_ones() {
+            Some((after, most)) => {
+                let done = self.store.lines(&projects, Which::Done { after, most });
+                done.await.map_err(refused)?
+            }
+            None => Vec::new(),
+        };
+        Ok(Lines { open, done })
     }
 
     /// All plans of a project. One that can't be read is named, and hides no other.
@@ -424,6 +481,13 @@ impl<S: Store, E: Events> Core<S, E> {
             None => (0, None),
         })
     }
+}
+
+fn feature(name: Option<&str>) -> Option<&'static Ask> {
+    ON.iter()
+        .copied()
+        .flatten()
+        .find(|ask| Some(ask.name) == name)
 }
 
 /// Of the plans of a project, by their id, each with its number.

@@ -1,9 +1,10 @@
-//! A plan in one line, for the list. It is made here only, and saved in the same statement as the plan.
+//! A plan in one line, as the list shows it. It is made here only, and saved in the same statement as the plan.
+//! So the list reads no whole plan.
 
 use super::Plan;
 use crate::ports::Line;
-use blueprint_contract::asks::{SaidBy, Stage};
-use serde::Serialize;
+use blueprint_contract::asks::{Agent, Capability, Listed, SaidBy, Stage, Waits, WaitsFor};
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
@@ -25,8 +26,8 @@ const START: usize = 200;
 
 /// The facts, and not what follows from them for one connection: what it may do, and which parts are on, can change
 /// without a save.
-#[derive(Serialize)]
-struct Short {
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Short {
     title: Option<String>,
     stage: Stage,
     has: String,
@@ -84,12 +85,75 @@ impl Plan {
 }
 
 impl Short {
+    /// Nothing when the plan can't be read.
+    pub fn read(short: &Value) -> Option<Self> {
+        serde_json::from_value(short.clone()).ok()?
+    }
+
     /// Whether it stands in the list without `done`: also when it is done, and something still waits on it.
     fn is_open(&self) -> bool {
         match self.stage {
             Stage::Dropped => false,
             Stage::Done => self.asks > 0 || self.is_agents_turn,
             _ => true,
+        }
+    }
+
+    pub fn has(&self) -> &str {
+        &self.has
+    }
+
+    /// What `todo` gives whoever decides, in one line: `open_for` in mod.rs has the same order.
+    /// `waits`: whether the build waits for what only the owner can set up.
+    pub fn waits_for(&self, can: &[Capability], waits: bool) -> Option<Waits> {
+        let is_with_the_owner = self.stage == Stage::WithTheOwner;
+        if can.contains(&Capability::Write) || self.stage == Stage::Dropped {
+            return None;
+        }
+        let one = |r#for, count| Waits {
+            for_: r#for,
+            count,
+            words: None,
+            handled: None,
+        };
+        if is_with_the_owner && self.asks == 0 {
+            let may = can.contains(&Capability::Approve) && !self.is_agents_turn;
+            return may.then(|| Waits {
+                handled: Some(self.handled).filter(|n| *n > 0),
+                ..one(WaitsFor::Approve, 1)
+            });
+        }
+        if !can.contains(&Capability::Answer) {
+            return None;
+        }
+        if self.asks > 0 {
+            return Some(Waits {
+                words: self.words.clone(),
+                ..one(WaitsFor::Answer, self.asks)
+            });
+        }
+        let sets_up = self.stage == Stage::Approved && waits && self.unready > 0;
+        sets_up.then(|| one(WaitsFor::Setup, self.unready))
+    }
+
+    pub fn listed(
+        self,
+        project: String,
+        plan: String,
+        agent: Agent,
+        waits: Option<Waits>,
+    ) -> Listed {
+        Listed {
+            project: Some(project),
+            plan,
+            title: self.title,
+            stage: self.stage,
+            has: self.has,
+            agent,
+            steps: self.steps,
+            accepted: self.accepted,
+            bugs: self.bugs,
+            waits,
         }
     }
 }

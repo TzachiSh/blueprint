@@ -1,80 +1,165 @@
-//! The line that is saved beside each plan. Until the list reads it, these are its readers.
+//! The list of the plans: what a line says, the pages, and what it never does.
 
 use crate::{
     passes::Harness,
-    planning::{AGENT, ANOTHER, OWNER, Plan, full},
-    way_in::{Quiet, open},
+    planning::{AGENT, ANOTHER, By, OWNER, Plan, full},
+    way_in::{CLI, PAGE, Quiet, World, open, seal},
 };
 use blueprint_core::{
-    Core, Parts,
+    Core, Parts, VERSION,
     ports::{After, Done, Line, Lined, Place, Record, Refused, Store, Version, Which},
 };
 use serde_json::{Value, json};
-use std::sync::{
-    Arc,
-    atomic::{AtomicBool, AtomicU64, Ordering},
+use std::{
+    sync::{
+        Arc,
+        atomic::{AtomicBool, AtomicU64, Ordering},
+    },
+    time::{Duration, Instant},
 };
+use tokio::sync::Notify;
 
 const P: &str = "contract/new-one/p";
 
-/// The saved line of the only plan says what `list` and `todo` work out from the whole plan. It gives the line.
-async fn agrees<H: Harness>(h: &H, plan: &Plan<H::Store>) -> Value {
-    let list = plan.ok(OWNER, "list", json!({})).await["result"][0].clone();
-    let what = plan.ok(OWNER, "todo", json!({})).await["result"][0]["what"].clone();
-    let items: Vec<&Value> = what.as_array().into_iter().flatten().collect();
-    let store = open(h).await;
-    let p = ["p".to_string()];
-    let is_dropped = list["stage"] == "dropped";
-    let mut lines = store.lines(&p, Which::Open).await.unwrap();
-    assert_eq!(lines.len(), usize::from(!is_dropped), "{list}");
-    let done = Which::Done { after: None, most: 9 };
-    lines.extend(store.lines(&p, done).await.unwrap());
-    let [one] = &lines[..] else {
-        panic!("one plan has the lines {lines:?}");
-    };
-    let line = &one.line.short;
-    for field in ["title", "stage", "has", "steps", "accepted", "bugs"] {
-        assert_eq!(line[field], list[field], "{field}: {line}");
+impl<S: Store> Plan<S> {
+    /// The list of all projects.
+    async fn list(&self, (key, window): By, args: Value) -> Value {
+        let id = format!("list-{}", self.n.fetch_add(1, Ordering::SeqCst));
+        let ask = json!({ "v": VERSION, "id": id, "do": "list", "args": args });
+        self.world.core.ask(key, window, ask).await
     }
-    if is_dropped {
-        return line.clone();
-    }
-    let mut asks = items.iter().filter(|one| one.get("line").is_some());
-    let words = asks.clone().next().map(|first| {
-        let words = first["words"].as_str().unwrap().chars();
-        words.take(200).collect::<String>()
-    });
-    assert_eq!(line["words"], json!(words), "{what}");
-    assert_eq!(line["asks"], asks.by_ref().count(), "{what}");
-    for item in items {
-        if let Some(handled) = item["handled"].as_array() {
-            assert_eq!(line["handled"], handled.len(), "{what}");
-        }
-        if let Some(unready) = item["set up"].as_array() {
-            assert_eq!(line["unready"], unready.len(), "{what}");
+
+    /// All lines, page after page, and `waiting` is the same on each.
+    async fn pages(&self, by: By, args: Value) -> Vec<String> {
+        let (mut all, mut args, mut waiting) = (Vec::new(), args, None);
+        loop {
+            let got = self.list(by, args.clone()).await;
+            assert_eq!(got["ok"], true, "{got}");
+            assert_eq!(
+                *waiting.get_or_insert(got["waiting"].clone()),
+                got["waiting"]
+            );
+            assert_eq!(got.get("projects").is_some(), all.is_empty());
+            let lines = got["result"].as_array().unwrap();
+            let size = args["page_size"].as_u64().unwrap_or(100) as usize;
+            assert!(lines.len() <= size, "{got}");
+            all.extend(lines.iter().map(name));
+            match got.get("next_page_token") {
+                Some(token) => args["page_token"] = token.clone(),
+                None => return all,
+            }
+            assert_eq!(lines.len(), size, "only the last page is shorter");
         }
     }
-    line.clone()
+
+    /// A plan of another name or project, with the owner when `is_sent`.
+    async fn also(&self, project: &str, plan: &str, is_sent: bool) {
+        let ask = async |name: &str, args: Value| {
+            let id = format!("also-{}", self.n.fetch_add(1, Ordering::SeqCst));
+            let ask = json!({ "v": VERSION, "id": id, "do": name, "project": project, "plan": plan, "args": args });
+            let answer = self.world.core.ask(AGENT.0, AGENT.1, ask).await;
+            assert_eq!(answer["ok"], true, "{answer}");
+        };
+        ask("write", json!({ "rev": 0, "set": full() })).await;
+        if is_sent {
+            ask("send", json!({ "rev": 1 })).await;
+        }
+    }
+
+    /// The line of the only plan says what `read` and `todo` say, for each connection.
+    async fn agrees(&self) -> Value {
+        let read = self.ok(OWNER, "read", json!({})).await;
+        let screen = &read["result"];
+        for by in [
+            OWNER,
+            AGENT,
+            ("a key that answers", ""),
+            ("a key that approves", ""),
+        ] {
+            let done = json!({ "done": screen["stage"] == "dropped" });
+            let args = if done["done"] == true {
+                done
+            } else {
+                json!({})
+            };
+            let got = self.list(by, args).await;
+            let line = &got["result"][0];
+            let steps = screen["plan"]["steps"].as_array().map_or(0, Vec::len);
+            assert_eq!(line["title"], screen["plan"]["title"], "{got}");
+            assert_eq!(line["stage"], screen["stage"]);
+            assert_eq!(line["has"], screen["has"]);
+            assert_eq!(line["steps"], steps);
+            let what = self.ok(by, "todo", json!({})).await["result"][0]["what"].clone();
+            let should = match by == AGENT {
+                true => Value::Null,
+                false => waits(&what),
+            };
+            assert_eq!(line["waits"], should, "for {}: {what}", by.0);
+            assert_eq!(got["waiting"], u64::from(!should.is_null()));
+        }
+        self.list(OWNER, json!({})).await["result"][0]["waits"].clone()
+    }
 }
 
-/// Wherever the plan stands.
-pub async fn a_line_says_what_list_and_todo_say<H: Harness>(h: &H) {
+/// What a line of the list has to say, by the items of `todo`.
+fn waits(what: &Value) -> Value {
+    let items: Vec<&Value> = what.as_array().into_iter().flatten().collect();
+    let lines: Vec<&&Value> = items
+        .iter()
+        .filter(|one| one.get("line").is_some())
+        .collect();
+    if let Some(first) = lines.first() {
+        let words = first["words"].as_str().unwrap().chars();
+        let start: String = words.take(200).collect();
+        return json!({ "for": "answer", "count": lines.len(), "words": start });
+    }
+    let Some(first) = items.first() else {
+        return Value::Null;
+    };
+    if let Some(ready) = first["set up"].as_array() {
+        return json!({ "for": "setup", "count": ready.len() });
+    }
+    let mut waits = json!({ "for": "approve", "count": 1 });
+    if let Some(handled) = first["handled"].as_array().filter(|all| !all.is_empty()) {
+        waits["handled"] = json!(handled.len());
+    }
+    waits
+}
+
+fn name(line: &Value) -> String {
+    let [project, plan] = ["project", "plan"].map(|of| line[of].as_str().unwrap());
+    format!("{project}/{plan}")
+}
+
+/// The same, for the page and the agent, in one more project.
+async fn also_in<S: Store>(world: &World<S>, project: &str) {
+    let page = json!({ "to": "page", "can": ["read", "answer", "approve"] });
+    world.own("grant", Some(project), page).await;
+    let cli = json!({ "to": "cli", "can": ["read", "write"] });
+    world.own("grant", Some(project), cli).await;
+}
+
+/// A line says the same as `todo` and `read`, wherever the plan stands, and for whoever may do only a part.
+pub async fn a_line_says_what_todo_says<H: Harness>(h: &H) {
     let plan = Plan::new(h).await;
+    for (to, can) in [("answers", "answer"), ("approves", "approve")] {
+        let key = seal(&format!("a key that {to}"));
+        let grant = json!({ "to": to, "can": ["read", can], "key": key });
+        plan.world.own("grant", Some("p"), grant).await;
+    }
     plan.ok(AGENT, "write", json!({ "rev": 0, "set": full() }))
         .await;
-    agrees(h, &plan).await;
+    assert_eq!(plan.agrees().await, Value::Null);
     plan.write(json!({ "setup/mail": { "what": "two accounts" } }))
         .await;
     plan.send(&[]).await;
-    agrees(h, &plan).await;
+    assert_eq!(plan.agrees().await["for"], "approve");
     let words = plan.words(P, "why?").await;
-    let line = agrees(h, &plan).await;
-    assert_eq!(line["is_agents_turn"], true, "{line}");
+    assert_eq!(plan.agrees().await, Value::Null, "it is the agent's turn");
     let long = "אבג ".repeat(300);
     let how = json!([{ "n": words, "did": "not", "how": long }]);
     plan.send(how.as_array().unwrap()).await;
-    let line = agrees(h, &plan).await;
-    assert_ne!(line["asks"], 0, "{line}");
+    plan.agrees().await;
     let what = plan.ok(OWNER, "todo", json!({})).await["result"][0]["what"].clone();
     for line in what
         .as_array()
@@ -84,28 +169,177 @@ pub async fn a_line_says_what_list_and_todo_say<H: Harness>(h: &H) {
     {
         plan.take(line).await;
     }
-    agrees(h, &plan).await;
+    assert_eq!(plan.agrees().await["for"], "approve");
     plan.approve().await;
-    assert_eq!(agrees(h, &plan).await["unready"], 1);
+    assert_eq!(plan.agrees().await, json!({ "for": "setup", "count": 1 }));
     let saw = plan.see().await["marks"]["setup/mail"].clone();
     let ready = json!({ "on": "setup/mail", "ready": true, "saw": saw });
     plan.ok(OWNER, "say", ready).await;
-    assert_eq!(agrees(h, &plan).await["unready"], 0);
+    assert_eq!(plan.agrees().await, Value::Null);
     plan.words("plan", "open it again").await;
-    agrees(h, &plan).await;
+    plan.agrees().await;
     plan.ok(ANOTHER, "take", json!({})).await;
-    agrees(h, &plan).await;
+    plan.agrees().await;
     plan.ok(OWNER, "drop", json!({})).await;
-    agrees(h, &plan).await;
+    plan.agrees().await;
+    // Without a word of the ask it isn't there any more, and with it it is.
+    assert_eq!(plan.pages(OWNER, json!({})).await, [""; 0]);
+    let done = json!({ "done": true });
+    assert_eq!(plan.pages(OWNER, done).await, ["p/x"]);
 }
 
-/// A store that refuses the lines of a start, as long as it is told to.
-struct Refuses<S>(Arc<S>, Arc<AtomicBool>);
-impl<S: Store> Store for Refuses<S> {
+/// What waits comes first, over all projects, and each plan once, however large a page is.
+pub async fn what_waits_comes_first<H: Harness>(h: &H) {
+    let plan = Plan::sent(h).await;
+    for project in ["a", "z"] {
+        also_in(&plan.world, project).await;
+    }
+    // The owner's page sees it, and may not read there. And the CLI alone may be in one.
+    let search = json!({ "to": "page", "can": ["search"] });
+    plan.world.own("grant", Some("closed"), search).await;
+    let alone = json!({ "to": "cli", "can": ["read", "write"] });
+    plan.world.own("grant", Some("closed"), alone).await;
+    for (project, name, is_sent) in [
+        ("a", "one", false),
+        ("a", "two", true),
+        ("z", "a", true),
+        ("z", "b", false),
+        ("p", "a", false),
+        ("closed", "secret", true),
+    ] {
+        plan.also(project, name, is_sent).await;
+    }
+    let should = ["a/two", "p/x", "z/a", "a/one", "p/a", "z/b"];
+    for size in [1, 2, 3, 5, 6, 7, 500] {
+        let got = plan.pages(OWNER, json!({ "page_size": size })).await;
+        assert_eq!(got, should, "{size} on a page");
+    }
+    let first = plan.list(OWNER, json!({ "page_size": 1 })).await;
+    assert_eq!(first["waiting"], 3, "{first}");
+    assert_eq!(first["projects"]["closed"], json!(["search"]));
+    assert!(!first.to_string().contains("secret"), "{first}");
+    // For the agent nothing waits here.
+    let agents = plan.list(AGENT, json!({})).await;
+    assert_eq!(
+        (
+            &agents["waiting"],
+            agents["result"].as_array().unwrap().len()
+        ),
+        (&json!(0), 7)
+    );
+    // The owner's own key sees the projects, and no plan.
+    let owner = plan.world.own("list", None, json!({})).await;
+    assert_eq!(
+        (&owner["result"], &owner["waiting"]),
+        (&json!([]), &json!(0))
+    );
+    assert_eq!(owner["projects"]["closed"], json!(["grant"]));
+
+    // Between two pages: one begins to wait, and one waits no more. None that stayed is left out.
+    let size = json!({ "page_size": 4 });
+    let one = plan.list(OWNER, size).await;
+    plan.also("p", "b", true).await;
+    plan.approve().await;
+    let rest = json!({ "page_size": 4, "page_token": one["next_page_token"] });
+    let two = plan.list(OWNER, rest).await;
+    let names = |page: &Value| {
+        page["result"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(name)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(names(&one), ["a/two", "p/x", "z/a", "a/one"]);
+    assert_eq!(names(&two), ["p/a", "p/x", "z/b"]);
+    assert_eq!((&one["waiting"], &two["waiting"]), (&json!(3), &json!(3)));
+}
+
+/// Those that are dropped come in pages of their own, and a token only fits its ask. The list of one project has all of its
+/// plans, and takes none of it.
+pub async fn done_ones_and_tokens<H: Harness>(h: &H) {
+    let plan = Plan::sent(h).await;
+    also_in(&plan.world, "q").await;
+    for (project, name) in [("p", "a"), ("p", "b"), ("p", "c"), ("q", "a"), ("q", "b")] {
+        plan.also(project, name, true).await;
+        let drop = json!({ "v": VERSION, "id": format!("{project}{name}"), "do": "drop", "project": project, "plan": name });
+        assert_eq!(plan.world.core.ask(PAGE, "", drop).await["ok"], true);
+    }
+    for size in [1, 2, 4, 5, 6] {
+        let done = json!({ "done": true, "page_size": size });
+        let got = plan.pages(OWNER, done).await;
+        assert_eq!(got, ["p/a", "p/b", "p/c", "q/a", "q/b"], "{size} on a page");
+    }
+    assert_eq!(plan.pages(OWNER, json!({})).await, ["p/x"]);
+    let done = json!({ "done": true, "page_size": 1 });
+    let page = plan.list(OWNER, done).await;
+    assert_eq!(page["waiting"], 1, "also what isn't on it");
+    let token = page["next_page_token"].as_str().unwrap();
+    let half = &token[..token.len() - 2];
+    for args in [
+        json!({ "page_token": token }),
+        json!({ "done": true, "page_token": half }),
+        json!({ "done": true, "page_token": "x" }),
+        json!({ "done": true, "page_token": "é5" }),
+        json!({ "done": true, "page_token": "{}" }),
+    ] {
+        let why = plan.list(OWNER, args.clone()).await["why"].clone();
+        assert_eq!(why["code"], "page_token_unknown", "{args}: {why}");
+        assert_eq!(why["field"], "args/page_token");
+    }
+    for args in [
+        json!({ "page_size": 0 }),
+        json!({ "page_size": 501 }),
+        json!({ "page_size": 1.5 }),
+        json!({ "page_size": "5" }),
+        json!({ "page_token": "" }),
+        json!({ "page_token": 5 }),
+        json!({ "done": false }),
+        json!({ "more": 1 }),
+    ] {
+        let got = plan.list(OWNER, args.clone()).await;
+        assert_eq!(got["ok"], false, "{args}: {got}");
+    }
+    let one = json!({ "v": VERSION, "id": "one", "do": "list", "project": "q" });
+    let got = plan.world.core.ask(OWNER.0, "", one).await;
+    let stages = got["result"].as_array().unwrap().iter();
+    let stages: Vec<&Value> = stages.map(|one| &one["stage"]).collect();
+    assert_eq!(stages, ["dropped", "dropped"]);
+    for (n, args) in [
+        json!({ "done": true }),
+        json!({ "page_size": 1 }),
+        json!({ "page_token": token }),
+    ]
+    .iter()
+    .enumerate()
+    {
+        let ask = json!({ "v": VERSION, "id": format!("not {n}"), "do": "list", "project": "q", "args": args });
+        let why = plan.world.core.ask(OWNER.0, "", ask).await["why"].clone();
+        assert_eq!(why["code"], "field_unknown", "{args}: {why}");
+    }
+}
+
+/// Counts what is read whole, and can hold up or change what happens while the lines are read.
+struct Watched<S>(Arc<S>, Arc<Watch>);
+#[derive(Default)]
+struct Watch {
+    whole: AtomicU64,
+    lines: AtomicU64,
+    /// So often the lines are held up: `begins` says that they are asked for, and `ends` lets them go.
+    holds: AtomicU64,
+    begins: Notify,
+    ends: Notify,
+    /// Whether the store refuses the lines that a start makes.
+    refuses: AtomicBool,
+}
+impl<S: Store> Store for Watched<S> {
     async fn add(&self, done: Done, records: Vec<Record>) -> Result<(), Refused> {
         self.0.add(done, records).await
     }
     async fn get(&self, place: &Place, at: Option<u64>) -> Result<Option<Version>, Refused> {
+        if place.kind == "plan" {
+            self.1.whole.fetch_add(1, Ordering::SeqCst);
+        }
         self.0.get(place, at).await
     }
     async fn list(
@@ -113,6 +347,7 @@ impl<S: Store> Store for Refuses<S> {
         kind: &'static str,
         project: &str,
     ) -> Result<Vec<(String, Version)>, Refused> {
+        self.1.whole.fetch_add(1, Ordering::SeqCst);
         self.0.list(kind, project).await
     }
     async fn numbers(
@@ -123,7 +358,14 @@ impl<S: Store> Store for Refuses<S> {
         self.0.numbers(kind, project).await
     }
     async fn lines(&self, projects: &[String], which: Which) -> Result<Vec<Lined>, Refused> {
-        self.0.lines(projects, which).await
+        self.1.lines.fetch_add(1, Ordering::SeqCst);
+        let got = self.0.lines(projects, which).await;
+        if self.1.holds.load(Ordering::SeqCst) > 0 {
+            self.1.holds.fetch_sub(1, Ordering::SeqCst);
+            self.1.begins.notify_one();
+            self.1.ends.notified().await;
+        }
+        got
     }
     async fn unlined(
         &self,
@@ -134,7 +376,7 @@ impl<S: Store> Store for Refuses<S> {
         self.0.unlined(made_by, after, most).await
     }
     async fn line(&self, lines: Vec<(Place, Line)>) -> Result<(), Refused> {
-        match self.1.load(Ordering::SeqCst) {
+        match self.1.refuses.load(Ordering::SeqCst) {
             true => Err(Refused::Busy("it is away".into())),
             false => self.0.line(lines).await,
         }
@@ -142,6 +384,65 @@ impl<S: Store> Store for Refuses<S> {
     async fn find(&self, who: &str, id: &str) -> Result<Option<Done>, Refused> {
         self.0.find(who, id).await
     }
+}
+
+struct Watching<'a, H>(&'a H, Arc<Watch>);
+impl<H: Harness> Harness for Watching<'_, H> {
+    type Store = Watched<H::Store>;
+    async fn open(&self) -> Result<Self::Store, String> {
+        Ok(Watched(Arc::new(self.0.open().await?), self.1.clone()))
+    }
+    async fn spoil(&self, place: &Place) -> Result<(), String> {
+        self.0.spoil(place).await
+    }
+}
+
+/// No plan is read whole. A right that is taken while it reads counts, and what never answers is refused in time.
+pub async fn it_reads_no_whole_plan_and_ends<H: Harness>(h: &H) {
+    let watch = Arc::new(Watch::default());
+    let plan = Plan::sent(&Watching(h, watch.clone())).await;
+    also_in(&plan.world, "q").await;
+    plan.also("q", "secret", true).await;
+    let before = watch.whole.load(Ordering::SeqCst);
+    for args in [
+        json!({}),
+        json!({ "done": true }),
+        json!({ "page_size": 1 }),
+    ] {
+        assert_eq!(plan.list(OWNER, args).await["ok"], true);
+    }
+    assert_eq!(watch.whole.load(Ordering::SeqCst), before);
+
+    // `read` in q goes while the lines of both are on their way.
+    watch.holds.store(1, Ordering::SeqCst);
+    let taken = async {
+        watch.begins.notified().await;
+        plan.world
+            .own("revoke", Some("q"), json!({ "from": "page" }))
+            .await;
+        watch.ends.notify_one();
+    };
+    let (got, ()) = tokio::join!(plan.list(OWNER, json!({})), taken);
+    assert_eq!(
+        (got["ok"].as_bool(), &got["waiting"]),
+        (Some(true), &json!(1)),
+        "{got}"
+    );
+    assert!(
+        !got.to_string().contains("secret") && got["projects"].get("q").is_none(),
+        "{got}"
+    );
+    watch.holds.store(1, Ordering::SeqCst);
+    let began = Instant::now();
+    let got = plan.list((CLI, "w1"), json!({})).await;
+    let took = began.elapsed();
+    assert_eq!(got["why"]["code"], "store_busy", "{got}");
+    assert!(
+        took >= Duration::from_secs(9) && took < Duration::from_secs(12),
+        "{took:?}"
+    );
+    let next = plan.list((CLI, "w1"), json!({})).await;
+    assert_eq!(next["ok"], true, "the next one isn't held up: {next}");
 }
 
 /// The plans that were there before there were lines get theirs at a start, all or none. Then nothing is left to make, until the
@@ -194,9 +495,9 @@ pub async fn a_start_makes_all_lines_or_none<H: Harness>(h: &H) {
     store.add(done, old).await.unwrap();
     // All starts are on this one: the smallest store forgets such lines when it is opened again.
     let store = Arc::new(store);
-    let refuses = Arc::new(AtomicBool::new(true));
+    let watch = Arc::new(Watch::default());
     let opens = async || {
-        let store = Refuses(store.clone(), refuses.clone());
+        let store = Watched(store.clone(), watch.clone());
         let start = Core::open(store, Quiet, Parts::default()).await;
         start
             .unwrap_or_else(|said| panic!("it doesn't start: {said}"))
@@ -204,10 +505,11 @@ pub async fn a_start_makes_all_lines_or_none<H: Harness>(h: &H) {
     };
     let p = ["p".to_string()];
     let lines = async |which| store.lines(&p, which).await.unwrap().len();
+    watch.refuses.store(true, Ordering::SeqCst);
     let ends = opens().await.make_lines(|_| ()).await;
     assert!(ends.is_err(), "the store refused them");
     assert_eq!(lines(Which::Open).await, 1, "only the one that was saved with its line");
-    refuses.store(false, Ordering::SeqCst);
+    watch.refuses.store(false, Ordering::SeqCst);
 
     let core = opens().await;
     let told = AtomicU64::new(0);
@@ -217,16 +519,24 @@ pub async fn a_start_makes_all_lines_or_none<H: Harness>(h: &H) {
     let again = core.make_lines(|many| panic!("{many} are made again"));
     again.await.expect("nothing is left to make");
 
+    let whole = watch.whole.load(Ordering::SeqCst);
+    let ask = async |args: Value| {
+        let id = args.to_string();
+        let ask = json!({ "v": VERSION, "id": id, "do": "list", "args": args });
+        let got = core.ask(OWNER.0, OWNER.1, ask).await;
+        assert_eq!(got["ok"], true, "{got}");
+        got
+    };
     // The first one, all the old ones and the one that other code had made.
+    let got = ask(json!({ "page_size": 500 })).await;
+    assert_eq!(got["waiting"], json!(ALL - 1));
+    let got = ask(json!({ "done": true })).await;
+    let names: Vec<&Value> = got["result"].as_array().unwrap().iter().map(|one| &one["plan"]).collect();
+    assert_eq!(names, ["gone"]);
     let open = store.lines(&p, Which::Open).await.unwrap();
-    assert_eq!(open.len(), ALL);
     let unknown = open.iter().find(|one| one.key == "unknown");
     assert!(unknown.is_some_and(|one| one.line.short.is_null()), "it can't be read");
-    let other = open.iter().find(|one| one.key == "other");
-    assert_eq!(other.unwrap().line.short["title"], value["plan"]["title"]);
-    let done = Which::Done { after: None, most: 9 };
-    let done = store.lines(&p, done).await.unwrap();
-    let names: Vec<&str> = done.iter().map(|one| one.key.as_str()).collect();
-    assert_eq!(names, ["gone"]);
+    let now = watch.whole.load(Ordering::SeqCst);
+    assert_eq!(now, whole, "the list read a whole plan");
     drop(plan);
 }

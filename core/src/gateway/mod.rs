@@ -161,8 +161,8 @@ impl<S: Store, E: Events> Core<S, E> {
         Ok(newest)
     }
 
-    /// At a start, before anybody asks: the lines that are missing, or that other code made. So every plan has one that is right.
-    /// They are saved together, all or none. `told` hears how many before they are saved.
+    /// At a start, before anybody asks: the lines that are missing, or that other code made. So every plan has one that is right,
+    /// and the list reads no whole plan. They are saved together, all or none. `told` hears how many before they are saved.
     pub async fn make_lines(&self, told: impl Fn(usize)) -> Result<(), String> {
         let mut lines = Vec::new();
         let mut after = None;

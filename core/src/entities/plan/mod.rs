@@ -13,7 +13,7 @@ mod short;
 
 pub use form::Form;
 pub use handled::Handled;
-pub use short::{line, made_by};
+pub use short::{Short, line, made_by};
 
 use crate::{No, clock::By, fault::together, mark::mark, no};
 use blueprint_contract::{
@@ -513,6 +513,7 @@ impl Plan {
 
     pub fn listed(&self, agent: Agent) -> Listed {
         Listed {
+            project: None,
             plan: self.id().into(),
             title: self.text("title").map(str::to_string),
             stage: self.stage(),
@@ -521,6 +522,7 @@ impl Plan {
             steps: self.entries("steps").count() as u64,
             accepted: 0,
             bugs: 0,
+            waits: None,
         }
     }
 

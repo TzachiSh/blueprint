@@ -1,4 +1,4 @@
-//! The line that is saved beside each plan, on the smallest store.
+//! The list of the plans, on the smallest store.
 
 mod on_file;
 
@@ -6,8 +6,23 @@ use blueprint_checks::list;
 use on_file::new;
 
 #[tokio::test]
-async fn a_line_says_what_list_and_todo_say() {
-    list::a_line_says_what_list_and_todo_say(&new("a_line_says_what_list_and_todo_say")).await;
+async fn a_line_says_what_todo_says() {
+    list::a_line_says_what_todo_says(&new("a_line_says_what_todo_says")).await;
+}
+
+#[tokio::test]
+async fn what_waits_comes_first() {
+    list::what_waits_comes_first(&new("what_waits_comes_first")).await;
+}
+
+#[tokio::test]
+async fn done_ones_and_tokens() {
+    list::done_ones_and_tokens(&new("done_ones_and_tokens")).await;
+}
+
+#[tokio::test]
+async fn it_reads_no_whole_plan_and_ends() {
+    list::it_reads_no_whole_plan_and_ends(&new("it_reads_no_whole_plan_and_ends")).await;
 }
 
 #[tokio::test]

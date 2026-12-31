@@ -50,7 +50,17 @@ def owner_key(self,*a):          # a new core here is a new one there
 def both(self,who,ask):
     x=json.loads(json.dumps(alone(self,who,ask)))
     if ask.get("do") in fuzz.CANT: return x
-    LOG.append(ask); COUNT[0]+=1; y=PLAY[0].ask(who,ask); PLAY[0].same(x,y,(ask.get("project"),ask.get("plan"))); return x
+    LOG.append(ask); COUNT[0]+=1; y=PLAY[0].ask(who,ask); PLAY[0].same(x,y,(ask.get("project"),ask.get("plan"))); lists(self,who); return x
+def lists(self,who):          # no game asks for the list, so after every ask both give it here, to the last page
+    n=COUNT[0]
+    for a in({"page_size":1+n%3},{"done":True,"page_size":1+n%2}):
+        mine=theirs=None
+        while True:
+            q=lambda token: {"v":core.VER,"id":f"list {n} {token and len(token)}"[:200],"do":"list","args":{**a,**({"page_token":token} if token else {})}}
+            LOG.append(q(mine)); x=json.loads(json.dumps(alone(self,who,q(mine)))); y=PLAY[0].ask(who,q(theirs)); mine,theirs=x.pop("next_page_token",None),y.pop("next_page_token",None)
+            PLAY[0].same({k:v for k,v in x.items() if k!="id"},{k:v for k,v in y.items() if k!="id"},(None,None))
+            if bool(mine)!=bool(theirs): raise Differs("only one core has another page")
+            if not mine: break
 LATER={"report":({"rev":1,"step":"s","state":"built","text":"x"},{"plan":"x"}),"things":({},{}),"search":({"words":"x"},{})}          # what can be left out
 def without(names):          # whoever starts it says what is left out, and never the other core
     if no:=set(names)-set(LATER): sys.exit(f"--without takes only {', '.join(LATER)}, and not {', '.join(sorted(no))}")

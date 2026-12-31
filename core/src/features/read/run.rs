@@ -21,12 +21,8 @@ pub fn guide(got: &mut Loaded, _: &Value, _: &Who) -> Out {
     Ok(Map::from_iter([("text".into(), json!(text))]))
 }
 
-/// The plans of a project. Without one, the projects that this connection sees.
-pub fn list(got: &mut Loaded, _: &Value, who: &Who) -> Out {
-    if who.project.is_none() {
-        let projects = got.table()?.projects(who.by.name);
-        return Ok(Map::from_iter([("projects".into(), json!(projects))]));
-    }
+/// The plans of one project.
+pub fn list(got: &Loaded, who: &Who) -> Out {
     let agents = got.agents;
     let there = |plan: &Plan| agents.is(who.project.unwrap_or_default(), plan.has());
     let mut can = who.can.to_vec();
