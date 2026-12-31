@@ -4,7 +4,7 @@
 //! doesn't know that. So the checks can look at the result, and not at how the core decides.
 
 use crate::{
-    answering::{D, M, P, behind, decided, done, not, settling},
+    answering::{D, M, P, decided, done, not, settling},
     passes::Harness,
     planning::{AGENT, OWNER, Plan, line},
 };
@@ -120,26 +120,6 @@ impl<'a, H: Harness> Game<'a, H> {
             decided,
             contract,
         }
-    }
-
-    /// As an older Blueprint left it: `done` was true with the decision still at `decides`, going back gave no line, and
-    /// a choice had the `rev` of its press.
-    async fn becomes_old(&mut self, decides: &str) {
-        let old = behind(self.h, |record| {
-            if !decides.is_empty() {
-                let mut old = decision(decides);
-                old["key"] = json!("d");
-                record["plan"]["decisions"][0] = old;
-            }
-            let rev = record["rev"].clone();
-            for line in record["lines"].as_array_mut().unwrap() {
-                if line["said"]["closed"] == false && !line["chose"].is_null() {
-                    line["said"]["rev"] = rev.clone();
-                }
-            }
-        });
-        let plan = self.plan.take().unwrap();
-        self.plan = Some(plan.again(self.h, old).await);
     }
 
     async fn approve(&self) {
@@ -288,7 +268,6 @@ impl<'a, H: Harness> Game<'a, H> {
                 assert_eq!(plan.no(OWNER, "say", say).await["field"], "choose");
             }
             "approve" => self.approve().await,
-            "older" => self.becomes_old(of).await,
             // Where the story has to be before it goes on.
             "is" => assert_eq!(plan.see().await["stage"], of),
             _ => panic!("no such step: {step}"),
@@ -896,52 +875,6 @@ pub async fn what_blueprint_doesnt_notice<H: Harness>(on: impl Fn(&str) -> H) {
             "{name}: {order}"
         );
     }
-}
-
-/// A plan that an older Blueprint saved opens, and goes on by the rule. Where the decision and the contract had parted
-/// there already, nothing tells. Left out on purpose.
-pub async fn an_older_plan<H: Harness>(on: impl Fn(&str) -> H) {
-    use Is::{Line, None, Same};
-    let all = [
-        ("open", "press b; contract b; press c; older; press a", None),
-        (
-            "6",
-            "press b; both b; send done; older a; press c; press a",
-            None,
-        ),
-        ("7", "press b; both b; send done; older a; press a", None),
-        (
-            "7 approved",
-            "press b; both b; send done; older a; approve; press a",
-            None,
-        ),
-        ("36", "press b; both b; send not; older a; press a", None),
-        (
-            "35",
-            "press b; both b; send done; older a; decision a, 2; send; press a, 2",
-            None,
-        ),
-        (
-            "both-anew",
-            "press b; both b; send done; both a2; send; approve; older; press a2",
-            None,
-        ),
-        ("nothing-written", "press b; older; press a", None),
-        (
-            "29",
-            "press b; press a; older; approve; press a; is approved",
-            None,
-        ),
-        ("never", "older; approve; press a; is approved", None),
-        ("since", "press b; older; contract b; press a", Line),
-        // The contract is right already, so no line changes: the agent has to say `not`, or put a line in other words.
-        (
-            "45",
-            "press b; both b; send done; older a; press b; decision b; no-done; press b; send not",
-            Same,
-        ),
-    ];
-    orders(on, &all).await;
 }
 
 /// The same numbers for the same seed.

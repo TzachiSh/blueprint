@@ -8,12 +8,10 @@ mod answers;
 mod change;
 mod form;
 mod handled;
-mod moved;
 mod reasons;
 
 pub use form::Form;
 pub use handled::Handled;
-pub use moved::moved;
 
 use crate::{No, clock::By, fault::together, mark::mark, no};
 use blueprint_contract::{
@@ -51,10 +49,8 @@ pub struct Plan {
     /// The lines of the contract that the owner wrote themselves, by key.
     wrote: BTreeMap<String, Wrote>,
     /// What they want back, by its place. It is over once they say something else there, or the agent said `not`.
-    #[serde(default)]
     wants: BTreeMap<String, Wish>,
     /// The way that they took last, by its decision.
-    #[serde(default)]
     took: BTreeMap<String, Took>,
     stopped: Option<Press>,
     dropped: Option<Press>,
@@ -117,7 +113,6 @@ struct Wish {
     /// The text that they want back, as it was when they said so.
     says: String,
     /// The plan ended it. So it is back also when the plan leaves it out: then it holds as before.
-    #[serde(default)]
     stays: bool,
 }
 

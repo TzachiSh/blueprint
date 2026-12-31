@@ -1,5 +1,5 @@
 //! Keeps everything, in Dolt. Each save is one Dolt commit, and an old version comes from Dolt's history.
-//! All SQL is in sql/: `tables` run at every start, `move` once, and `queries` are what the store asks.
+//! All SQL is in sql/: `tables` run at every start, and `queries` are what the store asks.
 //! In and out: `Store` in core/src/ports.rs. What it has to hold to is tried by checks/.
 //! Check: scripts/up.sh
 
@@ -20,8 +20,6 @@ macro_rules! sql {
         include_str!(concat!("sql/", $file, ".sql"))
     };
 }
-
-mod moves;
 
 #[derive(Clone)]
 pub struct Dolt {
@@ -55,8 +53,6 @@ async fn tables(mut one: MySqlConnection) -> anyhow::Result<()> {
     let lock = sqlx::query_scalar::<_, Option<i64>>(sql!("tables/lock"));
     let got = lock.fetch_one(&mut one).await?;
     anyhow::ensure!(got == Some(1), "Dolt: another start didn't end in a minute");
-    // Before anything is changed.
-    moves::are_empty(&mut one).await?;
     for file in [
         // Before the first commit, or the keys would be in it.
         sql!("tables/ignored"),
@@ -66,8 +62,6 @@ async fn tables(mut one: MySqlConnection) -> anyhow::Result<()> {
     ] {
         sqlx::raw_sql(file).execute(&mut one).await?;
     }
-    moves::plans(&mut one).await?;
-    moves::drops(&mut one).await?;
     // Also what a start that was cut off here left without a commit.
     for file in [sql!("tables/add"), sql!("tables/commit")] {
         sqlx::raw_sql(file).execute(&mut one).await?;
