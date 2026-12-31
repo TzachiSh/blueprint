@@ -1799,15 +1799,12 @@
  },
  {
   "who": "page",
-  "what": "The plans of the project that are done: this one has an open bug",
+  "what": "The plans of the project: the feature is done, with one open bug",
   "ask": {
    "v": "0.9",
    "id": "r46",
    "do": "list",
-   "project": "shop",
-   "args": {
-    "done": true
-   }
+   "project": "shop"
   },
   "answer": {
    "id": "r46",
@@ -1827,6 +1824,12 @@
      "bugs": 1
     }
    ],
+   "can": [
+    "answer",
+    "approve",
+    "read",
+    "search"
+   ],
    "parts": {
     "review": true,
     "noticed": true,
@@ -1835,14 +1838,7 @@
     "rewrite": true,
     "cause": true,
     "small_decisions": false
-   },
-   "waiting": 0,
-   "can": [
-    "answer",
-    "approve",
-    "read",
-    "search"
-   ]
+   }
   }
  },
  {
@@ -1903,10 +1899,7 @@
    "v": "0.9",
    "id": "r49",
    "do": "list",
-   "project": "shop",
-   "args": {
-    "done": true
-   }
+   "project": "shop"
   },
   "answer": {
    "id": "r49",
@@ -1926,6 +1919,12 @@
      "bugs": 0
     }
    ],
+   "can": [
+    "answer",
+    "approve",
+    "read",
+    "search"
+   ],
    "parts": {
     "review": true,
     "noticed": true,
@@ -1934,14 +1933,7 @@
     "rewrite": true,
     "cause": true,
     "small_decisions": false
-   },
-   "waiting": 0,
-   "can": [
-    "answer",
-    "approve",
-    "read",
-    "search"
-   ]
+   }
   }
  },
  {
