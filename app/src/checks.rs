@@ -211,7 +211,28 @@ async fn a_line_that_broke_hides_no_other() {
         short: json!({ "title": "t" }),
         made_by: "one".into(),
     };
-    for (n, key) in ["a", "b"].into_iter().enumerate() {
+    // What is wrong with the line of each. That of `whole` is as it was saved.
+    let spoils = [
+        (
+            "no-json",
+            "update plans set line = '{broken' where name = 'no-json'",
+        ),
+        (
+            "no-line",
+            "update plans set line = null where name = 'no-line'",
+        ),
+        (
+            "no-maker",
+            "update plans set made_by = null where name = 'no-maker'",
+        ),
+        (
+            "nowhere",
+            "update plans set is_open = null where name = 'nowhere'",
+        ),
+    ];
+    let mut dolt = beside(&on.0).await;
+    let names = spoils.map(|(name, _)| name).into_iter().chain(["whole"]);
+    for (n, key) in names.enumerate() {
         let record = Record {
             place: place("plan", "p", key),
             on: 0,
@@ -221,20 +242,26 @@ async fn a_line_that_broke_hides_no_other() {
         let saved = store.add(ask("w", &n.to_string(), json!(n)), vec![record]);
         saved.await.expect("a save");
     }
-    let spoil = "update plans set line = '{broken' where name = 'a'";
-    let mut dolt = beside(&on.0).await;
-    let spoiled = sqlx::raw_sql(spoil).execute(&mut dolt).await.expect(spoil);
-    assert_eq!(spoiled.rows_affected(), 1);
+    for (_, spoil) in spoils {
+        let spoiled = sqlx::raw_sql(spoil).execute(&mut dolt).await;
+        assert_eq!(spoiled.expect(spoil).rows_affected(), 1);
+    }
     let lines = store.lines(&["p".into()], Which::Open).await;
     let lines = lines.expect("the others are given");
     let lines: BTreeMap<String, Value> = lines
         .into_iter()
         .map(|one| (one.key, one.line.short))
         .collect();
-    let should = [("a".into(), Value::Null), ("b".into(), line.short)];
-    assert_eq!(lines, BTreeMap::from(should));
+    let should = [
+        ("no-json", Value::Null),
+        ("no-line", Value::Null),
+        ("no-maker", line.short.clone()),
+        ("whole", line.short),
+    ];
+    assert_eq!(lines, should.map(|(name, is)| (name.into(), is)).into());
     let broken = store.unlined("one", None, 9).await.expect("unlined");
-    assert_eq!(broken, [(place("plan", "p", "a"), Some(json!("a")))]);
+    let should = spoils.map(|(name, _)| (place("plan", "p", name), Some(json!(name))));
+    assert_eq!(broken, should);
 }
 
 /// The connection and the id are in the commit. No text is, no key and no answer: only a plan and a project may be pushed.

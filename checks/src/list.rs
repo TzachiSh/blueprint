@@ -13,8 +13,8 @@ use serde_json::{Value, json};
 use std::{
     collections::{BTreeMap, BTreeSet},
     sync::{
-        Arc,
-        atomic::{AtomicBool, AtomicU64, Ordering},
+        Arc, Mutex,
+        atomic::{AtomicU64, Ordering},
     },
     time::{Duration, Instant},
 };
@@ -625,10 +625,16 @@ struct Watch {
     holds: AtomicU64,
     begins: Notify,
     ends: Notify,
-    /// Whether the store refuses the lines that a start makes.
-    refuses: AtomicBool,
+    /// So many lines more of a start the store takes, when somebody says it. The save that goes past it is refused, all of it.
+    takes: Mutex<Option<usize>>,
 }
 impl Watch {
+    fn takes(&self, many: usize) -> bool {
+        let mut takes = self.takes.lock().unwrap();
+        let left = takes.map(|most| most.checked_sub(many));
+        *takes = left.unwrap_or_default().or(*takes);
+        left != Some(None)
+    }
     async fn hold(&self) {
         if self.holds.load(Ordering::SeqCst) > 0 {
             self.holds.fetch_sub(1, Ordering::SeqCst);
@@ -678,9 +684,9 @@ impl<S: Store> Store for Watched<S> {
         self.0.unlined(made_by, after, most).await
     }
     async fn line(&self, lines: Vec<(Place, Line)>) -> Result<(), Refused> {
-        match self.1.refuses.load(Ordering::SeqCst) {
-            true => Err(Refused::Busy("it is away".into())),
-            false => self.0.line(lines).await,
+        match self.1.takes(lines.len()) {
+            true => self.0.line(lines).await,
+            false => Err(Refused::Busy("it is away".into())),
         }
     }
     async fn find(&self, who: &str, id: &str) -> Result<Option<Done>, Refused> {
@@ -894,7 +900,8 @@ pub async fn a_start_makes_all_lines_or_none<H: Harness>(h: &H) {
     };
     let p = ["p".to_string()];
     let lines = async |which| store.lines(&p, which).await.unwrap().len();
-    watch.refuses.store(true, Ordering::SeqCst);
+    // It takes all but the last one. A start that saves them in parts has some of them in by then.
+    *watch.takes.lock().unwrap() = Some(ALL - 1);
     let ends = opens().await.make_lines(|_| ()).await;
     assert!(ends.is_err(), "the store refused them");
     assert_eq!(
@@ -902,7 +909,7 @@ pub async fn a_start_makes_all_lines_or_none<H: Harness>(h: &H) {
         1,
         "only the one that was saved with its line"
     );
-    watch.refuses.store(false, Ordering::SeqCst);
+    *watch.takes.lock().unwrap() = None;
 
     let core = opens().await;
     let told = AtomicU64::new(0);

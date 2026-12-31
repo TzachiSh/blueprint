@@ -177,8 +177,8 @@ fn is_plan(kind: &str) -> bool {
 
 type Row<'q> = QueryAs<'q, MySql, (u64, String), MySqlArguments>;
 
-/// Project, name, line, made_by.
-type LineRow = (Vec<u8>, Vec<u8>, String, String);
+/// Project, name, line, made_by. The last two are empty in a row that Blueprint didn't write whole.
+type LineRow = (Vec<u8>, Vec<u8>, Option<String>, Option<String>);
 
 /// One that can't be read any more hides no other: it is empty, as that of a plan that can't be read.
 fn lined((project, key, short, made_by): LineRow, is_open: bool) -> Lined {
@@ -187,8 +187,8 @@ fn lined((project, key, short, made_by): LineRow, is_open: bool) -> Lined {
         key: text(&key),
         line: Line {
             is_open,
-            short: serde_json::from_str(&short).unwrap_or_default(),
-            made_by,
+            short: serde_json::from_str(&short.unwrap_or_default()).unwrap_or_default(),
+            made_by: made_by.unwrap_or_default(),
         },
     }
 }
