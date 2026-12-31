@@ -517,6 +517,11 @@ async fn one_project<H: Harness>(h: &H) -> Says {
         project: project.into(),
         key: String::new(),
     };
+    let access = |key: &str| Place {
+        kind: "access",
+        project: P.into(),
+        key: key.into(),
+    };
     let saves = [
         (plan(P, "a"), 0, json!("a 1")),
         (plan(P, "a"), 1, json!("a 2")),
@@ -525,6 +530,9 @@ async fn one_project<H: Harness>(h: &H) -> Says {
         (plan(OTHER, "a"), 0, json!("theirs")),
         (plan(OTHER, "c"), 0, json!("theirs")),
         (plan(CAPITALS, "a"), 0, json!("capitals")),
+        (access("c"), 0, json!("c 1")),
+        (access("c"), 1, json!("c 2")),
+        (access("d"), 0, json!("d 1")),
     ];
     for (i, record) in saves.into_iter().enumerate() {
         save(&s, done("w", &format!("list-{i}"), json!(i)), vec![record]).await?;
@@ -543,7 +551,12 @@ async fn one_project<H: Harness>(h: &H) -> Says {
         ),
         ("plan", CAPITALS, vec![("a", 1, json!("capitals"))]),
         ("plan", "one-project-3", vec![]),
-        ("access", P, vec![]),
+        (
+            "access",
+            P,
+            vec![("c", 2, json!("c 2")), ("d", 1, json!("d 1"))],
+        ),
+        ("access", OTHER, vec![]),
     ];
     for (kind, project, should) in lists {
         let refused = |r| format!("list of {kind} in {project} was refused: {r:?}");
@@ -560,6 +573,15 @@ async fn one_project<H: Harness>(h: &H) -> Says {
             return Err(format!(
                 "list of {kind} in {project} gave {}, and it should give {should:?}",
                 short(&got)
+            ));
+        }
+        let refused = |r| format!("numbers of {kind} in {project} were refused: {r:?}");
+        let mut numbers = s.numbers(kind, project).await.map_err(refused)?;
+        numbers.sort();
+        let listed: Vec<_> = got.into_iter().map(|(key, v)| (key, v.n)).collect();
+        if numbers != listed {
+            return Err(format!(
+                "numbers of {kind} in {project} gave {numbers:?}, and list gave {listed:?}"
             ));
         }
     }

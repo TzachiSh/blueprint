@@ -529,6 +529,13 @@ impl<S: Store> Store for Breaks<S> {
     ) -> Result<Vec<(String, Version)>, Refused> {
         self.0.list(kind, project).await
     }
+    async fn numbers(
+        &self,
+        kind: &'static str,
+        project: &str,
+    ) -> Result<Vec<(String, u64)>, Refused> {
+        self.0.numbers(kind, project).await
+    }
     async fn find(&self, who: &str, id: &str) -> Result<Option<Done>, Refused> {
         self.0.find(who, id).await
     }
@@ -1339,24 +1346,6 @@ pub(crate) async fn behind<H: Harness>(h: &H, change: impl FnOnce(&mut Value)) {
         .unwrap();
 }
 
-/// A plan from before a sentence of the owner kept its mark: it opens, and the mark comes with their next sentence.
-pub async fn a_sentence_without_its_mark<H: Harness>(h: &H) {
-    let plan = Plan::sent(h).await;
-    plan.rewrite("Kept for ever").await;
-    let mut before = plan.see().await;
-    let wrote = before["wrote"]["new-one/p"].as_object_mut().unwrap();
-    assert!(wrote.remove("mark").is_some());
-    let old = behind(h, |record| {
-        let sentence = record["wrote"]["new-one/p"]["sentence"].as_object_mut();
-        assert!(sentence.unwrap().remove("mark").is_some());
-    });
-    let plan = plan.again(h, old).await;
-    assert_eq!(plan.see().await, before);
-    plan.rewrite("Kept for a year").await;
-    let see = plan.see().await;
-    assert_eq!(see["wrote"]["new-one/p"]["mark"], see["marks"][P]);
-}
-
 /// The clock was a day ahead, and was set right. From then on every start has to go on from what is in the store.
 pub async fn times_go_on_after_a_restart<H: Harness>(h: &H) {
     const DAY: u64 = 24 * 60 * 60 * 1000;
@@ -1521,17 +1510,4 @@ pub async fn each_line_of_the_owner_has_the_id_of_its_ask<H: Harness>(h: &H) {
     let see = plan.see().await;
     assert_eq!(see["lines"][3]["by"], "agent");
     assert!(see["lines"][3].get("id").is_none(), "{see}");
-
-    // A line that was saved before there was an `id` is read as it is.
-    let old = behind(h, |record| {
-        let said = record["lines"][1]["said"].as_object_mut();
-        assert!(said.unwrap().remove("id").is_some());
-    });
-    let plan = plan.again(h, old).await;
-    let mut without = see;
-    without["lines"][1].as_object_mut().unwrap().remove("id");
-    let now = plan.see().await;
-    assert_eq!(now["lines"], without["lines"]);
-    plan.words(P, "after").await;
-    assert!(plan.see().await["lines"][4]["id"].is_string());
 }

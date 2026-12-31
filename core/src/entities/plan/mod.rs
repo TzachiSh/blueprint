@@ -1,4 +1,4 @@
-//! What a plan is, what is open on it and for whom, where it stands, its marks, and bringing an old one up.
+//! What a plan is, what is open on it and for whom, where it stands, and its marks.
 //! In: a plan. Out: an answer about it. One that can't be read is named, and hides no other.
 //! Check: checks/tests/planning.rs
 //!
@@ -141,7 +141,7 @@ impl Plan {
         }
     }
 
-    /// Nothing when it isn't a plan that this version knows. There is no older version to bring up yet.
+    /// Nothing when it isn't a plan that this version knows.
     pub fn read(record: &Value, form: &Form) -> Option<Self> {
         let plan: Self = serde_json::from_value(record.clone()).ok()?;
         let approved = &record["approved"];
