@@ -1339,61 +1339,6 @@ pub(crate) async fn behind<H: Harness>(h: &H, change: impl FnOnce(&mut Value)) {
         .unwrap();
 }
 
-/// The record of a plan that uses nothing new has only fields that the version before knows. With one more in it, an
-/// older Blueprint can't open that plan.
-pub async fn an_older_blueprint_opens_what_it_knows<H: Harness>(h: &H) {
-    let looks = async || {
-        let place = Place {
-            kind: "plan",
-            project: "p".into(),
-            key: "x".into(),
-        };
-        let kept = open(h).await.get(&place, None).await.unwrap().unwrap();
-        let record = &kept.value.unwrap();
-        let only = |one: &Value, known: &str| {
-            let known: Vec<&str> = known.split(' ').collect();
-            let fields = one.as_object().unwrap().keys();
-            let new: Vec<_> = fields.filter(|x| !known.contains(&x.as_str())).collect();
-            assert_eq!(new, [""; 0], "an older Blueprint can't open it");
-        };
-        let top = "plan rev at state has gone lines seen ready wrote stopped dropped approved";
-        only(record, top);
-        for line in record["lines"].as_array().unwrap() {
-            only(line, "said chose");
-            let said =
-                "n by name at on closed words id chosen rev did how handled_rev rewritten offers";
-            only(&line["said"], said);
-            if line["chose"].is_object() {
-                only(&line["chose"], "was settles contract");
-            }
-        }
-        for wrote in record["wrote"].as_object().unwrap().values() {
-            only(wrote, "sentence told");
-            only(&wrote["sentence"], "says by at mark");
-        }
-    };
-    let plan = Plan::sent(h).await;
-    let words = plan.words("plan", "shorter").await;
-    let way = plan.choose("b").await;
-    let sentence = plan.rewrite("Kept for ever").await;
-    let plan = plan.again(h, looks()).await;
-    let set = json!({ D: decided("b", &["a"]), M: line("for b", "s1") });
-    plan.write(set).await;
-    let all = [
-        done(&words, "-"),
-        done(&way, "-"),
-        done(&sentence, "it fits"),
-    ];
-    plan.send(&all).await;
-    plan.approve().await;
-    let plan = plan.again(h, looks()).await;
-    let stop = json!({ "on": "plan", "stop": true });
-    plan.ok(OWNER, "say", stop).await;
-    let plan = plan.again(h, looks()).await;
-    plan.approve().await;
-    plan.again(h, looks()).await;
-}
-
 /// A plan from before a sentence of the owner kept its mark: it opens, and the mark comes with their next sentence.
 pub async fn a_sentence_without_its_mark<H: Harness>(h: &H) {
     let plan = Plan::sent(h).await;

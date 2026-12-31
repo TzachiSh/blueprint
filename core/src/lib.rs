@@ -13,6 +13,7 @@ pub mod ports;
 
 use blueprint_contract::errors::{Code, Details};
 pub use blueprint_contract::{VERSION, errors::Reader};
+pub use entities::plan::moved;
 pub use gateway::{Core, Id, LARGEST_MB};
 pub use parts::Parts;
 use serde_json::Value;
