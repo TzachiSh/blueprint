@@ -210,9 +210,17 @@ export const leave = (at: string, fits: (one: Said) => boolean) => shownOn(at).f
 export const undo = (at: string) => shownOn(at).filter(isYesWaiting).forEach((one) => forget(at, one));
 /** Takes back this press and no other. */
 export const takeBack = (at: string, { id }: Said) => shownOn(at).filter((one) => one.id === id && isWaiting(one)).forEach((one) => forget(at, one));
-/** They leave the screen with the Undo, so whatever has one takes its turn at once. */
+/**
+ * They leave the screen with the Undo, so whatever has one takes its turn at once. All go together, before the next screen asks for anything:
+ * the browser sends only a few asks at a time, and whoever comes later waits behind those of that screen. What follows another press on the
+ * same place waits for it, and a yes for all others.
+ */
 export function hurry(at: string): void {
   for (const one of saidOn(at).filter(isWaiting)) put(at, { ...one, turn: tick() });
+  const open = saidOn(at).filter((one) => one.ended === undefined);
+  for (const [n, one] of open.entries()) {
+    if (isWaiting(one) && !isYes(one) && !open.slice(0, n).some((before) => argsOf(before).on === argsOf(one).on)) void goesOut(at, one);
+  }
   void run(at);
 }
 
@@ -355,14 +363,18 @@ export async function fates(): Promise<{ all: Record<string, Fate>; open: Promis
 /** Whatever an earlier page didn't get to send. */
 export const resume = () => plans().forEach((at) => void run(at));
 /**
- * All that this page didn't send yet, at the same time: there may be none for one after the other. They are about different places,
- * so their order says nothing. Of several on one place only the last counts, and only words are all kept.
+ * All that this page has no answer for yet, at the same time: there may be none for one after the other. They are about different places,
+ * so their order says nothing. Of several on one place only the last counts, and only words are all kept. What is under way may still wait
+ * in the browser, which drops it when the page closes. So it goes once more, and Blueprint counts it once. Only the first answer says what
+ * became of it. A yes that didn't go out yet stays behind the others.
  */
 function sendAll(at: string): void {
-  const mine = saidOn(at).filter((one) => one.by === ME && one.ended === undefined && !isYes(one));
+  const mine = saidOn(at).filter((one) => one.by === ME && one.ended === undefined && !isYesWaiting(one));
   for (const [n, one] of mine.entries()) {
     const isWords = ["words", "says"].includes(kindOf(one) ?? "");
-    if (!one.isOut && !isWords && mine.slice(n + 1).some((later) => isSame(later, one))) forget(at, one);
+    if (!isWords && mine.slice(n + 1).some((later) => isSame(later, one))) {
+      if (!one.isOut) forget(at, one);
+    } else if (under.has(one.id)) void send({ ...one.ask, id: one.id }, true).catch(() => {});
     else void goesOut(at, one, true);
   }
 }
