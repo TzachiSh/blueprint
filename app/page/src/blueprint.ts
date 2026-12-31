@@ -108,7 +108,7 @@ export function begin(): void {
 }
 
 /** A program goes by `code`, and never by a sentence. */
-export type Refusal = { code?: string; field: string; says: string; instead: string };
+export type Refusal = { code: string; field: string; says: string; instead: string };
 export const refusal = (answer?: Answer): Refusal | undefined =>
   answer && !answer.ok ? (answer.why as Refusal) : undefined;
 

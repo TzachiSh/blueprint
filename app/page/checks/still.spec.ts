@@ -211,7 +211,7 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
         if (!ask || !["say", "approve", "drop"].includes(ask.do)) return route.continue();
         n++;
         if (n % 3 === 0) return route.abort();
-        const why = { field: n % 3 === 1 ? "saw" : "on", says: MANY, instead: "-" };
+        const why = { code: n % 3 === 1 ? "new_since" : "not_in_plan", field: n % 3 === 1 ? "saw" : "on", says: MANY, instead: "-" };
         await route.fulfill({ json: { id: ask.id, ok: false, why } });
       });
       let times = 0;

@@ -120,13 +120,10 @@ def mine(r,who):
 def living(r):
     if r["state"]=="dropped": no("plan_dropped","plan")
     return r
-UP={}          # version -> what brings a plan of it one version up
-def up(r):
-    """An old plan as this version knows it, or None. The owner's choices hold on as long as only the form changed."""
+def readable(r):
+    """The record, or None when it isn't one of this form."""
     try:
         r=copy.deepcopy(r)
-        while (v:=r["plan"]["v"])!=VER:
-            for pl in [r["plan"]]+([r["approved"]["plan"]] if r["approved"] else []): UP[v](pl)
         if any(list(LOOSE.iter_errors(pl)) for pl in [r["plan"]]+([r["approved"]["plan"]] if r["approved"] else [])): return None
         if set(new_plan("x",""))-set(r) or not isinstance(r["has"],str): return None
         if not all({"n","by","on","words","closed","at"}<=set(l) for l in r["lines"]) or not all(isinstance(x,dict) for x in r["told"]) or not isinstance(r["counted"],dict) or not all({"saw"}<=set(x) for x in r["seen"].values()): return None
@@ -721,7 +718,7 @@ class Core:
             n,r=s.s.get("project",pj,"")
             if n and not known(r): later("project","what is known about it can't be read","bring the backup back")
             return ("project",pj,""),n,r or new_project()
-        n,r=s.s.get("plan",pj,p); r=r and up(r)
+        n,r=s.s.get("plan",pj,p); r=r and readable(r)
         if not r: r=new_plan(p,who["session"]) if who and not n else no("plan_unreadable" if n else "plan_unknown","plan")
         return ("plan",pj,p),n,r
     def known(s,pj):
@@ -739,7 +736,7 @@ class Core:
         if "plans" not in on: at=[s.load(k,pj,p) for x in on if (k:=x.strip("!")) in KINDS]; s.see(at); return f(*[r for _,_,r in at],a,who)
         end=time.time()+a.get("wait",0); before=None
         while True:
-            all_=[(p,n,r and up(r)) for p,n,r in s.s.list("plan",pj)]; rs=[r for _,_,r in all_ if r]; pr=s.known(pj)
+            all_=[(p,n,r and readable(r)) for p,n,r in s.s.list("plan",pj)]; rs=[r for _,_,r in all_ if r]; pr=s.known(pj)
             for r in rs: r["outdated"]=outdated(pr,r)
             un={"unreadable":u} if (u:=[p for p,_,r in all_ if not r]) else {}; m=mark([[p,n] for p,n,_ in all_])
             news=[(r["plan"]["id"],stage(r) in("done","dropped"),w) for r in rs if r["has"]==who["session"] for w in[[x for x in todo(r,who) if "build" in x or "have another agent review" in x or not {"accepted","waits for the setup","waits for the owner"}&set(x)]]] if "write" in who["can"] else m      # what ends the wait: for an agent only its work, or the end of its plan

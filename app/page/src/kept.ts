@@ -33,7 +33,7 @@ export function read<T>(text: string, fits: (value: unknown) => value is T): T |
     return undefined;
   }
 }
-/** What is there and `fits`. Something else, such as what an older page kept, is thrown away. */
+/** What is there and `fits`. Something else is thrown away. */
 export function kept<T>(key: string, fits: (value: unknown) => value is T): T | undefined {
   let text: string | null | undefined = memory.get(key);
   try {
