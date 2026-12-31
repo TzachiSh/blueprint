@@ -1037,8 +1037,10 @@ const checks = {
     try {
       // As the two values stand in what is sent. The text of a statement goes to Dolt only once for each connection.
       const plans = "\u0004plan\u0004held";
-      const [read, commit] = [randomUUID(), randomUUID()];
+      const [read, all, commit] = [randomUUID(), randomUUID(), randomUUID()];
       await once(read, plans, () => send({ ...list, id: read }), "reading", "queries/plans");
+      // For all projects their names go to Dolt as a list.
+      await once(all, '"held"', () => send({ do: "list", id: all }), "reading", "queries/lines_open");
       await once(commit, `ask "${commit}"`, () => save(commit, "one"), "committing", "queries/commit");
 
       // The connection breaks while the commit hangs. Dolt gave no answer, and the log says so.

@@ -642,7 +642,8 @@ pub async fn a_line_says_what_list_and_todo_say<H: Harness>(h: &H) {
             project: "p".into(),
             key: name.into(),
         };
-        store.line(vec![(place, line.clone())]).await.unwrap();
+        let n = store.get(&place, None).await.unwrap().unwrap().n;
+        store.line(vec![(place, n, line.clone())]).await.unwrap();
     };
     let fields = lines["done"].short.as_object().unwrap().keys();
     for field in fields.map(String::as_str).chain(["is_open"]) {
@@ -712,9 +713,15 @@ struct Watch {
     begins: Notify,
     ends: Notify,
     /// So many lines more of a start the store takes, when somebody says it. The save that goes past it is refused, all of it.
+    /// At `SECOND` another Blueprint saves one of the plans first, and then it takes all.
     takes: Mutex<Option<usize>>,
 }
+const SECOND: usize = usize::MAX;
 impl Watch {
+    fn comes_second(&self) -> bool {
+        let mut takes = self.takes.lock().unwrap();
+        takes.take_if(|takes| *takes == SECOND).is_some()
+    }
     fn takes(&self, many: usize) -> bool {
         let mut takes = self.takes.lock().unwrap();
         let left = takes.map(|most| most.checked_sub(many));
@@ -766,10 +773,29 @@ impl<S: Store> Store for Watched<S> {
         made_by: &str,
         after: After,
         most: usize,
-    ) -> Result<Vec<(Place, Option<Value>)>, Refused> {
+    ) -> Result<Vec<(Place, Version)>, Refused> {
         self.0.unlined(made_by, after, most).await
     }
-    async fn line(&self, lines: Vec<(Place, Line)>) -> Result<(), Refused> {
+    async fn line(&self, lines: Vec<(Place, u64, Line)>) -> Result<(), Refused> {
+        if self.1.comes_second() {
+            let (place, n, mut line) = lines[1].clone();
+            let old = self.0.get(&place, None).await?.expect("the plan");
+            line.short["title"] = json!("saved meanwhile");
+            let record = Record {
+                place,
+                on: n,
+                value: old.value.expect("a record"),
+                line: Some(line),
+            };
+            let done = Done {
+                who: "another/".into(),
+                id: "meanwhile".into(),
+                mark: String::new(),
+                answer: json!({}),
+            };
+            self.0.add(done, vec![record]).await?;
+            return Err(Refused::First);
+        }
         match self.1.takes(lines.len()) {
             true => self.0.line(lines).await,
             false => Err(Refused::Busy("it is away".into())),
@@ -995,13 +1021,14 @@ pub async fn a_start_makes_all_lines_or_none<H: Harness>(h: &H) {
         1,
         "only the one that was saved with its line"
     );
-    *watch.takes.lock().unwrap() = None;
 
+    // Another Blueprint is there and saves one of them, with its line. The start makes the others.
+    *watch.takes.lock().unwrap() = Some(SECOND);
     let core = opens().await;
-    let told = AtomicU64::new(0);
-    let ends = core.make_lines(|many| told.store(many as u64, Ordering::SeqCst));
+    let told = Mutex::new(Vec::new());
+    let ends = core.make_lines(|many| told.lock().unwrap().push(many));
     ends.await.expect("the store takes them all");
-    assert_eq!(told.load(Ordering::SeqCst), ALL as u64);
+    assert_eq!(*told.lock().unwrap(), [ALL, ALL - 1]);
     let again = core.make_lines(|many| panic!("{many} are made again"));
     again.await.expect("nothing is left to make");
 
@@ -1025,6 +1052,8 @@ pub async fn a_start_makes_all_lines_or_none<H: Harness>(h: &H) {
         .collect();
     assert_eq!(names, ["gone"]);
     let open = store.lines(&p, Which::Open).await.unwrap();
+    let meanwhile = |one: &&Lined| one.line.short["title"] == "saved meanwhile";
+    assert_eq!(open.iter().filter(meanwhile).count(), 1);
     let unknown = open.iter().find(|one| one.key == "unknown");
     assert!(
         unknown.is_some_and(|one| one.line.short.is_null()),
