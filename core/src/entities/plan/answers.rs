@@ -116,7 +116,7 @@ impl Plan {
             says: sentence.into(),
             by: line.said.name.clone(),
             at: line.said.at,
-            mark: Some(left),
+            mark: left,
         };
         let told = None;
         self.wrote.insert(key(on).into(), Wrote { sentence, told });
