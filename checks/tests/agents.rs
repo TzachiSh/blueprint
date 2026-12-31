@@ -34,3 +34,9 @@ async fn it_waits_through_what_isnt_for_it() {
 async fn it_hears_that_it_can_no_longer_build() {
     agents::it_hears_that_it_can_no_longer_build(|at| new(&format!("no_longer_{at}"))).await;
 }
+
+#[tokio::test]
+async fn it_reads_no_plan_for_another_project() {
+    let on = new("it_reads_no_plan_for_another_project");
+    agents::it_reads_no_plan_for_another_project(&on).await;
+}

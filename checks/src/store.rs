@@ -173,6 +173,20 @@ impl Store for Small {
         Ok(newest.collect())
     }
 
+    async fn numbers(
+        &self,
+        kind: &'static str,
+        project: &str,
+    ) -> Result<Vec<(String, u64)>, Refused> {
+        let kept = self.kept()?;
+        let of_it = kept
+            .records
+            .iter()
+            .filter(|((k, p, _), _)| k == kind && p == project);
+        let numbers = of_it.map(|((_, _, key), versions)| (key.clone(), versions.len() as u64));
+        Ok(numbers.collect())
+    }
+
     async fn find(&self, who: &str, id: &str) -> Result<Option<Done>, Refused> {
         let kept = self.kept()?;
         Ok(kept.done.get(&(who.to_owned(), id.to_owned())).cloned())
