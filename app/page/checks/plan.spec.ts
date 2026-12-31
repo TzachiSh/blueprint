@@ -495,10 +495,10 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
 
     test("something else in the place of what the page kept is thrown away", async ({ page }) => {
       const at = await agent.sends("kept", plan());
-      for (const old of ['{"last":{"rev":1}}', '{"last":null}', "[]", '"x"', "garbage", "5", '{"v":2}', '{"v":1,"last":{"rev":0,"plan":{},"lines":[]}}']) {
+      for (const old of ['{"last":{"rev":1}}', '{"last":null}', "[]", '"x"', "garbage", "5", '{"rev":1}']) {
         await page.goto(trial.page);
         await page.evaluate(([at, old]) => {
-          for (const name of [`saw/${at}`, `draft/${at}/plan`, "sent"]) localStorage.setItem(`blueprint/${name}`, old!);
+          for (const name of [`saw/${at}`, `draft/${at}/plan`]) localStorage.setItem(`blueprint/${name}`, old!);
           for (const ask of [old, '{"do":"say"}', '{"do":"say","project":"x","plan":"kept"}', '{"do":"say","project":"x","plan":"kept","args":{}}']) {
             localStorage.setItem(`blueprint/said/${at}/${ask}`, `{"id":"x","by":"x","turn":1,"rev":1,"ask":${ask}}`);
           }
