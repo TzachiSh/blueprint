@@ -98,10 +98,11 @@ test("what they type again in another tab stays, when the first tab hears late t
   await field(other).fill("Wait for me");
   await field(other).fill("Wait");
   await expect(page.locator(".bar")).toContainText("Waiting for agent", { useInnerText: true, timeout: 20_000 });
-  await other.reload();
-  await expect(other.locator(".approval")).toBeVisible();
-  if (!(await field(other).isVisible())) await button(other, "Change").click();
-  await expect(field(other)).toHaveValue("Wait");
+  // Not after a reload: there the browser fills in by itself what stood in the field.
+  const third = await context.newPage();
+  await opens(third, "typed");
+  await button(third, "Change").click();
+  for (const tab of [other, third]) await expect(field(tab)).toHaveValue("Wait");
   await page.unrouteAll({ behavior: "ignoreErrors" });
 });
 
