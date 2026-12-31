@@ -10,7 +10,7 @@ use blueprint_core::ports::{
 };
 pub(crate) use connections::ANSWER;
 use connections::{ALIVE, Connections, HEALTH, step, within};
-use serde_json::{Value, json};
+use serde_json::json;
 use sqlx::{
     Connection, MySql, MySqlConnection,
     mysql::{MySqlArguments, MySqlDatabaseError},
@@ -457,10 +457,10 @@ impl Store for Dolt {
         made_by: &str,
         after: After,
         most: usize,
-    ) -> Result<Vec<(Place, Option<Value>)>, Refused> {
+    ) -> Result<Vec<(Place, Version)>, Refused> {
         let mut on = self.connections.lend().await.map_err(busy)?;
         let file = sql!("queries/unlined");
-        let rows = sqlx::query_as::<_, (Vec<u8>, Vec<u8>, String)>(file.text);
+        let rows = sqlx::query_as::<_, (Vec<u8>, Vec<u8>, u64, String)>(file.text);
         let (project, name) = after.unwrap_or_default();
         let rows = rows
             .bind(project.clone().into_bytes())
@@ -472,31 +472,32 @@ impl Store for Dolt {
         let rows = step("starting", file.file, rows.fetch_all(&mut *on));
         let rows = rows.await.map_err(busy)?;
         on.back();
-        let plans = rows.into_iter().map(|(project, key, value)| {
+        let plans = rows.into_iter().map(|(project, key, n, value)| {
             let place = Place {
                 kind: "plan",
                 project: text(&project),
                 key: text(&key),
             };
-            (place, serde_json::from_str(&value).ok())
+            (place, version(n, &value))
         });
         Ok(plans.collect())
     }
 
-    async fn line(&self, lines: Vec<(Place, Line)>) -> Result<(), Refused> {
+    async fn line(&self, lines: Vec<(Place, u64, Line)>) -> Result<(), Refused> {
         let mut on = self.connections.lend().await.map_err(busy)?;
         let all = step("beginning", "", on.begin());
         let mut all = all.await.map_err(busy)?;
         let file = sql!("queries/line");
         // One by one: many in one statement take Dolt four to twenty times as long.
-        for (place, line) in &lines {
+        for (place, n, line) in &lines {
             let row = sqlx::query(file.text)
                 .bind(line.is_open)
                 .bind(line.short.to_string())
                 .bind(&line.made_by)
                 .bind(place.kind.as_bytes())
                 .bind(place.project.as_bytes())
-                .bind(place.key.as_bytes());
+                .bind(place.key.as_bytes())
+                .bind(*n);
             let row = step("starting", file.file, row.execute(&mut *all));
             row.await.map_err(before)?;
         }

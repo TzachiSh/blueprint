@@ -785,14 +785,12 @@ async fn lines<H: Harness>(h: &H) -> Says {
         ),
     ] {
         let (mut after, mut found) = (None, Vec::new());
-        while let [(place, value)] = &s.unlined(made_by, after, 1).await.map_err(told)?[..] {
+        while let [(place, Version { n, value })] =
+            &s.unlined(made_by, after, 1).await.map_err(told)?[..]
+        {
             let of_these = place.project == p || place.project == q;
-            if of_these
-                && value
-                    .as_ref()
-                    .is_none_or(|value| value[0] != place.key.as_str())
-            {
-                return Err(format!("{place:?} came with {value:?}"));
+            if of_these && *value != Some(json!([place.key, n - 1])) {
+                return Err(format!("{place:?} came as {n} with {value:?}"));
             }
             after = Some((place.project.clone(), place.key.clone()));
             found.extend(of_these.then(|| (place.project.clone(), place.key.clone())));
@@ -807,8 +805,10 @@ async fn lines<H: Harness>(h: &H) -> Says {
             ));
         }
     }
-    let made = [p, q].map(|project| (plan(project, "old"), its_line(true, "made")));
-    s.line(made.to_vec()).await.map_err(told)?;
+    let made = [p, q].map(|project| (plan(project, "old"), 1, its_line(true, "made")));
+    // One that was saved since then has its line already, and another start may have made this from the version before.
+    let late = [(plan(p, "a"), 1, its_line(false, "late"))];
+    s.line([&made[..], &late].concat()).await.map_err(told)?;
     let got = given(&s, &[p, q], Which::Open).await?;
     let (old, q_old) = (format!("{p}/old made true"), format!("{q}/old made true"));
     let should = [&a, &old, &q_b, &q_old];

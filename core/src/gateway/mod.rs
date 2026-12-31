@@ -14,7 +14,7 @@ use crate::{
         access::{OWNER, Table},
         plan::{Form, Plan, line, made_by},
     },
-    ports::{Done, Events, Place, Refused, Store},
+    ports::{Done, Events, Line, Place, Refused, Store, Version},
     turns::Turns,
 };
 use blueprint_contract::{errors, errors::Reader, seal};
@@ -167,26 +167,35 @@ impl<S: Store, E: Events> Core<S, E> {
     /// At a start, before anybody asks: the lines that are missing, or that other code made. So every plan has one that is right.
     /// They are saved together, all or none. `told` hears how many before they are saved.
     pub async fn make_lines(&self, told: impl Fn(usize)) -> Result<(), String> {
+        loop {
+            let lines = self.missing().await?;
+            if lines.is_empty() {
+                return Ok(());
+            }
+            told(lines.len());
+            match self.store.line(lines).await {
+                // Another Blueprint saved one of them meanwhile.
+                Err(Refused::First) => {}
+                saved => return saved.map_err(|refused| silent(&refused)),
+            }
+        }
+    }
+
+    async fn missing(&self) -> Result<Vec<(Place, u64, Line)>, String> {
         let mut lines = Vec::new();
         let mut after = None;
         loop {
             let next = self.store.unlined(&self.made_by, after, AT_ONCE).await;
             let next = next.map_err(|refused| silent(&refused))?;
             let Some((last, _)) = next.last() else {
-                break;
+                return Ok(lines);
             };
             after = Some((last.project.clone(), last.key.clone()));
-            lines.extend(next.into_iter().map(|(place, value)| {
+            lines.extend(next.into_iter().map(|(place, Version { n, value })| {
                 let plan = value.and_then(|value| Plan::read(&value, &self.form));
-                (place, line(plan.as_ref(), &self.made_by))
+                (place, n, line(plan.as_ref(), &self.made_by))
             }));
         }
-        if lines.is_empty() {
-            return Ok(());
-        }
-        told(lines.len());
-        let saved = self.store.line(lines).await;
-        saved.map_err(|refused| silent(&refused))
     }
 
     /// Blueprint stops: whoever waits gets an answer now, and nobody waits any more.

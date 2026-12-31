@@ -832,10 +832,10 @@ impl<S: Store> Store for Slow<S> {
         made_by: &str,
         after: After,
         most: usize,
-    ) -> Result<Vec<(Place, Option<Value>)>, Refused> {
+    ) -> Result<Vec<(Place, Version)>, Refused> {
         self.0.unlined(made_by, after, most).await
     }
-    async fn line(&self, lines: Vec<(Place, Line)>) -> Result<(), Refused> {
+    async fn line(&self, lines: Vec<(Place, u64, Line)>) -> Result<(), Refused> {
         self.0.line(lines).await
     }
     async fn find(&self, who: &str, id: &str) -> Result<Option<Done>, Refused> {
@@ -929,10 +929,10 @@ impl<S: Store> Store for Busy<S> {
         made_by: &str,
         after: After,
         most: usize,
-    ) -> Result<Vec<(Place, Option<Value>)>, Refused> {
+    ) -> Result<Vec<(Place, Version)>, Refused> {
         self.0.unlined(made_by, after, most).await
     }
-    async fn line(&self, lines: Vec<(Place, Line)>) -> Result<(), Refused> {
+    async fn line(&self, lines: Vec<(Place, u64, Line)>) -> Result<(), Refused> {
         self.0.line(lines).await
     }
     async fn find(&self, who: &str, id: &str) -> Result<Option<Done>, Refused> {
@@ -967,10 +967,10 @@ impl<S: Store> Store for NoPlans<S> {
         made_by: &str,
         after: After,
         most: usize,
-    ) -> Result<Vec<(Place, Option<Value>)>, Refused> {
+    ) -> Result<Vec<(Place, Version)>, Refused> {
         self.0.unlined(made_by, after, most).await
     }
-    async fn line(&self, lines: Vec<(Place, Line)>) -> Result<(), Refused> {
+    async fn line(&self, lines: Vec<(Place, u64, Line)>) -> Result<(), Refused> {
         self.0.line(lines).await
     }
     async fn find(&self, who: &str, id: &str) -> Result<Option<Done>, Refused> {
@@ -1052,10 +1052,10 @@ impl<S: Store> Store for Still<S> {
         made_by: &str,
         after: After,
         most: usize,
-    ) -> Result<Vec<(Place, Option<Value>)>, Refused> {
+    ) -> Result<Vec<(Place, Version)>, Refused> {
         self.store.unlined(made_by, after, most).await
     }
-    async fn line(&self, lines: Vec<(Place, Line)>) -> Result<(), Refused> {
+    async fn line(&self, lines: Vec<(Place, u64, Line)>) -> Result<(), Refused> {
         self.store.line(lines).await
     }
     async fn find(&self, who: &str, id: &str) -> Result<Option<Done>, Refused> {
