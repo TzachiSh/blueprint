@@ -12,6 +12,7 @@ use serde_json::{Value, json};
 use std::{
     collections::BTreeMap,
     sync::atomic::{AtomicU64, Ordering},
+    time::Duration,
 };
 
 const D: &str = "decisions/d";
@@ -83,6 +84,31 @@ impl<S: Store> Plans<S> {
             all.insert(plan, self.see(plan).await);
         }
         all
+    }
+
+    async fn todo(&self, (key, window): By, args: &Value) -> Value {
+        let id = format!("todo-{}", self.n.fetch_add(1, Ordering::SeqCst));
+        let ask = json!({ "v": VERSION, "id": id, "do": "todo", "project": "p", "args": args });
+        self.world.core.ask(key, window, ask).await
+    }
+
+    /// What the agent and the owner wait with.
+    pub async fn marks(&self) -> [Value; 2] {
+        let none = json!({});
+        let agent = self.todo(AGENT, &none).await["mark"].clone();
+        [agent, self.todo(OWNER, &none).await["mark"].clone()]
+    }
+
+    /// With the marks from before nobody gets an answer: for them nothing changed.
+    pub async fn hears_nothing(&self, marks: &[Value; 2]) {
+        for (by, mark) in [AGENT, OWNER].into_iter().zip(marks) {
+            assert!(mark.is_string(), "{mark}");
+            let args = json!({ "wait": 60, "mark": mark });
+            let waits = tokio::time::timeout(Duration::from_secs(2), self.todo(by, &args));
+            if let Ok(answer) = waits.await {
+                panic!("{by:?} hears of the move: {answer}");
+            }
+        }
     }
 
     /// The plans that `list` names as unreadable.

@@ -1,1 +1,1 @@
-select project, name, n, value from plans where kind = 'plan'
+select project, name, value from plans where kind = 'plan'

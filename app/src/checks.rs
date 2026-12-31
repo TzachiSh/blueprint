@@ -210,8 +210,16 @@ async fn the_plans_move() {
     let on = database("moves", "create database moves").await;
     let plans = Plans::made(&on).await;
     let before = plans.reads().await;
+    let number = "select concat(name, ' ', n) from plans where kind = 'plan' and project = 'p' order by name";
     let mut dolt = beside(&on.0).await;
+    let broken = "insert into plans values ('plan', 'p', 'bad', 1, '{broken', 'cli/w', '1')";
+    sqlx::raw_sql(broken)
+        .execute(&mut dolt)
+        .await
+        .expect(broken);
     let new = records(&mut dolt).await;
+    let numbers = texts(&mut dolt, number).await;
+    let marks = plans.marks().await;
     assert_eq!(new["way"]["took"]["decisions/d"]["way"], "b");
     assert_eq!(new["own"]["took"]["decisions/d"]["way"], "a");
 
@@ -233,7 +241,6 @@ async fn the_plans_move() {
         "insert ignore into dolt_ignore values ('records', true), ('done', true), ('dolt_schemas', true)",
         "create trigger done_closed before insert on done for each row begin \
          signal sqlstate '45000' set message_text = 'closed'; end",
-        "insert into plans values ('plan', 'p', 'bad', 1, '{broken', 'cli/w', '1')",
         // No connection has anything in this project any more.
         "insert into plans select kind, 'left', name, n, value, who, id from plans where name = 'waits'",
     ] {
@@ -273,6 +280,9 @@ async fn the_plans_move() {
 
     let plans = plans.again(&on, async {}).await;
     assert_eq!(plans.reads().await, before);
+    assert_eq!(texts(&mut dolt, number).await, numbers);
+    // Whoever waits with what they had before the move hears nothing.
+    plans.hears_nothing(&marks).await;
     assert_eq!(plans.unreadable().await, json!(["bad"]));
     let bad = "select value from plans where name = 'bad'";
     assert_eq!(texts(&mut dolt, bad).await, ["{broken"]);
@@ -292,14 +302,11 @@ async fn the_plans_move() {
         ),
         ("select table_name from dolt_status", vec![]),
         (
-            "select id from plans where id like 'move-%' group by id having count(*) = 7",
-            vec!["move-"],
+            "select message from dolt_log where message = 'the plans in their new form'",
+            vec!["the plans in their new form"],
         ),
     ] {
-        let mut got = texts(&mut dolt, query).await;
-        got.iter_mut()
-            .filter(|x| x.starts_with("move-"))
-            .for_each(|x| x.truncate(5));
+        let got = texts(&mut dolt, query).await;
         assert_eq!(got, should, "{query}");
     }
 }

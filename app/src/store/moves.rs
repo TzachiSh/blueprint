@@ -2,14 +2,9 @@
 //! The next pull request takes this out.
 //! Check: checks::the_plans_move in app/src/checks.rs
 
-use super::save;
-use blueprint_core::{
-    moved,
-    ports::{Done, Place},
-};
+use blueprint_core::moved;
 use serde_json::{Value, json};
 use sqlx::{Connection, MySqlConnection};
-use std::time::{SystemTime, UNIX_EPOCH};
 
 /// The tables of an older Blueprint may go only when nothing is in them.
 pub(super) async fn are_empty(one: &mut MySqlConnection) -> anyhow::Result<()> {
@@ -31,41 +26,32 @@ pub(super) async fn are_empty(one: &mut MySqlConnection) -> anyhow::Result<()> {
     Ok(())
 }
 
-/// All plans in one save, or none.
+/// All plans in one commit, or none. Each keeps its number, so whoever waits hears nothing of it.
 pub(super) async fn plans(one: &mut MySqlConnection) -> anyhow::Result<()> {
     let mut all = one.begin().await?;
-    let rows = sqlx::query_as::<_, (Vec<u8>, Vec<u8>, u64, String)>(sql!("move/plans"));
-    let mut records = Vec::new();
-    for (project, key, n, text) in rows.fetch_all(&mut *all).await? {
-        let place = Place {
-            kind: "plan",
-            project: String::from_utf8(project)?,
-            key: String::from_utf8(key)?,
-        };
+    let rows = sqlx::query_as::<_, (Vec<u8>, Vec<u8>, String)>(sql!("move/plans"));
+    let mut is_new = false;
+    for (project, key, text) in rows.fetch_all(&mut *all).await? {
         // One that can't be read stays as it is.
         let Ok(record) = serde_json::from_str::<Value>(&text) else {
             continue;
         };
         let new = moved(&record).map_err(|says| {
-            let (project, key) = (json!(place.project), json!(place.key));
+            let [project, key] = [&project, &key].map(|x| json!(String::from_utf8_lossy(x)));
             anyhow::anyhow!(
                 "The plan {key} of {project} can't be moved: {says}. No plan was changed"
             )
         })?;
-        if let Some(new) = new {
-            records.push((place, n, new));
-        }
+        let Some(new) = new else { continue };
+        let row = sqlx::query(sql!("move/plan")).bind(new.to_string());
+        row.bind(project).bind(key).execute(&mut *all).await?;
+        is_new = true;
     }
-    if !records.is_empty() {
-        let id = SystemTime::now().duration_since(UNIX_EPOCH)?.as_nanos();
-        let done = Done {
-            who: "core/".into(),
-            id: format!("move-{id}"),
-            mark: String::new(),
-            answer: json!({}),
-        };
-        let saved = save(&mut all, done, records).await;
-        saved.map_err(|e| anyhow::anyhow!("Dolt: the plans weren't moved: {e}"))?;
+    if is_new {
+        let commit = sqlx::query(sql!("queries/commit"))
+            .bind("the plans in their new form")
+            .bind("blueprint <blueprint@blueprint>");
+        commit.execute(&mut *all).await?;
     }
     all.rollback().await?;
     Ok(())
