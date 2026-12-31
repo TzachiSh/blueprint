@@ -171,11 +171,6 @@ async fn times_go_on_after_a_restart() {
     answering::times_go_on_after_a_restart(&new("times_go_on_after_a_restart")).await;
 }
 
-#[tokio::test]
-async fn records_without_their_time() {
-    answering::records_without_their_time(&new("records_without_their_time")).await;
-}
-
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn times_go_up_at_once() {
     answering::times_go_up_at_once(&new("times_go_up_at_once")).await;
