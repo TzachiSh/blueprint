@@ -58,7 +58,7 @@ async function opens(tab: Page, plan: string): Promise<void> {
 const PRESSES: Record<string, { before: () => Promise<unknown>; press: (page: Page) => Promise<void>; has?: string }> = {
   Approve: { before: () => agent.sends("one", example()), press: approves, has: ".after-yes .stop:not([style*=hidden])" },
   Stop: { before: async () => (await agent.sends("one", example()), await approvedAlready("one")), press: (page) => button(page, "Stop").click(), has: "[data-is=stopped]" },
-  Setup: { before: () => agent.sends("one", example()), press: (page) => page.getByRole("checkbox").first().click(), has: ".approval input:checked" },
+  Setup: { before: () => agent.sends("one", example()), press: (page) => page.getByRole("checkbox").first().click(), has: ".approval input:checked:not([aria-busy=true])" },
   Restore: { before: () => changed("one", true), press: (page) => button(page, "Revert").click() },
   Accept: { before: () => changed("one", false), press: (page) => button(page, "Accept").click(), has: ".change [aria-pressed=true]" },
 };
