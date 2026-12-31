@@ -100,7 +100,7 @@ We find out on real projects what helps. So each of these can be turned off or r
 
 **How an ask goes through them:**
 1. The sdk sends it to the server, which hands it to the gateway.
-2. The gateway asks `access` who it is and whether they may. It loads what the feature names and hands it over.
+2. The gateway puts asks that change the same record in line, in the order in which they came, and one waits there for 15 seconds at most. It asks `access` who it is and whether they may. It loads what the feature names and hands it over.
 3. The feature gives back the answer and the changed record, or a refusal.
 4. The gateway saves the record, the `id` and the answer together. Only then it tells the events.
 5. NATS says "look again", and the page asks again. An agent hears it in its open `todo`, or the next time it asks.
