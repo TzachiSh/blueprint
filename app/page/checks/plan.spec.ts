@@ -298,6 +298,7 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
       await expect(card(page)).toBeVisible();
       await says({ title: "The second title", about: "Another aim", "decisions/orders": { ...example()["decisions/orders"], why: "The law says so" } });
       await expect(card(page).locator(".changes")).toContainText("1 other place");
+      await expect(card(page).locator(".about .tag.new")).toHaveText("Replaced");
       await was().locator("summary").click();
       await expect(was()).toContainText(why);
       await expect(was()).not.toContainText("The law says so");
