@@ -429,9 +429,9 @@ pub async fn it_hears_that_it_can_no_longer_build<H: Harness>(on: impl Fn(&str) 
 /// After a new start: only its own window, in this project, and only when it may write.
 pub async fn nobody_else_counts<H: Harness>(h: &H) {
     let plan = Plan::sent(h).await;
-    let Plan { world, n } = plan;
+    let Plan { world, name, n } = plan;
     let world = world.again(h, async {}).await;
-    let plan = Plan { world, n };
+    let plan = Plan { world, name, n };
     let start = plan.agent().await;
     assert_eq!(start["is"], "not heard");
     // The owner, also with the name of its window, and also when they wait.

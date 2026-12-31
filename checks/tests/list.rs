@@ -6,6 +6,11 @@ use blueprint_checks::list;
 use on_file::new;
 
 #[tokio::test]
+async fn a_line_says_what_list_and_todo_say() {
+    list::a_line_says_what_list_and_todo_say(&new("a_line_says_what_list_and_todo_say")).await;
+}
+
+#[tokio::test]
 async fn a_line_says_what_todo_says() {
     list::a_line_says_what_todo_says(&new("a_line_says_what_todo_says")).await;
 }
