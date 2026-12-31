@@ -233,7 +233,8 @@ async fn the_plans_move() {
         }
     }
     let mut late = old.clone();
-    let done = late["way"]["lines"][0]["said"].as_object_mut();
+    let way = late.get_mut("way").expect("the plan `way`");
+    let done = way["lines"][0]["said"].as_object_mut();
     assert!(done.expect("a line").remove("handled_rev").is_some());
     for file in [
         "create table records (kind varbinary(16), n bigint unsigned, value longtext)",
