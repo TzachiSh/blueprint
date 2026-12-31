@@ -34,7 +34,6 @@ pub struct Plan {
     plan: Map<String, Value>,
     pub rev: u64,
     /// When it was last changed. The gateway sets it at each save.
-    #[serde(default)]
     pub at: u64,
     state: Stage,
     /// The window that has it.
@@ -42,16 +41,12 @@ pub struct Plan {
     /// Each time that the agent took something out since the last approval. What is out now, `taken_out` says.
     gone: Vec<Gone>,
     /// The words of both sides, by their number.
-    #[serde(default)]
     lines: Vec<Line>,
     /// Which decisions the owner looked at, by key.
-    #[serde(default)]
     seen: BTreeMap<String, Look>,
     /// What the owner said is set up, by key.
-    #[serde(default)]
     ready: BTreeMap<String, Look>,
     /// The lines of the contract that the owner wrote themselves, by key.
-    #[serde(default)]
     wrote: BTreeMap<String, Wrote>,
     /// What they want back, by its place. It is over once they say something else there, or the agent said `not`.
     /// An older Blueprint doesn't know it, and opens the plan as long as there is nothing in it.
@@ -61,11 +56,8 @@ pub struct Plan {
     /// older Blueprint can't open a plan that has it.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     took: BTreeMap<String, Took>,
-    #[serde(default)]
     stopped: Option<Press>,
-    #[serde(default)]
     dropped: Option<Press>,
-    #[serde(default)]
     approved: Option<Approved>,
 }
 

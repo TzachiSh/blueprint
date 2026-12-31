@@ -125,7 +125,7 @@ impl<'a, H: Harness> Game<'a, H> {
     /// As an older Blueprint left it: `done` was true with the decision still at `decides`, going back gave no line, and
     /// a choice had the `rev` of its press.
     async fn becomes_old(&mut self, decides: &str) {
-        let old = behind(self.h, "plan", |record| {
+        let old = behind(self.h, |record| {
             if !decides.is_empty() {
                 let mut old = decision(decides);
                 old["key"] = json!("d");
