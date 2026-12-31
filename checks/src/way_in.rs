@@ -2,7 +2,7 @@
 //! They speak only by asks, as contract/trial/story.py does, with `grant` in place of `write`.
 //! Each one begins on a store with nothing in it, so each gets a harness of its own.
 
-use crate::passes::Harness;
+use crate::{answering::decided, passes::Harness, planning::Plan};
 use blueprint_core::{
     Core, Parts, VERSION,
     ports::{Done, Events, Place, Refused, Store, Version},
@@ -12,8 +12,10 @@ use sha2::{Digest, Sha256};
 use std::collections::HashSet;
 use std::sync::{
     Arc, Mutex,
-    atomic::{AtomicU64, Ordering},
+    atomic::{AtomicI64, AtomicU64, Ordering},
 };
+use std::time::Duration;
+use tokio::{sync::Notify, time::timeout};
 
 pub(crate) const PAGE: &str = "key of page";
 pub(crate) const CLI: &str = "key of cli";
@@ -933,4 +935,163 @@ pub async fn a_busy_store<H: Harness>(h: &H) {
     let instead = answer["why"]["instead"].as_str().unwrap_or_default();
     assert!(instead.contains("again"), "{answer}");
     assert_eq!(world.table().await, json!({}));
+}
+
+/// A store that stands still at one of its steps, once, until it may go on. `left`: so many steps go before that one.
+struct Still<S> {
+    store: S,
+    left: Arc<AtomicI64>,
+    stands: Arc<Notify>,
+    goes_on: Arc<Notify>,
+}
+impl<S> Still<S> {
+    async fn step(&self) {
+        if self.left.fetch_sub(1, Ordering::SeqCst) == 0 {
+            self.stands.notify_one();
+            self.goes_on.notified().await;
+        }
+    }
+}
+impl<S: Store> Store for Still<S> {
+    async fn add(&self, done: Done, records: Vec<(Place, u64, Value)>) -> Result<(), Refused> {
+        self.step().await;
+        self.store.add(done, records).await
+    }
+    async fn get(&self, place: &Place, at: Option<u64>) -> Result<Option<Version>, Refused> {
+        self.step().await;
+        self.store.get(place, at).await
+    }
+    async fn list(
+        &self,
+        kind: &'static str,
+        project: &str,
+    ) -> Result<Vec<(String, Version)>, Refused> {
+        self.store.list(kind, project).await
+    }
+    async fn find(&self, who: &str, id: &str) -> Result<Option<Done>, Refused> {
+        self.step().await;
+        self.store.find(who, id).await
+    }
+}
+
+/// Two asks about one record, and the second comes while the store stands still for the first: at each step that the
+/// first one takes. The later one counts, also when the first comes once more after it. An ask about something else
+/// is done meanwhile.
+pub async fn the_later_ask_counts<H: Harness>(on: impl Fn(&str) -> H) {
+    for name in ["choose", "ready", "grant"] {
+        let mut step = 0;
+        while the_later_counts(&on(&format!("{name}-{step}")), name, step).await {
+            step += 1;
+        }
+        assert!(step >= 4, "{name}: the first one took only {step} steps");
+    }
+}
+
+/// Whether the first ask has as many steps as this.
+async fn the_later_counts<H: Harness>(h: &H, name: &str, step: i64) -> bool {
+    let which = format!("{name}: the store stood still at step {step} of the first");
+    let plan = Plan::sent(h).await;
+    let set =
+        json!({ "setup/mail": { "what": "an account" }, "decisions/d": decided("a", &["b", "c"]) });
+    plan.write(set).await;
+    plan.send(&[]).await;
+    let owner = plan.world.owner.clone();
+    let marks = plan.see().await["marks"].clone();
+    drop(plan);
+    let left = Arc::new(AtomicI64::new(i64::MAX));
+    let (stands, goes_on) = (Arc::new(Notify::new()), Arc::new(Notify::new()));
+    let store = Still {
+        store: open(h).await,
+        left: left.clone(),
+        stands: stands.clone(),
+        goes_on: goes_on.clone(),
+    };
+    let core = Core::open(store, Quiet, Parts::default()).await;
+    let core = Arc::new(core.expect("it starts").0);
+    let ask = |id: &str, key: &str, what: &str, plan: Option<&str>, args: Value| {
+        let mut ask = json!({ "v": VERSION, "id": id, "do": what, "project": "p", "args": args });
+        if let Some(plan) = plan {
+            ask["plan"] = json!(plan);
+        }
+        let (core, key) = (core.clone(), key.to_owned());
+        tokio::spawn(async move { core.ask(&key, "", ask).await })
+    };
+    let grant = |id: &str, to: &str, can: Value| {
+        let args = json!({ "to": to, "can": can, "key": seal(to) });
+        ask(id, &owner, "grant", None, args)
+    };
+    let say = |id: &str, args: Value| ask(id, PAGE, "say", Some("x"), args);
+    let press = |id: &str, is_first: bool| match name {
+        "choose" => {
+            let way = if is_first { "b" } else { "c" };
+            let saw = &marks["decisions/d"];
+            say(
+                id,
+                json!({ "on": "decisions/d", "choose": way, "saw": saw }),
+            )
+        }
+        "ready" => {
+            let saw = &marks["setup/mail"];
+            say(
+                id,
+                json!({ "on": "setup/mail", "ready": is_first, "saw": saw }),
+            )
+        }
+        _ if is_first => grant(id, "x", json!(["read"])),
+        _ => ask(id, &owner, "revoke", None, json!({ "from": "x" })),
+    };
+    left.store(step, Ordering::SeqCst);
+    let mut first = press("first", true);
+    let is_there = tokio::select! {
+        () = stands.notified() => true,
+        done = &mut first => {
+            assert_eq!(done.expect("it ends")["ok"], true, "{which}");
+            false
+        }
+    };
+    if !is_there {
+        return false;
+    }
+    let mut second = press("second", false);
+    let other = match name {
+        "grant" => say("other", json!({ "on": "plan", "words": "hi" })),
+        _ => grant("other", "y", json!(["read"])),
+    };
+    let other = timeout(Duration::from_secs(10), other).await;
+    let other = other.unwrap_or_else(|_| panic!("{which}, and another record waits too"));
+    assert_eq!(other.expect("it ends")["ok"], true, "{which}");
+    // Without an order it is done long before that.
+    let _ = timeout(Duration::from_millis(150), &mut second).await;
+    goes_on.notify_one();
+    let first = first.await.expect("it ends");
+    assert_eq!(first["ok"], true, "{which}: {first}");
+    if !second.is_finished() {
+        assert_eq!(second.await.expect("it ends")["ok"], true, "{which}");
+    }
+    assert_eq!(
+        press("first", true).await.expect("it ends"),
+        first,
+        "{which}"
+    );
+    if name == "grant" {
+        let all = json!({ "v": VERSION, "id": "all", "do": "connections" });
+        let all = core.ask(&owner, "", all).await["result"].clone();
+        let mut all = all.as_array().unwrap().iter();
+        assert!(
+            all.all(|one| one["can"]["p"].is_null() || one["name"] != "x"),
+            "{which}"
+        );
+        return true;
+    }
+    let see = ask("see", PAGE, "read", Some("x"), json!({})).await;
+    let see = see.expect("it ends")["result"].clone();
+    if name == "ready" {
+        assert_eq!(see["ready"], json!({}), "{which}");
+        return true;
+    }
+    let lines = see["lines"].as_array().unwrap().iter();
+    let open = lines.filter(|line| line["closed"] != true);
+    let open: Vec<_> = open.map(|line| &line["words"]).collect();
+    assert_eq!(open, [&json!("c")], "{which}");
+    true
 }
