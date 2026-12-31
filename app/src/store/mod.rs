@@ -375,6 +375,25 @@ impl Store for Dolt {
         Ok(newest.collect())
     }
 
+    async fn numbers(
+        &self,
+        kind: &'static str,
+        project: &str,
+    ) -> Result<Vec<(String, u64)>, Refused> {
+        let mut on = self.connections.lend().await.map_err(busy)?;
+        let file = match is_plan(kind) {
+            true => sql!("queries/plans_n"),
+            false => sql!("queries/connections_n"),
+        };
+        let rows = sqlx::query_as::<_, (Vec<u8>, u64)>(file.text);
+        let rows = rows.bind(kind.as_bytes()).bind(project.as_bytes());
+        let rows = step("reading", file.file, rows.fetch_all(&mut *on));
+        let rows = within(ANSWER, rows).await.map_err(busy)?;
+        on.back();
+        let text = |name: Vec<u8>| String::from_utf8_lossy(&name).into_owned();
+        Ok(rows.into_iter().map(|(name, n)| (text(name), n)).collect())
+    }
+
     async fn find(&self, who: &str, id: &str) -> Result<Option<Done>, Refused> {
         let mut on = self.connections.lend().await.map_err(busy)?;
         let known = known(&mut on, who, id).await?;
