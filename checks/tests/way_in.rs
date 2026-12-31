@@ -54,6 +54,24 @@ async fn asks_at_once() {
     way_in::asks_at_once(&new("at-once")).await;
 }
 
+// The clock of these three goes on only when everybody waits. So nobody waits for real, and a slow computer is no reason
+// to be red.
+
+#[tokio::test(start_paused = true)]
+async fn the_later_ask_counts() {
+    way_in::the_later_ask_counts(|name| new(&format!("later-{name}"))).await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn what_is_taken_back_counts_in_line() {
+    way_in::what_is_taken_back_counts_in_line(|name| new(&format!("back-{name}"))).await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn nobody_waits_for_ever() {
+    way_in::nobody_waits_for_ever(&new("waits")).await;
+}
+
 #[tokio::test]
 async fn a_busy_store() {
     way_in::a_busy_store(&new("busy")).await;
