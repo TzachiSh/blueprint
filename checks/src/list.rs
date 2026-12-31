@@ -325,12 +325,21 @@ struct Watched<S>(Arc<S>, Arc<Watch>);
 struct Watch {
     whole: AtomicU64,
     lines: AtomicU64,
-    /// So often the lines are held up: `begins` says that they are asked for, and `ends` lets them go.
+    /// So often the lines, or the plans of a project, are held up: `begins` says that they are asked for, and `ends` lets them go.
     holds: AtomicU64,
     begins: Notify,
     ends: Notify,
     /// Whether the store refuses the lines that a start makes.
     refuses: AtomicBool,
+}
+impl Watch {
+    async fn hold(&self) {
+        if self.holds.load(Ordering::SeqCst) > 0 {
+            self.holds.fetch_sub(1, Ordering::SeqCst);
+            self.begins.notify_one();
+            self.ends.notified().await;
+        }
+    }
 }
 impl<S: Store> Store for Watched<S> {
     async fn add(&self, done: Done, records: Vec<Record>) -> Result<(), Refused> {
@@ -348,6 +357,7 @@ impl<S: Store> Store for Watched<S> {
         project: &str,
     ) -> Result<Vec<(String, Version)>, Refused> {
         self.1.whole.fetch_add(1, Ordering::SeqCst);
+        self.1.hold().await;
         self.0.list(kind, project).await
     }
     async fn numbers(
@@ -360,11 +370,7 @@ impl<S: Store> Store for Watched<S> {
     async fn lines(&self, projects: &[String], which: Which) -> Result<Vec<Lined>, Refused> {
         self.1.lines.fetch_add(1, Ordering::SeqCst);
         let got = self.0.lines(projects, which).await;
-        if self.1.holds.load(Ordering::SeqCst) > 0 {
-            self.1.holds.fetch_sub(1, Ordering::SeqCst);
-            self.1.begins.notify_one();
-            self.1.ends.notified().await;
-        }
+        self.1.hold().await;
         got
     }
     async fn unlined(
@@ -432,15 +438,21 @@ pub async fn it_reads_no_whole_plan_and_ends<H: Harness>(h: &H) {
         !got.to_string().contains("secret") && got["projects"].get("q").is_none(),
         "{got}"
     );
-    watch.holds.store(1, Ordering::SeqCst);
-    let began = Instant::now();
-    let got = plan.list((CLI, "w1"), json!({})).await;
-    let took = began.elapsed();
-    assert_eq!(got["why"]["code"], "store_busy", "{got}");
-    assert!(
-        took >= Duration::from_secs(9) && took < Duration::from_secs(12),
-        "{took:?}"
-    );
+    for project in [None, Some("p")] {
+        watch.holds.store(1, Ordering::SeqCst);
+        let mut ask = json!({ "v": VERSION, "id": format!("held {project:?}"), "do": "list" });
+        if let Some(project) = project {
+            ask["project"] = json!(project);
+        }
+        let began = Instant::now();
+        let got = plan.world.core.ask(CLI, "w1", ask).await;
+        let took = began.elapsed();
+        assert_eq!(got["why"]["code"], "store_busy", "{got}");
+        assert!(
+            took >= Duration::from_secs(9) && took < Duration::from_secs(12),
+            "{project:?}: {took:?}"
+        );
+    }
     let next = plan.list((CLI, "w1"), json!({})).await;
     assert_eq!(next["ok"], true, "the next one isn't held up: {next}");
 }
