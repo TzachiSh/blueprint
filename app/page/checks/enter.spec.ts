@@ -91,7 +91,8 @@ test("the first project comes together with its plan, and the steps stay until t
     if (ask.do !== "list" || ask.project) return route.continue();
     const response = await route.fetch();
     const got = await response.json();
-    got.projects = Object.fromEntries(Object.entries(got.projects).filter(([project]) => has.includes(project)));
+    if (got.projects) got.projects = Object.fromEntries(Object.entries(got.projects).filter(([project]) => has.includes(project)));
+    got.result = got.result?.filter(({ project }: { project: string }) => has.includes(project));
     await route.fulfill({ response, json: got });
   });
   let go = () => {};

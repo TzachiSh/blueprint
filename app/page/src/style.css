@@ -314,6 +314,11 @@ button:is(:disabled, [aria-disabled]) {
   font-size: var(--head-font-size);
   margin-bottom: var(--gap-2);
 }
+/* page.tsx keeps the place in the list by itself. When the browser did it too, the list would move twice as far. */
+#now,
+.project {
+  overflow-anchor: none;
+}
 .project h2 {
   font-size: var(--part-font-size);
   margin-bottom: var(--below-head);

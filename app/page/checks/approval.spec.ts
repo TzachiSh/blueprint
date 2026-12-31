@@ -2080,7 +2080,7 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1440, height: 900
       for (const n of [1, 2, 3, 4]) await agent.sends(`more${n}`, example());
       await page.goto(`${await agent.sends("first", example())}/plan`);
       await approves(page);
-      // Of the plan, a look may still be under way. Only the list asks for all projects, and for what waits.
+      // Of the plan, a look may still be under way. Only the list asks for all projects.
       const asks: string[] = [];
       page.on("request", (one) => {
         const ask = one.url().endsWith("/ask") ? one.postDataJSON() : undefined;
@@ -2088,7 +2088,7 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1440, height: 900
       });
       await page.getByRole("link", { name: "Plans" }).click();
       await expect(page.locator("#now")).toBeVisible();
-      expect(asks).toContain("todo");
+      expect(asks).toContain("list");
       expect(asks[0]).toBe("approve");
     });
 
