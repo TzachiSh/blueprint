@@ -5,7 +5,7 @@
 import { Component, type ReactNode, useRef, useState } from "react";
 import type { Broke } from "./blueprint.ts";
 import { copy } from "./clipboard.ts";
-import { Swap } from "./here.tsx";
+import { Swap, type Wrong } from "./here.tsx";
 import { useCame } from "./pop.tsx";
 import { Press } from "./shell.tsx";
 import { type Label, t } from "./texts.ts";
@@ -22,7 +22,7 @@ const ofAsk = ({ code, ask, id, at }: Broke): string => [
   ...("project" in ask && ask.project ? [`Project: ${JSON.stringify(ask.project)}`] : []),
   ...("plan" in ask && ask.plan ? [`Plan: ${JSON.stringify(ask.plan)}`] : []),
   "",
-  "Every line about this ask in Blueprint's log has this id. The log is telemetry.jsonl, on the computer where Blueprint runs: in ~/.blueprint, or in the folder that BLUEPRINT_HOME names.",
+  "Every line about this ask in Blueprint's log has this id. The log is telemetry.jsonl, on the computer where Blueprint runs: in ~/.blueprint, or in the folder that BLUEPRINT_HOME names. When the setting `telemetry` is set, that is the log instead.",
 ].join("\n");
 
 /** The kind of the fault and where in the script it was. What a fault says can have a part of a plan in it. */
@@ -44,15 +44,15 @@ function ofFault(fault: unknown): string {
 
 const NAMES: Label[] = ["copyForAgent", "copied", "marked"];
 /** Where the browser doesn't let the page copy, the text opens, marked, to copy by hand. */
-function Copies({ text, className = "link copies" }: { text: string; className?: string }) {
-  const [last, setLast] = useState<{ text: string; is: Label }>();
+function Copies({ text, className = "link copies" }: { /** Without one nobody sees the button, and its place is kept. */ text: string | undefined; className?: string }) {
+  const [last, setLast] = useState<{ text: string | undefined; is: Label }>();
   // It can come over something that they were about to press.
-  const isNew = useCame(true, true);
+  const isNew = useCame(text !== undefined, true);
   const button = useRef<HTMLButtonElement>(null);
   const box = useRef<HTMLDialogElement>(null);
   const all = useRef<HTMLPreElement>(null);
-  const is = last?.text === text ? last.is : "copyForAgent";
-  const press = async () => {
+  const is = last && last.text === text ? last.is : "copyForAgent";
+  const press = async (text: string) => {
     // Some browsers copy only when something is marked.
     if (button.current) getSelection()?.selectAllChildren(button.current);
     const isCopied = await copy(text);
@@ -64,7 +64,8 @@ function Copies({ text, className = "link copies" }: { text: string; className?:
   };
   return (
     <>
-      <Press ref={button} className={className} isOff={isNew} aria-label={t(is)} onClick={() => void press()}><Swap all={NAMES.map((name) => t(name))} is={t(is)} /></Press>
+      <Press ref={button} className={className} isAway={text === undefined} isOff={isNew} aria-label={t(is)} onClick={() => text !== undefined && void press(text)}><Swap all={NAMES.map((name) => t(name))} is={t(is)} /></Press>
+      <span className="heard" role="status">{is === "copyForAgent" ? "" : t(is)}</span>
       <dialog ref={box} className="by-hand" aria-label={t("copyForAgent")}>
         <p>{t("copyByHand")}</p>
         <pre ref={all} dir="auto">{text}</pre>
@@ -74,8 +75,14 @@ function Copies({ text, className = "link copies" }: { text: string; className?:
   );
 }
 
-/** For the bars. */
-export const CopyBroke = ({ broke }: { broke: Broke }) => <Copies text={ofAsk(broke)} />;
+export const CopyBroke = ({ broke }: { broke: Broke | undefined }) => <Copies text={broke && ofAsk(broke)} />;
+/** What went wrong, wherever it is told: in a bar, in a window and under a field. What helps stands in its text, and the button below it. */
+export const Trouble = ({ is: { says, broke }, isAway, scrolls }: { is: Wrong; /** All of the page says so, so it isn't called out. */ isAway?: boolean; /** It has little room, so the keyboard gets to it. */ scrolls?: boolean }) => (
+  <div role={isAway ? undefined : "alert"} className="trouble" tabIndex={scrolls ? 0 : undefined}>
+    <p>{says}</p>
+    {broke && <CopyBroke broke={broke} />}
+  </div>
+);
 
 function Screen({ title, says, text }: { title: Label; says?: Label; text: string }) {
   return (

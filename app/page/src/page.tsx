@@ -4,7 +4,7 @@
 import type { Answer, Asked, Item, ListGives, ProjectsGives, Stage, TodoGives } from "blueprint-sdk";
 import { useEffect, useState } from "react";
 import { useBlueprint, useLook, useSteps } from "./blueprint.ts";
-import { CopyBroke, NotLooked } from "./broke.tsx";
+import { NotLooked } from "./broke.tsx";
 import { same } from "./compare.ts";
 import { link, many, told } from "./here.tsx";
 import { PlanPage } from "./plan.tsx";
@@ -121,7 +121,7 @@ function Projects() {
     : <Waiting away={away || health === "away"} />;
   // While Blueprint is away the bar says it by itself.
   const isTold = isOld && health !== "away";
-  const trouble = isOld && no && !away ? told(no) : isTold ? "Blueprint doesn’t answer everything right now." : undefined;
+  const trouble = isOld && no && !away ? { says: told(no), broke } : isTold ? { says: "Blueprint doesn’t answer everything right now." } : undefined;
   const take = () => {
     setStill(now ?? []);
     goOn();
@@ -132,7 +132,7 @@ function Projects() {
       <Top isAsking path={[]} />
       <header className="head"><h1>Projects</h1></header>
       {says}
-      <Bar show={show} trouble={trouble} more={isOld && !away && broke && <CopyBroke broke={broke} />}>
+      <Bar show={show} trouble={trouble}>
         {show ? <b>Something changed. What you see is from before.</b> : isTold && <b>What you see is from before.</b>}
         <State />
       </Bar>

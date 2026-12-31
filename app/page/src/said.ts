@@ -45,11 +45,8 @@ export const isYes = ({ ask }: Said) => ask.do === "approve";
 /** It went out and didn't come back with a yes. Only a look after that tells whether it is approved all the same. */
 export const isInDoubt = (one: Said, began: number) => !!one.why && one.why !== "past" && began < (one.ended ?? 0);
 
-/** The last press at which something broke. */
-export function brokenOf(said: Said[], began: number): Broke | undefined {
-  const all = said.flatMap((one) => (typeof one.why !== "object" || (isYes(one) && isInDoubt(one, began)) ? [] : (brokeOf(one.why, one.ask, one.id, one.ended ?? 0) ?? [])));
-  return all.at(-1);
-}
+/** When it isn't saved because something broke. */
+export const brokenOf = ({ why, ask, id, ended }: Said): Broke | undefined => (typeof why === "object" ? brokeOf(why, ask, id, ended ?? 0) : undefined);
 
 const PASSES = ["store_busy", "store_away", "too_many", "broke"];
 /** Whether that it isn't saved is only for now. `maybe`: it can be there all the same, and the next look tells. */

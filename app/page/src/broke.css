@@ -1,3 +1,14 @@
+/* The button of an error has room of its own where the error scrolls, so that nobody has to look for it. */
+.pop .note .trouble:has(.copies) {
+  max-height: 11em;
+}
+.pop textarea:has(+ .trouble .copies) {
+  height: 2.5rem;
+}
+.pop textarea + .trouble:has(.copies) {
+  height: 5.5rem;
+  line-height: var(--head-line);
+}
 .copies > .swap {
   text-decoration: inherit;
   text-underline-offset: inherit;

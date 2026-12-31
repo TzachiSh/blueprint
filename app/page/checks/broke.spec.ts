@@ -8,13 +8,16 @@ import { type Agent, card, example, Trial } from "./trial.ts";
 
 const trial = new Trial();
 const COPY = "Copy for your agent";
-const button = (page: Page) => page.getByRole("button", { name: COPY, exact: true });
+/** The one that they can press: behind an open window the bar has one too. */
+const button = (page: Page) => page.locator(":is(main, footer, dialog.pop[open])").getByRole("button", { name: COPY, exact: true }).filter({ visible: true }).last();
 /** It takes no press in its first moment. */
 const presses = async (page: Page) => {
   await expect(button(page)).toBeInViewport({ ratio: 1 });
   await expect(button(page)).toBeEnabled();
   await button(page).click();
 };
+/** The page of the window that is open. */
+const pop = (page: Page) => page.locator(".pop > .page").filter({ visible: true });
 const byHand = (page: Page) => page.getByRole("dialog", { name: COPY });
 const cantCopy = (page: Page) =>
   page.addInitScript(() => {
@@ -110,6 +113,87 @@ for (const [name, viewport] of Object.entries({ small: { width: 320, height: 640
         await fits(page);
       });
     }
+
+    /** What they do in a window, and which kind of ask goes out. */
+    const WINDOWS: { what: string; to: string; does: string; press: (page: Page) => Promise<void> }[] = [
+      { what: "Drop", to: "plan/drop", does: "drop", press: (page) => pop(page).getByRole("button", { name: "Drop it for good" }).click() },
+      {
+        what: "words in Change", to: "plan/ask", does: "say",
+        press: async (page) => {
+          await pop(page).getByRole("textbox").fill(`Words ${SECRET}`);
+          await pop(page).getByRole("button", { name: "Send", exact: true }).click();
+        },
+      },
+      {
+        what: "a rewritten line", to: `plan/whole/${encodeURIComponent("contract/delete-user/ask")}`, does: "say",
+        press: async (page) => {
+          await pop(page).getByRole("button", { name: "Rewrite" }).click();
+          await pop(page).getByRole("textbox", { name: "How it should be" }).fill(`Better ${SECRET}`);
+          await pop(page).locator(".pen .main").click();
+        },
+      },
+    ];
+    for (const { what, to, does, press } of WINDOWS) {
+      test(`a press that breaks inside a window gives its ask there: ${what}`, async ({ page }) => {
+        const plan = `in-${what.toLowerCase().replaceAll(" ", "-")}`;
+        await page.goto(`${await agent.sends(plan, example())}/${to}`);
+        await refuses(page, does, "maybe_saved", { copy: true });
+        const asked: string[] = [];
+        page.on("request", (one) => one.method() === "POST" && one.postDataJSON()?.do === does && asked.push(`Id: ${one.postDataJSON().id}`));
+        await press(page);
+        const told = pop(page).getByRole("alert").filter({ visible: true });
+        await expect(told).toHaveCount(1);
+        await expect(told).toContainText("saved");
+        await expect(told.getByRole("button", { name: COPY })).toBeInViewport({ ratio: 1 });
+        const text = await copied(page, true);
+        expect(text).toContain("Code: maybe_saved");
+        expect(asked).toContain(/^Id: .+$/m.exec(text)?.[0]);
+        isClean(text);
+        await fits(page);
+      });
+    }
+
+    test("of two presses that aren’t saved, the bar copies the one that it tells of, and “Not saved” has a button for each that broke", async ({ page }) => {
+      const at = await agent.sends("two", example());
+      await page.goto(`${at}/plan/ask`);
+      const ids: Record<string, string> = {};
+      let code = "maybe_saved";
+      await page.route("**/ask", async (route) => {
+        const one = route.request().postDataJSON();
+        if (one.do !== "say") return route.fallback();
+        ids[one.args.choose ? "choose" : "words"] = one.id;
+        await route.fulfill({ json: { id: one.id, ok: false, why: { code, field: "blueprint", says: "It says", instead: "Do", copy: true } } });
+      });
+      await pop(page).getByRole("textbox").fill("Some words");
+      await pop(page).getByRole("button", { name: "Send", exact: true }).click();
+      await expect(button(page)).toBeVisible();
+      code = "broke";
+      await page.goto(`${at}/decide/orders`);
+      await page.getByRole("button", { name: "They are deleted too" }).click();
+      await expect.poll(() => ids.choose).toBeDefined();
+      await expect(page.locator(".bar .n")).toHaveText("2");
+      expect(await copied(page, true)).toContain(`Id: ${ids.choose}`);
+      await page.goto(`${at}/plan/unsaved`);
+      const rows = pop(page).locator(".not-saved li");
+      await expect(rows).toHaveCount(2);
+      for (const [n, id] of [ids.words, ids.choose].entries()) {
+        const its = rows.nth(n).getByRole("button", { name: COPY, exact: true });
+        await expect(its).toBeInViewport({ ratio: 1 });
+        await expect(its).toBeEnabled();
+        await its.click();
+        await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toContain(`Id: ${id}`);
+      }
+      // One more try breaks again, and has a new ask.
+      const before = ids.words;
+      const row = rows.first();
+      await row.getByRole("button", { name: "Try again" }).click();
+      await expect.poll(() => ids.words).not.toBe(before);
+      const its = row.getByRole("button", { name: COPY, exact: true });
+      await expect(its).toBeEnabled();
+      await its.click();
+      await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toContain(`Id: ${ids.words}`);
+      await fits(page);
+    });
 
     test("an error with a step of its own has no button", async ({ page }) => {
       const at = await agent.sends("step", example());

@@ -1,6 +1,8 @@
 // What stands around every screen: where somebody is, whether the parts are there, and what to say when something isn't.
 import { type ComponentProps, type ReactNode, useRef, useState } from "react";
 import { useBlueprint } from "./blueprint.ts";
+import { Trouble } from "./broke.tsx";
+import type { Wrong } from "./here.tsx";
 
 /**
  * `isAsking`: nobody knows yet which screen comes, and it may have something else where a link would stand.
@@ -33,15 +35,14 @@ type Does = (() => void) | undefined;
  * What is so now, and what the owner does. Only here something appears by itself, because the bar has one size, and
  * each of its buttons a place of its own.
  */
-export function Bar({ trouble, more, show, children }: { trouble?: string | undefined; /** After it, what helps. */ more?: ReactNode; show?: Does; children: ReactNode }) {
+export function Bar({ trouble, show, children }: { trouble?: Wrong | undefined; show?: Does; children: ReactNode }) {
   const { health } = useBlueprint();
   return (
     <footer className="bar">
       <div>
         <div className="now">
           <div className="says" role="status" tabIndex={0}>
-            {trouble && <p role="alert" className="trouble">{trouble}</p>}
-            {more}
+            {trouble && <Trouble is={trouble} />}
             {health === "away" && <p className="trouble">Blueprint is away. What you see is from before, and what you type stays here.</p>}
             {health !== undefined && health !== "away" && !health.store && <p className="trouble">The store is away, so nothing can be saved right now. What you type stays here.</p>}
             {children}

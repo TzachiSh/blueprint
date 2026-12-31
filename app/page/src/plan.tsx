@@ -12,7 +12,7 @@ import { Head } from "./head.tsx";
 import { isText, kept as keptAt, names } from "./kept.ts";
 import { withoutMoves, withoutReasons } from "./facts.ts";
 import { arrive, hasChanged, look as looked, newsOf, see } from "./saw.ts";
-import { brokenOf, isBehind as isBehindIt, type Said, textOf, useSaid } from "./said.ts";
+import { isBehind as isBehindIt, type Said, textOf, useSaid } from "./said.ts";
 import { t } from "./texts.ts";
 import { Bar, NotLetIn, Press, Problem, State, Top, Waiting } from "./shell.tsx";
 
@@ -82,12 +82,11 @@ export function PlanPage({ project, plan, view }: { project: string; plan: strin
     take();
     scrollTo(0, 0);
   };
-  const lost = now && unsaved(at, said, now);
   return (
     <>
       {!isHead && <Top isAsking={!still && !steps && !no} path={[{ name: project, to: "#/" }, { name: title }]} />}
       {now && still ? (
-        <Where.Provider value={{ ...still, project, plan, at, now, said, trouble: lost ?? (no && told(no)), broke: lost ? brokenOf(said, now.began) : broke, show }}>
+        <Where.Provider value={{ ...still, project, plan, at, now, said, trouble: unsaved(at, said, now) ?? (no && { says: told(no), broke }), show }}>
           <Inside view={view} turn={still.turn} />
         </Where.Provider>
       ) : steps ? (
