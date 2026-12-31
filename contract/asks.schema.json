@@ -112,7 +112,7 @@
   },
   "List": {
    "type": "object",
-   "description": "A line for each plan of the project. Without `project`, of all projects that this connection may read, in pages and without those that are done or dropped",
+   "description": "A line for each plan that isn't done or dropped, in pages. Without `project`, of all projects that this connection may read",
    "x-needs": "read",
    "x-gives": [
     "ListGives",
@@ -144,18 +144,18 @@
      "properties": {
       "done": {
        "const": true,
-       "description": "Only without `project`: those that are done or dropped, in place of the others"
+       "description": "Those that are done or dropped, in place of the others"
       },
       "page_size": {
        "type": "integer",
        "minimum": 1,
        "maximum": 500,
-       "description": "Only without `project`: how many lines at most. 100 when it is missing"
+       "description": "How many lines at most. 100 when it is missing"
       },
       "page_token": {
        "type": "string",
        "minLength": 1,
-       "description": "Only without `project`: `next_page_token` of the page before, with the same ask"
+       "description": "`next_page_token` of the page before, with the same ask"
       }
      }
     }
@@ -1440,14 +1440,13 @@
    "description": "A plan that is there and can't be read",
    "additionalProperties": false,
    "required": [
-    "project",
     "plan",
     "unreadable"
    ],
    "properties": {
     "project": {
      "type": "string",
-     "description": "Its project"
+     "description": "There when the ask named none"
     },
     "plan": {
      "type": "string"
@@ -1496,13 +1495,14 @@
    "required": [
     "result",
     "can",
-    "parts"
+    "parts",
+    "waiting"
    ],
    "properties": {
     "result": {
      "type": "array",
      "items": {
-      "$ref": "#/$defs/Listed"
+      "$ref": "#/$defs/Line"
      }
     },
     "can": {
@@ -1515,8 +1515,14 @@
     "parts": {
      "$ref": "#/$defs/Parts"
     },
-    "unreadable": {
-     "$ref": "#/$defs/Unreadable"
+    "waiting": {
+     "type": "integer",
+     "minimum": 0,
+     "description": "How many plans wait for the owner in all that was asked for, also on later pages"
+    },
+    "next_page_token": {
+     "type": "string",
+     "description": "There when there are more: `page_token` for the next ones"
     }
    }
   },

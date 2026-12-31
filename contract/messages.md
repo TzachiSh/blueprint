@@ -42,7 +42,7 @@ Below, **the agent** is whoever has `write`, and **the owner** whoever has `answ
 | --- | --- | --- |
 | `guide` | | Without `project`. How to write a plan, as `text`: [guide.md](guide.md), and under it the form of a plan, made from the schema |
 | `things` | `{ thing? }` | What is known about the project, or one thing with its contract. See "The blueprint" |
-| `list` | `{ done?, page_size?, page_token? }` | A line for each plan: its stage, which window has it and as `agent` whether that one is there, how many `steps` it has and how many are `accepted`, and how many `bugs` are open on it. `can`, what this connection may do here. And `parts`, how the parts to try are set. Without `project`: the lines of all projects that it may `read`, in pages, only of plans that aren't done or dropped, each with its `project` and as `waits` what waits there for the owner. As `projects` all that it sees, with `can` for each. See "The list". Only that one takes the three args |
+| `list` | `{ done?, page_size?, page_token? }` | A line for each plan that isn't done or dropped, in pages: its stage, which window has it and as `agent` whether that one is there, how many `steps` it has and how many are `accepted`, how many `bugs` are open on it, and as `waits` what waits there for the owner. `can`, what this connection may do here. And `parts`, how the parts to try are set. Without `project`: the lines of all projects that it may `read`, each with its `project`, and as `projects` all that it sees, with `can` for each. See "The list" |
 | `read` | | All there is on a plan, as `result`. See "What `read` gives". And `agent`, as in `list` |
 | `todo` | `{ wait?, mark? }` | What this connection can do now, the `stages` of the plans, and a `mark` that is another one after every change. With `wait`, in seconds, it comes back at once when a plan of the project changed since `mark`. Else it comes back when one changes, or when the seconds are over. With `write` it hears only what is for its window: it can do something else than before, or can no longer do what it could, or a plan that it has is done or dropped. Whatever else changes doesn't end its wait. If nothing in `result` is new to you, wait again |
 | `search` | `{ words }` | The places in this project whose texts hold all the words, in the newest plans, the lines and the bugs: `plan`, `title`, `stage`, `at` (the place in the plan) and the start of the `text`. 50 at most, and `more` says that there are others |
@@ -137,7 +137,7 @@ Blueprint hears from an agent only when it asks something. `agent` says what it 
 - **It is only in memory,** changes no mark, ends no `wait` and rings no bell. Whoever shows it hears of it with the next look: when something is saved, such as an approval, and at least once a minute.
 
 ## The list
-`list` without a project gives a summary, never a whole plan. Whoever opens one asks `read`.
+`list` gives a summary, never a whole plan. Whoever opens one asks `read`.
 
 - **What waits comes first,** over all projects that were asked for, and then the others by project and name. `waiting` is how many wait in all, also those on later pages, and it comes with every page. Both count only what this connection may answer, approve or set up. For whoever has `write` nothing waits here: `todo` tells it.
 - **`waits`** is missing when nothing waits. Else `for` says what is wanted: `answer`, `approve` or `setup`. `count` is how many lines or things that are, `words` the start of the first line, and `handled` how many of the owner's lines the agent worked on.
@@ -232,12 +232,12 @@ Each item is one act. A connection gets only the items that its capabilities all
 ## Limits
 These are refused like any other ask: one of more than 1 MB (1,000,000 bytes as they come, with their spaces), one more than 32 levels deep, a whole number above 2^53 (write it as text), a project name over 100 characters, a window name or an `id` over 200, another `v` than Blueprint's own, and any ask while the store is busy. An ask of a wrong shape never crashes anything.
 
-When something broke after the saving, the answer says that it may have been saved. The same ask with the same `id` tells. A refusal of a later try speaks of that try alone: with `store_busy`, `store_away`, `too_many` or `broke` it doesn't tell whether an earlier one with this `id` was saved. A plan that can't be read doesn't hide the others: `list` of one project, `todo` and `search` name it under `unreadable`, and `list` of all in its line. The whole record is looked at, not only the plan in it. `wait` is at most 3600 seconds. `list` is answered or refused within 10 seconds after it arrived, with all waiting in it.
+When something broke after the saving, the answer says that it may have been saved. The same ask with the same `id` tells. A refusal of a later try speaks of that try alone: with `store_busy`, `store_away`, `too_many` or `broke` it doesn't tell whether an earlier one with this `id` was saved. A plan that can't be read doesn't hide the others: `todo` and `search` name it under `unreadable`, and `list` in its line. The whole record is looked at, not only the plan in it. `wait` is at most 3600 seconds. `list` is answered or refused within 10 seconds after it arrived, with all waiting in it.
 
 ## Versions
 - **A new field in a plan, which may be missing, needs no new `v`.** Whoever doesn't know it keeps it and passes it on. A new field in an ask needs one, because an ask with a field that nobody knows is refused. A new field in an answer needs no new `v` either. Whoever doesn't know it leaves it. Until the first release this is a draft, and 0.9 stays 0.9.
 - **Taking out, renaming or a new meaning is a new `v`.** Blueprint brings an old plan up when it opens it, and saves it so with the next change. The owner's choices stay when only the form changed.
-- **An older Blueprint can't open a newer plan.** It names it under `unreadable` and leaves it alone.
+- **An older Blueprint can't open a newer plan.** It names it as `unreadable` and leaves it alone.
 - A client with another `v` is refused with `other_version`, and a program reads both numbers.
 
 ## Known limits

@@ -458,8 +458,11 @@ pub async fn one_plan_that_cant_be_read<H: Harness>(h: &H) {
     let world = world.again(h, spoil).await;
     let plan = Plan { world, name, n };
     let list = plan.ok(OWNER, "list", json!({})).await;
-    assert_eq!(list["unreadable"], json!(["bad"]));
+    // Its line was saved before it broke, so only what reads it whole finds it. And it hides no other.
     assert_eq!(list["result"][0]["plan"], "x");
+    assert_eq!(list["result"][1]["plan"], "bad");
+    let todo = plan.ok(OWNER, "todo", json!({})).await;
+    assert_eq!(todo["unreadable"], json!(["bad"]));
     assert!(is_approve(&plan.todo(OWNER).await));
     let core = &plan.world.core;
     let answer = core.ask(PAGE, "", ask("read", "b2")).await;

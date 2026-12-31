@@ -19,7 +19,7 @@ use blueprint_sdk::{
 use clap::{ArgMatches, FromArgMatches, Subcommand};
 use serde_json::{Map, Value, json};
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     io::{Read, Write},
 };
 use tokio::time::{Duration, Instant, sleep};
@@ -155,10 +155,38 @@ async fn in_text(
         }
         // Only a whole plan comes like this.
         _ if answer["result"]["plan"].is_object() => text::plan(&answer["result"]),
-        "list" if answer["result"].is_array() => text::list(&answer),
+        "list" if answer["result"].is_array() => {
+            let more = match answer["next_page_token"].is_string() {
+                true => rest(client, ask, &answer).await?,
+                false => Vec::new(),
+            };
+            if let Some(no) = more.iter().find(|one| one["ok"] != true) {
+                return Ok(text::other(no));
+            }
+            let more = more.iter().filter_map(|page| page["result"].as_array());
+            text::list(&answer, more.map(Vec::len).sum())
+        }
         "todo" => todo_in_text(client, window, &ask["project"], answer).await?,
         _ => text::other(&answer),
     })
+}
+
+/// The pages of the list after this one, as long as there are any.
+async fn rest(client: &Client, ask: &Value, page: &Value) -> anyhow::Result<Vec<Value>> {
+    let mut ask = json!({ "do": "list", "project": ask["project"], "args": ask["args"] });
+    if ask["args"].is_null() {
+        ask["args"] = json!({});
+    }
+    ask["args"]["page_size"] = json!(500);
+    let mut token = page["next_page_token"].clone();
+    let mut all = Vec::new();
+    while token.is_string() {
+        ask["args"]["page_token"] = token;
+        let next = client.ask(ask.clone()).await?;
+        token = next["next_page_token"].clone();
+        all.push(next);
+    }
+    Ok(all)
 }
 
 /// `todo` with what its work takes, which `read` has, and with the plans of this window that are over, which `list`
@@ -178,10 +206,23 @@ async fn todo_in_text(
                 asked.push(client.ask(read).await?);
             }
         }
-        let mut stages = answer["stages"].as_object().into_iter().flatten();
-        if stages.any(|(_, stage)| is_over(stage)) {
-            let list = json!({ "do": "list", "project": project });
-            asked.push(client.ask(list).await?);
+        let stages = answer["stages"].as_object().into_iter().flatten();
+        let ended = stages.filter(|(_, stage)| is_over(stage));
+        let mut ended: BTreeSet<&str> = ended.map(|(plan, _)| plan.as_str()).collect();
+        // One that is done stands with the others as long as something waits on it.
+        for args in [json!({ "done": true }), json!({})] {
+            if ended.is_empty() {
+                break;
+            }
+            let list = json!({ "do": "list", "project": project, "args": args });
+            let first = client.ask(list.clone()).await?;
+            let more = rest(client, &list, &first).await?;
+            for page in [first].into_iter().chain(more) {
+                for one in page["result"].as_array().into_iter().flatten() {
+                    ended.remove(one["plan"].as_str().unwrap_or_default());
+                }
+                asked.push(page);
+            }
         }
         if !asked.is_empty() {
             let again = json!({ "do": "todo", "project": project });

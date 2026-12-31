@@ -521,7 +521,7 @@ def grants():
     new=c.owner_key(anew=True); assert not k(owner,"connections",None)["ok"] and k(new,"connections",None)["ok"] and c.owner_key() is None and k(page,"read")["ok"]
     raw=b"".join(open(t.f+x,"rb").read() for x in("","-wal") if os.path.exists(t.f+x)); assert new.encode() not in raw and owner.encode() not in raw
 def one_plan_that_cant_be_read():
-    t=T().start(); t.b.s.c.execute("insert into r select kind,project,'bad',1,'{broken',at from r where plan='x' and n=1"); r=t.ok(O,"list"); assert r["unreadable"]==["bad"] and r["result"][0]["plan"]=="x" and t.what(O) and t.b.handle(O,{"v":VER,"id":"b","do":"read","project":"p","plan":"bad"})["why"]["code"]=="plan_unreadable"
+    t=T().start(); t.b.s.c.execute("insert into r select kind,project,'bad',1,'{broken',at from r where plan='x' and n=1"); r=t.ok(O,"list"); assert r["result"][1]=={"plan":"bad","unreadable":True} and r["result"][0]["plan"]=="x" and t.what(O) and t.b.handle(O,{"v":VER,"id":"b","do":"read","project":"p","plan":"bad"})["why"]["code"]=="plan_unreadable"
 def the_list_in_pages():
     t=T().start(); a={**A,"can":{"p":A["can"]["p"],"q":A["can"]["p"]}}; o={**O,"can":{"p":O["can"]["p"],"q":O["can"]["p"]}}; n=[0]
     def ask(who,do,pj,plan=None,**x): n[0]+=1; return t.b.handle(who,{"v":VER,"id":"l%d"%n[0],"do":do,**({"project":pj} if pj else {}),**({"plan":plan} if plan else {}),"args":x})
@@ -534,12 +534,12 @@ def the_list_in_pages():
             if "next_page_token" not in r: break
             x={"page_token":r["next_page_token"]}
         assert got==[("p","x"),("p","a"),("q","b")]
-    assert ask(o,"list",None)["result"][0]["waits"]=={"for":"approve","count":1} and "waits" not in ask(o,"list","p")["result"][0] and [y["stage"] for y in ask(o,"list","q")["result"]]==["writing","dropped"] and [y["plan"] for y in ask(o,"list",None,done=True)["result"]]==["c"]
-    k=ask(o,"list",None,page_size=1)["next_page_token"]; assert all(ask(o,"list",None,page_token=z,**x)["why"]["code"]=="page_token_unknown" for z,x in((k,{"done":True}),("x",{}),(k[:-2],{}))) and ask(o,"list","p",page_token=k)["why"]["field"]=="args/page_token"
+    assert r["result"] and ask(o,"list","p")["result"][0]["waits"]=={"for":"approve","count":1} and [y["plan"] for y in ask(o,"list",None,done=True)["result"]]==["c"]
+    k=ask(o,"list",None,page_size=1)["next_page_token"]; assert all(ask(o,"list",pj,page_token=z,**x)["why"]["code"]=="page_token_unknown" for pj,z,x in(("p",k,{}),(None,k,{"done":True}),(None,"x",{}),(None,k[:-2],{})))
 def one_of_a_wrong_shape():
     t=T().start()
     for i,x in enumerate(('{}','[]','{"plan":{"v":"0.9","id":"b"}}','{"plan":{"v":"0.9","id":"b"},"rev":0,"state":"writing","lines":[],"gone":[],"seen":{},"approved":null,"reports":{},"told":[]}','{"plan":{"v":"9.9","id":"b"},"seen":{},"approved":null}','"x"')): t.b.s.c.execute("insert into r select kind,project,?,1,?,at from r where plan='x' and n=1",("bad%d"%i,x))
-    assert len(t.ok(O,"list")["unreadable"])==6 and t.what(O) and t.ok(O,"search",words="t")["result"]
+    assert sum("unreadable" in y for y in t.ok(O,"list")["result"])==6 and t.what(O) and t.ok(O,"search",words="t")["result"]
 def table_that_cant_be_read():
     f=tempfile.mkdtemp()+"/x.db"; first(f).s.c.execute("update r set rec='{' where kind='access'")
     try: core.Core(Sql(f)).owner_key(); assert 0

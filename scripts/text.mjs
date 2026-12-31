@@ -46,8 +46,10 @@ const head = (kind, places) => [kind, /^- (\S+?)(?: \((.*?)\))?: ([^]*)$/, ([, k
 const part = (title, kind, is = () => true) => ["top", new RegExp(`^${title}$`), (_, __, all) => is(all) && [kind, all]];
 const sameAsNow = (saw, S, place) => saw === S.marks[place];
 const work = ({ todo }) => todo.result.some(({ what }) => what.some((item) => ["line", "write and send", "build"].some((name) => name in item)));
-const mine = ({ todo, list }) => list.result.filter((one) => one.has === "w1");
-const elsewhere = ({ todo, list }) => list.result.filter((one) => one.has !== "w1" && !isOver(one.stage)).length;
+/** All that can be read, also what is over: the list has that only with `--done`. */
+const plans = ({ list, done }) => [...list.result, ...done.result].filter((one) => !one.unreadable);
+const mine = (all) => plans(all).filter((one) => one.has === "w1");
+const elsewhere = (all) => plans(all).filter((one) => one.has !== "w1" && !isOver(one.stage)).length;
 const waits = (all) => mine(all).filter((one) => !isOver(one.stage) && !all.todo.result.some((x) => x.plan === one.plan)).map((one) => one.plan);
 const living = (all) => mine(all).some((one) => one.stage !== "dropped");
 const openLines = ({ todo, S }) => todo.result.find((one) => one.plan === S.plan.id).what.filter((item) => "line" in item);
@@ -120,8 +122,8 @@ const rules = [
     const one = list.result.find((one) => one.plan === id);
     return one.stage === stage && one.has === has && one.accepted === +accepted && one.steps === +steps && (one.title ?? "").split(/\s+/).join(" ").trim() === title;
   }],
-  ["lists", /^There is no plan yet\.$/, (_, __, { list }) => list.result.length === 0 && !list.unreadable],
-  ["lists", /^These can't be read: (.*)$/, ([, ids], _, { list }) => list.unreadable.join(", ") === ids],
+  ["lists", /^There is no plan here\. Those that are done or dropped come with `--done`, and only they\.$/, (_, __, { list }) => list.result.length === 0],
+  ["lists", /^- (\S+): this plan can't be read$/, ([, id], _, { list }) => list.result.some((one) => one.plan === id && one.unreadable)],
 
   // `todo`
   ["todos", /^(\S+) is (done|dropped) now\.$/, ([, id, stage], _, all) => mine(all).some((one) => one.plan === id && one.stage === stage)],
@@ -257,8 +259,7 @@ function compare(kind, text, json, plan) {
     if (S.dropped) has(/^The owner dropped/, "that they dropped it");
   }
   if (kind === "lists") {
-    for (const one of all.list.result) assert.ok(text.includes(`- ${one.plan} (`), one.plan);
-    if (all.list.unreadable) has(/^These can't be read/, "what can't be read");
+    for (const one of all.list.result) assert.ok(text.includes(one.unreadable ? `- ${one.plan}: this` : `- ${one.plan} (`), one.plan);
   }
   if (kind === "todos") {
     for (const { plan, what } of all.todo.result) {
@@ -321,12 +322,18 @@ const twists = {
   unread: (id) => (ask, answer) => {
     if (!["todo", "list"].includes(ask.do)) return;
     answer.result = answer.result.filter((one) => one.plan !== id);
+    // Nobody knows whether it is over, so it stands with the open ones.
+    if (ask.do === "list") return void (ask.args?.done || answer.result.push({ plan: id, unreadable: true }));
     if (answer.stages) delete answer.stages[id];
     answer.unreadable = [id];
   },
-  done: (id) => (ask, answer) => {
+  /** `line`: what the list said of it while it was open. */
+  done: (id, line) => (ask, answer) => {
     if (ask.do === "read" && ask.plan === id) Object.assign(answer.result, { stage: "done", next: [], not_ready: [] });
-    if (ask.do === "list") for (const one of answer.result) if (one.plan === id) one.stage = "done";
+    if (ask.do === "list") {
+      answer.result = answer.result.filter((one) => one.plan !== id);
+      if (ask.args?.done) answer.result.push({ ...line, stage: "done" });
+    }
     if (ask.do !== "todo") return;
     answer.stages[id] = "done";
     for (const one of answer.result) if (one.plan === id) one.what = one.what.filter((item) => "line" in item);
@@ -348,19 +355,20 @@ function sides(outside, project, home) {
   const screen = async (plan) => (await owner("read", plan)).result;
   /** Everything that the texts are compared with. */
   const all = async () => {
-    const [todo, list] = [await json("todo"), await json("list")];
+    const [todo, list, done] = [await json("todo"), await json("list"), await json("list", "--done")];
     const screens = {};
-    for (const { plan } of list.result.filter((one) => one.has === "w1")) screens[plan] = (await json("read", plan)).result;
-    return { todo, list, screens };
+    for (const { plan } of mine({ list, done })) screens[plan] = (await json("read", plan)).result;
+    return { todo, list, done, screens };
   };
-  return { run, json, text, agent, owner, screen, all };
+  const listed = async (plan) => (await json("list")).result.find((one) => one.plan === plan);
+  return { run, json, text, agent, owner, screen, all, listed };
 }
 
 /** One game, by its seed. */
 export async function game(outside, project, seed, turns) {
   const { chance, pick } = dice(seed);
   const proxy = await between(outside, `${project} proxy`);
-  const { text, agent, owner, screen, all } = sides(outside, project, proxy.home);
+  const { text, agent, owner, screen, all, listed } = sides(outside, project, proxy.home);
   const log = [];
   let n = 0;
   const word = () => `Z${++n}${pick(["", " it's \"so\"", " a: b", "\nmore of it", " \\ \u007f"])}`;
@@ -479,7 +487,7 @@ export async function game(outside, project, seed, turns) {
       const after = await screen(id);
       const twist = !after || after.stage === "dropped" ? undefined : pick([undefined, undefined, undefined, "unread", "done"]);
       if (twist) log.push(`   ${id} is ${twist}`);
-      proxy.twist = twist && twists[twist](id);
+      proxy.twist = twist && twists[twist](id, await listed(id));
       // The owner speaks while the CLI asks for what its text takes. It says how it is after that, or before.
       let speaks = !twist && after && after.stage !== "dropped" && chance(0.3);
       proxy.before = async (ask) => {
@@ -497,6 +505,9 @@ export async function game(outside, project, seed, turns) {
       log[log.length - 1] = "";
       log.push(said.lists);
       compare("lists", said.lists, now);
+      const over = await text("list", "--done");
+      log.push(over);
+      compare("lists", over, { ...now, list: now.done });
       log[log.length - 1] = "";
       if (now.screens[id]) {
         said.read = await text("read", id);
@@ -517,7 +528,7 @@ export async function game(outside, project, seed, turns) {
 /** Of the plans of a window that are over, a wait tells once it is over itself. It never makes the agent ask in a circle. */
 export async function waiting(outside, project) {
   const proxy = await between(outside, `${project} proxy`);
-  const { run, text, agent, owner, all } = sides(outside, project, proxy.home);
+  const { run, text, agent, owner, all, listed } = sides(outside, project, proxy.home);
   const wait = (seconds, ...more) => run("todo", "--wait", String(seconds), ...more);
   try {
     for (const id of ["one", "two"]) await agent("write", id, { rev: 0, set: { title: `Z ${id}` } });
@@ -535,7 +546,7 @@ export async function waiting(outside, project) {
     assert.ok((await others).took >= 2900, "It came back for a plan of another window");
     // Words open one that is done. Nothing brings about `done` yet, so the proxy says it.
     await agent("write", "three", { rev: 0, set: { title: "Z three" } });
-    proxy.twist = twists.done("three");
+    proxy.twist = twists.done("three", await listed("three"));
     const done = wait(30);
     await new Promise((done) => setTimeout(done, 1500));
     await owner("say", "three", { on: "plan", words: "Zagain" });

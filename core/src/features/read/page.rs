@@ -1,6 +1,5 @@
-//! One page of the list of all projects: which lines, in what order, and where the next one begins.
+//! One page of the list: which lines, in what order, and where the next one begins.
 
-use super::run;
 use crate::{
     No,
     entities::plan::Short,
@@ -10,7 +9,7 @@ use crate::{
     ports::{After, Lined},
 };
 use blueprint_contract::{
-    asks::{Line, ListedUnreadable, ProjectsGives, Waits},
+    asks::{Capability, Line, ListGives, ListedUnreadable, ProjectsGives, Waits},
     code,
 };
 use serde::{Deserialize, Serialize};
@@ -37,9 +36,9 @@ pub struct Page {
 
 impl Page {
     /// The args fit the schema by now.
-    pub fn read(args: &Value) -> Result<Self, No> {
+    pub fn read(args: &Value, project: Option<&str>) -> Result<Self, No> {
         let is_done = args["done"] == true;
-        let of = mark(&json!(is_done));
+        let of = mark(&json!([project, is_done]));
         let after = match args["page_token"].as_str() {
             None => None,
             Some(token) => match untold(token) {
@@ -85,10 +84,7 @@ struct One {
 }
 
 pub fn list(got: &mut Loaded, args: &Value, who: &Who) -> Result<Map<String, Value>, No> {
-    if who.project.is_some() {
-        return run::list(got, who);
-    }
-    let page = Page::read(args)?;
+    let page = Page::read(args, who.project)?;
     let (agents, parts) = (got.agents, got.parts.on);
     let lines = std::mem::take(&mut got.lines);
     let table = got.table()?;
@@ -121,19 +117,31 @@ pub fn list(got: &mut Loaded, args: &Value, who: &Who) -> Result<Map<String, Val
     let next_page_token = last.map(|one| page.token(&one.at));
     let result = ones.into_iter().map(|one| {
         let At { project, plan, .. } = one.at;
+        let named = who.project.is_none().then(|| project.clone());
         match one.short {
             Some(short) => {
                 let agent = agents.is(&project, short.has());
-                Line::from(short.listed(project, plan, agent, one.waits))
+                Line::from(short.listed(named, plan, agent, one.waits))
             }
             None => Line::from(ListedUnreadable {
-                project,
+                project: named,
                 plan,
                 unreadable: true,
             }),
         }
     });
     let result = result.collect();
+    if who.project.is_some() {
+        let mut can = who.can.to_vec();
+        can.sort_by_key(|one: &Capability| one.to_string());
+        return gives(ListGives {
+            result,
+            can,
+            parts,
+            waiting,
+            next_page_token,
+        });
+    }
     let mut answer = gives(ProjectsGives {
         result,
         projects: Default::default(),

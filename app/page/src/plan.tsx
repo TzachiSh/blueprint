@@ -41,7 +41,7 @@ function typedElsewhere(at: string, { screen, parts, can }: Here["now"], said: S
 }
 
 export function PlanPage({ project, plan, view }: { project: string; plan: string; view: string[] }) {
-  const look = useLook([{ do: "read", project, plan }, { do: "list", project }]);
+  const look = useLook([{ do: "read", project, plan }, { do: "list", project, args: { page_size: 1 } }]);
   const { got, no, away, began, again } = look;
   const [kept, setKept] = useState<Still & { of: string; turn: number }>();
   const at = `${encodeURIComponent(project)}/${plan}`;

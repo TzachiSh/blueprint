@@ -33,3 +33,7 @@ blueprint-checks.workspace = true
 [[bin]]
 name = "blueprint"
 path = "src/main.rs"
+
+[[test]]
+name = "words"
+path = "checks/words.rs"

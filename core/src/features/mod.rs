@@ -35,7 +35,7 @@ pub enum Load {
     ChangePlan { begins: bool },
     /// All plans of the project.
     Plans,
-    /// The lines of the list of all projects that this connection may read.
+    /// The lines of the list: of the project, or of all that this connection may read.
     Lines,
     /// What is known about the project, to read.
     Project,
