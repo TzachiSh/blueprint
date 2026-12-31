@@ -77,7 +77,7 @@
      },
      "today": {
       "type": "string",
-      "description": "The problem: what happens today and why it is bad, by a real case. In the first question of a subject, before it, how the agent got here"
+      "description": "The case: a real one, told in the order it happens, until the owner sees what goes wrong"
      },
      "instead": {
       "type": "array",
@@ -121,14 +121,14 @@
        },
        "additionalProperties": {}
       },
-      "description": "The other ways: two for a question, or one when there is no third. The owner can take one with a press"
+      "description": "The other ways that the agent would really build. The owner can take one with a press"
      },
      "weight": {
       "enum": [
        "large",
        "small"
       ],
-      "description": "large: a question that the owner would have minded not being asked. Sensible owners would choose differently, others will rely on it, it is hard to undo, or it says who may see, change or do something. small: all else. The owner chooses how much they see"
+      "description": "large: a question that only the owner can answer. Always when the pick goes against something they asked for, or when it says who may see, change or do something. small: what the agent decided itself. The owner chooses how much they see"
      },
      "lasting": {
       "type": "boolean",
