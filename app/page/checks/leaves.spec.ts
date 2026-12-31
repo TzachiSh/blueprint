@@ -2,7 +2,7 @@
 // waits in it is gone with the page. So whatever they pressed is saved, or told as not saved, and no yes goes ahead of the rest.
 import { expect, type Page } from "@playwright/test";
 import { test } from "./still.ts";
-import { type Agent, approves, comes, example, Trial } from "./trial.ts";
+import { type Agent, approves, comes, example, savedBox, Trial } from "./trial.ts";
 
 const trial = new Trial();
 const LINES = [1, 2, 3, 4, 5];
@@ -238,8 +238,7 @@ test("a box under Setup shows a press at once, and the next one takes it back wh
       await expect(box(page)).not.toBeChecked({ timeout: 1000 });
     }
     goes.resolve();
-    await expect(page.locator("input[aria-busy=true]")).toHaveCount(0, { timeout: 15_000 });
-    await expect(box(page)).not.toBeChecked();
+    await expect(savedBox(box(page))).not.toBeChecked({ timeout: 15_000 });
     await expect(lost(page)).toHaveCount(end === "saved" ? 0 : 1);
     expect(asks).toEqual(end === "saved" ? [true, false] : [true]);
     expect(await isSetUp(end)).toBe(false);
