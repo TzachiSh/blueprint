@@ -11,7 +11,7 @@ import { join } from "node:path";
 import { createServer } from "node:http";
 import { connect, createServer as createTcp } from "node:net";
 import { fileURLToPath } from "node:url";
-import { game, waiting } from "./text.mjs";
+import { everywhere, game, waiting } from "./text.mjs";
 
 const [bin, part, pid] = process.argv.slice(2);
 const home = process.env.BLUEPRINT_HOME;
@@ -145,8 +145,9 @@ function everything() {
 
 /**
  * Another Blueprint on the store of the first one, with its keys and a project of this name. What it sends to Dolt goes
- * through `does`, which says what becomes of that connection: "answers" loses its answers, and "both" also what is sent.
- * Nothing: all goes through. Its port is free until the checks in the browser.
+ * through `does`, which says what becomes of that connection: "answers" loses its answers, "both" also what is sent, and a
+ * number holds this back for so many milliseconds. Nothing: all goes through. It also gets the connection, to break it.
+ * Its port is free until the checks in the browser.
  */
 async function behind(name, does) {
   const at = join(home, name);
@@ -158,7 +159,17 @@ async function behind(name, does) {
     const dies = () => (silent = "both");
     open.add(dies);
     from.on("close", () => open.delete(dies));
-    from.on("data", (sent) => (silent ??= does(sent)) === "both" || to.write(sent));
+    from.on("data", (sent) => {
+      const becomes = silent ?? does(sent, from);
+      if (typeof becomes === "number") {
+        from.pause();
+        // This check doesn't wait for one that is held longer than it needs.
+        setTimeout(() => (to.write(sent), from.resume()), becomes).unref();
+        return;
+      }
+      silent = becomes;
+      if (silent !== "both") to.write(sent);
+    });
     to.on("data", (got) => silent || from.write(got));
     for (const [one, other] of [[from, to], [to, from]]) one.on("error", () => {}).on("close", () => other.destroy());
   });
@@ -719,6 +730,11 @@ const checks = {
     await waiting({ cli, ask, key, address, home }, "waiting");
   },
 
+  async "in a folder of no project, the list has each open plan of all projects"() {
+    for (const name of ["everywhere", "without-a-plan"]) await add(name, join(home, name));
+    await everywhere({ cli, ask, key, address, home }, "everywhere", "without-a-plan");
+  },
+
   async "each command has an example in its help"() {
     const all = (await cli(["--help"])).out;
     const names = ["guide", "list", "read", "todo", "things", "search", "write", "send", "take", "report"];
@@ -731,7 +747,10 @@ const checks = {
       assert.doesNotMatch(help, /<</);
     }
     // In the folder of a project it gives the plans, and the help says so.
-    assert.match((await cli(["list", "--help"])).out, /Examples:\n  # .*plan.*\n  blueprint list/);
+    const list = (await cli(["list", "--help"])).out;
+    assert.match(list, /Examples:\n  # .*plan.*\n  blueprint list/);
+    // What a project refuses isn't offered.
+    assert.doesNotMatch(list, /page_|done"/);
     // The examples are of one plan, with another write between these two. So it says where the `rev` is from.
     assert.match((await cli(["send", "--help"])).out, /Examples:\n  # .*`rev`.*`write`.*\n  blueprint send/);
     // What the core can't do yet is said there, and only there.
@@ -978,6 +997,90 @@ const checks = {
       const { got, took } = await timed(send({ do: "list", project }, AbortSignal.timeout(20_000)));
       assert.ok(got.ok && took < 2500, `after many died, one was held: ${took} ms, ${JSON.stringify(got).slice(0, 200)}`);
       await Promise.all(four);
+    } finally {
+      await end();
+    }
+  },
+
+  async "the log tells which step at the store hangs, while it hangs and when it ended"() {
+    let holds = () => undefined;
+    const { here, send, end } = await behind("held", (sent, from) => holds(sent, from));
+    // In a line of the log the steps are JSON text.
+    const slow = () => {
+      const lines = file("held/telemetry.jsonl").trim().split("\n").map((line) => JSON.parse(line).fields);
+      return lines.filter((line) => line.steps).map((line) => ({ ...line, steps: JSON.parse(line.steps) }));
+    };
+    const told = (message, id) => {
+      const lines = slow().filter((line) => line.message === message);
+      return lines.map((line) => line.steps).filter((steps) => steps.some((step) => step.id === id));
+    };
+    const list = { do: "list", project: "held" };
+    const save = (id, plan) =>
+      fetch(`http://${here}/ask`, { method: "POST", headers: { ...json, authorization: `Bearer ${key("cli")}`, "blueprint-window": "w1" }, body: JSON.stringify({ v: "0.9", id, do: "write", project: "held", plan, args: { rev: 0, set: { title: sentence } } }) }).then((got) => got.json());
+    // One statement is held back for three seconds. The log names it before it goes on, and what came of it.
+    const once = async (id, words, asks, step, query) => {
+      let held = 0;
+      holds = (sent) => (held === 0 && sent.includes(words) ? ((held = Date.now()), 3000) : undefined);
+      const answer = asks();
+      await pause(2000);
+      assert.ok(held > 0 && Date.now() - held < 3000, `${query} wasn't held, or this check was too slow`);
+      const [hangs] = told("slow steps hang", id);
+      assert.ok(hangs, `${query}: nothing while it hangs`);
+      const is = (steps) => steps.find((one) => one.id === id);
+      assert.deepEqual([is(hangs).step, is(hangs).query], [step, query]);
+      assert.equal((await answer).ok, true, query);
+      await pause(500);
+      const ended = told("slow steps ended", id).map(is);
+      const [one] = ended.filter((one) => one.query === query);
+      assert.ok(one?.answered && one.ms >= 2900 && one.ms < 6000, JSON.stringify(ended));
+    };
+    try {
+      // As the two values stand in what is sent. The text of a statement goes to Dolt only once for each connection.
+      const plans = "\u0004plan\u0004held";
+      const [read, all, commit] = [randomUUID(), randomUUID(), randomUUID()];
+      await once(read, plans, () => send({ ...list, id: read }), "reading", "queries/plans");
+      // For all projects their names go to Dolt as a list.
+      await once(all, '"held"', () => send({ do: "list", id: all }), "reading", "queries/lines_open");
+      await once(commit, `ask "${commit}"`, () => save(commit, "one"), "committing", "queries/commit");
+
+      // The connection breaks while the commit hangs. Dolt gave no answer, and the log says so.
+      const broken = randomUUID();
+      holds = (sent, from) => {
+        if (!sent.includes(`ask "${broken}"`)) return undefined;
+        holds = () => undefined;
+        setTimeout(() => from.destroy(), 2000);
+        return 60_000;
+      };
+      await save(broken, "broken");
+      await pause(500);
+      const [ends] = told("slow steps ended", broken).map((steps) => steps.find((one) => one.id === broken));
+      assert.deepEqual([ends?.step, ends?.answered], ["committing", false], JSON.stringify(ends));
+
+      // All five connections hang, so a sixth ask waits for one of them. One line has them all.
+      holds = (sent) => (sent.includes(plans) ? 3000 : undefined);
+      const five = Array.from({ length: 5 }, () => send(list));
+      await pause(300);
+      const last = randomUUID();
+      const sixth = send({ ...list, id: last });
+      await pause(2500);
+      const [steps] = told("slow steps hang", last);
+      assert.equal(steps.find((one) => one.id === last).step, "waiting for a connection");
+      assert.equal(steps.filter((one) => one.query === "queries/plans").length, 5, JSON.stringify(steps));
+      holds = () => undefined;
+      for (const got of await Promise.all([...five, sixth])) assert.equal(got.ok, true);
+
+      // Killed in the middle of it: the line is there.
+      const cut = randomUUID();
+      holds = (sent) => (sent.includes(`ask "${cut}"`) ? 60_000 : undefined);
+      save(cut, "two").catch(() => {});
+      await pause(2000);
+      await end();
+      assert.equal(told("slow steps hang", cut)[0]?.[0].step, "committing");
+
+      const log = file("held/telemetry.jsonl");
+      for (const secret of [sentence, key("page"), key("cli"), key("owner"), "/checks@", "insert into"]) assert.ok(!log.includes(secret), secret);
+      // What is quick is never told alone.
+      for (const line of slow()) assert.ok(line.steps[0].ms >= 1000, JSON.stringify(line));
     } finally {
       await end();
     }

@@ -140,9 +140,13 @@ pub trait Store: Send + Sync + 'static {
         made_by: &str,
         after: After,
         most: usize,
-    ) -> impl Future<Output = Result<Vec<(Place, Option<Value>)>, Refused>> + Send;
-    /// Lines for plans that are there: all of these or none. It makes no new version of a plan.
-    fn line(&self, lines: Vec<(Place, Line)>) -> impl Future<Output = Result<(), Refused>> + Send;
+    ) -> impl Future<Output = Result<Vec<(Place, Version)>, Refused>> + Send;
+    /// Lines for plans that are there, each made from the version that it names: all of these or none. It makes no new
+    /// version of a plan. One that has another version by now keeps its line, because that was saved with it.
+    fn line(
+        &self,
+        lines: Vec<(Place, u64, Line)>,
+    ) -> impl Future<Output = Result<(), Refused>> + Send;
     fn find(
         &self,
         who: &str,

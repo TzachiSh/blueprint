@@ -173,8 +173,8 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
         const response = await route.fetch();
         const got: List = await response.json();
         const mine = agents.map((one) => one.project);
-        got.projects = Object.fromEntries(Object.entries(got.projects).filter(([project]) => mine.includes(project)));
-        got.result = got.result.filter(({ project }) => mine.includes(project));
+        got.projects = Object.fromEntries(Object.entries(got.projects ?? {}).filter(([project]) => mine.includes(project)));
+        got.result = got.result?.filter(({ project }) => mine.includes(project));
         const json = change(got, ask);
         return json === "lost" ? route.abort() : route.fulfill({ response, json });
       });
@@ -233,9 +233,9 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
         const agent = await trial.project(`now-old-${testId}`);
         await trial.known(page);
         let isWrong = false;
-        await told(page, [agent], (got, ask) => {
+        await told(page, [agent], (got) => {
           if (!isWrong) return got;
-          return what === "lost" ? "lost" : { id: ask.id, ok: false, why: { field: "connection", says: "nobody knows this key", instead: "-" } };
+          return what === "lost" ? "lost" : { v: got.v, id: got.id, ok: false, why: { code: "key_unknown", field: "connection", says: "nobody knows this key", instead: "-" } };
         });
         await page.goto(`${trial.page}/#/`);
         await expect(now(page).getByRole("heading")).toHaveText("Nothing waits for you");
@@ -254,7 +254,7 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
 
     /** What becomes of the asks for the list from now on, and after how long. */
     type Fate = { fails?: "busy" | "refused" | "lost" | "never" | undefined; only?: (ask: Ask) => boolean; after?: number; until?: Promise<void> };
-    const WHY = { busy: { code: "store_busy", field: "store", says: "it is away, or busy", instead: "ask again" }, refused: { field: "connection", says: "nobody knows this key", instead: "-" } };
+    const WHY = { busy: { code: "store_busy", field: "store", says: "it is away, or busy", instead: "ask again" }, refused: { code: "key_unknown", field: "connection", says: "nobody knows this key", instead: "-" } };
     const fated = async (page: Page, fate: Fate) => {
       await page.route("**/ask", async (route) => {
         const ask: Ask = route.request().postDataJSON();
@@ -325,6 +325,33 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
         await expect(page.locator(".trouble")).toHaveCount(0);
       });
     }
+
+    test("when a later page says so, the list begins again, and a plan that began to wait is there", async ({ page }, { testId }) => {
+      const agent = await trial.project(`now-again-${testId}`);
+      await agent.sends("waits", { ...plan(), title: "Began to wait" });
+      await agent.run({ do: "write", plan: "written", args: { rev: 0, set: { title: "Still written" } } });
+      const asks: string[] = [];
+      page.on("request", (one) => {
+        const ask = one.url().endsWith("/ask") ? one.postDataJSON() : undefined;
+        if (ask && !ask.args?.done) asks.push([ask.do, ask.args?.page_token].filter(Boolean).join(" "));
+      });
+      await trial.known(page);
+      // Only what the list says of this project. The first page was given before the plan was sent, and the second one after it.
+      let isFirst = true;
+      await told(page, [agent], (got, ask) => {
+        if (ask.args?.done) return got;
+        if (ask.args?.page_token) return { v: got.v, id: got.id, ok: true, parts: {}, result: [], waiting: 1, start_again: true };
+        if (!isFirst) return got;
+        isFirst = false;
+        return { ...got, waiting: 0, result: got.result.filter((one: Line) => one.plan !== "waits"), next_page_token: "next" };
+      });
+      await page.goto(`${trial.page}/#/`);
+      await expect(now(page).getByRole("heading")).toHaveText("One plan waits for you");
+      await expect(now(page)).toContainText("Began to wait");
+      await expect(page.getByText("Still written")).toHaveCount(1);
+      expect(asks.slice(0, 3)).toEqual(["list", "list next", "list"]);
+      expect(asks.filter((one) => one.startsWith("read")), "no plan is taken for gone").toEqual([]);
+    });
 
     test("one ask that fails is told at once, also while others never answer", async ({ page }, { testId }) => {
       const [a, b] = [await trial.project(`now-one-${testId}`), await trial.project(`now-other-${testId}`)];

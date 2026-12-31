@@ -83,8 +83,12 @@ const ended = (page_token?: string) => list({ done: true, page_size: ENDED }, pa
 const linesOf = (pages: ProjectsGives[]) =>
   new Map(pages.flatMap(({ result }) => result).map((one): [string, Line] => [`${encodeURIComponent(one.project ?? "")}/${one.plan}`, one]));
 
-/** The pages of the open plans, and behind the last one the plans that aren't open any more, each read by itself. */
-function pagesOf(got: Answer[]) {
+/**
+ * The pages of the open plans, and behind the last one the plans that aren't open any more, each read by itself. When a page says so, they
+ * begin again behind it: a plan that waits since the first one may be on none of those before.
+ */
+function pagesOf(all: Answer[]) {
+  const got = all.slice(all.findLastIndex((one) => (one as unknown as ProjectsGives).start_again) + 1);
   const last = got.findIndex((one) => !(one as unknown as ProjectsGives).next_page_token);
   const count = last < 0 ? got.length : last + 1;
   return { pages: got.slice(0, count) as unknown as ProjectsGives[], isWhole: last >= 0, reads: got.slice(count) };

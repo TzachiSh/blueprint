@@ -6,7 +6,7 @@ use crate::{
     store::{ANSWER, Dolt},
 };
 use blueprint_checks::passes::{Harness, passes};
-use blueprint_core::ports::{Done, Line, Place, Record, Refused, Store, Version, Which};
+use blueprint_core::ports::{Done, Line, Lined, Place, Record, Refused, Store, Version, Which};
 use serde_json::{Value, json};
 use sqlx::{Connection, MySqlConnection, Row, mysql::MySqlRow};
 use std::{
@@ -193,7 +193,7 @@ async fn a_start_waits_for_a_slow_commit() {
         made_by: "one".into(),
     };
     let began = Instant::now();
-    let made = store.line(vec![(old, line)]).await;
+    let made = store.line(vec![(old, 1, line)]).await;
     made.expect("a slow commit is no end of the start");
     assert!(began.elapsed() > ANSWER, "the commit wasn't slow");
     let left = store.unlined("one", None, 10).await.expect("unlined");
@@ -260,8 +260,63 @@ async fn a_line_that_broke_hides_no_other() {
     ];
     assert_eq!(lines, should.map(|(name, is)| (name.into(), is)).into());
     let broken = store.unlined("one", None, 9).await.expect("unlined");
-    let should = spoils.map(|(name, _)| (place("plan", "p", name), Some(json!(name))));
-    assert_eq!(broken, should);
+    let broken = broken
+        .into_iter()
+        .map(|(place, one)| (place, one.n, one.value));
+    let should = spoils.map(|(name, _)| (place("plan", "p", name), 1, Some(json!(name))));
+    assert_eq!(broken.collect::<Vec<_>>(), should);
+}
+
+/// Two starts at once make the same lines, and both go on. When another Blueprint saves a plan while a start saves the lines,
+/// whoever commits second is refused, and nothing of theirs is there.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs Docker: scripts/up.sh"]
+async fn two_starts_make_the_lines() {
+    let on = database("two_starts", "create database two_starts").await;
+    let (one, two) = tokio::join!(on.open(), on.open());
+    let (one, two) = (one.expect("one opens"), two.expect("the other opens"));
+    let line = |says: &str| Line {
+        is_open: true,
+        short: json!(says),
+        made_by: "new".into(),
+    };
+    let places = (0..300).map(|n| place("plan", "p", &format!("plan-{n:03}")));
+    let places: Vec<Place> = places.collect();
+    let old = places.iter().map(|at| (at.clone(), 0, json!("old")).into());
+    let saved = one.add(ask("w", "old", json!(0)), old.collect()).await;
+    saved.expect("a save");
+    let made = |says: &str| {
+        let made = places.iter().map(|at| (at.clone(), 1, line(says)));
+        made.collect::<Vec<_>>()
+    };
+    let (first, second) = tokio::join!(one.line(made("made")), two.line(made("made")));
+    first.expect("one start goes on");
+    second.expect("the other start goes on");
+    let left = one.unlined("new", None, 9).await.expect("unlined");
+    assert!(left.is_empty(), "{left:?}");
+
+    let newer = Record {
+        place: places[299].clone(),
+        on: 1,
+        value: json!("newer"),
+        line: Some(line("newer")),
+    };
+    // It ends after the start began to save, and before that commits.
+    let during = async {
+        sleep(Duration::from_millis(20)).await;
+        one.add(ask("w", "during", json!(0)), vec![newer]).await
+    };
+    let (late, saved) = tokio::join!(two.line(made("late")), during);
+    assert!(matches!(late, Ok(()) | Err(Refused::First)), "{late:?}");
+    assert!(late.is_ok() || saved.is_ok(), "{late:?} {saved:?}");
+    let lines = one.lines(&["p".into()], Which::Open).await.expect("lines");
+    let says = |key: usize| {
+        let is = |one: &&Lined| one.key == places[key].key;
+        &lines.iter().find(is).expect("its line").line.short
+    };
+    let of_start = if late.is_ok() { "late" } else { "made" };
+    let of_save = if saved.is_ok() { "newer" } else { "late" };
+    assert_eq!([says(0), says(299)], [of_start, of_save]);
 }
 
 /// The connection and the id are in the commit. No text is, no key and no answer: only a plan and a project may be pushed.

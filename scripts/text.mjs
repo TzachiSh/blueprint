@@ -570,3 +570,61 @@ export async function waiting(outside, project) {
     proxy.close();
   }
 }
+
+/** `list` in a folder of no project: each open plan of all projects, also when they are more than one page has. */
+export async function everywhere(outside, project, empty) {
+  const proxy = await between(outside, `${project} proxy`);
+  const { agent } = sides(outside, project, proxy.home);
+  const run = (...args) => outside.cli(["list", ...args], "", { CLAUDE_CODE_SESSION_ID: "w1", BLUEPRINT_HOME: proxy.home }, outside.home);
+  const lines = (text) => text.split("\n").filter((line) => line.startsWith("- "));
+  try {
+    for (let n = 0; n < 120; n++) assert.equal((await agent("write", `plan-${n}`, { rev: 0, set: { title: `Z ${n}` } })).ok, true);
+    const pages = [];
+    for (let args = {}; args; ) {
+      const page = await outside.ask(outside.key("cli"), { do: "list", args });
+      assert.equal(page.ok, true, JSON.stringify(page));
+      pages.push(page);
+      args = page.next_page_token && { page_token: page.next_page_token };
+    }
+    assert.ok(pages.length > 1);
+    const all = pages.flatMap((page) => page.result);
+    const got = await run();
+    assert.equal(got.code, 0, got.err);
+    const names = lines(got.out).map((line) => line.split(" ")[1].replace(/:$/, ""));
+    assert.deepEqual(names, all.map((one) => `${one.project}/${one.plan}`));
+    assert.match(got.out, new RegExp(`^- ${project}/plan-119 \\(writing, with window w1, 0 of 0 steps accepted\\): Z 119$`, "m"));
+    // Also the project without a plan, and what isn't said is said by its name.
+    for (const name of Object.keys(pages[0].projects)) assert.match(got.out, new RegExp(`^  ${name}: `, "m"));
+    assert.ok(Object.keys(pages[0].projects).includes(empty) && !names.some((name) => name.startsWith(`${empty}/`)));
+    assert.match(got.out, /^waiting: 0$/m);
+    assert.doesNotMatch(got.out, /page_token|null|undefined/);
+
+    // A plan and a project that can't be read, which nothing brings about from outside.
+    proxy.twist = (_, answer) => {
+      answer.result = answer.result.map((one) => (one.project === project && one.plan === "plan-7" ? { project, plan: "plan-7", unreadable: true } : one));
+      if (answer.projects) answer.projects[empty] = { why: { code: "project_unreadable", field: "project", says: "It broke" } };
+    };
+    const broken = (await run()).out;
+    assert.match(broken, new RegExp(`^- ${project}/plan-7: this plan can't be read$`, "m"));
+    assert.match(broken, new RegExp(`^  ${empty}:\n    why:\n(      .*\n)*      says: It broke$`, "m"));
+
+    // Other plans wait than at the first page: it begins again, and each plan is there once. When that never ends, it says so.
+    let [asks, times] = [0, 1];
+    proxy.before = async () => void asks++;
+    proxy.twist = (ask, answer) => {
+      if (ask.args?.page_token && times-- > 0) answer.start_again = true;
+    };
+    const again = await run();
+    assert.equal(asks, 2 + pagesOf(all.length));
+    assert.deepEqual(lines(again.out), lines(got.out));
+    times = Infinity;
+    const restless = await run();
+    assert.match(restless.out, /^Something changed each time .* Ask `blueprint list` again\.$/m);
+    assert.deepEqual(lines(restless.out), []);
+  } finally {
+    proxy.close();
+  }
+}
+
+/** So many asks the CLI needs for so many plans: a page of 100, and the others of 500. */
+const pagesOf = (plans) => 1 + Math.ceil((plans - 100) / 500);
