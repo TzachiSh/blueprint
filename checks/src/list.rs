@@ -773,7 +773,7 @@ pub async fn a_broken_plan_touches_no_other_project<H: Harness>(h: &H) {
         for name in ["list", "todo", "read"] {
             got.push(plan.ok(OWNER, name, json!({})).await);
         }
-        let list = plan.list(OWNER, json!({})).await;
+        let list = plan.list(OWNER, None, json!({})).await;
         assert_eq!(list["ok"], true, "{list}");
         let mine = |line: &&Value| line["project"] == "p";
         got.push(
@@ -830,7 +830,7 @@ pub async fn a_broken_plan_touches_no_other_project<H: Harness>(h: &H) {
     made.expect("a plan that can't be read has a line too");
     assert_eq!(all(&plan).await, before);
 
-    let list = plan.list(OWNER, json!({})).await;
+    let list = plan.list(OWNER, None, json!({})).await;
     let theirs = list["result"].as_array().unwrap().iter();
     let theirs: BTreeMap<&str, bool> = theirs
         .filter(|line| line["project"] == "q")
