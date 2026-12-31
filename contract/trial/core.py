@@ -740,7 +740,7 @@ class Core:
         for q in [q for q in lines_of(t,name) if "read" in can(q)]:
             pr=s.known(q)
             for p,n,r in s.s.list("plan",q):
-                r=r and up(r)
+                r=r and readable(r)
                 if r: r["outdated"]=outdated(pr,r)
                 w=waits_for(r,{"can":can(q),"session":me}) if r else None; rows.append(((not w,q,p),r,w,bool(r) and stage(r) in("done","dropped") and not w))
         waiting=sum(bool(w) for _,_,w,_ in rows); of=mark("done" in a); after=None; first=waits=mark(sorted([q,p] for (_,q,p),_,w,_ in rows if w))
