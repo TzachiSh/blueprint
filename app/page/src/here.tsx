@@ -185,7 +185,7 @@ export function Swap({ all, is, className }: { all: (string | undefined)[]; is: 
 /** The mark on a place that is new, or not as it was. */
 export function NewsTag({ on }: { on: string }) {
   const news = useNews(on);
-  return news && <span className="tag new">{news.was === undefined ? "New" : "Changed"}</span>;
+  return news && <span className="tag new">{t(news.was === undefined ? "new" : "replaced")}</span>;
 }
 
 /** The fields that this page doesn't know, by their name and as text. */
