@@ -14,7 +14,7 @@ impl Plan {
     pub fn saw(&self, on: &str, saw: &str) -> Result<(), No> {
         match self.marks().get(on) {
             Some(now) if now == saw => Ok(()),
-            Some(_) => no(code!("written_anew"), "saw", []),
+            Some(_) => no(code!("text_changed"), "saw", []),
             None => no(code!("not_in_plan"), "on", []),
         }
     }

@@ -496,7 +496,7 @@ def say(r,p,a,who):
     pl,new=r['plan'],{}
     on=a.get("on","plan"); its=next((l for l in lines(r,"agent") if on==f"line/{l['n']}"),None); opens=False
     if "saw" in a and on not in marks(r): no("not_in_plan","on")
-    if "saw" in a and a["saw"]!=marks(r).get(on): no("written_anew","saw")
+    if "saw" in a and a["saw"]!=marks(r).get(on): no("text_changed","saw")
     for part,k in(("rewrite","says"),("setup","ready"),("stop","stop")):
         if k in a and not PARTS[part]: no("turned_off",k)
     if "saw" in a and on.startswith("decisions/"):          # they looked at it. It says nothing about what they chose there

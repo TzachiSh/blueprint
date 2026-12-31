@@ -41,7 +41,7 @@ def one_press_approves_the_whole(): t=T().start(); t.approve(); assert t.see()["
 def another_way_and_back():
     t=T().start(); t.ok(A,"write",rev=1,set={"decisions/d":dec("a","b","c")}); t.ok(A,"send",rev=2); t.choose("b"); n=t.choose("c"); assert [x["line"] for x in t.what(A)]==[n]; t.seen(); assert [x["line"] for x in t.what(A)]==[n]; t.choose("a"); assert t.what(A)==[]; t.approve()      # the last choice counts, and the agent's own way is one too. Looking changes none
     t=T().start(); t.no(O,"say",on="decisions/d",choose="z",saw=t.see()["marks"]["decisions/d"]); n=t.choose(); t.ok(A,"send",rev=1,handled=[{"n":n,"did":"not","how":"it breaks the orders"}]); assert "Not done, your line 1" in t.what(O)[0]["words"]; t.cant()
-def a_decision_written_anew_wasnt_looked_at():
+def a_decision_whose_text_changed_wasnt_looked_at():
     t=T().start(); t.seen(); assert t.what(O)==[{"approve":1,"handled":[]}]; t.ok(A,"write",rev=1,set={"decisions/d":dec("delete all")}); t.ok(A,"send",rev=2); assert t.what(O)[0]["not looked at"]==["d"]
     t.ok(A,"write",rev=2,remove=["decisions/d"]); assert t.see()["gone"]==[{"decision":"d","was":"delete all"}]
     d=dec(); d["settles"]=[]; t.no(A,"write",rev=3,set={"decisions/d":d}); d=dec(); d["weight"]="huge"; t.no(A,"write",rev=3,set={"decisions/d":d})
