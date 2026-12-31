@@ -992,6 +992,13 @@ impl<S: Store> Store for Still<S> {
     ) -> Result<Vec<(String, Version)>, Refused> {
         self.store.list(kind, project).await
     }
+    async fn numbers(
+        &self,
+        kind: &'static str,
+        project: &str,
+    ) -> Result<Vec<(String, u64)>, Refused> {
+        self.store.numbers(kind, project).await
+    }
     async fn find(&self, who: &str, id: &str) -> Result<Option<Done>, Refused> {
         self.step().await;
         self.store.find(who, id).await
