@@ -1160,3 +1160,105 @@ pub async fn nobody_waits_for_ever<H: Harness>(h: &H) {
     }
     assert_eq!(lines().await, ["first", "two"]);
 }
+
+/// A key waits in line, and the owner takes something back from it. What was taken back counts, though the ask came
+/// before that: it is refused, and nothing of it is saved. The owner doesn't wait for that line. What nobody took back
+/// is saved, and so is what was done before.
+pub async fn what_is_taken_back_counts_in_line<H: Harness>(on: impl Fn(&str) -> H) {
+    // What is taken back, whose ask waits, and the code that it gets, if any.
+    for (n, (from, can, code)) in [
+        ("page", None, Some("project_unknown")),
+        ("page", Some(json!(["answer"])), Some("may_not")),
+        ("page", Some(json!(["search"])), None),
+        ("cli", None, Some("project_unknown")),
+        ("cli", Some(json!(["write"])), Some("may_not")),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let which = format!("{can:?} from {from}");
+        let h = on(&format!("{n}"));
+        let plan = Plan::sent(&h).await;
+        let owner = plan.world.owner.clone();
+        drop(plan);
+        let left = Arc::new(AtomicI64::new(i64::MAX));
+        let (stands, goes_on) = (Arc::new(Notify::new()), Arc::new(Notify::new()));
+        let store = Still {
+            store: open(&h).await,
+            left: left.clone(),
+            stands: stands.clone(),
+            goes_on: goes_on.clone(),
+        };
+        let core = Core::open(store, Quiet, Parts::default()).await;
+        let core = Arc::new(core.expect("it starts").0);
+        let ask = |id: &str, key: &str, what: &str, plan: Option<&str>, args: Value| {
+            let mut ask =
+                json!({ "v": VERSION, "id": id, "do": what, "project": "p", "args": args });
+            if let Some(plan) = plan {
+                ask["plan"] = json!(plan);
+            }
+            let (core, key) = (core.clone(), key.to_owned());
+            tokio::spawn(async move { core.ask(&key, "w1", ask).await })
+        };
+        let does = |id: &str| match from {
+            "page" => ask(
+                id,
+                PAGE,
+                "say",
+                Some("x"),
+                json!({ "on": "plan", "words": id }),
+            ),
+            _ => {
+                let set = json!({ "why": id });
+                ask(id, CLI, "write", Some("x"), json!({ "rev": 1, "set": set }))
+            }
+        };
+        // Somebody else holds the line.
+        left.store(0, Ordering::SeqCst);
+        let first = match from {
+            "page" => ask("first", CLI, "take", Some("x"), json!({})),
+            _ => ask(
+                "first",
+                PAGE,
+                "say",
+                Some("x"),
+                json!({ "on": "plan", "words": "first" }),
+            ),
+        };
+        stands.notified().await;
+        let behind = does("behind");
+        // It was let in long before that, and stands there.
+        tokio::time::sleep(Duration::from_millis(150)).await;
+        assert!(!behind.is_finished(), "{which}");
+        let mut args = json!({ "from": from });
+        if let Some(can) = &can {
+            args["can"] = can.clone();
+        }
+        let revoke = ask("revoke", &owner, "revoke", None, args);
+        let revoke = timeout(Duration::from_secs(10), revoke).await;
+        let revoke = revoke.unwrap_or_else(|_| panic!("{which}: the owner waits for that line"));
+        assert_eq!(revoke.expect("it ends")["ok"], true, "{which}");
+        goes_on.notify_one();
+        assert_eq!(first.await.expect("it ends")["ok"], true, "{which}");
+        let behind = behind.await.expect("it ends");
+        match code {
+            Some(code) => assert_eq!(behind["why"]["code"], code, "{which}: {behind}"),
+            None => assert_eq!(behind["ok"], true, "{which}: {behind}"),
+        }
+        let place = Place {
+            kind: "plan",
+            project: "p".into(),
+            key: "x".into(),
+        };
+        let kept = open(&h).await.get(&place, None).await.expect("it is there");
+        let kept = kept
+            .expect("it is there")
+            .value
+            .expect("it can be read")
+            .to_string();
+        assert_eq!(kept.contains("behind"), code.is_none(), "{which}: {kept}");
+        // The other way round it came too late as well.
+        let later = does("later").await.expect("it ends");
+        assert_eq!(later["ok"], code.is_none(), "{which}: {later}");
+    }
+}

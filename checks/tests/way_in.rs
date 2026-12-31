@@ -59,6 +59,11 @@ async fn the_later_ask_counts() {
     way_in::the_later_ask_counts(|name| new(&format!("later-{name}"))).await;
 }
 
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn what_is_taken_back_counts_in_line() {
+    way_in::what_is_taken_back_counts_in_line(|name| new(&format!("back-{name}"))).await;
+}
+
 /// The clock of this one goes on by itself, so nobody waits for real.
 #[tokio::test(start_paused = true)]
 async fn nobody_waits_for_ever() {

@@ -133,16 +133,21 @@ impl<S: Store, E: Events> Core<S, E> {
         };
         // It stands in line before it asks the store for anything, so those that change one record go in the order in
         // which they came. One that is refused leaves the line right then.
-        let (turn, (feature, table, who)) =
+        let (turn, (feature, mut table, mut who)) =
             tokio::try_join!(biased; self.turn(&asked), self.let_in(&asked, ask))?;
-        if let Some(turn) = turn {
+        if let Some((turn, has_waited)) = turn {
+            // What was taken back meanwhile counts.
+            if has_waited {
+                (table, who) = self.known(&asked).await?;
+                may(&asked, &table, &who)?;
+            }
             return self.change(&asked, feature, &table, &who, turn).await;
         }
         self.look(&asked, feature, table, who, gone).await
     }
 
-    /// Nothing for an ask that changes nothing, or that doesn't name its plan: that one is refused when it loads it.
-    async fn turn(&self, asked: &Asked<'_>) -> Result<Option<Turn>, No> {
+    /// Its turn, and whether it had to wait for it. Nothing for an ask that changes nothing, or that doesn't name its plan: that one is refused when it loads it.
+    async fn turn(&self, asked: &Asked<'_>) -> Result<Option<(Turn, bool)>, No> {
         let loads = asked.feature.map_or(&[][..], |feature| feature.loads);
         let place = loads.iter().find_map(|load| match load {
             Load::ChangePlan { .. } => Some(plan_place(asked.project?, asked.plan?)),
@@ -158,6 +163,16 @@ impl<S: Store, E: Events> Core<S, E> {
         }
     }
 
+    /// Who has this key now, and the newest table.
+    async fn known(&self, asked: &Asked<'_>) -> Result<(Table, String), No> {
+        let table = self.table().await.map_err(refused)?.1;
+        let who = who_is(table.as_ref(), asked.key, &self.made)?;
+        match table {
+            Some(table) => Ok((table, who)),
+            None => no(code!("key_unknown"), "connection", []),
+        }
+    }
+
     /// Who asks, whether they may, and whether what they send is well formed.
     async fn let_in<'a>(
         &self,
@@ -165,11 +180,7 @@ impl<S: Store, E: Events> Core<S, E> {
         ask: &Value,
     ) -> Result<(&'a Ask, Table, String), No> {
         let (id, key, window, shape) = (asked.id, asked.key, asked.window, asked.shape);
-        let table = self.table().await.map_err(refused)?.1;
-        let who = who_is(table.as_ref(), key, &self.made)?;
-        let Some(table) = table else {
-            return no(code!("key_unknown"), "connection", []);
-        };
+        let (table, who) = self.known(asked).await?;
         let longest = self.shapes.longest_window;
         if window.chars().count() > longest {
             let most = [("most", longest.into())];

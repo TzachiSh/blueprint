@@ -22,9 +22,14 @@ pub struct Turns(Mutex<HashMap<Place, Weak<Line>>>);
 
 impl Turns {
     /// It stands in line from the first time that this is polled. Nothing when the ones before it take too long.
-    pub async fn wait(&self, place: Place) -> Option<Turn> {
+    /// Beside the turn: whether it had to wait.
+    pub async fn wait(&self, place: Place) -> Option<(Turn, bool)> {
         let line = self.line(place);
-        timeout(LONGEST, line.lock_owned()).await.ok()
+        if let Ok(turn) = line.clone().try_lock_owned() {
+            return Some((turn, false));
+        }
+        let turn = timeout(LONGEST, line.lock_owned()).await.ok()?;
+        Some((turn, true))
     }
 
     fn line(&self, place: Place) -> Arc<Line> {
