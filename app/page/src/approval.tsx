@@ -423,7 +423,7 @@ function inVainAt({ lines, approved }: Screen, change: Change): Lines[number] | 
 }
 /**
  * Why it is otherwise, and what they said to that. That they left it out or kept it is said only when they had a line about it since
- * they approved, and took it. Nobody may have told them: a plan can wait from before Blueprint wrote such lines. "You" stands here
+ * they approved, and took it. Nobody may have told them: no line comes about a decision where they took no way. "You" stands here
  * only with words or a press of theirs on this very place.
  * `isOpen`: in the details, with all that was said.
  */
