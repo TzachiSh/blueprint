@@ -186,6 +186,24 @@
      "why": "People ask for it",
      "today": "There is no way to do it",
      "build": "Small. One agent",
+     "short": {
+      "gets": "Admins can delete a user",
+      "shows": [
+       {
+        "of": "Somebody asks to be deleted",
+        "now": "Only by hand, in the database",
+        "then": "One press in the list"
+       }
+      ],
+      "limit": "Until you switch it on at the mail service, nothing is built",
+      "lost": [
+       {
+        "what": "The name of a deleted user never comes back",
+        "when": "after each deletion",
+        "more": "Their orders stay"
+       }
+      ]
+     },
      "decisions/orders": {
       "about": "The orders of a deleted user",
       "decided": "They stay, without the name",
@@ -194,7 +212,11 @@
       "instead": [
        {
         "says": "They are deleted too",
-        "means": "Nothing of the person is left. The sums in the reports change"
+        "means": "Nothing of the person is left. The sums in the reports change",
+        "name": "The orders of a deleted user are deleted too",
+        "good": "No personal data left",
+        "bad": "Reports change",
+        "lost": "The orders of a deleted user never come back"
        },
        {
         "says": "A user who has orders can't be deleted",
@@ -205,7 +227,12 @@
       "lasting": true,
       "settles": [
        "delete-user/orders"
-      ]
+      ],
+      "name": "The orders of a deleted user stay, without the name",
+      "good": "Reports stay right",
+      "bad": "Nobody sees who bought",
+      "lost": "The name of a deleted user never comes back",
+      "story": "Dana asked to be deleted, and has two orders"
      },
      "decisions/ask": {
       "about": "Before a user is deleted",
@@ -299,7 +326,8 @@
      },
      "setup/mail": {
       "what": "The mail service may be told of deleted users",
-      "how": "In the settings of the mail service, switch on: Listen to user.deleted"
+      "how": "In the settings of the mail service, switch on: Listen to user.deleted",
+      "name": "the switch at the mail service"
      },
      "extensions/claude-plugin": {
       "when_offline": "continue"
@@ -311,7 +339,7 @@
    "id": "r8",
    "ok": true,
    "rev": 2,
-   "words": 287
+   "words": 400
   }
  },
  {
@@ -399,6 +427,24 @@
      "why": "People ask for it",
      "today": "There is no way to do it",
      "build": "Small. One agent",
+     "short": {
+      "gets": "Admins can delete a user",
+      "shows": [
+       {
+        "of": "Somebody asks to be deleted",
+        "now": "Only by hand, in the database",
+        "then": "One press in the list"
+       }
+      ],
+      "limit": "Until you switch it on at the mail service, nothing is built",
+      "lost": [
+       {
+        "what": "The name of a deleted user never comes back",
+        "when": "after each deletion",
+        "more": "Their orders stay"
+       }
+      ]
+     },
      "decisions": [
       {
        "about": "The orders of a deleted user",
@@ -408,7 +454,11 @@
        "instead": [
         {
          "says": "They are deleted too",
-         "means": "Nothing of the person is left. The sums in the reports change"
+         "means": "Nothing of the person is left. The sums in the reports change",
+         "name": "The orders of a deleted user are deleted too",
+         "good": "No personal data left",
+         "bad": "Reports change",
+         "lost": "The orders of a deleted user never come back"
         },
         {
          "says": "A user who has orders can't be deleted",
@@ -420,6 +470,11 @@
        "settles": [
         "delete-user/orders"
        ],
+       "name": "The orders of a deleted user stay, without the name",
+       "good": "Reports stay right",
+       "bad": "Nobody sees who bought",
+       "lost": "The name of a deleted user never comes back",
+       "story": "Dana asked to be deleted, and has two orders",
        "key": "orders"
       },
       {
@@ -533,6 +588,7 @@
       {
        "what": "The mail service may be told of deleted users",
        "how": "In the settings of the mail service, switch on: Listen to user.deleted",
+       "name": "the switch at the mail service",
        "key": "mail"
       }
      ],
@@ -562,16 +618,16 @@
      "mail"
     ],
     "next": [],
-    "view": "a18633b083",
+    "view": "925b9d5a80",
     "marks": {
-     "decisions/orders": "2a4da673d5",
+     "decisions/orders": "6a13dcf1d1",
      "decisions/ask": "d80c102402",
      "contract/delete-user/gone": "31fcf51dc8",
      "contract/delete-user/admin": "6881879bac",
      "contract/delete-user/orders": "dc89970152",
      "contract/delete-user/ask": "2385342d00",
      "contract/delete-user/undo": "d83c855553",
-     "setup/mail": "543f5ab13d"
+     "setup/mail": "cddc07fe16"
     },
     "stage": "with the owner",
     "changed": [],
@@ -619,7 +675,7 @@
    "args": {
     "on": "decisions/orders",
     "choose": "They are deleted too",
-    "saw": "2a4da673d5"
+    "saw": "6a13dcf1d1"
    }
   },
   "answer": {
@@ -751,6 +807,32 @@
       "lasting": true,
       "settles": [
        "delete-user/orders"
+      ],
+      "name": "The orders of a deleted user are deleted too",
+      "good": "No personal data left",
+      "bad": "Reports change",
+      "lost": "The orders of a deleted user never come back",
+      "story": "Dana asked to be deleted, and has two orders"
+     },
+     "short": {
+      "gets": "Admins can delete a user",
+      "shows": [
+       {
+        "of": "Somebody asks to be deleted",
+        "now": "Only by hand, in the database",
+        "then": "One press in the list"
+       }
+      ],
+      "limit": "Until you switch it on at the mail service, nothing is built",
+      "lost": [
+       {
+        "what": "The name of a deleted user never comes back",
+        "when": "after each deletion"
+       },
+       {
+        "what": "The orders of a deleted user never come back",
+        "when": "after each deletion"
+       }
       ]
      },
      "contract/delete-user/orders": {
@@ -768,7 +850,7 @@
    "id": "r17",
    "ok": true,
    "rev": 4,
-   "words": 264
+   "words": 360
   }
  },
  {
@@ -861,7 +943,7 @@
    "project": "shop",
    "plan": "delete-user",
    "args": {
-    "saw": "4ff97b6a80"
+    "saw": "391b5d7672"
    }
   },
   "answer": {
@@ -943,7 +1025,7 @@
    "args": {
     "on": "setup/mail",
     "ready": true,
-    "saw": "543f5ab13d"
+    "saw": "cddc07fe16"
    }
   },
   "answer": {
@@ -1011,7 +1093,7 @@
    "project": "shop",
    "plan": "delete-user",
    "args": {
-    "saw": "7cbf8ffb0b"
+    "saw": "41fc638484"
    }
   },
   "answer": {

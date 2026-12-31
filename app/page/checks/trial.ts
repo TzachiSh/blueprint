@@ -42,12 +42,12 @@ export class Trial {
     writeFileSync(join(home, "config.toml"), config.replace(/^address = .+$/m, address).replace(/\/blueprint"$/m, `/${store}"`));
     return new Trial(home);
   }
-  /** One that nobody started before: its store is empty. It has the port of `pnpm dev`, the only other one whose page hears the bell. */
-  static first(): Trial {
+  /** One that nobody started before: its store is empty. At first it has the port of `pnpm dev`, the only other one whose page hears the bell. */
+  static first(port = "4"): Trial {
     const store = `first_${randomUUID().slice(0, 8)}`;
     const sql = `DOLT_CLI_PASSWORD=$DOLT_ROOT_PASSWORD dolt --host 127.0.0.1 --port 3306 --user root --no-tls sql -q 'create database ${store}'`;
     execFileSync("docker", ["compose", "exec", "-T", "dolt", "sh", "-c", sql], { cwd: fileURLToPath(new URL("../../..", import.meta.url)) });
-    return Trial.another("4", store);
+    return Trial.another(port, store);
   }
 
   file(name: string): string {
@@ -81,6 +81,12 @@ export class Trial {
     const answer: Got = await (await fetch(`${this.page}/ask`, { method: "POST", headers, body })).json();
     if (!answer.ok) throw new Error(JSON.stringify(answer));
     return answer;
+  }
+
+  /** Whether all of these asks came to Blueprint. Its telemetry has each as it comes in, before anything is saved. */
+  hasCome(ids: string[]): boolean {
+    const came = this.file("telemetry.jsonl");
+    return ids.every((id) => came.includes(`"message":"in","id":"${id}"`));
   }
 
   /** What `blueprint add` does after the owner said yes. Here nobody sits at a terminal. */
@@ -176,8 +182,41 @@ export const plan = () => ({
 
 export const card = (page: Page) => page.getByRole("article");
 export const next = (page: Page) => page.getByRole("button", { name: "Next", exact: true });
-export const approve = (page: Page) => page.getByRole("button", { name: "Approve", exact: true });
-export const whole = (page: Page) => page.getByRole("heading", { name: "This is what you approve" });
+/** Approve in the bar. It opens the window. */
+export const approve = (page: Page) => page.locator(".bar").getByRole("button", { name: "Approve", exact: true });
+/** Approve in the window. This one is the yes. */
+export const sure = (page: Page) => page.getByRole("dialog").getByRole("button", { name: "Approve", exact: true });
+/** Somebody who comes to the bar from another screen sees it before they press. In its first third of a second it takes no press. */
+export const comes = (page: Page) => page.waitForTimeout(400);
+/** They approve. The window closes by itself, and Undo stands in the progress on top of the plan. */
+export const approves = async (page: Page): Promise<void> => {
+  await comes(page);
+  await approve(page).click();
+  await sure(page).click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+};
+/**
+ * They press Change right after the yes, with the mouse, where it stands. `click` of Playwright may scroll the page before it presses,
+ * though the bar is always in view. No finger does that, and then something of the plan lies where Approve was.
+ */
+export async function changesAtOnce(page: Page): Promise<void> {
+  const { x, y } = (await page.getByRole("button", { name: "Change", exact: true }).boundingBox())!;
+  await page.mouse.click(x + 5, y + 5);
+}
+/** What stands on top of the plan from the yes on: whose turn it is, Undo and then Stop, and the steps. */
+export const progress = (page: Page) => page.locator(".progress");
+/** The button that opens all of the plan, on the screen after the last question. The question screens have it too, and don't count here. */
+export const whole = (page: Page) => page.locator("#page:has(.bar .yes) .plan-head").getByRole("button", { name: "Whole plan" });
+/** In the whole plan: the mark at each place that isn't as they last saw it, with the place in `data-on`. */
+export const marked = (page: Page) => page.locator(".pop > .page .mark[data-on]").filter({ visible: true });
+/** What the page says of a yes that arrived. */
+export const approved = (page: Page) => progress(page).getByText(/^Approved \w+ \d+, \d\d:\d\d$/);
+/** The five seconds are over, of every press on this page that can be taken back. From then on it is as if it had gone out at once. */
+export async function undone(page: Page): Promise<void> {
+  const all = page.locator(".undo-one").filter({ visible: true });
+  await expect(all.first()).toBeVisible();
+  await expect(all).toHaveCount(0, { timeout: 10_000 });
+}
 /** The size of letters that somebody sets in the browser. While no page is open: what is open takes it at once, and all of it moves. */
 export async function letters(page: Page, percent: number): Promise<void> {
   await page.goto("about:blank");
@@ -197,6 +236,6 @@ export async function givesUp(page: Page): Promise<void> {
 export async function showSent(page: Page): Promise<void> {
   const shows = page.getByRole("button", { name: "Show the new one" });
   await expect(shows).toBeVisible({ timeout: 15_000 });
-  await expect(page.getByText("The agent is writing it")).toHaveCount(0, { timeout: 15_000 });
+  await expect(page.getByText(/^The agent is writing( it|\.)$/)).toHaveCount(0, { timeout: 15_000 });
   await shows.click();
 }

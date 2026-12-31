@@ -8,7 +8,7 @@ use crate::{
 use blueprint_contract::code;
 use serde_json::{Map, Value, json};
 
-/// One of seven forms. The schema lets only one of them through, so the field that is there says which.
+/// One of eight forms. The schema lets only one of them through, so the field that is there says which.
 pub fn say(got: &mut Loaded, args: &Value, who: &Who) -> Result<Map<String, Value>, No> {
     let parts = &got.parts.on;
     let plan = got.plan()?;
@@ -19,7 +19,11 @@ pub fn say(got: &mut Loaded, args: &Value, who: &Who) -> Result<Map<String, Valu
     }
     let mut new = Map::new();
     if let Some(words) = text("words") {
-        new.insert("n".into(), json!(plan.words(on, words, &who.by)));
+        let n = match args["back"] == true {
+            true => plan.want_back(on, words, &who.by)?,
+            false => plan.words(on, words, &who.by),
+        };
+        new.insert("n".into(), json!(n));
     } else if let Some(sentence) = text("says") {
         on_only("says", parts.rewrite)?;
         new.insert("n".into(), json!(plan.rewrite(on, sentence, &who.by)?));

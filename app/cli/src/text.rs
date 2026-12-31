@@ -262,11 +262,21 @@ fn entries<'a>(screen: &'a Value, field: &str) -> impl Iterator<Item = &'a Value
 /// The words of one side, and what became of them.
 fn words(page: &mut Page, one: &Value) {
     let mut one = Fields::of(one);
-    for name in ["name", "at", "id", "rev", "handled_rev"] {
+    for name in [
+        "name",
+        "at",
+        "id",
+        "answers",
+        "change",
+        "rev",
+        "handled_rev",
+    ] {
         one.take(name);
     }
     let (n, by, on) = (one.take("n"), one.word("by"), one.word("on"));
+    let back = one.is("back");
     let how = match (one.is("chosen"), one.is("rewritten")) {
+        _ if back => ", who wants back what stood there",
         (true, _) => ", a way that they took",
         (_, true) if by == "owner" => ", their own sentence",
         (_, true) => ", where the owner wrote a sentence",
@@ -554,7 +564,9 @@ fn owners_words(page: &mut Page, id: &str, items: &[&Value], screen: &Value) {
         for item in all {
             let mut item = Fields::of(item);
             let (n, words) = (item.take("line"), item.word("words"));
+            let back = item.is("back");
             let how = match (item.is("chosen"), item.is("rewritten")) {
+                _ if back => ", they want back what stood there, word for word",
                 (true, _) => ", they took this way",
                 (_, true) => ", they wrote this sentence into the contract",
                 _ => "",

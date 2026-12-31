@@ -2,10 +2,15 @@
 import type { Agreed, Gone } from "blueprint-sdk";
 import { useState } from "react";
 import { fields, headField, headOf, kindOf, type News } from "./compare.ts";
+import { Shorts } from "./short.tsx";
 import { type Decision, Fold, type Line, link, many, NewsTag, OneLine, Pen, planOf, Rest, Sends, Talk, Text, type Thing, useCan, useDraft, markOf, useHere, useNews, useSay, Swap, useTyped, Was } from "./here.tsx";
 import { CHANGED, decisionsOf, TOOK } from "./decision.tsx";
 import { argsOf } from "./said.ts";
+import { Danger } from "./pop.tsx";
+import { hasStayed, standOf } from "./facts.ts";
+import { Left, Rule, Says, Stand } from "./rule.tsx";
 import { Press } from "./shell.tsx";
+import { t } from "./texts.ts";
 
 export function Whole() {
   const { screen, now } = useHere();
@@ -13,11 +18,11 @@ export function Whole() {
   const can = useCan();
   const asked = screen.lines.filter((line) => !line.closed && line.by === "agent");
   const answers = screen.lines.filter((line) => line.by === "owner" && line.how);
-  const known = ["v", "id", "title", "about", "why", "today", "decisions", "things", "contract", "steps", "setup", "assumes", "build", "extensions"];
+  const known = ["v", "id", "title", "about", "why", "today", "decisions", "things", "contract", "steps", "setup", "assumes", "build", "extensions", "short"];
   return (
     <div className="card whole">
       <h2 id="whole">
-        {now.screen.stage === "with the owner" ? "This is what you approve" : now.screen.stage === "writing" ? "What the agent wrote so far" : "What you agreed on"}
+        {now.screen.stage === "writing" ? "What the agent wrote so far" : "What you agreed on"}
       </h2>
       <Changes />
       {asked.length > 0 && (
@@ -36,6 +41,7 @@ export function Whole() {
           <Talk on="about" />
         </section>
       )}
+      <InShort />
       <Decided />
       <Contract />
       <Setup />
@@ -80,8 +86,15 @@ export function Whole() {
   );
 }
 
+/** The short texts that they saw first when they approved it. */
+function InShort() {
+  const { short } = planOf(useHere().screen);
+  if (!short) return null;
+  return <Fold title="In short"><Shorts of={short} /></Fold>;
+}
+
 /** Every place that the agent wrote anew or took out. It is said that the rest is as it was: `news` has to be all of it. */
-function Changes() {
+export function Changes() {
   const { news, isAll } = useHere();
   if (news.length === 0) return null;
   return (
@@ -93,18 +106,20 @@ function Changes() {
 }
 
 function OneChange({ news }: { news: News }) {
-  const { project, plan } = useHere();
+  const here = useHere();
+  const { project, plan } = here;
   const { on, was, now } = news;
   const kind = kindOf(on);
   const head = headOf(on, now ?? was);
   // When the sentence itself is as it was, the names of what isn't.
-  const others = fields(news);
+  const others = fields(news).filter((name) => name !== "ends" || !on.startsWith("contract/"));
   const inside = was !== undefined && !others.includes(headField(on) ?? "") ? others.join(", ") : "";
   return (
     <li dir="auto" data-on={on}>
       {kind && <small>{kind}: </small>}
-      {now === undefined ? <><span className="tag hot">Taken out</span> <s>{head}</s></>
+      {now === undefined ? <>{!hasStayed(here, on) && <span className="tag hot">Taken out</span>} <Left on={on}>{head}</Left></>
         : on.startsWith("decisions/") ? <a href={link(project, plan, "decide", on.slice("decisions/".length))}>{head}</a>
+        : on.startsWith("contract/") ? <><Rule line={now as Line} />{standOf({ was: was as Line | undefined, now: now as Line }) === "stays" && <span className="quiet"> {t("stays")}</span>}</>
         : head}
       {inside && <small> ({inside})</small>}
     </li>
@@ -112,12 +127,12 @@ function OneChange({ news }: { news: News }) {
 }
 
 /** What they typed at a place that isn't on this screen, or is gone. */
-function Unsent() {
+export function Unsent({ title = "You wrote this and didn’t send it" }: { title?: string }) {
   const { typed } = useHere();
   if (typed.length === 0) return null;
   return (
     <section>
-      <h3 className="hot">You wrote this and didn’t send it</h3>
+      <h3 className="hot">{title}</h3>
       {typed.map((name) => <OneUnsent key={name} name={name} />)}
     </section>
   );
@@ -126,7 +141,7 @@ function Unsent() {
 function OneUnsent({ name }: { name: string }) {
   const { draft, left } = useTyped(name);
   return (
-    <div className={draft ? "talk unsent" : "talk"}>
+    <div className={draft ? "talk unsent" : "talk"} data-name={name}>
       <Text>{draft || left?.text}</Text>
       {useCan() && <Sends name={name} send="Send it as words" args={(words) => ({ on: name.replace(/^says /, ""), words })} />}
     </div>
@@ -195,7 +210,7 @@ function OneDecided({ decision }: { decision: Decision }) {
         <small dir="auto">{decision.about}</small>
         <b><Swap all={[...known, TOOK, CHANGED]} is={text} /></b>
         <span>
-          {decision.lasting && <span className="tag hot">Can’t be undone</span>}
+          {decision.lasting && <Danger />}
           {isAnew ? <Swap className="tag new" all={[]} is={isLooked ? undefined : ANEW} /> : <NewsTag on={on} />}
           {hasOthers ? (
             <>
@@ -224,9 +239,10 @@ function TakenOut({ gone }: { gone: Gone[] }) {
 }
 function OneGone({ on, was }: { on: string; was: string }) {
   const can = useCan();
+  const isGone = !hasStayed(useHere(), on);
   return (
     <div className="gone">
-      <p><span className="tag hot">Taken out</span> <s dir="auto">{was}</s></p>
+      <p>{isGone && <span className="tag hot">Taken out</span>} <Left on={on}>{was}</Left></p>
       <Talk on={on} />
       {can && <Pen name={on} open="Say something" label="About what was taken out" send="Send it to the agent" args={(words) => ({ on, words })} />}
     </div>
@@ -272,18 +288,18 @@ function Contract() {
 const STATES: Record<Thing["state"], string> = { there: "Stays as it is", changes: "Changes", new: "New here", goes: "Goes away" };
 
 /** What a thing is, what this plan does with it, and what it needs. */
-function OneThing({ thing }: { thing: Thing }) {
+export function OneThing({ thing, isOpen }: { thing: Thing; /** Nothing folds. */ isOpen?: boolean }) {
   const { things = [] } = planOf(useHere().screen);
   const uses = (thing.uses ?? []).map((key) => things.find((one) => one.key === key)?.name ?? key);
   return (
     <div className="is">
-      <span className={thing.state === "goes" ? "tag hot" : "tag"}>{STATES[thing.state] ?? thing.state}</span>
+      {thing.state !== "there" && <span className={thing.state === "goes" ? "tag hot" : "tag"}>{STATES[thing.state] ?? thing.state}</span>}
       <span className="tag">{thing.label}</span>
-      <NewsTag on={`things/${thing.key}`} />
+      {!isOpen && <NewsTag on={`things/${thing.key}`} />}
       <Text className="quiet">{thing.about}</Text>
       {uses.length > 0 && <p className="quiet text" dir="auto">Uses: {uses.join(", ")}</p>}
       <Rest of={thing} but={["key", "name", "label", "about", "state", "uses"]} />
-      <Before on={`things/${thing.key}`} />
+      {!isOpen && <Before on={`things/${thing.key}`} />}
     </div>
   );
 }
@@ -307,9 +323,9 @@ function OneOfContract({ line }: { line: Line }) {
     <li id={on}>
       <details className="line" open={isOpen}>
         <summary>
-          <span dir="auto" className={line.ends ? "text ends" : "text"}>{line.says}</span>
+          <Says line={line} />
           <span>
-            {line.ends && <span className="tag hot">Holds no more</span>}
+            <Stand line={line} />
             {mine && <span className="tag mine">Your words</span>}
             <NewsTag on={on} />
             {line.already && <span className="tag">So today</span>}

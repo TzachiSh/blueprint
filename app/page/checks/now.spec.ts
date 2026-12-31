@@ -1,7 +1,7 @@
 // The card on top of the projects: what waits for the owner, why, and one press that goes there.
-import { expect, type Page } from "@playwright/test";
+import { expect, type Page, type Request } from "@playwright/test";
 import { test } from "./still.ts";
-import { type Agent, example, plan, Trial } from "./trial.ts";
+import { type Agent, example, plan, progress, Trial } from "./trial.ts";
 
 const trial = new Trial();
 const now = (page: Page) => page.locator("#now");
@@ -109,26 +109,31 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
       await expect(page.locator(`a[href="#/${a.project}/first"]`)).toContainText("Waits for your yes");
       await now(page).getByRole("button", { name: "Set it up" }).click();
       await expect(page).toHaveURL(new RegExp(`#/${b.project}/second/plan$`));
-      await expect(page.locator("#setup").getByRole("heading").first()).toBeInViewport({ ratio: 1 });
-      await expect(page.locator("#setup").getByRole("checkbox").first()).toBeInViewport({ ratio: 1 });
-      // It leads there once. Whoever scrolled since is left where they are, over news, a reload and Back.
+      await expect(progress(page).getByRole("heading", { name: "Your turn" })).toBeInViewport({ ratio: 1 });
+      await expect(progress(page).getByRole("checkbox").first()).toBeInViewport({ ratio: 1 });
+      // It leads there once. Whoever scrolled since is left where they are, over a reload, Back and news.
       const top = () => page.evaluate(() => scrollY);
       await page.evaluate(() => scrollTo(0, 40));
-      const news = hears(page, b, "read", (got) => got.result.lines.some((one: { words: string }) => one.words === "One more thing"));
-      await owner(b, "second", { on: "plan", words: "One more thing" });
-      await news;
-      await draws(page);
-      expect(await top()).toBe(40);
       await page.reload();
-      await expect(page.locator("#setup")).toBeAttached();
+      await expect(progress(page).getByRole("checkbox").first()).toBeAttached();
       await draws(page);
       expect(await top()).toBeLessThanOrEqual(40);
       await page.goto(home);
       await expect(now(page)).toBeVisible();
       await page.goBack();
-      await expect(page.locator("#setup")).toBeAttached();
+      await expect(progress(page).getByRole("checkbox").first()).toBeAttached();
       await draws(page);
       expect(await top()).toBeLessThanOrEqual(40);
+      await page.evaluate(() => scrollTo(0, 40));
+      // approval.spec.ts looks at news that end the progress.
+      const isReady = async (ready: boolean) => owner(b, "second", { on: "setup/mail", ready, saw: (await b.read("second")).marks["setup/mail"] });
+      const news = hears(page, b, "read", (got) => got.result.not_ready.length === 0);
+      await isReady(true);
+      await news;
+      await draws(page);
+      expect(await top()).toBe(40);
+      await isReady(false);
+      await owner(b, "second", { on: "plan", words: "One more thing" });
       const opened = await b.read("second");
       const asked = opened.lines.find((one: { by: string; closed: boolean }) => one.by === "owner" && !one.closed).n;
       await b.run({ do: "send", plan: "second", args: { rev: opened.rev, handled: [{ n: asked, did: "done", how: "It is there" }] } });
@@ -189,7 +194,7 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
       await page.route("**/ask", async (route) => {
         const { id, project } = route.request().postDataJSON();
         if (!isAway || !project) return route.fallback();
-        await route.fulfill({ json: { id, ok: false, why: { field: "store", says: "it is away, or busy", instead: "ask again" } } });
+        await route.fulfill({ json: { id, ok: false, why: { code: "store_busy", field: "store", says: "it is away, or busy", instead: "ask again" } } });
       });
       await page.goto(`${trial.page}/#/`);
       await expect(now(page).getByRole("heading")).toHaveText("Nothing waits for you");
@@ -234,7 +239,7 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
 
     /** What becomes of the asks about a project from now on, and after how long. */
     type Fate = { fails?: "busy" | "refused" | "lost" | "never" | undefined; only?: (ask: Ask) => boolean; after?: number; until?: Promise<void> };
-    const WHY = { busy: { field: "store", says: "it is away, or busy", instead: "ask again" }, refused: { field: "connection", says: "nobody knows this key", instead: "-" } };
+    const WHY = { busy: { code: "store_busy", field: "store", says: "it is away, or busy", instead: "ask again" }, refused: { field: "connection", says: "nobody knows this key", instead: "-" } };
     const fated = async (page: Page, fate: Fate) => {
       await page.route("**/ask", async (route) => {
         const ask: Ask = route.request().postDataJSON();
@@ -248,8 +253,17 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
         await route.fulfill({ json: { id: ask.id, ok: false, why: WHY[fails] } });
       });
     };
-    /** The page asks this once more, and hears what became of it. */
-    const asks = (page: Page, fits: (ask: Ask) => boolean) => page.waitForEvent("requestfinished", { predicate: (one) => one.url().endsWith("/ask") && fits(one.postDataJSON()), timeout: 30_000 });
+    /**
+     * The page asks this once more, and it is over: an answer came, or the page broke it off, because another ask of the same look was
+     * refused some milliseconds earlier. All answers are bad then, so in both cases the page has none that is good.
+     */
+    const asks = (page: Page, fits: (ask: Ask) => boolean) => {
+      const isIt = { predicate: (one: Request) => one.url().endsWith("/ask") && fits(one.postDataJSON()), timeout: 30_000 };
+      const both = [page.waitForEvent("requestfinished", isIt), page.waitForEvent("requestfailed", isIt)];
+      // Nobody waits for the other one.
+      for (const one of both) one.catch(() => {});
+      return Promise.race(both);
+    };
 
     const FAILS: Record<string, { fails: "busy" | "refused" | "lost"; only?: (ask: Ask) => boolean; sets: ("both" | "first" | "second")[] }> = {
       "the store is busy, and a project is added": { fails: "busy", sets: ["first", "both"] },

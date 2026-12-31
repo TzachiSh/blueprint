@@ -8,6 +8,7 @@ mod answers;
 mod change;
 mod form;
 mod handled;
+mod reasons;
 
 pub use form::Form;
 pub use handled::Handled;
@@ -52,6 +53,14 @@ pub struct Plan {
     /// The lines of the contract that the owner wrote themselves, by key.
     #[serde(default)]
     wrote: BTreeMap<String, Wrote>,
+    /// What they want back, by its place. It is over once they say something else there, or the agent said `not`.
+    /// An older Blueprint doesn't know it, and opens the plan as long as there is nothing in it.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    wants: BTreeMap<String, Wish>,
+    /// By its decision, where the lines don't say it: they took the agent's own way, or something was there before it. An
+    /// older Blueprint can't open a plan that has it.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    took: BTreeMap<String, Took>,
     #[serde(default)]
     stopped: Option<Press>,
     #[serde(default)]
@@ -89,12 +98,35 @@ struct Chose {
     contract: BTreeMap<String, String>,
 }
 
+/// The way that they took last at a decision, and what was there before it. That counts for nothing since.
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Took {
+    way: String,
+    rev: u64,
+    /// The last line about a change that they had by then.
+    heard: u64,
+    reasons: Vec<String>,
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Wrote {
     sentence: Sentence,
-    /// What the owner heard last about what stands there now.
+    /// What stood in its place when the agent said `not`, and why.
     told: Option<String>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Wish {
+    /// Their line that says so.
+    n: u64,
+    /// The text that they want back, as it was when they said so.
+    says: String,
+    /// The plan ended it. So it is back also when the plan leaves it out: then it holds as before.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    stays: bool,
 }
 
 impl Plan {
@@ -114,6 +146,8 @@ impl Plan {
             seen: BTreeMap::new(),
             ready: BTreeMap::new(),
             wrote: BTreeMap::new(),
+            wants: BTreeMap::new(),
+            took: BTreeMap::new(),
             stopped: None,
             dropped: None,
             approved: None,
@@ -200,6 +234,7 @@ impl Plan {
             wrong.push(No::new(code!("no_change_to_send"), "plan", []));
         }
         together(wrong)?;
+        self.tell_what_differs(by);
         self.state = Stage::WithTheOwner;
         self.stopped = None;
         let lines = self.entries("contract");
@@ -382,23 +417,35 @@ impl Plan {
     fn open_lines(&self, by: SaidBy) -> Vec<Item> {
         let open = self.lines.iter().filter(|line| line.open_of(by));
         let item = |line: &Line| {
-            let about = line.said.on.strip_prefix("line/");
-            let about = about.and_then(|n| n.parse().ok());
-            let about = about.filter(|n| by == SaidBy::Owner && *n < line.said.n);
-            let about = about.and_then(|n: u64| self.lines.iter().find(|x| x.said.n == n));
+            let about = self.place(&line.said.on);
+            let about = about.filter(|on| by == SaidBy::Owner && *on != line.said.on);
             // Only of the owner's: to the owner the words say it.
             let owners = |is: bool| (is && by == SaidBy::Owner).then_some(true);
             ItemLine {
                 line: line.said.n,
                 on: line.said.on.clone(),
                 words: line.said.words.clone(),
-                about: about.map(|about| about.said.on.clone()),
+                about: about.map(str::to_string),
                 chosen: owners(line.chose.is_some()),
                 rewritten: owners(line.said.rewritten.is_some()),
+                back: owners(line.said.back.is_some()),
             }
             .into()
         };
         open.map(item).collect()
+    }
+
+    /// What words are about. An answer is about the same place as the line that it answers, however many answers there are
+    /// between. Nothing when there is no such line.
+    fn place<'a>(&'a self, mut on: &'a str) -> Option<&'a str> {
+        let mut before = self.lines.len() as u64 + 1;
+        while let Some(n) = on.strip_prefix("line/") {
+            // It answers an earlier one, so this comes to an end.
+            let n: u64 = n.parse().ok().filter(|n| (1..before).contains(n))?;
+            on = &self.lines[n as usize - 1].said.on;
+            before = n;
+        }
+        Some(on)
     }
 
     /// The lines of the owner that the agent handled since the last approval.

@@ -1,7 +1,7 @@
 //! The owner answers: a press, words, or a sentence of their own. And the one approval at the end.
 //! What they say is a line with a number. It never changes, and it is open until the agent handled exactly that number.
 
-use super::{Chose, Line, Plan, Wrote};
+use super::{Chose, Line, Plan, Wish, Wrote};
 use crate::{No, clock::By, mark::mark, no};
 use blueprint_contract::{
     asks::{Approved, Look, Press, Said, SaidBy, SaidDid, Sentence, Stage},
@@ -38,15 +38,13 @@ impl Plan {
         if !own && !others.any(|other| other["says"] == way) {
             return no(code!("way_unknown"), "choose", []);
         }
-        let mut lines = self.lines.iter_mut();
+        let mut lines = self.lines.iter();
         let open = lines.find(|line| line.said.on == on && line.is_open_choice());
-        let since = open.as_ref().map(|line| line.said.rev);
-        if let Some(line) = open {
-            if line.said.words == way {
-                return Ok(Some(line.said.n));
-            }
-            take_back(std::iter::once(line));
+        if let Some(line) = open.filter(|line| line.said.words == way) {
+            return Ok(Some(line.said.n));
         }
+        let since = open.map(|line| line.said.rev);
+        self.say_anew(on);
         if own && since.is_none_or(|rev| rev == self.rev) {
             if since.is_some() {
                 let open = self.lines.iter_mut().filter(|line| line.is_open_choice());
@@ -55,6 +53,7 @@ impl Plan {
                 }
                 self.rev += 1;
             }
+            self.takes(on, way);
             return Ok(None);
         }
         let contract = self.entries("contract");
@@ -81,6 +80,20 @@ impl Plan {
         n
     }
 
+    /// Words that want back the way that they took, what they approved there, or what was taken out.
+    pub fn want_back(&mut self, on: &str, words: &str, by: &By) -> Result<u64, No> {
+        let place = self.place(on).map(str::to_string);
+        let wanted = place.and_then(|place| Some((self.was(&place)?, place)));
+        let Some(((says, stays), place)) = wanted else {
+            return no(code!("nothing_to_want_back"), "back", []);
+        };
+        let n = self.words(on, words, by);
+        self.say_anew(&place);
+        self.lines[n as usize - 1].said.back = Some(true);
+        self.wants.insert(place, Wish { n, says, stays });
+        Ok(n)
+    }
+
     /// Their own sentence stands at once, and the agent looks whether the rest still fits.
     pub fn rewrite(&mut self, on: &str, sentence: &str, by: &By) -> Result<u64, No> {
         let line = self.find_mut("contract", key(on));
@@ -95,8 +108,7 @@ impl Plan {
         line.shift_remove("ends");
         let left = mark(&json!(line));
         self.rev += 1;
-        let before = self.lines.iter_mut();
-        take_back(before.filter(|line| line.said.on == on && line.said.rewritten.is_some()));
+        self.say_anew(on);
         let line = self.line(SaidBy::Owner, on, sentence, by);
         line.said.rewritten = Some(true);
         let n = line.said.n;
@@ -165,6 +177,7 @@ impl Plan {
         self.state = Stage::Approved;
         self.stopped = None;
         self.gone.clear();
+        self.wants.clear();
         self.approved = Some(Approved {
             rev: self.rev,
             by,
@@ -199,6 +212,9 @@ impl Plan {
             how: None,
             handled_rev: None,
             rewritten: None,
+            back: None,
+            answers: None,
+            change: None,
             offers: None,
         };
         self.lines.push(Line { said, chose: None });
@@ -211,6 +227,29 @@ impl Plan {
         let n: u64 = on.strip_prefix("line/")?.parse().ok()?;
         let mut lines = self.lines.iter_mut();
         lines.find(|line| line.said.n == n && line.open_of(SaidBy::Agent))
+    }
+
+    /// They say what has to stand at this place: a sentence, a way, or that they want something back. It takes the place of
+    /// what they said so before and the agent didn't handle, and it answers what the agent said of that and is still open:
+    /// that something else stands there, or why not. What the agent said of other words there stays open.
+    fn say_anew(&mut self, on: &str) {
+        self.wants.remove(on);
+        let says_so = |said: &Said| said.rewritten.is_some() || said.change.is_some();
+        let is_wish = |n: u64| {
+            let line = &self.lines[n as usize - 1];
+            line.chose.is_some() || line.said.back.is_some()
+        };
+        let open = self.lines.iter().filter(|line| !line.said.closed);
+        let there = open.filter(|line| self.place(&line.said.on) == Some(on));
+        let answered = there.filter(|line| {
+            line.chose.is_some() || says_so(&line.said) || line.said.answers.is_some_and(is_wish)
+        });
+        let answered: Vec<u64> = answered.map(|line| line.said.n).collect();
+        for n in answered {
+            let said = &mut self.lines[n as usize - 1].said;
+            said.closed = true;
+            said.did = Some(SaidDid::TakenBack);
+        }
     }
 
     /// There is something for the agent to do, so nobody builds.
@@ -252,11 +291,4 @@ pub(super) fn says(line: &Value) -> String {
 /// An open line for a refusal: its number and its words. The way out leaves only the first ones.
 fn in_short(said: &Said) -> Value {
     json!({ "line": said.n, "about": said.words })
-}
-
-fn take_back<'a>(lines: impl Iterator<Item = &'a mut Line>) {
-    for line in lines.filter(|line| !line.said.closed) {
-        line.said.closed = true;
-        line.said.did = Some(SaidDid::TakenBack);
-    }
 }

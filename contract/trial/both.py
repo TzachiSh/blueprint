@@ -39,6 +39,7 @@ class Other:
     def place(s,path):
         if path in(("mark",),("result","view")): return path[-1]
         if path[:2]==("result","marks"): return path[2]
+        if len(path)==4 and path[1]=="lines" and path[3]=="change": return "a line"
         if len(path)==4 and path[1]=="wrote" and path[3]=="mark": return "contract/"+path[2]
         if len(path)==4 and path[1] in("seen","ready") and path[3]=="saw": return {"seen":"decisions/","ready":"setup/"}[path[1]]+path[2]
 key_of,alone=core.Core.owner_key,core.Core.handle
@@ -65,7 +66,7 @@ if __name__=="__main__":
     CMD=sys.argv[3:]; OUT=[]
     if CMD[:1]==["--without"]: OUT,CMD=CMD[1].split(","),CMD[2:]
     CMD=CMD or [sys.executable,os.path.abspath(__file__),"serve"]; core.Core.owner_key,core.Core.handle=owner_key,both
-    fuzz.CANT.update(without(OUT)); plays=[("fuzz",fuzz.play),("fuzz, often",lambda seed: fuzz.play(seed,often=True))]+[("games",games.game)]*(not fuzz.CANT&games.ASKS)+[("ways, order",ways.one)]+[(f"ways, {x}",lambda seed,x=x: ways.play(seed,x)) for x in ways.AGENTS]
+    fuzz.CANT.update(without(OUT)); plays=[("fuzz",fuzz.play),("fuzz, often",lambda seed: fuzz.play(seed,often=True)),("fuzz, one line",fuzz.life),("fuzz, one decision",fuzz.took)]+[("games",games.game)]*(not fuzz.CANT&games.ASKS)+[("ways, order",ways.one)]+[(f"ways, {x}",lambda seed,x=x: ways.play(seed,x)) for x in ways.AGENTS]
     if OUT: print("left out:",", ".join(OUT)+(". So games.py isn't played" if fuzz.CANT&games.ASKS else ""))
     for seed in range(int(sys.argv[1]),int(sys.argv[2])):
         for name,play in plays:

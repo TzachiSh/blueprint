@@ -1,7 +1,7 @@
 // Fast fingers: a press that comes right after another, and what is left of a press.
 import { expect, type Page } from "@playwright/test";
 import { test } from "./still.ts";
-import { type Agent, approve, card, letters, next, plan, Trial } from "./trial.ts";
+import { type Agent, approve, approved, card, comes, letters, next, plan, sure, Trial, undone } from "./trial.ts";
 
 const trial = new Trial();
 
@@ -48,6 +48,7 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
         first?: (page: Page) => Promise<unknown>;
         /** A link isn't pressed with Space. */
         isLink?: true;
+        isInWindow?: true;
         /** A second press that comes too late for a double one is one of its own here. */
         isNext?: true;
         after: (page: Page, got: State) => Promise<void>;
@@ -77,12 +78,23 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
           expect([got.stage, seen(got)]).toEqual(["with the owner", []]);
           await expect(approve(page)).toBeEnabled();
         } },
-        { name: "Decisions", at: "/plan", isLink: true, after: async (page, got) => {
-          expect(seen(got)).toEqual([]);
-          await expect(card(page)).toBeVisible();
+        // The second press meets what is beside the popup, which closes it when it is one of its own.
+        { name: "Change", at: "/plan", isNext: true, after: async (page, got) => {
+          expect([got.stage, got.lines]).toEqual(["with the owner", []]);
+          await expect(page.getByRole("dialog").getByRole("textbox")).toBeVisible();
         } },
-        { name: "Approve", at: "/plan", after: async (page) => {
-          await expect(page.getByText("You approved this")).toBeVisible({ timeout: 20_000 });
+        // Two presses on Approve are never the yes, however late the second one is: it is in the window, at another place.
+        { name: "Approve", at: "/plan", after: async (page, got) => {
+          expect([got.stage, got.lines]).toEqual(["with the owner", []]);
+          await expect(approve(page)).toBeEnabled();
+        } },
+        // The window closes, and a later press is one on what lies there.
+        { name: "Approve", at: "/plan", isInWindow: true, isNext: true, first: async (page) => {
+          await approve(page).click();
+          await expect(sure(page)).toBeVisible();
+        }, after: async (page, got) => {
+          expect(got.lines).toEqual([]);
+          await expect(approved(page)).toBeVisible({ timeout: 20_000 });
         } },
       ];
       const context = await browser.newContext({ viewport, hasTouch: true });
@@ -92,7 +104,7 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
           .filter(([how]) => !one.isLink || how !== "Space")
           .flatMap(([how, press]) => gaps(how, one.isNext).map((gap) => ({ ...one, n, how, press, gap }))),
       );
-      const one = async ({ name, at, isLink, first, after, n, how, press, gap }: (typeof all)[number]) => {
+      const one = async ({ name, at, isLink, isInWindow, first, after, n, how, press, gap }: (typeof all)[number]) => {
         const id = `twice-${n}-${how.toLowerCase()}-${gap}`;
         const page = await context.newPage();
         // The presses that the page keeps as not over yet. Those of an answer that got lost are among them.
@@ -100,7 +112,7 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
         await trial.known(page);
         await page.goto(`${await agent.sends(id, plan())}${at}`);
         await first?.(page);
-        const what = page.locator(".bar").getByRole(isLink ? "link" : "button", { name, exact: true });
+        const what = page.locator(isInWindow ? "dialog" : ".bar").getByRole(isLink ? "link" : "button", { name, exact: true });
         // It is there, enabled, and moves no more: a letter in another font would push it away from under the press.
         await page.evaluate(() => document.fonts.ready);
         await what.click({ trial: true });
@@ -135,41 +147,58 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
       await agent.run({ do: "write", plan: "stays", args: { rev, set: { build: "Another way" } } });
       await agent.run({ do: "send", plan: "stays", args: { rev: rev + 1, handled: said.map(({ n }: { n: number }) => ({ n, did: "not", how: "It can't be so" })) } });
       await page.goto(`${at}/plan`);
-      const lines = page.locator("#waits .talk");
+      const lines = page.locator("#waits .change");
       await lines.first().getByRole("button", { name: "All right" }).click();
+      await undone(page);
       await expect(lines.first().getByRole("button", { name: "All right" })).toHaveAttribute("aria-pressed", "true");
-      await lines.last().getByRole("button", { name: "Answer it" }).click();
+      await lines.last().getByRole("button", { name: "Answer", exact: true }).click();
       await lines.last().getByRole("textbox").fill("Then leave it");
-      await lines.last().getByRole("button", { name: "Send it" }).click();
-      await expect(lines.last().getByRole("button", { name: "Send it" })).toHaveAttribute("aria-pressed", "true");
+      await lines.last().getByRole("button", { name: "Send", exact: true }).click();
+      await expect(lines.last().getByRole("button", { name: "Send", exact: true })).toHaveAttribute("aria-pressed", "true");
       await expect(lines.last().getByRole("textbox")).toHaveValue("Then leave it");
       expect((await agent.read("stays")).lines.filter((line: { by: string; closed: boolean }) => line.by === "agent" && !line.closed)).toEqual([]);
 
       // A draft that they threw away can come back, and isn't there any more once they went on.
-      const line = page.locator('[id="contract/delete-user/ask"]');
-      const field = line.getByRole("textbox", { name: "About this line" });
-      await line.getByRole("button", { name: "Say something" }).click();
+      const line = page.locator(".pop > .page").filter({ visible: true });
+      const field = line.getByRole("textbox", { name: "Question or change" });
+      const place = `${at}/plan/whole/${encodeURIComponent("contract/delete-user/ask")}`;
+      await page.goto(place);
+      await line.getByRole("button", { name: /^Change/ }).click();
       await field.fill("First");
       const typed = () => page.evaluate((start) => Object.keys(localStorage).filter((one) => one.startsWith(start)).length, `blueprint/draft/${agent.project}/stays/`);
-      await line.getByRole("button", { name: "Throw it away" }).click();
+      await line.getByRole("button", { name: "Discard" }).click();
       expect(await typed()).toBe(0);
-      await line.getByRole("button", { name: "Put it back" }).click();
+      await line.getByRole("button", { name: "Undo discard" }).click();
       expect(await typed()).toBe(1);
+      // Whoever types an address has let go of what they pressed.
+      await page.keyboard.press("Shift");
       await page.goto(`${at}/decide/orders`);
       await expect(card(page)).toBeVisible();
-      await page.goto(`${at}/plan`);
+      await page.goto(place);
+      await line.getByRole("button", { name: /^Change/ }).click();
       await expect(field).toHaveValue("First");
       await expect(page.locator("#waits")).toHaveCount(0);
-      await line.getByRole("button", { name: "Throw it away" }).click();
+      await line.getByRole("button", { name: "Discard" }).click();
       await page.reload();
       await expect(line).toBeVisible();
       await expect(field).toHaveCount(0);
-      // What they typed on a decision has no field here, and is listed.
+      // What they typed on a decision keeps them from approving, and the bar leads to it once the agent has nothing to do.
+      const { rev: last, lines: all } = await agent.read("stays");
+      const open = all.filter((line: { by: string; closed: boolean }) => line.by === "owner" && !line.closed);
+      await agent.run({ do: "send", plan: "stays", args: { rev: last, handled: open.map(({ n }: { n: number }) => ({ n, did: "done", how: "It stays" })) } });
       await page.goto(`${at}/decide/orders`);
+      await page.reload();
       await page.getByRole("button", { name: /None of these/ }).click();
       await page.getByRole("textbox").fill("On the decision");
       await page.goto(`${at}/plan`);
-      await expect(page.locator(".unsent")).toHaveText(/On the decision/);
+      await expect(approve(page)).toBeDisabled();
+      await comes(page);
+      await page.locator(".act .jump button").click();
+      // The field opens with its button at the bottom, never by itself: it would stand where a row was.
+      await expect(line.getByRole("textbox")).toHaveCount(0);
+      await expect(line.getByRole("heading", { name: "Not sent" })).toBeVisible();
+      await line.getByRole("button", { name: /^Change/ }).click();
+      await expect(line.getByRole("textbox")).toHaveValue("On the decision");
     });
 
     test("a choice stays, whenever Next is pressed after it, and the agent's own way takes it back", async ({ page }) => {
