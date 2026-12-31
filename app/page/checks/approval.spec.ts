@@ -301,23 +301,23 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1440, height: 900
       await expect(answered.nth(1)).toContainText("All orders stand in one list");
     });
 
-    test("a change that nobody told them of has no reason, and no answer of theirs", async ({ page }) => {
-      const at = await changed("before", [4, 7]);
-      // As a plan is that was sent before Blueprint wrote such lines.
-      await page.route("**/ask", async (route) => {
-        if (route.request().postDataJSON().do !== "read") return route.continue();
-        const got = await (await route.fetch()).json();
-        got.result.lines = got.result.lines.filter(({ by }: { by: string }) => by !== "agent");
-        await route.fulfill({ json: got });
-      });
-      await page.goto(at);
-      await expect(changes(page)).toHaveCount(8);
-      for (const text of ["Old 4", "Old 7"]) {
+    test("a decision where they took no way changes and goes without a line, and then it has no reason, and no answer of theirs", async ({ page }) => {
+      const at = `${await agent.sends("untold", plain({ "decisions/d1": small(1), "decisions/d2": small(2) }))}/plan`;
+      await yes("untold");
+      const isUntold = async (text: string) => {
+        expect((await agent.read("untold")).lines).toEqual([]);
+        await page.goto(at);
+        await page.reload();
         const one = changes(page).filter({ hasText: text });
+        await expect(one).toHaveCount(1);
         await expect(one).toContainText("No reason given");
         await expect(one.getByRole("button", { name: PUT_BACK })).toBeVisible();
-      }
-      await expect(page.getByText(LEFT).filter({ visible: true })).toHaveCount(0);
+        await expect(page.getByText(LEFT).filter({ visible: true })).toHaveCount(0);
+      };
+      await again("untold", { "decisions/d1": { ...small(1), decided: "Way 7", name: "Way 7" } });
+      await isUntold("Way 7");
+      await again("untold", {}, { remove: ["decisions/d2"] });
+      await isUntold("Way 2");
     });
 
     test("the link in the bar leads to a sentence that they wrote anew and didn’t send, when its line is gone", async ({ page }) => {
