@@ -356,11 +356,11 @@ function Marks({ of }: { of: Change }) {
   );
 }
 const isMarked = ({ isNew, isGone }: Change) => (isNew ? "new" : isGone ? "removed" : "replaced");
-/** Whether they ask for what stood there. A line about a decision from before `back` has only the words. */
-const isBack = ({ on, words, back }: { on?: string | undefined; words?: string | undefined; back?: boolean | undefined }) => back === true || (!!on?.startsWith("decisions/") && words === t("restoreWords"));
+/** Whether they ask for what stood there. */
+const isBack = ({ back }: { back?: boolean | undefined }) => back === true;
 /** Whether they asked for what stood at `to`, and whether that is on its way. */
 function asksBack({ now, said }: Here, to: string) {
-  const isMine = (one: Parameters<typeof isBack>[0]) => one.on === to && isBack(one);
+  const isMine = (one: { on?: string | undefined; back?: boolean | undefined }) => one.on === to && isBack(one);
   return { has: now.screen.lines.some((line) => line.by === "owner" && !line.closed && isMine(line)), goes: said.some((one) => !one.why && isMine(argsOf(one))) };
 }
 /** The button that asks for what stood there. `to` is where the words go. */
