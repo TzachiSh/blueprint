@@ -361,7 +361,7 @@ function OneOfContract({ line }: { line: Line }) {
               {parts.rewrite && (
                 <Pen
                   name={`says ${on}`}
-                  open="Rewrite this line"
+                  open={t("rewrite")}
                   label="How it should be"
                   hint="Your sentence stands at once. The agent makes the rest fit it."
                   first={line.says}
