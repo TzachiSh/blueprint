@@ -36,6 +36,7 @@ impl<S: Store> Plan<S> {
         loop {
             let got = self.list(by, args.clone()).await;
             assert_eq!(got["ok"], true, "{got}");
+            assert_eq!(got.get("start_again"), None, "nothing changed: {got}");
             assert_eq!(
                 *waiting.get_or_insert(got["waiting"].clone()),
                 got["waiting"]
@@ -253,7 +254,92 @@ pub async fn what_waits_comes_first<H: Harness>(h: &H) {
     };
     assert_eq!(names(&one), ["a/two", "p/x", "z/a", "a/one"]);
     assert_eq!(names(&two), ["p/a", "p/x", "z/b"]);
+    // As many wait as before, and they are others. So it has to say it.
     assert_eq!((&one["waiting"], &two["waiting"]), (&json!(3), &json!(3)));
+    assert_eq!(
+        (one.get("start_again"), &two["start_again"]),
+        (None, &json!(true))
+    );
+    let again = plan.list(OWNER, json!({ "page_size": 4 })).await;
+    assert_eq!(names(&again), ["a/two", "p/b", "z/a", "a/one"]);
+    assert_eq!(again.get("start_again"), None);
+}
+
+/// Whoever goes through the pages hears it on each later one when other plans wait than at the first, however many they
+/// are, and only then. With that, nothing that waits is on no page.
+pub async fn a_later_page_says_start_again<H: Harness>(h: &H) {
+    let plan = Plan::sent(h).await;
+    for (name, is_sent) in [
+        ("a", true),
+        ("b", false),
+        ("c", false),
+        ("d", false),
+        ("e", false),
+    ] {
+        plan.also("p", name, is_sent).await;
+    }
+    for name in ["y", "z"] {
+        plan.also("p", name, true).await;
+        let drop = json!({ "v": VERSION, "id": format!("drop {name}"), "do": "drop", "project": "p", "plan": name });
+        assert_eq!(plan.world.core.ask(PAGE, "", drop).await["ok"], true);
+    }
+    let first = async |by: By, mut args: Value| {
+        let got = plan.list(by, args.clone()).await;
+        assert_eq!(got.get("start_again"), None, "{got}");
+        args["page_token"] = got["next_page_token"].clone();
+        (args, got)
+    };
+    let says = |page: &Value| {
+        assert_eq!(page["ok"], true, "{page}");
+        page["start_again"] == true
+    };
+    let (mut second, one) = first(OWNER, json!({ "page_size": 3 })).await;
+    let (agents, _) = first(AGENT, json!({ "page_size": 3 })).await;
+    let (done, _) = first(OWNER, json!({ "done": true, "page_size": 1 })).await;
+    assert_eq!(one["waiting"], 2);
+    // What isn't on a page yet has no name in the token.
+    let token = second["page_token"].as_str().unwrap().as_bytes();
+    let token = token.chunks(2).map(|two| std::str::from_utf8(two).unwrap());
+    let token: Vec<u8> = token.map(|x| u8::from_str_radix(x, 16).unwrap()).collect();
+    let token = String::from_utf8(token).unwrap();
+    assert!(
+        token.contains("\"b\"") && !token.contains("\"a\"") && !token.contains("\"x\""),
+        "{token}"
+    );
+    // Something that nobody waits for changes nothing here.
+    plan.also("p", "new", false).await;
+    assert!(!says(&plan.list(OWNER, second.clone()).await));
+
+    // One waits no more and another one begins to. It is on none of the pages, and as many wait.
+    plan.approve().await;
+    plan.also("p", "0", true).await;
+    for _ in 0..2 {
+        let page = plan.list(OWNER, second.clone()).await;
+        assert!(says(&page), "{page}");
+        assert_eq!(page["waiting"], 2);
+        assert!(
+            !page["result"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|one| name(one) == "p/0")
+        );
+        second["page_token"] = page["next_page_token"].clone();
+        if second["page_token"].is_null() {
+            break;
+        }
+    }
+    // For the agent nothing waits here, and among the done ones neither.
+    assert!(!says(&plan.list(AGENT, agents).await));
+    assert!(!says(&plan.list(OWNER, done).await));
+    let (_, again) = first(OWNER, json!({ "page_size": 3 })).await;
+    let again: Vec<String> = again["result"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(name)
+        .collect();
+    assert_eq!(again, ["p/0", "p/a", "p/b"]);
 }
 
 /// Those that are dropped come in pages of their own, and a token only fits its ask. The list of one project has all of its

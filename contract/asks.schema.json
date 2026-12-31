@@ -1568,6 +1568,10 @@
      "minimum": 0,
      "description": "How many plans wait for the owner in all that was asked for, also on later pages"
     },
+    "start_again": {
+     "const": true,
+     "description": "On a later page, when other plans wait than at the first one. It may have none of those that began to: ask for the first page again"
+    },
     "next_page_token": {
      "type": "string",
      "description": "There when there are more: `page_token` for the next ones"

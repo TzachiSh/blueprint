@@ -746,13 +746,13 @@ class Core:
                 r=r and up(r)
                 if r: r["outdated"]=outdated(pr,r)
                 w=waits_for(r,{"can":can(q),"session":me}) if r else None; rows.append(((not w,q,p),r,w,bool(r) and stage(r) in("done","dropped") and not w))
-        waiting=sum(bool(w) for _,_,w,_ in rows); of=mark("done" in a); after=None
+        waiting=sum(bool(w) for _,_,w,_ in rows); of=mark("done" in a); after=None; first=waits=mark(sorted([q,p] for (_,q,p),_,w,_ in rows if w))
         if "page_token" in a:
-            try: its,after=json.loads(bytes.fromhex(a["page_token"])); after=tuple(after); assert its==of
+            try: its,first,after=json.loads(bytes.fromhex(a["page_token"])); after=tuple(after); assert its==of
             except Exception: no("page_token_unknown","args/page_token")
         rows=sorted((x for x in rows if x[3]==("done" in a)),key=lambda x: x[0]); rows=[x for x in rows if after is None or x[0]>after]; size=int(a.get("page_size",100)); page=rows[:size]
         one=lambda at,r,w: {"project":at[1],"plan":at[2],**({"unreadable":True} if not r else {**listed(r,s.agent(at[1],r["has"])),**({"waits":w} if w else {})})}
-        return {"result":[one(at,r,w) for at,r,w,_ in page],"parts":PARTS,"waiting":waiting,**({"projects":lines_of(t,name)} if after is None else {}),**({"next_page_token":json.dumps([of,page[-1][0]]).encode().hex()} if len(rows)>size else {})}
+        return {"result":[one(at,r,w) for at,r,w,_ in page],"parts":PARTS,"waiting":waiting,**({"start_again":True} if first!=waits and "done" not in a else {}),**({"projects":lines_of(t,name)} if after is None else {}),**({"next_page_token":json.dumps([of,first,page[-1][0]]).encode().hex()} if len(rows)>size else {})}
     def look(s,on,f,pj,p,a,who):
         waits=[]
         try: return s.looks(on,f,pj,p,a,who,waits)
