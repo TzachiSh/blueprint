@@ -82,6 +82,29 @@ for (const [name, { before, press, has }] of Object.entries(PRESSES)) {
   });
 }
 
+test("what they type again in another tab stays, when the first tab hears late that the same words were saved", async ({ page, context }) => {
+  await agent.sends("typed", example());
+  const other = await context.newPage();
+  for (const tab of [page, other]) await opens(tab, "typed");
+  const field = (tab: Page) => tab.getByRole("dialog").getByRole("textbox", { name: "Question or change" });
+  await looksLate(page);
+  await button(page, "Change").click();
+  await field(page).fill("Wait");
+  await page.getByRole("dialog").getByRole("button", { name: "Send", exact: true }).click();
+  // The other one has looked, so it took the press out. The first still waits for its look.
+  await expect(other.locator(".bar")).toContainText("Waiting for agent", { useInnerText: true, timeout: 15_000 });
+  await button(other, "Change").click();
+  // What was sent still stands in the field, and typed once more it is new.
+  await field(other).fill("Wait for me");
+  await field(other).fill("Wait");
+  await expect(page.locator(".bar")).toContainText("Waiting for agent", { useInnerText: true, timeout: 20_000 });
+  await other.reload();
+  await expect(other.locator(".approval")).toBeVisible();
+  if (!(await field(other).isVisible())) await button(other, "Change").click();
+  await expect(field(other)).toHaveValue("Wait");
+  await page.unrouteAll({ behavior: "ignoreErrors" });
+});
+
 test("a tab whose looks fail goes by the plan as soon as one comes back, also for what others took out", async ({ page, context }) => {
   await changed("one", true);
   const other = await context.newPage();
