@@ -14,6 +14,7 @@ const MADE_FROM: &[&str] = &[
     include_str!("form.rs"),
     include_str!("handled.rs"),
     include_str!("mod.rs"),
+    include_str!("reasons.rs"),
     include_str!("short.rs"),
     include_str!("../../mark.rs"),
     blueprint_contract::PLAN,
