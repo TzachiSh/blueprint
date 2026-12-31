@@ -48,7 +48,7 @@ export const isInDoubt = (one: Said, began: number) => !!one.why && one.why !== 
 const PASSES = ["store_busy", "store_away", "too_many", "broke"];
 /** Whether that it isn't saved is only for now. `maybe`: it can be there all the same, and the next look tells. */
 export function passes({ why, ended }: Said, began: number): "cant" | "maybe" | undefined {
-  if (typeof why !== "object" || why.code === undefined) return undefined;
+  if (typeof why !== "object") return undefined;
   if (why.code === "maybe_saved") return began < (ended ?? 0) ? "maybe" : "cant";
   return PASSES.includes(why.code) ? "cant" : undefined;
 }

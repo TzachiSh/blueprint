@@ -228,7 +228,7 @@ impl Store for Small {
         made_by: &str,
         after: After,
         most: usize,
-    ) -> Result<Vec<(Place, Option<Value>)>, Refused> {
+    ) -> Result<Vec<(Place, Version)>, Refused> {
         let kept = self.kept()?;
         let is_after = |(_, project, name): &Key| {
             let after = after.as_ref();
@@ -244,15 +244,21 @@ impl Store for Small {
                 project: project.clone(),
                 key: key.clone(),
             };
-            Some((place, versions.last()?.clone()))
+            let value = versions.last()?.clone();
+            let n = versions.len() as u64;
+            Some((place, Version { n, value }))
         });
         Ok(plans.take(most).collect())
     }
 
-    async fn line(&self, lines: Vec<(Place, Short)>) -> Result<(), Refused> {
+    async fn line(&self, lines: Vec<(Place, u64, Short)>) -> Result<(), Refused> {
         let mut kept = self.kept()?;
-        kept.lines
-            .extend(lines.into_iter().map(|(place, line)| (key(&place), line)));
+        for (place, n, line) in lines {
+            let key = key(&place);
+            if kept.records.get(&key).map(Vec::len) == Some(n as usize) {
+                kept.lines.insert(key, line);
+            }
+        }
         Ok(())
     }
 

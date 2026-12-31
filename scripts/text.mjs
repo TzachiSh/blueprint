@@ -581,3 +581,59 @@ export async function waiting(outside, project) {
     proxy.close();
   }
 }
+
+/** `list` in a folder of no project: the plans of all projects, page after page, and what it says of the projects. */
+export async function everywhere(outside, project, empty) {
+  const proxy = await between(outside, `${project} proxy`);
+  const { agent } = sides(outside, project, proxy.home);
+  const env = { CLAUDE_CODE_SESSION_ID: "w1", BLUEPRINT_HOME: proxy.home };
+  const text = async (...args) => {
+    const got = await outside.cli(["list", ...args], "", env, outside.home);
+    assert.equal(got.code, 0, got.err);
+    return got.out;
+  };
+  const lines = (text) => text.split("\n").filter((line) => line.startsWith("- "));
+  const names = (text) => lines(text).map((line) => line.split(" ")[1].replace(/:$/, ""));
+  const next = (text) => /^There are more\. The next ones: the same with `(--page_token) (\S+)`$/m.exec(text)?.slice(1);
+  const begins = /^Other plans wait now than at the first page\./m;
+  try {
+    for (let n = 0; n < 120; n++) assert.equal((await agent("write", `plan-${n}`, { rev: 0, set: { title: `Z ${n}` } })).ok, true);
+    const { result, projects, next_page_token } = await outside.ask(outside.key("cli"), { do: "list", args: { page_size: 500 } });
+    const should = result.map((one) => `${one.project}/${one.plan}`);
+    // What it says at its end leads through all of them. 500 on a page are all that a check here has, or it goes on too.
+    const first = await text();
+    const got = [];
+    for (let said = first; ; ) {
+      got.push(...names(said));
+      assert.doesNotMatch(said, begins);
+      const more = next(said);
+      if (!more) break;
+      assert.equal(names(said).length, 100);
+      said = await text(...more);
+    }
+    assert.ok(got.length > 100);
+    assert.deepEqual(got.slice(0, should.length), should);
+    assert.equal(got.length > should.length, next_page_token !== undefined);
+    assert.ok(got.includes(`${project}/plan-119`));
+
+    // The first page has all projects, also the one without a plan, and what isn't said is said by its name.
+    for (const name of Object.keys(projects)) assert.match(first, new RegExp(`^  ${name}: `, "m"));
+    assert.ok(Object.keys(projects).includes(empty) && !got.some((name) => name.startsWith(`${empty}/`)));
+    assert.match(first, /^waiting: 0$/m);
+    assert.doesNotMatch(first, /null|undefined/);
+
+    // A plan and a project that can't be read, and other plans that wait: nothing brings that about from outside.
+    const broken = result[0];
+    proxy.twist = (ask, answer) => {
+      if (ask.args?.page_token) return void (answer.start_again = true);
+      answer.result[0] = { project: broken.project, plan: broken.plan, unreadable: true };
+      answer.projects[empty] = { why: { code: "project_unreadable", field: "project", says: "It broke" } };
+    };
+    const twisted = await text();
+    assert.match(twisted, new RegExp(`^- ${broken.project}/${broken.plan}: this plan can't be read$`, "m"));
+    assert.match(twisted, new RegExp(`^  ${empty}:\\n    why:\\n(      .*\\n)*      says: It broke$`, "m"));
+    assert.match(await text(...next(twisted)), begins);
+  } finally {
+    proxy.close();
+  }
+}

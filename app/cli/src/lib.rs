@@ -155,17 +155,7 @@ async fn in_text(
         }
         // Only a whole plan comes like this.
         _ if answer["result"]["plan"].is_object() => text::plan(&answer["result"]),
-        "list" if answer["result"].is_array() => {
-            let more = match answer["next_page_token"].is_string() {
-                true => rest(client, ask, &answer).await?,
-                false => Vec::new(),
-            };
-            if let Some(no) = more.iter().find(|one| one["ok"] != true) {
-                return Ok(text::other(no));
-            }
-            let more = more.iter().filter_map(|page| page["result"].as_array());
-            text::list(&answer, more.map(Vec::len).sum())
-        }
+        "list" => text::list(&answer),
         "todo" => todo_in_text(client, window, &ask["project"], answer).await?,
         _ => text::other(&answer),
     })

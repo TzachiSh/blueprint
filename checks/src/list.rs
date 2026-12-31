@@ -39,6 +39,7 @@ impl<S: Store> Plan<S> {
         loop {
             let got = self.list(by, project, args.clone()).await;
             assert_eq!(got["ok"], true, "{got}");
+            assert_eq!(got.get("start_again"), None, "nothing changed: {got}");
             assert_eq!(
                 *waiting.get_or_insert(got["waiting"].clone()),
                 got["waiting"]
@@ -264,7 +265,89 @@ pub async fn what_waits_comes_first<H: Harness>(h: &H) {
     };
     assert_eq!(names(&one), ["a/two", "p/x", "z/a", "a/one"]);
     assert_eq!(names(&two), ["p/a", "p/x", "z/b"]);
+    // As many wait as before, and they are others. So it has to say it.
     assert_eq!((&one["waiting"], &two["waiting"]), (&json!(3), &json!(3)));
+    assert_eq!(
+        (one.get("start_again"), &two["start_again"]),
+        (None, &json!(true))
+    );
+    let again = plan.list(OWNER, None, json!({ "page_size": 4 })).await;
+    assert_eq!(names(&again), ["a/two", "p/b", "z/a", "a/one"]);
+    assert_eq!(again.get("start_again"), None);
+}
+
+/// Whoever goes through the pages hears it on each later one when other plans wait than at the first, however many they
+/// are, and only then. With that, nothing that waits is on no page.
+pub async fn a_later_page_says_start_again<H: Harness>(h: &H) {
+    let plan = Plan::sent(h).await;
+    for (name, is_sent) in [
+        ("a", true),
+        ("b", false),
+        ("c", false),
+        ("d", false),
+        ("e", false),
+    ] {
+        plan.also("p", name, is_sent).await;
+    }
+    for name in ["y", "z"] {
+        plan.also("p", name, true).await;
+        let drop = json!({ "v": VERSION, "id": format!("drop {name}"), "do": "drop", "project": "p", "plan": name });
+        assert_eq!(plan.world.core.ask(PAGE, "", drop).await["ok"], true);
+    }
+    let first = async |by: By, project, mut args: Value| {
+        let got = plan.list(by, project, args.clone()).await;
+        assert_eq!(got.get("start_again"), None, "{got}");
+        args["page_token"] = got["next_page_token"].clone();
+        (args, got)
+    };
+    let says = |page: &Value| {
+        assert_eq!(page["ok"], true, "{page}");
+        page["start_again"] == true
+    };
+    let size = json!({ "page_size": 3 });
+    let mut lists = Vec::new();
+    // All of them are in one project, so its list is the same.
+    for project in [None, Some("p")] {
+        let (second, one) = first(OWNER, project, size.clone()).await;
+        assert_eq!(one["waiting"], 2);
+        let (agents, _) = first(AGENT, project, size.clone()).await;
+        let done = json!({ "done": true, "page_size": 1 });
+        let (done, _) = first(OWNER, project, done).await;
+        // What isn't on a page yet has no name in the token.
+        let token = second["page_token"].as_str().unwrap().as_bytes();
+        let token = token.chunks(2).map(|two| std::str::from_utf8(two).unwrap());
+        let token = token.map(|x| u8::from_str_radix(x, 16).unwrap()).collect();
+        let token = String::from_utf8(token).unwrap();
+        let has = |name: &str| token.contains(&format!("\"{name}\""));
+        assert!(has("b") && !has("a") && !has("x"), "{token}");
+        lists.push((project, second, agents, done));
+    }
+    // Something that nobody waits for changes nothing here.
+    plan.also("p", "new", false).await;
+    for (project, second, ..) in &lists {
+        assert!(!says(&plan.list(OWNER, *project, second.clone()).await));
+    }
+
+    // One waits no more and another one begins to. It is on none of the pages, and as many wait.
+    plan.approve().await;
+    plan.also("p", "0", true).await;
+    for (project, mut later, agents, done) in lists {
+        while !later["page_token"].is_null() {
+            let page = plan.list(OWNER, project, later.clone()).await;
+            assert!(says(&page), "{page}");
+            assert_eq!(page["waiting"], 2);
+            let lines = page["result"].as_array().unwrap();
+            assert!(!lines.iter().any(|one| one["plan"] == "0"), "{page}");
+            later["page_token"] = page["next_page_token"].clone();
+        }
+        // For the agent nothing waits here, and among the done ones neither.
+        assert!(!says(&plan.list(AGENT, project, agents).await));
+        assert!(!says(&plan.list(OWNER, project, done).await));
+        let (_, again) = first(OWNER, project, size.clone()).await;
+        let again = again["result"].as_array().unwrap().iter();
+        let again: Vec<&Value> = again.map(|one| &one["plan"]).collect();
+        assert_eq!(again, ["0", "a", "b"]);
+    }
 }
 
 /// Those that are dropped come in pages of their own, and a token only fits its ask.
@@ -556,7 +639,8 @@ pub async fn a_line_says_what_read_and_todo_say<H: Harness>(h: &H) {
             project: "p".into(),
             key: name.into(),
         };
-        store.line(vec![(place, line.clone())]).await.unwrap();
+        let n = store.get(&place, None).await.unwrap().unwrap().n;
+        store.line(vec![(place, n, line.clone())]).await.unwrap();
     };
     let fields = lines["done"].short.as_object().unwrap().keys();
     for field in fields.map(String::as_str).chain(["is_open"]) {
@@ -626,9 +710,15 @@ struct Watch {
     begins: Notify,
     ends: Notify,
     /// So many lines more of a start the store takes, when somebody says it. The save that goes past it is refused, all of it.
+    /// At `SECOND` another Blueprint saves one of the plans first, and then it takes all.
     takes: Mutex<Option<usize>>,
 }
+const SECOND: usize = usize::MAX;
 impl Watch {
+    fn comes_second(&self) -> bool {
+        let mut takes = self.takes.lock().unwrap();
+        takes.take_if(|takes| *takes == SECOND).is_some()
+    }
     fn takes(&self, many: usize) -> bool {
         let mut takes = self.takes.lock().unwrap();
         let left = takes.map(|most| most.checked_sub(many));
@@ -679,10 +769,29 @@ impl<S: Store> Store for Watched<S> {
         made_by: &str,
         after: After,
         most: usize,
-    ) -> Result<Vec<(Place, Option<Value>)>, Refused> {
+    ) -> Result<Vec<(Place, Version)>, Refused> {
         self.0.unlined(made_by, after, most).await
     }
-    async fn line(&self, lines: Vec<(Place, Line)>) -> Result<(), Refused> {
+    async fn line(&self, lines: Vec<(Place, u64, Line)>) -> Result<(), Refused> {
+        if self.1.comes_second() {
+            let (place, n, mut line) = lines[1].clone();
+            let old = self.0.get(&place, None).await?.expect("the plan");
+            line.short["title"] = json!("saved meanwhile");
+            let record = Record {
+                place,
+                on: n,
+                value: old.value.expect("a record"),
+                line: Some(line),
+            };
+            let done = Done {
+                who: "another/".into(),
+                id: "meanwhile".into(),
+                mark: String::new(),
+                answer: json!({}),
+            };
+            self.0.add(done, vec![record]).await?;
+            return Err(Refused::First);
+        }
         match self.1.takes(lines.len()) {
             true => self.0.line(lines).await,
             false => Err(Refused::Busy("it is away".into())),
@@ -919,13 +1028,14 @@ pub async fn a_start_makes_all_lines_or_none<H: Harness>(h: &H) {
         1,
         "only the one that was saved with its line"
     );
-    *watch.takes.lock().unwrap() = None;
 
+    // Another Blueprint is there and saves one of them, with its line. The start makes the others.
+    *watch.takes.lock().unwrap() = Some(SECOND);
     let core = opens().await;
-    let told = AtomicU64::new(0);
-    let ends = core.make_lines(|many| told.store(many as u64, Ordering::SeqCst));
+    let told = Mutex::new(Vec::new());
+    let ends = core.make_lines(|many| told.lock().unwrap().push(many));
     ends.await.expect("the store takes them all");
-    assert_eq!(told.load(Ordering::SeqCst), ALL as u64);
+    assert_eq!(*told.lock().unwrap(), [ALL, ALL - 1]);
     let again = core.make_lines(|many| panic!("{many} are made again"));
     again.await.expect("nothing is left to make");
 
@@ -949,6 +1059,8 @@ pub async fn a_start_makes_all_lines_or_none<H: Harness>(h: &H) {
         .collect();
     assert_eq!(names, ["gone"]);
     let open = store.lines(&p, Which::Open).await.unwrap();
+    let meanwhile = |one: &&Lined| one.line.short["title"] == "saved meanwhile";
+    assert_eq!(open.iter().filter(meanwhile).count(), 1);
     let unknown = open.iter().find(|one| one.key == "unknown");
     assert!(
         unknown.is_some_and(|one| one.line.short.is_null()),

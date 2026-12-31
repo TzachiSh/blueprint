@@ -16,6 +16,11 @@ async fn a_line_says_what_todo_says() {
 }
 
 #[tokio::test]
+async fn a_later_page_says_start_again() {
+    list::a_later_page_says_start_again(&new("a_later_page_says_start_again")).await;
+}
+
+#[tokio::test]
 async fn what_waits_comes_first() {
     list::what_waits_comes_first(&new("what_waits_comes_first")).await;
 }

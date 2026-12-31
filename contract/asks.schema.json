@@ -1520,6 +1520,10 @@
      "minimum": 0,
      "description": "How many plans wait for the owner in all that was asked for, also on later pages"
     },
+    "start_again": {
+     "const": true,
+     "description": "On a later page, when other plans wait than at the first one. It may have none of those that began to: ask for the first page again"
+    },
     "next_page_token": {
      "type": "string",
      "description": "There when there are more: `page_token` for the next ones"
@@ -1573,6 +1577,10 @@
      "type": "integer",
      "minimum": 0,
      "description": "How many plans wait for the owner in all that was asked for, also on later pages"
+    },
+    "start_again": {
+     "const": true,
+     "description": "On a later page, when other plans wait than at the first one. It may have none of those that began to: ask for the first page again"
     },
     "next_page_token": {
      "type": "string",
@@ -1640,7 +1648,8 @@
    "required": [
     "says",
     "by",
-    "at"
+    "at",
+    "mark"
    ],
    "properties": {
     "says": {
@@ -1655,7 +1664,7 @@
     },
     "mark": {
      "type": "string",
-     "description": "The mark of the line as this sentence left it. Missing in a plan that was saved before"
+     "description": "The mark of the line as this sentence left it"
     }
    }
   },
@@ -1703,7 +1712,7 @@
     },
     "id": {
      "type": "string",
-     "description": "On a line of the owner: the ask that it came with. A line from before 28 December 2026 has none."
+     "description": "On a line of the owner: the ask that it came with."
     },
     "chosen": {
      "const": true,
