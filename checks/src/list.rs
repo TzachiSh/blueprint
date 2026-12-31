@@ -826,8 +826,8 @@ pub async fn a_broken_plan_touches_no_other_project<H: Harness>(h: &H) {
         .filter(|line| line["project"] == "q")
         .map(|line| (line["plan"].as_str().unwrap(), line["unreadable"] == true))
         .collect();
-    assert_eq!(theirs["unknown"], true, "{list}");
-    assert_eq!(theirs["fine"], false, "{list}");
+    assert!(theirs["unknown"], "{list}");
+    assert!(!theirs["fine"], "{list}");
     let ask = json!({ "v": VERSION, "id": "q", "do": "todo", "project": "q" });
     let todo = plan.world.core.ask(OWNER.0, OWNER.1, ask).await;
     assert_eq!(todo["unreadable"], json!(["bad", "unknown"]), "{todo}");
