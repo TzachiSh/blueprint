@@ -41,6 +41,12 @@ static ALL: LazyLock<Vec<Shape>> = LazyLock::new(|| {
         None => true,
     });
     let shape = |ask: &Value| {
+        let mut ask = ask.clone();
+        // Its args are for the pages of all projects, and in a project each is refused. The CLI goes through the pages
+        // by itself, and `ask` takes them.
+        if ask["properties"]["do"]["const"] == "list" {
+            ask["properties"]["args"].take();
+        }
         let about = ask["description"].as_str().unwrap_or_default();
         let name = ask["properties"]["do"]["const"].as_str()?;
         let not_yet = ask["x-needs"] == json!(Capability::Search) || NOT_YET.contains(&name);
@@ -51,7 +57,7 @@ static ALL: LazyLock<Vec<Shape>> = LazyLock::new(|| {
                 false => about.into(),
             },
             not_yet,
-            schema: ask.clone(),
+            schema: ask,
         })
     };
     mine.filter_map(shape).collect()
