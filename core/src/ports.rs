@@ -70,6 +70,12 @@ pub trait Store: Send + Sync + 'static {
         kind: &'static str,
         project: &str,
     ) -> impl Future<Output = Result<Vec<(String, Version)>, Refused>> + Send;
+    /// Only the number of each version that `list` gives, without reading a record.
+    fn numbers(
+        &self,
+        kind: &'static str,
+        project: &str,
+    ) -> impl Future<Output = Result<Vec<(String, u64)>, Refused>> + Send;
     fn find(
         &self,
         who: &str,
