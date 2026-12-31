@@ -310,6 +310,17 @@ async fn the_plans_move() {
         let got = texts(&mut dolt, query).await;
         assert_eq!(got, should, "{query}");
     }
+
+    // The next version needs both fields in every plan. So each save writes them, also when nothing is in them.
+    plans.go_on().await;
+    let now = records(&mut dolt).await;
+    assert_eq!(now.len(), before.len() + 1);
+    for (name, record) in &now {
+        assert!(name == "dropped" || new.get(name) != Some(record), "{name}");
+        for field in ["wants", "took"] {
+            assert!(record[field].is_object(), "`{field}` of {name}");
+        }
+    }
 }
 
 /// The record of each plan of project `p` that can be read.

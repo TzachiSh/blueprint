@@ -86,6 +86,20 @@ impl<S: Store> Plans<S> {
         all
     }
 
+    /// Both sides go on with each plan that isn't dropped, and the agent sends a new one.
+    pub async fn go_on(&self) {
+        for plan in ALL.into_iter().filter(|plan| *plan != "dropped") {
+            let say = json!({ "on": "plan", "words": "one more thing" });
+            self.ask(OWNER, "say", plan, say).await;
+            let rev = self.see(plan).await["rev"].clone();
+            let write = json!({ "rev": rev, "set": { P: line("said anew", "s1") } });
+            self.ask(AGENT, "write", plan, write).await;
+        }
+        let write = json!({ "rev": 0, "set": full() });
+        self.ask(AGENT, "write", "late", write).await;
+        self.ask(AGENT, "send", "late", json!({ "rev": 1 })).await;
+    }
+
     async fn todo(&self, (key, window): By, args: &Value) -> Value {
         let id = format!("todo-{}", self.n.fetch_add(1, Ordering::SeqCst));
         let ask = json!({ "v": VERSION, "id": id, "do": "todo", "project": "p", "args": args });
