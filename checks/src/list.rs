@@ -14,7 +14,7 @@ use std::{
     collections::{BTreeMap, BTreeSet},
     sync::{
         Arc,
-        atomic::{AtomicBool, AtomicU64, Ordering},
+        atomic::{AtomicU64, AtomicUsize, Ordering},
     },
 };
 
@@ -308,15 +308,15 @@ struct Same<S>(Arc<S>);
 impl<S: Store> Harness for Same<S> {
     type Store = Refuses<S>;
     async fn open(&self) -> Result<Self::Store, String> {
-        Ok(Refuses(self.0.clone(), Arc::default()))
+        Ok(Refuses(self.0.clone(), Arc::new(usize::MAX.into())))
     }
     async fn spoil(&self, _: &Place) -> Result<(), String> {
         Err("it stays open".into())
     }
 }
 
-/// A store that refuses the lines of a start, as long as it is told to.
-struct Refuses<S>(Arc<S>, Arc<AtomicBool>);
+/// A store that takes so many lines more of a start. The save that goes past it is refused, all of it.
+struct Refuses<S>(Arc<S>, Arc<AtomicUsize>);
 impl<S: Store> Store for Refuses<S> {
     async fn add(&self, done: Done, records: Vec<Record>) -> Result<(), Refused> {
         self.0.add(done, records).await
@@ -350,10 +350,12 @@ impl<S: Store> Store for Refuses<S> {
         self.0.unlined(made_by, after, most).await
     }
     async fn line(&self, lines: Vec<(Place, Line)>) -> Result<(), Refused> {
-        match self.1.load(Ordering::SeqCst) {
-            true => Err(Refused::Busy("it is away".into())),
-            false => self.0.line(lines).await,
-        }
+        let left = self.1.load(Ordering::SeqCst).checked_sub(lines.len());
+        let Some(left) = left else {
+            return Err(Refused::Busy("it is away".into()));
+        };
+        self.1.store(left, Ordering::SeqCst);
+        self.0.line(lines).await
     }
     async fn find(&self, who: &str, id: &str) -> Result<Option<Done>, Refused> {
         self.0.find(who, id).await
@@ -410,9 +412,10 @@ pub async fn a_start_makes_all_lines_or_none<H: Harness>(h: &H) {
     store.add(done, old).await.unwrap();
     // All starts are on this one: the smallest store forgets such lines when it is opened again.
     let store = Arc::new(store);
-    let refuses = Arc::new(AtomicBool::new(true));
+    // It takes all but the last one. A start that saves them in parts has some of them in by then.
+    let takes = Arc::new(AtomicUsize::new(ALL - 1));
     let opens = async || {
-        let store = Refuses(store.clone(), refuses.clone());
+        let store = Refuses(store.clone(), takes.clone());
         let start = Core::open(store, Quiet, Parts::default()).await;
         start
             .unwrap_or_else(|said| panic!("it doesn't start: {said}"))
@@ -427,7 +430,7 @@ pub async fn a_start_makes_all_lines_or_none<H: Harness>(h: &H) {
         1,
         "only the one that was saved with its line"
     );
-    refuses.store(false, Ordering::SeqCst);
+    takes.store(usize::MAX, Ordering::SeqCst);
 
     let core = opens().await;
     let told = AtomicU64::new(0);
