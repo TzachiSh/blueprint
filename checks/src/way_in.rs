@@ -15,7 +15,10 @@ use std::sync::{
     atomic::{AtomicI64, AtomicU64, Ordering},
 };
 use std::time::Duration;
-use tokio::{sync::Notify, time::timeout};
+use tokio::{
+    sync::Notify,
+    time::{Instant, timeout},
+};
 
 pub(crate) const PAGE: &str = "key of page";
 pub(crate) const CLI: &str = "key of cli";
@@ -975,10 +978,10 @@ impl<S: Store> Store for Still<S> {
 }
 
 /// Two asks about one record, and the second comes while the store stands still for the first: at each step that the
-/// first one takes. The later one counts, also when the first comes once more after it. An ask about something else
-/// is done meanwhile.
+/// first one takes. The later one counts, also when the first comes once more after it. A yes that comes after words
+/// was for the plan without them. A look, and an ask about something else, are done meanwhile.
 pub async fn the_later_ask_counts<H: Harness>(on: impl Fn(&str) -> H) {
-    for name in ["choose", "ready", "grant"] {
+    for name in ["choose", "ready", "grant", "approve"] {
         let mut step = 0;
         while the_later_counts(&on(&format!("{name}-{step}")), name, step).await {
             step += 1;
@@ -996,7 +999,8 @@ async fn the_later_counts<H: Harness>(h: &H, name: &str, step: i64) -> bool {
     plan.write(set).await;
     plan.send(&[]).await;
     let owner = plan.world.owner.clone();
-    let marks = plan.see().await["marks"].clone();
+    let see = plan.see().await;
+    let (marks, view) = (&see["marks"], &see["view"]);
     drop(plan);
     let left = Arc::new(AtomicI64::new(i64::MAX));
     let (stands, goes_on) = (Arc::new(Notify::new()), Arc::new(Notify::new()));
@@ -1037,6 +1041,8 @@ async fn the_later_counts<H: Harness>(h: &H, name: &str, step: i64) -> bool {
                 json!({ "on": "setup/mail", "ready": is_first, "saw": saw }),
             )
         }
+        "approve" if is_first => say(id, json!({ "on": "plan", "words": "hi" })),
+        "approve" => ask(id, PAGE, name, Some("x"), json!({ "saw": view })),
         _ if is_first => grant(id, "x", json!(["read"])),
         _ => ask(id, &owner, "revoke", None, json!({ "from": "x" })),
     };
@@ -1053,6 +1059,10 @@ async fn the_later_counts<H: Harness>(h: &H, name: &str, step: i64) -> bool {
         return false;
     }
     let mut second = press("second", false);
+    let look = ask("look", PAGE, "read", Some("x"), json!({}));
+    let look = timeout(Duration::from_secs(10), look).await;
+    let look = look.unwrap_or_else(|_| panic!("{which}, and a look waits too"));
+    assert_eq!(look.expect("it ends")["ok"], true, "{which}");
     let other = match name {
         "grant" => say("other", json!({ "on": "plan", "words": "hi" })),
         _ => grant("other", "y", json!(["read"])),
@@ -1061,13 +1071,20 @@ async fn the_later_counts<H: Harness>(h: &H, name: &str, step: i64) -> bool {
     let other = other.unwrap_or_else(|_| panic!("{which}, and another record waits too"));
     assert_eq!(other.expect("it ends")["ok"], true, "{which}");
     // Without an order it is done long before that.
-    let _ = timeout(Duration::from_millis(150), &mut second).await;
+    let early = timeout(Duration::from_millis(150), &mut second).await;
     goes_on.notify_one();
     let first = first.await.expect("it ends");
     assert_eq!(first["ok"], true, "{which}: {first}");
-    if !second.is_finished() {
-        assert_eq!(second.await.expect("it ends")["ok"], true, "{which}");
+    let second = match early {
+        Ok(second) => second,
+        Err(_) => second.await,
+    };
+    let second = second.expect("it ends");
+    if name == "approve" {
+        assert_eq!(second["why"]["code"], "new_since", "{which}: {second}");
+        return true;
     }
+    assert_eq!(second["ok"], true, "{which}: {second}");
     assert_eq!(
         press("first", true).await.expect("it ends"),
         first,
@@ -1094,4 +1111,52 @@ async fn the_later_counts<H: Harness>(h: &H, name: &str, step: i64) -> bool {
     let open: Vec<_> = open.map(|line| &line["words"]).collect();
     assert_eq!(open, [&json!("c")], "{which}");
     true
+}
+
+/// The store stands still for one ask, for longer than anybody waits. Whoever stands behind it hears in time that
+/// nothing was saved, and nothing of it is saved later. The same ask again counts, once.
+pub async fn nobody_waits_for_ever<H: Harness>(h: &H) {
+    let plan = Plan::sent(h).await;
+    drop(plan);
+    let left = Arc::new(AtomicI64::new(i64::MAX));
+    let (stands, goes_on) = (Arc::new(Notify::new()), Arc::new(Notify::new()));
+    let store = Still {
+        store: open(h).await,
+        left: left.clone(),
+        stands: stands.clone(),
+        goes_on: goes_on.clone(),
+    };
+    let core = Core::open(store, Quiet, Parts::default()).await;
+    let core = Arc::new(core.expect("it starts").0);
+    let words = |id: &str| {
+        let args = json!({ "on": "plan", "words": id });
+        let ask = json!({ "v": VERSION, "id": id, "do": "say", "project": "p", "plan": "x", "args": args });
+        let core = core.clone();
+        tokio::spawn(async move { core.ask(PAGE, "", ask).await })
+    };
+    left.store(0, Ordering::SeqCst);
+    let first = words("first");
+    stands.notified().await;
+    let began = Instant::now();
+    for one in ["one", "two", "three"].map(&words) {
+        let answer = one.await.expect("it ends");
+        assert_eq!(answer["why"]["code"], "store_busy", "{answer}");
+    }
+    // A client gives an ask 30 seconds.
+    let took = began.elapsed();
+    assert!(took < Duration::from_secs(20), "{took:?}");
+    goes_on.notify_one();
+    assert_eq!(first.await.expect("it ends")["ok"], true);
+    let lines = async || {
+        let read = json!({ "v": VERSION, "id": "see", "do": "read", "project": "p", "plan": "x" });
+        let see = core.ask(PAGE, "", read).await["result"].clone();
+        let lines = see["lines"].as_array().unwrap().iter();
+        lines.map(|line| line["words"].clone()).collect::<Vec<_>>()
+    };
+    tokio::time::sleep(Duration::from_secs(60)).await;
+    assert_eq!(lines().await, ["first"]);
+    for one in ["two", "two"].map(&words) {
+        assert_eq!(one.await.expect("it ends")["ok"], true);
+    }
+    assert_eq!(lines().await, ["first", "two"]);
 }

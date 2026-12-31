@@ -59,6 +59,12 @@ async fn the_later_ask_counts() {
     way_in::the_later_ask_counts(|name| new(&format!("later-{name}"))).await;
 }
 
+/// The clock of this one goes on by itself, so nobody waits for real.
+#[tokio::test(start_paused = true)]
+async fn nobody_waits_for_ever() {
+    way_in::nobody_waits_for_ever(&new("waits")).await;
+}
+
 #[tokio::test]
 async fn a_busy_store() {
     way_in::a_busy_store(&new("busy")).await;
