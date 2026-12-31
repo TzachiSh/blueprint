@@ -223,8 +223,8 @@ When something broke after the saving, the answer says that it may have been sav
 
 ## Versions
 - **A new field in a plan, which may be missing, needs no new `v`.** Whoever doesn't know it keeps it and passes it on. A new field in an ask needs one, because an ask with a field that nobody knows is refused. A new field in an answer needs no new `v` either. Whoever doesn't know it leaves it. Until the first release this is a draft, and 0.9 stays 0.9.
-- **Taking out, renaming or a new meaning is a new `v`.** Blueprint brings an old plan up when it opens it, and saves it so with the next change. The owner's choices stay when only the form changed.
-- **An older Blueprint can't open a newer plan.** It names it under `unreadable` and leaves it alone.
+- **Taking out, renaming or a new meaning is a new `v`.**
+- **A plan of another form can't be read.** Blueprint names it under `unreadable` and leaves it alone.
 - A client with another `v` is refused with `other_version`, and a program reads both numbers.
 
 ## Known limits

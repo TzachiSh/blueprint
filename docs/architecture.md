@@ -33,7 +33,7 @@ blueprint/
     server/          listens on this computer, hands each ask to the core, gives the page its key, serves the page
     store/           Dolt, and its backup. sql/ has its SQL
     events/          NATS
-    telemetry/       notes what the core did in a file on this computer. `blueprint trace <id>` reads them
+    telemetry/       notes what the core did in a file on this computer, and what the store waits for when that takes long. `blueprint trace <id>` reads them
     cli/             what the agent and the owner type
     page/            React
     plugin/          for Claude Code: a hook and a skill. .claude-plugin/ at the root says where it is
@@ -100,12 +100,12 @@ We find out on real projects what helps. So each of these can be turned off or r
 
 **How an ask goes through them:**
 1. The sdk sends it to the server, which hands it to the gateway.
-2. The gateway asks `access` who it is and whether they may. It loads what the feature names and hands it over.
+2. The gateway puts asks that change the same record in line, in the order in which they came, and one waits there for 15 seconds at most. It asks `access` who it is and whether they may, and once more when an ask had to wait there. It loads what the feature names and hands it over.
 3. The feature gives back the answer and the changed record, or a refusal.
 4. The gateway saves the record, the `id` and the answer together. Only then it tells the events.
 5. NATS says "look again", and the page asks again. An agent hears it in its open `todo`, or the next time it asks.
 
-One `id` goes the whole way, and every line in the telemetry has it.
+One `id` goes the whole way, and every line in the telemetry about an ask has it. A line about slow steps has it at each step.
 
 ## Settled
 - **Saved first, told after.** A crash between the two loses the bell, and not the approval. The other way round, an agent could build on an approval that isn't there.
@@ -122,7 +122,7 @@ One `id` goes the whole way, and every line in the telemetry has it.
 - **One core for each store.** A second start on the same address says that one is running. On another one nothing stops it, and then a `wait` in one core doesn't hear what the other saves.
 - **The page is served from a folder.** If it isn't built, the server says how to build it.
 - **Only the page listens to NATS.** The CLI waits with `todo`, so nothing stops without NATS.
-- **The core says what it does through `tracing`** and doesn't know where that goes. The app writes them into a file. Sending them on with OpenTelemetry comes later, as a setting that is off.
+- **The core says what it does through `tracing`** and doesn't know where that goes. The app writes them into a file. A step at the store that takes over a second is told there while it hangs and when it ended, with all that hangs beside it and how long programs waited for the disk. A thread of its own writes that, and not the ask. Sending the lines on with OpenTelemetry comes later, as a setting that is off.
 - **The backup is the store's:** `dolt backup`. The settings and the keys aren't in it.
 - **Dolt keeps the versions.** A record is one row, and each save is one Dolt commit that names the connection and the `id` of the ask. An old version comes from Dolt's history. The core knows only the number of a version, so a simpler store can keep them its own way.
 - **No branches and no tags.** A plan and the project are saved in one commit, and the approved plan stands in its record.

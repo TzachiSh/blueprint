@@ -1323,16 +1323,12 @@ fn times(seen: &Value) -> Vec<u64> {
     lines.map(|line| line["at"].as_u64().unwrap()).collect()
 }
 
-/// Behind Blueprint's back: the newest plan `x`, or the table of connections, is saved once more with this change.
-pub(crate) async fn behind<H: Harness>(h: &H, kind: &'static str, change: impl FnOnce(&mut Value)) {
-    let (project, key) = match kind {
-        "plan" => ("p", "x"),
-        _ => ("", ""),
-    };
+/// Behind Blueprint's back: the newest plan `x` is saved once more with this change.
+pub(crate) async fn behind<H: Harness>(h: &H, change: impl FnOnce(&mut Value)) {
     let place = Place {
-        kind,
-        project: project.into(),
-        key: key.into(),
+        kind: "plan",
+        project: "p".into(),
+        key: "x".into(),
     };
     let store = open(h).await;
     let kept = store.get(&place, None).await.unwrap().unwrap();
@@ -1340,7 +1336,7 @@ pub(crate) async fn behind<H: Harness>(h: &H, kind: &'static str, change: impl F
     change(&mut record);
     let done = Done {
         who: "nobody".into(),
-        id: kind.into(),
+        id: "behind".into(),
         mark: String::new(),
         answer: json!({}),
     };
@@ -1348,28 +1344,6 @@ pub(crate) async fn behind<H: Harness>(h: &H, kind: &'static str, change: impl F
         .add(done, vec![(place, kept.n, record)])
         .await
         .unwrap();
-}
-
-/// Records from before they said when they were last changed: they open, and everything goes on.
-pub async fn records_without_their_time<H: Harness>(h: &H) {
-    let plan = Plan::sent(h).await;
-    plan.words(P, "before").await;
-    let before = plan.see().await;
-    let without = |record: &mut Value| {
-        let at = record.as_object_mut().unwrap().remove("at");
-        assert!(at.is_some(), "it says no time: {record}");
-    };
-    let old = async {
-        behind(h, "plan", without).await;
-        behind(h, "access", without).await;
-    };
-    let plan = plan.again(h, old).await;
-    assert_eq!(plan.see().await, before);
-    plan.words(P, "after").await;
-    let plan = plan.again(h, async {}).await;
-    let all = times(&plan.see().await);
-    assert_eq!(all.len(), 2);
-    assert!(all[0] < all[1], "{all:?}");
 }
 
 /// The record of a plan that uses nothing new has only fields that the version before knows. With one more in it, an
@@ -1433,7 +1407,7 @@ pub async fn times_go_on_after_a_restart<H: Harness>(h: &H) {
     let plan = Plan::sent(h).await;
     let clock = SystemTime::now().duration_since(UNIX_EPOCH).unwrap();
     let ahead = clock.as_millis() as u64 + DAY;
-    let set_ahead = behind(h, "plan", |record| record["at"] = json!(ahead));
+    let set_ahead = behind(h, |record| record["at"] = json!(ahead));
     let plan = plan.again(h, set_ahead).await;
 
     // After each of these the plan is changed no more before the next start.
@@ -1515,7 +1489,7 @@ pub async fn each_line_of_one_send_has_its_time<H: Harness>(h: &H) {
     let plan = Plan::sent(h).await;
     let ahead = SystemTime::now().duration_since(UNIX_EPOCH).unwrap();
     let ahead = ahead.as_millis() as u64 + 60 * 60 * 1000;
-    let set_ahead = behind(h, "plan", |record| record["at"] = json!(ahead));
+    let set_ahead = behind(h, |record| record["at"] = json!(ahead));
     let plan = plan.again(h, set_ahead).await;
     for words in ["one", "two", "three"] {
         plan.words(P, words).await;

@@ -57,7 +57,6 @@ fn writes_and_decides(can: &[Capability]) -> bool {
 pub struct Table {
     v: u32,
     /// When it was last changed. The gateway sets it at each save.
-    #[serde(default)]
     pub at: u64,
     owner: String,
     connections: BTreeMap<String, Connection>,
