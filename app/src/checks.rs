@@ -212,7 +212,7 @@ async fn the_plans_move() {
     let before = plans.reads().await;
     let number = "select concat(name, ' ', n) from plans where kind = 'plan' and project = 'p' order by name";
     let mut dolt = beside(&on.0).await;
-    let broken = "insert into plans values ('plan', 'p', 'bad', 1, '{broken', 'cli/w', '1')";
+    let broken = "insert into plans (kind, project, name, n, value, who, id) values ('plan', 'p', 'bad', 1, '{broken', 'cli/w', '1')";
     sqlx::raw_sql(broken)
         .execute(&mut dolt)
         .await
@@ -243,7 +243,7 @@ async fn the_plans_move() {
         "create trigger done_closed before insert on done for each row begin \
          signal sqlstate '45000' set message_text = 'closed'; end",
         // No connection has anything in this project any more.
-        "insert into plans select kind, 'left', name, n, value, who, id from plans where name = 'waits'",
+        "insert into plans (kind, project, name, n, value, who, id) select kind, 'left', name, n, value, who, id from plans where name = 'waits'",
     ] {
         sqlx::raw_sql(file).execute(&mut dolt).await.expect(file);
     }
