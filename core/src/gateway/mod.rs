@@ -15,6 +15,7 @@ use crate::{
         plan::{Form, Plan, line, made_by},
     },
     ports::{Done, Events, Place, Refused, Store},
+    turns::Turns,
 };
 use blueprint_contract::{errors, errors::Reader, seal};
 use serde_json::{Value, json};
@@ -33,6 +34,7 @@ pub struct Core<S: Store, E: Events> {
     /// Wakes whoever waits: something was saved, or, with `true`, Blueprint stops.
     news: watch::Sender<bool>,
     clock: Clock,
+    turns: Turns,
     /// The hashes of the keys that whoever runs Blueprint made for the page and the CLI.
     made: Vec<String>,
     /// And that of the page's key by itself: only there the owner reads the answer.
@@ -97,6 +99,7 @@ impl<S: Store, E: Events> Core<S, E> {
             news: watch::Sender::new(false),
             agents: Agents::new(clock.latest()),
             clock,
+            turns: Turns::default(),
             made: Vec::new(),
             page: String::new(),
             secrets: secrets::Secrets::default(),

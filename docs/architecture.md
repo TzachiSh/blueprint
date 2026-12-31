@@ -19,7 +19,7 @@ blueprint/
       report/          report
       grant/           grant, revoke, connections
     entities/        what it knows, with one owner each
-      plan/            what a plan is, what is open on it, where it stands, bringing an old one up
+      plan/            what a plan is, what is open on it, where it stands
       project/         what is known: the things and their contracts. One record for each project
       access/          who is connected, with which key, and what each may do where
     ports            what it needs from outside: store, events
@@ -100,7 +100,7 @@ We find out on real projects what helps. So each of these can be turned off or r
 
 **How an ask goes through them:**
 1. The sdk sends it to the server, which hands it to the gateway.
-2. The gateway asks `access` who it is and whether they may. It loads what the feature names and hands it over.
+2. The gateway puts asks that change the same record in line, in the order in which they came, and one waits there for 15 seconds at most. It asks `access` who it is and whether they may, and once more when an ask had to wait there. It loads what the feature names and hands it over.
 3. The feature gives back the answer and the changed record, or a refusal.
 4. The gateway saves the record, the `id` and the answer together. Only then it tells the events.
 5. NATS says "look again", and the page asks again. An agent hears it in its open `todo`, or the next time it asks.
@@ -147,8 +147,8 @@ One `id` goes the whole way, and every line in the telemetry has it.
 | A new ask | `contract/`, one folder in `features/`, one line that turns it on, and a button or a command. If an agent has to hear of it, also `entities/plan` |
 | An error says something else | `contract/errors.json` |
 | A new error | The same, and the place that refuses with it |
-| A new field in the plan | `contract/`, and its place on the page. The form in the guide follows by itself. If it needs a rule, `guide.md`. Old plans open |
-| A field gets another name | `contract/`, one function in `entities/plan` that brings an old plan up and keeps what the owner said, and whoever shows it. This is the hardest change |
+| A new field in the plan | `contract/`, and its place on the page. The form in the guide follows by itself. If it needs a rule, `guide.md` |
+| A field gets another name | `contract/`, and every place that has the old name. What is saved moves to the new one in one step, with what the owner said. This is the hardest change |
 | Another store | One folder in `app/`, and one line in `main` |
 | Without NATS | One line in `main` |
 | Login, and several people | The server gives each person a key. A second owner also needs `contract/`, `access` and the gateway |
