@@ -138,7 +138,7 @@ One `id` goes the whole way, and every line in the telemetry has it.
 - What was confirmed is there after a kill, many times.
 - Texts, depth and numbers come back exactly.
 - Every version stays.
-- `list` gives one project only.
+- `list` gives one project only, and `numbers` the same records with their numbers.
 - A record that can't be read doesn't hide the others.
 
 ## What a change touches
