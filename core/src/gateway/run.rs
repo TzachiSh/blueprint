@@ -55,6 +55,14 @@ const FIELDS: &[&str] = &[
 /// So long a bell that nobody answers may hold up what is saved already.
 const BELL: Duration = Duration::from_secs(1);
 
+/// What an ask that waits saw when it looked last. As long as the first two are the same, so is the third.
+struct Seen {
+    /// Of all plans of the project.
+    mark: String,
+    can: Vec<Capability>,
+    news: Option<Value>,
+}
+
 /// One ask that is well formed on the outside.
 struct Asked<'a> {
     id: &'a str,
@@ -218,23 +226,35 @@ impl<S: Store, E: Events> Core<S, E> {
         let mut news = self.news.subscribe();
         let mut gone = pin!(gone);
         let mut waits = None;
-        // As it was when the wait began.
-        let mut before = None;
+        let mut before: Option<Seen> = None;
         loop {
             // Before the look: what is saved during it wakes this ask once more.
             let stops = *news.borrow_and_update();
-            let (mut got, _) = self.load(asked, feature, Some(&table)).await?;
             let asks = self.who(asked, &table, &who);
-            let now = feature.news.map(|news| news(&got, &asks));
-            let same = match &before {
-                None => asked.args["mark"] == got.plans.mark.as_str(),
-                Some(before) => *before == now,
+            // Every save of every project wakes it, and most are in another one.
+            let is_as_before = match &before {
+                Some(seen) if !stops && Instant::now() < until && seen.can == asks.can => {
+                    seen.mark == self.mark(asked.project).await.map_err(refused)?
+                }
+                _ => false,
             };
-            if wait.is_none() || !same || stops || Instant::now() >= until {
-                let out = (feature.run)(&mut got, &asked.args, &asks)?;
-                return Ok(done(asked.id, out));
+            if !is_as_before {
+                let (mut got, _) = self.load(asked, feature, Some(&table)).await?;
+                let now = feature.news.map(|news| news(&got, &asks));
+                let same = match &before {
+                    None => asked.args["mark"] == got.plans.mark.as_str(),
+                    Some(before) => before.news == now,
+                };
+                if wait.is_none() || !same || stops || Instant::now() >= until {
+                    let out = (feature.run)(&mut got, &asked.args, &asks)?;
+                    return Ok(done(asked.id, out));
+                }
+                before = Some(Seen {
+                    mark: got.plans.mark,
+                    can: asks.can.to_vec(),
+                    news: now,
+                });
             }
-            before = Some(now);
             if let (None, Some((project, window))) = (&waits, agent(asked, &table, &who)) {
                 waits = Some(self.agents.waits(project, window, &self.clock));
             }
@@ -410,9 +430,8 @@ impl<S: Store, E: Events> Core<S, E> {
         };
         let mut found = self.store.list(PLANS, project).await?;
         found.sort_by(|a, b| a.0.cmp(&b.0));
-        let marks: Vec<_> = found.iter().map(|(id, v)| json!([id, v.n])).collect();
         let mut plans = Plans {
-            mark: mark(&json!(marks)),
+            mark: mark_of(found.iter().map(|(id, version)| (id, version.n))),
             ..Plans::default()
         };
         for (id, version) in found {
@@ -425,6 +444,16 @@ impl<S: Store, E: Events> Core<S, E> {
         Ok(plans)
     }
 
+    /// The mark that `plans` would give, without reading a plan.
+    async fn mark(&self, project: Option<&str>) -> Result<String, Refused> {
+        let Some(project) = project else {
+            return Ok(Plans::default().mark);
+        };
+        let mut found = self.store.numbers(PLANS, project).await?;
+        found.sort();
+        Ok(mark_of(found.iter().map(|(id, n)| (id, *n))))
+    }
+
     /// The newest table and its number. Nothing when there is none, or when it can't be read.
     pub(super) async fn table(&self) -> Result<(u64, Option<Table>), Refused> {
         let version = self.store.get(&table_place(), None).await?;
@@ -433,6 +462,11 @@ impl<S: Store, E: Events> Core<S, E> {
             None => (0, None),
         })
     }
+}
+
+/// Of the plans of a project, by their id, each with its number.
+fn mark_of<'a>(plans: impl Iterator<Item = (&'a String, u64)>) -> String {
+    mark(&plans.map(|plan| json!(plan)).collect())
 }
 
 /// The capability that the schema names, in this project. An ask that needs none is for every known connection,
