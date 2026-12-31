@@ -2,7 +2,7 @@
 import type { Capability, Parts, Plan, Say, Screen } from "blueprint-sdk";
 import { createContext, type ReactNode, type Ref, useCallback, useContext, useId, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { flushSync } from "react-dom";
-import type { Refusal } from "./blueprint.ts";
+import type { Broke, Refusal } from "./blueprint.ts";
 import { fieldName, fields, type News, places } from "./compare.ts";
 import { isText, keep, kept, names, version, watch } from "./kept.ts";
 import { argsOf, isBefore, isInDoubt, isYes, leave as leaveUnsaved, passes, type Press as Pressed, type Said, say, textOf, undo } from "./said.ts";
@@ -35,6 +35,8 @@ export type Here = Still & {
   said: Said[];
   /** What went wrong. It stands in the bar, on whichever screen they are by then. */
   trouble: string | undefined;
+  /** Something broke in it, so there is a button that copies it. */
+  broke: Broke | undefined;
   show: () => void;
 };
 export const Where = createContext<Here | undefined>(undefined);

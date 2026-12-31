@@ -4,6 +4,7 @@
 import type { Answer, Asked, Item, ListGives, ProjectsGives, Stage, TodoGives } from "blueprint-sdk";
 import { useEffect, useState } from "react";
 import { useBlueprint, useLook, useSteps } from "./blueprint.ts";
+import { CopyBroke, NotLooked } from "./broke.tsx";
 import { same } from "./compare.ts";
 import { link, many, told } from "./here.tsx";
 import { PlanPage } from "./plan.tsx";
@@ -98,7 +99,7 @@ const hasNoPlan = (all?: Drawn[]) => !!all?.every(({ plans, unreadable }) => pla
 function Projects() {
   const { health } = useBlueprint();
   const look = useLook([{ do: "list" }], eachOf, fates);
-  const { got, no, away, isOld, again, first: became } = look;
+  const { got, no, broke, away, isOld, again, first: became } = look;
   useEffect(() => {
     let isHere = true;
     for (const one of became?.open ?? []) void one.then(() => isHere && again());
@@ -115,6 +116,7 @@ function Projects() {
     steps === "without a key" ? <NotLetIn />
     : steps ? <Start projects={projects} />
     : projects ? <main>{projects}</main>
+    : broke ? <NotLooked broke={broke} />
     : no ? <main><Problem title="This can’t be shown"><p>{no.says}.</p></Problem></main>
     : <Waiting away={away || health === "away"} />;
   // While Blueprint is away the bar says it by itself.
@@ -130,7 +132,7 @@ function Projects() {
       <Top isAsking path={[]} />
       <header className="head"><h1>Projects</h1></header>
       {says}
-      <Bar show={show} trouble={trouble}>
+      <Bar show={show} trouble={trouble} more={isOld && !away && broke && <CopyBroke broke={broke} />}>
         {show ? <b>Something changed. What you see is from before.</b> : isTold && <b>What you see is from before.</b>}
         <State />
       </Bar>

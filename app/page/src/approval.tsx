@@ -5,6 +5,7 @@ import type { Screen } from "blueprint-sdk";
 import { Fragment, type ReactNode, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { fields, headOf, kindOf, type News, places } from "./compare.ts";
 import { useBlueprint } from "./blueprint.ts";
+import { CopyBroke } from "./broke.tsx";
 import { OneThing, Unsent } from "./contract.tsx";
 import { decisionsOf } from "./decision.tsx";
 import { afterColon, allChanges, placeOf as reasonOn, together, type Change, type Hard, hardOf, hasStayed, lostWith, nameOf, oldOf, reasonsOf, shortOf } from "./facts.ts";
@@ -713,7 +714,7 @@ export const barRests = () => void (restsUntil = performance.now() + 333);
  * two, so they never move. Each link has a place of its own: to what keeps them from approving, to what isn't saved, and to a newer plan.
  */
 export function ActBar({ says, jump, isOld, children }: { says?: string | undefined; jump?: (() => void) | undefined; isOld: boolean; children: ReactNode }) {
-  const { trouble, show, said } = useHere();
+  const { trouble, broke, show, said } = useHere();
   const away = useAway();
   const lost = said.filter(isLost).length;
   // While one of them goes out again, the link keeps its place.
@@ -739,7 +740,7 @@ export function ActBar({ says, jump, isOld, children }: { says?: string | undefi
     <footer className="bar yes-bar" onClickCapture={stops}>
       <div className="box act">
         <div className={["says", ...(no || more || isOld || lost > 0 ? [] : ["none"]), ...(hasLost ? ["lost-too"] : [])].join(" ")}>
-          <div className="told" role="status" tabIndex={no ? 0 : undefined}>{no && <p role={away ? undefined : "alert"} className="trouble">{no}</p>}</div>
+          <div className="told" role="status" tabIndex={no ? 0 : undefined}>{no && <p role={away ? undefined : "alert"} className="trouble">{no}</p>}{!away && broke && <CopyBroke broke={broke} />}</div>
           <div className="more-of" role="status">
             {way && <span className="jump"><Comes key={way} isAway={!jump || !more} isKnown={isFirst} onClick={() => jump?.()}>{way}</Comes></span>}
             {more && !jump && <p>{more}</p>}

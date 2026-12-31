@@ -1,0 +1,29 @@
+.copies > .swap {
+  text-decoration: inherit;
+  text-underline-offset: inherit;
+}
+/* The text for the agent, where the browser doesn't let the page copy it. A long one scrolls by itself, and Close stays in sight. */
+.by-hand[open] {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  justify-items: start;
+  width: min(35rem, 100% - 2 * var(--gap-3));
+  max-height: calc(100dvh - 2 * var(--gap-3));
+  margin: auto;
+  border: 1px solid var(--line);
+  border-radius: var(--round-card);
+  padding: var(--gap-4);
+  background: var(--card);
+  color: var(--text);
+  font-size: var(--small-font-size);
+  font-weight: 400;
+  line-height: var(--read-line);
+}
+.by-hand pre {
+  justify-self: stretch;
+  margin-block: var(--gap-3);
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: all;
+}

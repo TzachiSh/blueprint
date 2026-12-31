@@ -1,0 +1,177 @@
+// Something broke, and the owner can't mend it alone: a button copies it for their agent, with nothing secret in it.
+import { writeFileSync } from "node:fs";
+import { type AddressInfo, connect, createServer } from "node:net";
+import { join } from "node:path";
+import { expect, type Page } from "@playwright/test";
+import { test } from "./still.ts";
+import { type Agent, card, example, Trial } from "./trial.ts";
+
+const trial = new Trial();
+const COPY = "Copy for your agent";
+const button = (page: Page) => page.getByRole("button", { name: COPY, exact: true });
+/** It takes no press in its first moment. */
+const presses = async (page: Page) => {
+  await expect(button(page)).toBeInViewport({ ratio: 1 });
+  await expect(button(page)).toBeEnabled();
+  await button(page).click();
+};
+const byHand = (page: Page) => page.getByRole("dialog", { name: COPY });
+const cantCopy = (page: Page) =>
+  page.addInitScript(() => {
+    navigator.clipboard.writeText = () => Promise.reject(new Error("not here"));
+    document.execCommand = () => false;
+  });
+/** What they get, on the clipboard or marked. */
+async function copied(page: Page, isAllowed: boolean): Promise<string> {
+  if (isAllowed) await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+  await presses(page);
+  if (isAllowed) {
+    await expect(page.getByRole("button", { name: "Copied", exact: true })).toBeVisible();
+    return page.evaluate(() => navigator.clipboard.readText());
+  }
+  const text = await byHand(page).locator("pre").innerText();
+  expect(await page.evaluate(() => String(getSelection()))).toBe(text);
+  await expect(byHand(page).getByRole("button", { name: "Close" })).toBeInViewport({ ratio: 1 });
+  return text;
+}
+const fits = (page: Page) => expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
+const SECRET = "hunter2-Sup3rSecret";
+/** Every sentence of it has a secret. */
+const secrets = () => ({ ...example(), title: `Title ${SECRET}`, about: `About ${SECRET}`, why: `password=${SECRET}`, today: `http://10.1.2.3/${SECRET}` });
+/** Answers in Blueprint's place, as it would with this error. What it says has a secret in it, too. */
+const refuses = (page: Page, does: string, code: string, more: object = {}) =>
+  page.route("**/ask", async (route) => {
+    const ask = route.request().postDataJSON();
+    if (ask.do !== does) return route.fallback();
+    await route.fulfill({ json: { id: ask.id, ok: false, why: { code, field: `blueprint/${SECRET}`, says: `It says ${SECRET}`, instead: `Do ${SECRET}`, details: { was: SECRET }, ...more } } });
+  });
+
+for (const [name, viewport] of Object.entries({ small: { width: 320, height: 640 }, phone: { width: 390, height: 780 }, wide: { width: 1440, height: 900 } })) {
+  test.describe(name, () => {
+    test.use({ viewport });
+    let agent: Agent;
+    test.beforeAll(async () => {
+      agent = await trial.project(`broke-${name}`);
+    });
+    test.beforeEach(({ page }) => trial.known(page));
+    const isClean = (text: string) => {
+      for (const one of [SECRET, "10.1.2.3", "http", "127.0.0.1", trial.key("page"), trial.key("owner"), trial.key("cli")]) expect(text).not.toContain(one);
+    };
+
+    for (const isAllowed of [true, false]) {
+      const way = isAllowed ? "on the clipboard" : "marked, where the browser doesn’t let the page copy";
+      test(`a look that breaks gives its ask, ${way}`, async ({ page }) => {
+        if (!isAllowed) await cantCopy(page);
+        const plan = `look-${isAllowed}`;
+        const at = await agent.sends(plan, secrets());
+        await refuses(page, "read", "broke", { copy: true });
+        // With each news the page asks again.
+        const asked: string[] = [];
+        page.on("request", (one) => one.method() === "POST" && one.postDataJSON()?.do === "read" && asked.push(`Id: ${one.postDataJSON().id}`));
+        await page.goto(at);
+        await expect(page.getByRole("heading", { name: "This can’t be shown" })).toBeVisible();
+        await expect(page.getByRole("button", { name: "Load it again" })).toBeInViewport({ ratio: 1 });
+        const text = await copied(page, isAllowed);
+        for (const line of ["Code: broke", "Ask: read", `Project: "${agent.project}"`, `Plan: "${plan}"`]) expect(text.split("\n")).toContain(line);
+        expect(asked).toContain(/^Id: .+$/m.exec(text)?.[0]);
+        expect(text).toMatch(/^When: \d{4}-\d\d-\d\dT[\d:.]+Z$/m);
+        expect(text).toContain("telemetry.jsonl");
+        isClean(text);
+        await fits(page);
+        await page.unroute("**/ask");
+        if (!isAllowed) await byHand(page).getByRole("button", { name: "Close" }).click();
+        await page.getByRole("button", { name: "Load it again" }).click();
+        await expect(button(page)).toHaveCount(0);
+        await expect(page.getByText(`Title ${SECRET}`).first()).toBeVisible();
+      });
+
+      test(`a fault in the page itself gives its kind and its place, ${way}`, async ({ page }) => {
+        if (!isAllowed) await cantCopy(page);
+        const at = await agent.sends(`fault-${isAllowed}`, secrets());
+        // A title that isn't a text breaks the page, and the fault names what is in it.
+        await page.route("**/ask", async (route) => {
+          if (route.request().postDataJSON().do !== "read") return route.fallback();
+          const got = await (await route.fetch()).json();
+          got.result.plan.title = { [SECRET]: SECRET };
+          await route.fulfill({ json: got });
+        });
+        const faults: string[] = [];
+        page.on("console", (one) => one.type() === "error" && faults.push(one.text()));
+        page.on("pageerror", (e) => faults.push(e.message));
+        await page.goto(at);
+        await expect(page.getByRole("heading", { name: "This page broke" })).toBeVisible();
+        expect(faults.join("\n"), "the fault itself names the secret").toContain(SECRET);
+        await expect(page.locator("body")).not.toContainText(SECRET);
+        await expect(page.getByRole("button", { name: "Load it again" })).toBeInViewport({ ratio: 1 });
+        const text = await copied(page, isAllowed);
+        expect(text).toMatch(/^Fault: \w*Error$/m);
+        expect(text).toMatch(/^Place: assets\/[\w.-]+\.js, line \d+, column \d+$/m);
+        isClean(text);
+        await fits(page);
+      });
+    }
+
+    test("an error with a step of its own has no button", async ({ page }) => {
+      const at = await agent.sends("step", example());
+      // There is no such plan: Blueprint itself says so.
+      await page.goto(at.replace(/step$/, "nowhere"));
+      await expect(page.getByRole("heading", { name: "There is no such plan here" })).toBeVisible();
+      await expect(button(page)).toHaveCount(0);
+      await page.goto(`${at}/decide/orders`);
+      await refuses(page, "say", "store_busy");
+      await page.getByRole("button", { name: "They are deleted too" }).click();
+      await expect(page.locator(".bar").getByRole("alert")).toBeVisible({ timeout: 25_000 });
+      await expect(button(page)).toHaveCount(0);
+    });
+  });
+}
+
+test.describe("for real", () => {
+  test.use({ viewport: { width: 320, height: 640 } });
+  test("a press that breaks inside Blueprint: what is copied leads to its lines in the log", async ({ page }) => {
+    test.setTimeout(120_000);
+    // Between Blueprint and its store, so that a commit gets lost. Were it only the answer, the next look would find it saved.
+    let words: string | undefined;
+    const [, there] = /^store = .+@.+:(\d+)\//m.exec(trial.file("config.toml")) ?? [];
+    const between = createServer((from) => {
+      const to = connect(Number(there), "127.0.0.1");
+      let isLost = false;
+      from.on("data", (sent) => {
+        isLost ||= !!words && sent.includes(words);
+        if (!isLost) to.write(sent);
+      });
+      to.on("data", (got) => void (isLost || from.write(got)));
+      for (const [one, other] of [[from, to], [to, from]] as const) one.on("error", () => {}).on("close", () => other.destroy());
+    });
+    await new Promise<void>((done) => between.listen(0, "127.0.0.1", done));
+    const other = Trial.first("7");
+    writeFileSync(join(other.home, "config.toml"), other.file("config.toml").replace(/^(store = .+@.+:)\d+/m, `$1${(between.address() as AddressInfo).port}`));
+    try {
+      await other.start();
+      const agent = await other.project("real");
+      const at = await agent.sends("real", example());
+      await other.known(page);
+      await page.goto(`${at}/decide/orders`);
+      await expect(card(page)).toBeVisible();
+      // Only the commit has the id of its ask in these words.
+      await page.route("**/ask", async (route) => {
+        const ask = route.request().postDataJSON();
+        if (ask.do === "say") words = `ask "${ask.id}"`;
+        await route.continue();
+      });
+      await page.getByRole("button", { name: "They are deleted too" }).click();
+      await expect(button(page)).toBeVisible({ timeout: 60_000 });
+      const text = await copied(page, true);
+      expect(text).toContain("Code: maybe_saved");
+      // Nothing but the text: the file that it names, and the id.
+      const [, id = "none"] = /^Id: (.+)$/m.exec(text) ?? [];
+      const [file = "none"] = /\w+\.jsonl/.exec(text) ?? [];
+      const lines = other.file(file).split("\n").filter((line) => line.includes(id));
+      expect(lines.some((line) => line.includes('"message":"in"'))).toBe(true);
+      expect(lines.some((line) => line.includes("maybe_saved"))).toBe(true);
+    } finally {
+      await other.stop();
+      between.close();
+    }
+  });
+});
