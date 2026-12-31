@@ -13,3 +13,20 @@
 - **When a check fails, first take the code to be wrong.** Add the checks that your task asks for. Don't change, loosen or skip one that is there to get it green: only when its issue or contract/messages.md asks for that, with the place named in the pull request, and then the reviewer decides. Checks are `checks/`, `contract/tests`, `contract/trial`, `contract/examples.json`, `app/page/checks`, `scripts/` and `.github/workflows`.
 - **Never answer or approve in the owner's place,** not even to try something, and leave the keys in `~/.blueprint` alone. For a trial, set `BLUEPRINT_HOME` to a folder of your own.
 - **Documents** are read by every agent. Correct the sentence that is there before you add one, or a file.
+
+## Keep one way to do each thing
+
+No backward compatibility. When a name, ask, field, format or behaviour changes, the PR removes the old one completely: its code, checks, docs and comments. No alias, shim, fallback or branch that reads an older format. The contract, the guide, the CLI and the page change together.
+
+No rollbacks. A merged change is never reverted and no branch is force-pushed. Get it right before the merge: a small PR, a reviewer's verdict at the exact head, and green checks on a merge into the current dev. If dev goes red, merges stop until the next PR fixes it. Once a commit is pushed, fix it with a new commit, never an amend or rebase.
+
+The builder looks for old code that the change breaks. The reviewer checks each PR against this list and names each failed point by its number:
+
+1. One purpose. The title names one change, and every file in the diff is needed for it. A rename or refactor is its own PR.
+2. The old way is gone. git grep for the old name, field or format finds nothing.
+3. No new fallback. When the first way to get a value fails, the code says so. No second path quietly takes over, unless the issue allows that exact path.
+4. One flow, one place. A rule lives in one function, and the PR calls it.
+5. No dead code. Everything that the PR leaves behind is used, and no code is commented out.
+6. Small. The reviewer can read the whole diff in one sitting.
+
+What I saved is not old code. When the format of the database changes, the plans, answers and approvals in it move to the new one in one step that either finishes or changes nothing. The code that moves them goes in the next PR, after my live Blueprint has moved.
