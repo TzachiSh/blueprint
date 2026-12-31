@@ -143,6 +143,55 @@ function everything() {
   return { set, words };
 }
 
+/**
+ * Another Blueprint on the store of the first one, with its keys and a project of this name. What it sends to Dolt goes
+ * through `does`, which says what becomes of that connection: "answers" loses its answers, and "both" also what is sent.
+ * Nothing: all goes through. Its port is free until the checks in the browser.
+ */
+async function behind(name, does) {
+  const at = join(home, name);
+  const [, there] = /^store = .+@.+:(\d+)\//m.exec(file("config.toml"));
+  const open = new Set();
+  const between = createTcp((from) => {
+    const to = connect(there, "127.0.0.1");
+    let silent;
+    const dies = () => (silent = "both");
+    open.add(dies);
+    from.on("close", () => open.delete(dies));
+    from.on("data", (sent) => (silent ??= does(sent)) === "both" || to.write(sent));
+    to.on("data", (got) => silent || from.write(got));
+    for (const [one, other] of [[from, to], [to, from]]) one.on("error", () => {}).on("close", () => other.destroy());
+  });
+  await new Promise((done) => between.listen(0, "127.0.0.1", done));
+  const here = address.replace(/.$/, "5");
+  mkdirSync(at);
+  symlinkSync(join(home, "keys"), join(at, "keys"));
+  const settings = file("config.toml").replace(address, here).replace(/^(store = .+@.+:)\d+/m, `$1${between.address().port}`);
+  writeFileSync(join(at, "config.toml"), settings);
+  const send = (one, signal) =>
+    fetch(`http://${here}/ask`, { method: "POST", signal, headers: { ...json, authorization: `Bearer ${key("page")}` }, body: JSON.stringify({ v: "0.9", id: randomUUID(), ...one }) }).then((got) => got.json());
+  await add(name, at);
+  const runs = spawn(bin, ["up", "--no-open"], { env: { ...process.env, BLUEPRINT_HOME: at }, stdio: "ignore" });
+  const end = async () => {
+    if (runs.exitCode === null && runs.signalCode === null) {
+      const ended = new Promise((resolve) => runs.once("exit", resolve));
+      runs.kill("SIGKILL");
+      await ended;
+    }
+    between.close();
+  };
+  try {
+    for (let tries = 0; (await cli(["health"], "", { BLUEPRINT_HOME: at })).code !== 0; tries++) {
+      assert.ok(tries < 80, "it didn't start");
+      await pause(250);
+    }
+  } catch (e) {
+    await end();
+    throw e;
+  }
+  return { here, open, send, end };
+}
+
 const checks = {
   async "nobody else can read the keys"() {
     const mode = (name) => (statSync(join(home, name)).mode & 0o777).toString(8);
@@ -845,30 +894,8 @@ const checks = {
 
   /** Something between Blueprint and its store swallows answers, as when a connection dies and nobody hears of it. */
   async "a store that never answers holds up nobody else"() {
-    const at = join(home, "swallowed");
-    // What becomes of a connection that is sent this: its answers get lost, or also what is sent. Nothing: all goes through.
     let swallow = () => undefined;
-    const [, there] = /^store = .+@.+:(\d+)\//m.exec(file("config.toml"));
-    const open = new Set();
-    const between = createTcp((from) => {
-      const to = connect(there, "127.0.0.1");
-      let silent;
-      const dies = () => (silent = "both");
-      open.add(dies);
-      from.on("close", () => open.delete(dies));
-      from.on("data", (sent) => (silent ??= swallow(sent)) === "both" || to.write(sent));
-      to.on("data", (got) => silent || from.write(got));
-      for (const [one, other] of [[from, to], [to, from]]) one.on("error", () => {}).on("close", () => other.destroy());
-    });
-    await new Promise((done) => between.listen(0, "127.0.0.1", done));
-    // On the store of the first one, and with its keys. This port is free until the checks in the browser.
-    const here = address.replace(/.$/, "5");
-    mkdirSync(at);
-    symlinkSync(join(home, "keys"), join(at, "keys"));
-    const settings = file("config.toml").replace(address, here).replace(/^(store = .+@.+:)\d+/m, `$1${between.address().port}`);
-    writeFileSync(join(at, "config.toml"), settings);
-    const send = (one, signal) =>
-      fetch(`http://${here}/ask`, { method: "POST", signal, headers: { ...json, authorization: `Bearer ${key("page")}` }, body: JSON.stringify({ v: "0.9", id: randomUUID(), ...one }) }).then((got) => got.json());
+    const { here, open, send, end } = await behind("swallowed", (sent) => swallow(sent));
     const six = (what) => Promise.all(Array.from({ length: 6 }, what));
     const timed = async (what) => {
       const began = Date.now();
@@ -881,13 +908,7 @@ const checks = {
       assert.equal(health.store, true, when);
       assert.ok(healthy.took < 11_000, `${when}: ${healthy.took} ms`);
     };
-    await add("swallowed", at);
-    const runs = spawn(bin, ["up", "--no-open"], { env: { ...process.env, BLUEPRINT_HOME: at }, stdio: "ignore" });
     try {
-      for (let tries = 0; (await cli(["health"], "", { BLUEPRINT_HOME: at })).code !== 0; tries++) {
-        assert.ok(tries < 80, "it didn't start");
-        await pause(250);
-      }
       const hangs = { do: "list", project: "swallowed" };
       swallow = (sent) => (sent.includes("swallowed") ? "answers" : undefined);
       const reads = six(() => timed(send(hangs)));
@@ -958,12 +979,7 @@ const checks = {
       assert.ok(got.ok && took < 2500, `after many died, one was held: ${took} ms, ${JSON.stringify(got).slice(0, 200)}`);
       await Promise.all(four);
     } finally {
-      if (runs.exitCode === null && runs.signalCode === null) {
-        const ended = new Promise((resolve) => runs.once("exit", resolve));
-        runs.kill("SIGKILL");
-        await ended;
-      }
-      between.close();
+      await end();
     }
   },
 

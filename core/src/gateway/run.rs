@@ -14,6 +14,7 @@ use crate::{
     mark::mark,
     no,
     ports::{Done, Events, Place, Record, Refused, Store},
+    turns::Turn,
 };
 use blueprint_contract::{asks::Capability, code, errors::refusal};
 use serde_json::{Map, Value, json};
@@ -126,19 +127,6 @@ impl<S: Store, E: Events> Core<S, E> {
             return no(code!("misfit"), "id", []);
         }
         let id = id.text.as_str();
-        let table = self.table().await.map_err(refused)?.1;
-        let who = who_is(table.as_ref(), key, &self.made)?;
-        let Some(table) = table else {
-            return no(code!("key_unknown"), "connection", []);
-        };
-        let longest = self.shapes.longest_window;
-        if window.chars().count() > longest {
-            let most = [("most", longest.into())];
-            return no(code!("window_name"), "connection", most);
-        }
-        let hidden = |text| self.secrets.hide(key, text);
-        let (whose, from) = (hidden(&who), hidden(window));
-        tracing::info!(id, who = whose, window = from, ask = name, "in");
         let field = |name: &str| fields.get(name).and_then(Value::as_str);
         let asked = Asked {
             id,
@@ -151,21 +139,76 @@ impl<S: Store, E: Events> Core<S, E> {
             plan: field("plan"),
             args: fields.get("args").cloned().unwrap_or_else(|| json!({})),
         };
+        // It stands in line before it asks the store for anything, so those that change one record go in the order in
+        // which they came. One that is refused leaves the line right then.
+        let (turn, (feature, mut table, mut who)) =
+            tokio::try_join!(biased; self.turn(&asked), self.let_in(&asked, ask))?;
+        if let Some((turn, has_waited)) = turn {
+            // What was taken back meanwhile counts.
+            if has_waited {
+                (table, who) = self.known(&asked).await?;
+                may(&asked, &table, &who)?;
+            }
+            return self.change(&asked, feature, &table, &who, turn).await;
+        }
+        self.look(&asked, feature, table, who, gone).await
+    }
+
+    /// Its turn, and whether it had to wait for it. Nothing for an ask that changes nothing, or that doesn't name its plan: that one is refused when it loads it.
+    async fn turn(&self, asked: &Asked<'_>) -> Result<Option<(Turn, bool)>, No> {
+        let loads = asked.feature.map_or(&[][..], |feature| feature.loads);
+        let place = loads.iter().find_map(|load| match load {
+            Load::ChangePlan { .. } => Some(plan_place(asked.project?, asked.plan?)),
+            Load::ChangeAccess => Some(table_place()),
+            _ => None,
+        });
+        let Some(place) = place else {
+            return Ok(None);
+        };
+        match self.turns.wait(place).await {
+            Some(turn) => Ok(Some(turn)),
+            None => no(code!("store_busy"), "store", []),
+        }
+    }
+
+    /// Who has this key now, and the newest table.
+    async fn known(&self, asked: &Asked<'_>) -> Result<(Table, String), No> {
+        let table = self.table().await.map_err(refused)?.1;
+        let who = who_is(table.as_ref(), asked.key, &self.made)?;
+        match table {
+            Some(table) => Ok((table, who)),
+            None => no(code!("key_unknown"), "connection", []),
+        }
+    }
+
+    /// Who asks, whether they may, and whether what they send is well formed.
+    async fn let_in<'a>(
+        &self,
+        asked: &Asked<'a>,
+        ask: &Value,
+    ) -> Result<(&'a Ask, Table, String), No> {
+        let (id, key, window, shape) = (asked.id, asked.key, asked.window, asked.shape);
+        let (table, who) = self.known(asked).await?;
+        let longest = self.shapes.longest_window;
+        if window.chars().count() > longest {
+            let most = [("most", longest.into())];
+            return no(code!("window_name"), "connection", most);
+        }
+        let hidden = |text| self.secrets.hide(key, text);
+        let (whose, from) = (hidden(&who), hidden(window));
+        tracing::info!(id, who = whose, window = from, ask = asked.name, "in");
         if shape.in_project && asked.project.is_none() {
             return no(code!("field_missing"), "project", []);
         }
-        may(&asked, &table, &who)?;
-        if let Some((project, window)) = agent(&asked, &table, &who) {
+        may(asked, &table, &who)?;
+        if let Some((project, window)) = agent(asked, &table, &who) {
             self.agents.asks(project, window, &self.clock);
         }
         self.shapes.inside(shape, ask)?;
-        let Some(feature) = asked.feature else {
-            return not_built_yet();
-        };
-        if feature.loads.iter().any(changes) {
-            return self.change(&asked, feature, &table, &who).await;
+        match asked.feature {
+            Some(feature) => Ok((feature, table, who)),
+            None => not_built_yet(),
         }
-        self.look(&asked, feature, table, who, gone).await
     }
 
     /// Changes nothing. An ask that waits sleeps until something is saved, and looks again. It ends only when that is news
@@ -234,6 +277,7 @@ impl<S: Store, E: Events> Core<S, E> {
         feature: &Ask,
         table: &Table,
         who: &str,
+        turn: Turn,
     ) -> Result<Value, No> {
         let (id, plan, args) = (asked.id, asked.plan, &asked.args);
         let who = self.who(asked, table, who);
@@ -245,8 +289,8 @@ impl<S: Store, E: Events> Core<S, E> {
         };
         for _ in 0..200 {
             let loaded = self.load(asked, feature, None).await;
-            // After the load: whatever it shows of this id is in the store by now. The other way round, the same ask
-            // sent twice at once could run on what its first copy saved, and get a refusal for what was done.
+            // After the load: whatever it shows of this id is in the store by now. The other way round, it could run on what an
+            // earlier try saved so late that its answer was given up, and get a refusal for what was done.
             if let Some(known) = self.store.find(&asker, id).await.map_err(refused)? {
                 return same(known);
             }
@@ -286,6 +330,8 @@ impl<S: Store, E: Events> Core<S, E> {
                 Ok(()) => {
                     tracing::info!(id, "saved");
                     self.wake();
+                    // Whoever comes next doesn't wait for the bell.
+                    drop(turn);
                     if let Some(project) = who.project {
                         // It may get lost: whoever waits hears of the change without it.
                         let _ = timeout(BELL, self.events.tell(project, plan)).await;
@@ -461,13 +507,6 @@ fn agent<'a>(asked: &Asked<'a>, table: &Table, who: &str) -> Option<(&'a str, &'
 
 fn not_built_yet<T>() -> Result<T, No> {
     no(code!("not_built_yet"), "do", [])
-}
-
-fn changes(load: &Load) -> bool {
-    matches!(
-        load,
-        Load::ChangePlan { .. } | Load::ChangeProject | Load::ChangeAccess
-    )
 }
 
 fn done(id: &str, out: Map<String, Value>) -> Value {
