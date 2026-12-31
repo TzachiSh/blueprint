@@ -134,7 +134,7 @@ pub trait Store: Send + Sync + 'static {
         projects: &[String],
         which: Which,
     ) -> impl Future<Output = Result<Vec<Lined>, Refused>> + Send;
-    /// The next plans, of all projects by project and name, that have no line made by this, and so many at most.
+    /// The next plans, of all projects by project and name, that have no line made by this or one that broke, and so many at most.
     fn unlined(
         &self,
         made_by: &str,
