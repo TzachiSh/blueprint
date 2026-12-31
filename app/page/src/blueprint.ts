@@ -108,7 +108,7 @@ export function begin(): void {
 }
 
 /** A program goes by `code`, and never by a sentence. */
-export type Refusal = { code?: string; field: string; says: string; instead: string; /** The owner can't mend it alone. errors.json says which. */ copy?: true };
+export type Refusal = { code: string; field: string; says: string; instead: string; /** The owner can't mend it alone. errors.json says which. */ copy?: true };
 /** An ask that broke, for whoever looks for the cause. */
 export type Broke = { code: string; ask: Asked; id: string; at: number };
 export const refusal = (answer?: Answer): Refusal | undefined =>
@@ -131,7 +131,7 @@ export type Look = {
 };
 
 /** Only with an error that has the button. */
-export const brokeOf = ({ copy, code }: Refusal, ask: Asked, id: string, at: number): Broke | undefined => (copy && code ? { code, ask, id, at } : undefined);
+export const brokeOf = ({ copy, code }: Refusal, ask: Asked, id: string, at: number): Broke | undefined => (copy ? { code, ask, id, at } : undefined);
 
 class Refused extends Error {
   readonly no: Refusal;

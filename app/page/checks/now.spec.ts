@@ -220,7 +220,7 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
         let isWrong = false;
         await told(page, agent, (ask, got) => {
           if (!isWrong || ask.do !== "todo") return got;
-          return what === "lost" ? "lost" : { v: got.v, id: got.id, ok: false, why: { field: "connection", says: "nobody knows this key", instead: "-" } };
+          return what === "lost" ? "lost" : { v: got.v, id: got.id, ok: false, why: { code: "key_unknown", field: "connection", says: "nobody knows this key", instead: "-" } };
         });
         await page.goto(`${trial.page}/#/`);
         await expect(now(page).getByRole("heading")).toHaveText("Nothing waits for you");
@@ -239,7 +239,7 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
 
     /** What becomes of the asks about a project from now on, and after how long. */
     type Fate = { fails?: "busy" | "refused" | "lost" | "never" | undefined; only?: (ask: Ask) => boolean; after?: number; until?: Promise<void> };
-    const WHY = { busy: { code: "store_busy", field: "store", says: "it is away, or busy", instead: "ask again" }, refused: { field: "connection", says: "nobody knows this key", instead: "-" } };
+    const WHY = { busy: { code: "store_busy", field: "store", says: "it is away, or busy", instead: "ask again" }, refused: { code: "key_unknown", field: "connection", says: "nobody knows this key", instead: "-" } };
     const fated = async (page: Page, fate: Fate) => {
       await page.route("**/ask", async (route) => {
         const ask: Ask = route.request().postDataJSON();
