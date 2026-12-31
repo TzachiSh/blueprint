@@ -9,7 +9,7 @@ use crate::{
 };
 use blueprint_core::{
     Core, Parts, VERSION,
-    ports::{Done, Place, Refused, Store, Version},
+    ports::{After, Done, Line, Lined, Place, Record, Refused, Store, Version, Which},
 };
 use serde_json::{Value, json};
 use std::{
@@ -512,7 +512,7 @@ pub async fn order_of_fields_doesnt_matter<H: Harness>(h: &H) {
 /// Saves, and then breaks, once.
 struct Breaks<S>(S, AtomicBool);
 impl<S: Store> Store for Breaks<S> {
-    async fn add(&self, done: Done, records: Vec<(Place, u64, Value)>) -> Result<(), Refused> {
+    async fn add(&self, done: Done, records: Vec<Record>) -> Result<(), Refused> {
         self.0.add(done, records).await?;
         match self.1.swap(false, Ordering::SeqCst) {
             true => Err(Refused::Unknown("the line was cut".into())),
@@ -535,6 +535,20 @@ impl<S: Store> Store for Breaks<S> {
         project: &str,
     ) -> Result<Vec<(String, u64)>, Refused> {
         self.0.numbers(kind, project).await
+    }
+    async fn lines(&self, projects: &[String], which: Which) -> Result<Vec<Lined>, Refused> {
+        self.0.lines(projects, which).await
+    }
+    async fn unlined(
+        &self,
+        made_by: &str,
+        after: After,
+        most: usize,
+    ) -> Result<Vec<(Place, Option<Value>)>, Refused> {
+        self.0.unlined(made_by, after, most).await
+    }
+    async fn line(&self, lines: Vec<(Place, Line)>) -> Result<(), Refused> {
+        self.0.line(lines).await
     }
     async fn find(&self, who: &str, id: &str) -> Result<Option<Done>, Refused> {
         self.0.find(who, id).await
@@ -1345,7 +1359,7 @@ pub(crate) async fn behind<H: Harness>(h: &H, kind: &'static str, change: impl F
         answer: json!({}),
     };
     store
-        .add(done, vec![(place, kept.n, record)])
+        .add(done, vec![(place, kept.n, record).into()])
         .await
         .unwrap();
 }

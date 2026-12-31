@@ -1,15 +1,24 @@
 //! The checks that need Docker. scripts/up.sh runs them, on a Dolt of its own.
 //! The store is the one in the settings of `BLUEPRINT_HOME`, and it has to be empty.
 
-use crate::{config, store::Dolt};
+use crate::{
+    config,
+    store::{ANSWER, Dolt},
+};
 use blueprint_checks::passes::{Harness, passes};
-use blueprint_core::ports::{Done, Place, Refused, Store, Version};
+use blueprint_core::ports::{Done, Line, Place, Record, Refused, Store, Version};
 use serde_json::{Value, json};
 use sqlx::{Connection, MySqlConnection, Row, mysql::MySqlRow};
 use std::{
     collections::{BTreeMap, BTreeSet},
     fs::{self, File},
     io::Write,
+    time::{Duration, Instant},
+};
+use tokio::{
+    io::{AsyncReadExt, AsyncWriteExt},
+    net::{TcpListener, TcpStream},
+    time::sleep,
 };
 
 struct OnDolt(String);
@@ -71,13 +80,16 @@ fn kept() -> (Place, Done) {
 async fn before_a_restart_of_dolt() {
     let store = dolt().open().await.expect("Dolt opens");
     let (place, done) = kept();
-    let first = store.add(done.clone(), vec![(place.clone(), 0, json!("first"))]);
+    let first = store.add(
+        done.clone(),
+        vec![(place.clone(), 0, json!("first")).into()],
+    );
     first.await.expect("the first save gets in");
     let second = Done {
         id: "the second".into(),
         ..done
     };
-    let second = store.add(second, vec![(place, 1, json!("second"))]);
+    let second = store.add(second, vec![(place, 1, json!("second")).into()]);
     second.await.expect("the second save gets in");
 }
 
@@ -140,6 +152,54 @@ async fn database(name: &'static str, make: &'static str) -> OnDolt {
     OnDolt(format!("{server}/{name}"))
 }
 
+/// Nobody waits for what a start makes for the list. So a commit that takes Dolt longer than an ask may doesn't end it.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs Docker: scripts/up.sh"]
+async fn a_start_waits_for_a_slow_commit() {
+    let OnDolt(address) = database("waits", "create database waits").await;
+    let (server, name) = address.rsplit_once('/').expect("an address");
+    let (who, there) = server.rsplit_once('@').expect("an address");
+    let between = TcpListener::bind("127.0.0.1:0").await.expect("a port");
+    let here = between.local_addr().expect("its address");
+    let there = there.to_string();
+    tokio::spawn(async move {
+        while let Ok((from, _)) = between.accept().await {
+            let to = TcpStream::connect(&there).await.expect("Dolt");
+            let (mut asks, mut hears) = from.into_split();
+            let (mut answers, mut gets) = to.into_split();
+            tokio::spawn(async move { tokio::io::copy(&mut answers, &mut hears).await });
+            tokio::spawn(async move {
+                let mut sent = vec![0; 65536];
+                while let Ok(n @ 1..) = asks.read(&mut sent).await {
+                    if String::from_utf8_lossy(&sent[..n]).contains("the lines of the list") {
+                        sleep(ANSWER + Duration::from_secs(1)).await;
+                    }
+                    if gets.write_all(&sent[..n]).await.is_err() {
+                        return;
+                    }
+                }
+            });
+        }
+    });
+    let store = OnDolt(format!("{who}@{here}/{name}")).open().await;
+    let store = store.expect("Dolt opens");
+    let old = place("plan", "p", "old");
+    let save = vec![(old.clone(), 0, json!("old")).into()];
+    let saved = store.add(ask("w", "1", json!(1)), save).await;
+    saved.expect("add");
+    let line = Line {
+        is_open: true,
+        short: json!("made"),
+        made_by: "one".into(),
+    };
+    let began = Instant::now();
+    let made = store.line(vec![(old, line)]).await;
+    made.expect("a slow commit is no end of the start");
+    assert!(began.elapsed() > ANSWER, "the commit wasn't slow");
+    let left = store.unlined("one", None, 10).await.expect("unlined");
+    assert!(left.is_empty(), "a line is missing");
+}
+
 /// The connection and the id are in the commit. No text is, no key and no answer: only a plan and a project may be pushed.
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "needs Docker: scripts/up.sh"]
@@ -164,11 +224,15 @@ async fn each_save_is_one_commit() {
         ("owner/", "more", vec![(access.clone(), 1, json!([SECRET]))]),
     ];
     for (who, id, records) in saves {
+        let records = records.into_iter().map(Record::from).collect();
         let save = store.add(ask(who, id, json!(SECRET)), records);
         save.await.expect("a save");
     }
     // What is refused leaves no commit.
-    let late = store.add(ask("page/", "late", json!(0)), vec![(plan, 1, json!(0))]);
+    let late = store.add(
+        ask("page/", "late", json!(0)),
+        vec![(plan, 1, json!(0)).into()],
+    );
     assert!(matches!(late.await, Err(Refused::First)));
 
     let mut dolt = beside(&on.0).await;
@@ -239,7 +303,10 @@ async fn an_old_database_opens() {
     }
     let same = store.add(ask("cli/w", "1", json!(0)), vec![]).await;
     assert!(matches!(same, Err(Refused::Known(first)) if first.answer == "first"));
-    let next = store.add(ask("cli/w", "6", json!(0)), vec![(a.clone(), 2, json!(3))]);
+    let next = store.add(
+        ask("cli/w", "6", json!(0)),
+        vec![(a.clone(), 2, json!(3)).into()],
+    );
     next.await.expect("a save on what was there");
 
     // Another start changes nothing, and an older Blueprint can't write beside it.
@@ -280,7 +347,10 @@ async fn saves_until_dolt_is_gone() {
             loop {
                 let id = format!("{writer}-{}", n + 1);
                 let value = json!([id, "long ".repeat(5000)]);
-                let both = vec![(a.clone(), n, value.clone()), (b.clone(), n, value)];
+                let both = vec![
+                    (a.clone(), n, value.clone()).into(),
+                    (b.clone(), n, value).into(),
+                ];
                 match store.add(ask("kill/w", &id, json!(id)), both).await {
                     // In one write: `writeln!` makes two, and another writer could come between them.
                     Ok(()) => file

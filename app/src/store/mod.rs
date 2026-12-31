@@ -5,8 +5,11 @@
 
 mod connections;
 
-use blueprint_core::ports::{Done, Place, Refused, Store, Version};
-use connections::{ALIVE, ANSWER, Connections, HEALTH, within};
+use blueprint_core::ports::{
+    After, Done, Line, Lined, Place, Record, Refused, Store, Version, Which,
+};
+pub(crate) use connections::ANSWER;
+use connections::{ALIVE, Connections, HEALTH, within};
 use serde_json::{Value, json};
 use sqlx::{
     Connection, MySql, MySqlConnection,
@@ -72,6 +75,12 @@ async fn tables(mut one: MySqlConnection) -> anyhow::Result<()> {
         if there.fetch_one(&mut one).await? == 0 {
             sqlx::raw_sql(file).execute(&mut one).await?;
         }
+    }
+    let there = sqlx::query_scalar::<_, i64>(sql!("tables/has_lines"));
+    if there.fetch_one(&mut one).await? == 0 {
+        sqlx::raw_sql(sql!("tables/lines"))
+            .execute(&mut one)
+            .await?;
     }
     // Once, and all of it or nothing: what is there already was filled, or saved since.
     let mut all = one.begin().await?;
@@ -168,6 +177,25 @@ fn is_plan(kind: &str) -> bool {
 
 type Row<'q> = QueryAs<'q, MySql, (u64, String), MySqlArguments>;
 
+/// Project, name, line, made_by.
+type LineRow = (Vec<u8>, Vec<u8>, String, String);
+
+fn lined((project, key, short, made_by): LineRow, is_open: bool) -> anyhow::Result<Lined> {
+    Ok(Lined {
+        project: text(&project),
+        key: text(&key),
+        line: Line {
+            is_open,
+            short: serde_json::from_str(&short)?,
+            made_by,
+        },
+    })
+}
+
+fn text(name: &[u8]) -> String {
+    String::from_utf8_lossy(name).into_owned()
+}
+
 /// One version of the record at this place. Each of these files begins with the three names.
 fn placed<'q>(file: &'static str, place: &'q Place) -> Row<'q> {
     sqlx::query_as(file)
@@ -182,13 +210,14 @@ async fn one(row: Row<'_>, on: &mut MySqlConnection) -> Result<Option<Version>, 
 }
 
 /// One record on top of version `on`, or `First` when another one is the newest.
-async fn write(
-    all: &mut MySqlConnection,
-    done: &Done,
-    place: &Place,
-    on: u64,
-    value: &Value,
-) -> Result<(), Refused> {
+async fn write(all: &mut MySqlConnection, done: &Done, record: &Record) -> Result<(), Refused> {
+    let Record {
+        place,
+        on,
+        value,
+        line,
+    } = record;
+    let on = *on;
     let file = match (is_plan(place.kind), on) {
         (true, 0) => sql!("queries/plan_first"),
         (true, _) => sql!("queries/plan_next"),
@@ -202,8 +231,15 @@ async fn write(
             sql!("queries/connection_next")
         }
     };
-    let row = sqlx::query(file)
-        .bind(value.to_string())
+    let mut row = sqlx::query(file).bind(value.to_string());
+    if is_plan(place.kind) {
+        let line = line.as_ref();
+        row = row
+            .bind(line.map(|line| line.is_open))
+            .bind(line.map(|line| line.short.to_string()))
+            .bind(line.map(|line| line.made_by.as_str()));
+    }
+    let row = row
         .bind(done.who.as_bytes())
         .bind(done.id.as_bytes())
         .bind(place.kind.as_bytes())
@@ -220,11 +256,12 @@ async fn write(
 }
 
 /// The ask and the places, and never a text of a plan. The connection is the author.
-fn message(done: &Done, records: &[(Place, u64, Value)]) -> String {
+fn message(done: &Done, records: &[Record]) -> String {
     // As JSON, so that no name can begin a line of its own.
     let mut lines = vec![format!("ask {} of {}", json!(done.id), json!(done.who))];
     let places = records.iter();
-    lines.extend(places.map(|(Place { kind, project, key }, on, _)| {
+    lines.extend(places.map(|Record { place, on, .. }| {
+        let Place { kind, project, key } = place;
         format!(
             "{kind} {} {}, version {}",
             json!(project),
@@ -259,16 +296,12 @@ async fn get(
 }
 
 /// All of it, up to the commit, which ends the transaction. When it returns before that, nothing was saved.
-async fn save(
-    all: &mut MySqlConnection,
-    done: Done,
-    records: Vec<(Place, u64, Value)>,
-) -> Result<(), Refused> {
+async fn save(all: &mut MySqlConnection, done: Done, records: Vec<Record>) -> Result<(), Refused> {
     if let Some(first) = known(all, &done.who, &done.id).await? {
         return Err(Refused::Known(Box::new(first)));
     }
-    for (place, on, value) in &records {
-        write(all, &done, place, *on, value).await?;
+    for record in &records {
+        write(all, &done, record).await?;
     }
     let ask = sqlx::query(sql!("queries/done"))
         .bind(done.who.as_bytes())
@@ -296,7 +329,7 @@ async fn save(
 }
 
 impl Store for Dolt {
-    async fn add(&self, done: Done, records: Vec<(Place, u64, Value)>) -> Result<(), Refused> {
+    async fn add(&self, done: Done, records: Vec<Record>) -> Result<(), Refused> {
         let mut on = self.connections.lend().await.map_err(busy)?;
         let mut all = within(ANSWER, on.begin()).await.map_err(busy)?;
         let saved = save(&mut all, done, records).await;
@@ -354,8 +387,82 @@ impl Store for Dolt {
             .await
             .map_err(busy)?;
         on.back();
-        let text = |name: Vec<u8>| String::from_utf8_lossy(&name).into_owned();
-        Ok(rows.into_iter().map(|(name, n)| (text(name), n)).collect())
+        Ok(rows.into_iter().map(|(name, n)| (text(&name), n)).collect())
+    }
+
+    async fn lines(&self, projects: &[String], which: Which) -> Result<Vec<Lined>, Refused> {
+        let mut on = self.connections.lend().await.map_err(busy)?;
+        let projects = json!(projects).to_string();
+        let is_open = matches!(which, Which::Open);
+        let rows = match which {
+            Which::Open => sqlx::query_as::<_, LineRow>(sql!("queries/lines_open")).bind(projects),
+            Which::Done { after, most } => {
+                let (project, name) = after.unwrap_or_default();
+                sqlx::query_as(sql!("queries/lines_done"))
+                    .bind(project.clone().into_bytes())
+                    .bind(project.into_bytes())
+                    .bind(name.into_bytes())
+                    .bind(projects)
+                    .bind(most as u64)
+            }
+        };
+        let rows = within(ANSWER, rows.fetch_all(&mut *on))
+            .await
+            .map_err(busy)?;
+        on.back();
+        let lines = rows.into_iter().map(|row| lined(row, is_open));
+        lines.collect::<Result<_, _>>().map_err(busy)
+    }
+
+    async fn unlined(
+        &self,
+        made_by: &str,
+        after: After,
+        most: usize,
+    ) -> Result<Vec<(Place, Option<Value>)>, Refused> {
+        let mut on = self.connections.lend().await.map_err(busy)?;
+        let rows = sqlx::query_as::<_, (Vec<u8>, Vec<u8>, String)>(sql!("queries/unlined"));
+        let (project, name) = after.unwrap_or_default();
+        let rows = rows
+            .bind(project.clone().into_bytes())
+            .bind(project.into_bytes())
+            .bind(name.into_bytes())
+            .bind(made_by)
+            .bind(most as u64);
+        // Here and in `line` nobody waits for an answer: it takes as long as the connection holds.
+        let rows = rows.fetch_all(&mut *on).await.map_err(busy)?;
+        on.back();
+        let plans = rows.into_iter().map(|(project, key, value)| {
+            let place = Place {
+                kind: "plan",
+                project: text(&project),
+                key: text(&key),
+            };
+            (place, serde_json::from_str(&value).ok())
+        });
+        Ok(plans.collect())
+    }
+
+    async fn line(&self, lines: Vec<(Place, Line)>) -> Result<(), Refused> {
+        let mut on = self.connections.lend().await.map_err(busy)?;
+        let mut all = on.begin().await.map_err(busy)?;
+        // One by one: many in one statement take Dolt four to twenty times as long.
+        for (place, line) in &lines {
+            let row = sqlx::query(sql!("queries/line"))
+                .bind(line.is_open)
+                .bind(line.short.to_string())
+                .bind(&line.made_by)
+                .bind(place.kind.as_bytes())
+                .bind(place.project.as_bytes())
+                .bind(place.key.as_bytes());
+            row.execute(&mut *all).await.map_err(before)?;
+        }
+        let commit = sqlx::query(sql!("queries/lines_commit"));
+        commit.execute(&mut *all).await.map_err(before)?;
+        if within(ALIVE, all.rollback()).await.is_ok() {
+            on.back();
+        }
+        Ok(())
     }
 
     async fn find(&self, who: &str, id: &str) -> Result<Option<Done>, Refused> {

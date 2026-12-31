@@ -2,7 +2,7 @@
 //! "What was confirmed is there after a kill, many times" comes with #14. Here it is a restart.
 
 use blueprint_contract::ASKS;
-use blueprint_core::ports::{Done, Place, Refused, Store, Version};
+use blueprint_core::ports::{Done, Line, Lined, Place, Record, Refused, Store, Version, Which};
 use serde_json::{Value, json};
 use std::future::Future;
 use std::sync::Arc;
@@ -40,6 +40,10 @@ pub async fn passes<H: Harness>(h: &H) -> Result<(), String> {
         ),
         ("Every version stays", every_version(h).await),
         ("`list` gives one project only", one_project(h).await),
+        (
+            "`lines` gives the summaries that were saved with the plans",
+            lines(h).await,
+        ),
         (
             "A record that can't be read doesn't hide the others",
             unreadable(h).await,
@@ -92,11 +96,15 @@ async fn open<H: Harness>(h: &H) -> Result<H::Store, String> {
     h.open().await.map_err(failed)
 }
 
+fn plain(all: Vec<(Place, u64, Value)>) -> Vec<Record> {
+    all.into_iter().map(Record::from).collect()
+}
+
 /// A save that has to get in.
 async fn save<S: Store>(s: &S, done: Done, records: Vec<(Place, u64, Value)>) -> Says {
     let id = done.id.clone();
     let refused = |r| format!("the save {id}, on the newest version, was refused: {r:?}");
-    s.add(done, records).await.map_err(refused)
+    s.add(done, plain(records)).await.map_err(refused)
 }
 
 async fn get<S: Store>(s: &S, place: &Place, at: Option<u64>) -> Result<Option<Version>, String> {
@@ -154,7 +162,7 @@ async fn all_or_none<H: Harness>(h: &H) -> Says {
     ];
     for (id, records) in half {
         let when = format!("after the save {id}, with one of two records on an old version");
-        match s.add(done("w", id, json!(2)), records).await {
+        match s.add(done("w", id, json!(2)), plain(records)).await {
             Err(Refused::First) => {}
             other => return Err(format!("{when}, it said {other:?}, and not First")),
         }
@@ -188,7 +196,7 @@ async fn only_one<H: Harness>(h: &H) -> Says {
     )
     .await?;
     let second = vec![(a.clone(), 1, json!("second"))];
-    match s.add(done("w", "second", json!(2)), second).await {
+    match s.add(done("w", "second", json!(2)), plain(second)).await {
         Err(Refused::First) => {}
         other => {
             return Err(format!(
@@ -207,7 +215,7 @@ async fn only_one<H: Harness>(h: &H) -> Says {
         .map(|i| {
             let (s, a) = (s.clone(), a.clone());
             let ask = done("w", &format!("at-once-{i}"), json!(i));
-            tokio::spawn(async move { s.add(ask, vec![(a, 2, json!(i))]).await })
+            tokio::spawn(async move { s.add(ask, plain(vec![(a, 2, json!(i))])).await })
         })
         .collect();
     let mut won = Vec::new();
@@ -256,7 +264,7 @@ async fn only_one<H: Harness>(h: &H) -> Says {
         .map(|i| {
             let (s, b) = (s.clone(), b.clone());
             let ask = done("w", &format!("the-same-{i}"), json!(i));
-            tokio::spawn(async move { s.add(ask, vec![(b, 0, json!("the same"))]).await })
+            tokio::spawn(async move { s.add(ask, plain(vec![(b, 0, json!("the same"))])).await })
         })
         .collect();
     let mut won = 0;
@@ -314,7 +322,7 @@ async fn same_id<H: Harness>(h: &H) -> Says {
         ),
     ];
     for (when, ask, records) in again {
-        match s.add(ask, records).await {
+        match s.add(ask, plain(records)).await {
             Err(Refused::Known(got)) => is_first(&got, when)?,
             other => return Err(format!("{when} got {}, and not Known", short(&other))),
         }
@@ -350,7 +358,7 @@ async fn same_id<H: Harness>(h: &H) -> Says {
         None => return Err("after a restart, find doesn't know the id".into()),
     }
     let again = vec![(a.clone(), 2, json!("third"))];
-    match s.add(first.clone(), again).await {
+    match s.add(first.clone(), plain(again)).await {
         Err(Refused::Known(got)) => is_first(&got, "the same id after a restart")?,
         other => {
             return Err(format!(
@@ -445,7 +453,7 @@ async fn longest<H: Harness>(h: &H) -> Says {
         let ask = done(&who(end), &long(id, end), json!(end));
         let refused =
             |r| format!("a save with the longest names of the contract was refused: {r:?}");
-        let saved = s.add(ask, vec![(place(end), 0, json!(end))]).await;
+        let saved = s.add(ask, plain(vec![(place(end), 0, json!(end))])).await;
         saved.map_err(refused)?;
     }
     drop(s);
@@ -498,7 +506,7 @@ async fn every_version<H: Harness>(h: &H) -> Says {
         is(&s, &a, n, &json!({ "version": n }), &when).await?;
     }
     let late = vec![(a.clone(), many - 1, json!("late"))];
-    match s.add(done("w", "late", json!(0)), late).await {
+    match s.add(done("w", "late", json!(0)), plain(late)).await {
         Err(Refused::First) => Ok(()),
         other => Err(format!(
             "after a restart, a save on version {} of {many} got {other:?}, and not First",
@@ -648,5 +656,117 @@ async fn unreadable<H: Harness>(h: &H) -> Says {
         got => Err(format!(
             "{when}, its version 1 is {got:?}, and it should still say \"b 1\""
         )),
+    }
+}
+
+fn told(refused: Refused) -> String {
+    format!("it was refused: {refused}")
+}
+
+/// What the core says of a plan, for these checks.
+fn its_line(is_open: bool, text: &str) -> Line {
+    Line {
+        is_open,
+        short: json!({ "title": text }),
+        made_by: "one".into(),
+    }
+}
+
+/// Which ones are given, each as `project/key` and what its line says.
+async fn given(s: &impl Store, projects: &[&str], which: Which) -> Result<Vec<String>, String> {
+    let is_open = matches!(which, Which::Open);
+    let projects: Vec<String> = projects.iter().map(|one| one.to_string()).collect();
+    let got = s.lines(&projects, which).await.map_err(told)?;
+    let says = |Lined { project, key, line }: Lined| {
+        let title = line.short["title"].as_str().unwrap_or("?");
+        format!("{project}/{key} {title} {}", line.is_open)
+    };
+    let mut got: Vec<String> = got.into_iter().map(says).collect();
+    // Only a page of the others has an order.
+    if is_open {
+        got.sort();
+    }
+    Ok(got)
+}
+
+async fn lines<H: Harness>(h: &H) -> Says {
+    let s = open(h).await?;
+    let (p, q) = ("lines", "lines\u{5d0}");
+    let saves = [
+        (p, "a", 0, Some(its_line(false, "first"))),
+        (p, "a", 1, Some(its_line(true, "\u{5e9}\u{5dc}\u{5d5}\u{5dd} \"a\""))),
+        (p, "b", 0, Some(its_line(false, "b"))),
+        (p, "c", 0, Some(its_line(false, "c"))),
+        (q, "a", 0, Some(its_line(false, "q"))),
+        (q, "b", 0, Some(its_line(true, "q b"))),
+        ("LINES", "a", 0, Some(its_line(true, "another project"))),
+        // From before there were lines.
+        (p, "old", 0, None),
+        (q, "old", 0, None),
+    ];
+    for (i, (project, key, on, line)) in saves.into_iter().enumerate() {
+        let record = Record {
+            place: plan(project, key),
+            on,
+            value: json!([key, on]),
+            line,
+        };
+        let done = done("lines", &format!("lines {i}"), json!(i));
+        s.add(done, vec![record]).await.map_err(told)?;
+    }
+    drop(s);
+    let s = open(h).await?;
+    let done_ones = |after: Option<(&str, &str)>, most| Which::Done {
+        after: after.map(|(project, key)| (project.into(), key.into())),
+        most,
+    };
+    let a = format!("{p}/a \u{5e9}\u{5dc}\u{5d5}\u{5dd} \"a\" true");
+    let q_b = format!("{q}/b q b true");
+    let (b, c) = (format!("{p}/b b false"), format!("{p}/c c false"));
+    let q_a = format!("{q}/a q false");
+    for (what, projects, which, should) in [
+        ("the open ones of one", vec![p], Which::Open, vec![&a]),
+        ("the open ones of two", vec![p, q], Which::Open, vec![&a, &q_b]),
+        ("of none", vec![], Which::Open, vec![]),
+        ("the others", vec![q, p], done_ones(None, 9), vec![&b, &c, &q_a]),
+        ("a page of them", vec![p, q], done_ones(None, 2), vec![&b, &c]),
+        ("the next one", vec![p, q], done_ones(Some((p, "b")), 2), vec![&c, &q_a]),
+        ("after the last", vec![p, q], done_ones(Some((q, "a")), 2), vec![]),
+    ] {
+        let got = given(&s, &projects, which).await?;
+        if got.iter().ne(should.iter().copied()) {
+            return Err(format!("{what}: {got:?}, and it should be {should:?}"));
+        }
+    }
+    // What has no line, or one of another make, is found one after the other, by project and name.
+    for (made_by, should) in [
+        ("one", vec![(p, "old"), (q, "old")]),
+        ("two", vec![(p, "a"), (p, "b"), (p, "c"), (p, "old"), (q, "a"), (q, "b"), (q, "old")]),
+    ] {
+        let (mut after, mut found) = (None, Vec::new());
+        while let [(place, value)] = &s.unlined(made_by, after, 1).await.map_err(told)?[..] {
+            let of_these = place.project == p || place.project == q;
+            if of_these && value.as_ref().is_none_or(|value| value[0] != place.key.as_str()) {
+                return Err(format!("{place:?} came with {value:?}"));
+            }
+            after = Some((place.project.clone(), place.key.clone()));
+            found.extend(of_these.then(|| (place.project.clone(), place.key.clone())));
+        }
+        let found: Vec<(&str, &str)> = found.iter().map(|(p, key)| (p.as_str(), key.as_str())).collect();
+        if found != should {
+            return Err(format!("not made by {made_by:?} are {found:?}, and it should be {should:?}"));
+        }
+    }
+    let made = [p, q].map(|project| (plan(project, "old"), its_line(true, "made")));
+    s.line(made.to_vec()).await.map_err(told)?;
+    let got = given(&s, &[p, q], Which::Open).await?;
+    let (old, q_old) = (format!("{p}/old made true"), format!("{q}/old made true"));
+    let should = [&a, &old, &q_b, &q_old];
+    if got.iter().ne(should) {
+        return Err(format!("after the lines were made: {got:?}, and it should be {should:?}"));
+    }
+    match s.get(&plan(p, "old"), None).await.map_err(told)? {
+        Some(Version { n: 1, value: Some(value) }) if value == json!(["old", 0]) => Ok(()),
+        other => Err(format!("a line changed its plan: {}", short(&other))),
     }
 }

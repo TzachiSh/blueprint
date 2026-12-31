@@ -1,8 +1,10 @@
 //! The smallest real store. Everything is in memory, and every save is one line at the end of one file.
-//! A line: `[who, id, mark, answer, [[kind, project, key, the record as text], ...]]`.
+//! A line: `[who, id, mark, answer, [[kind, project, key, the record as text, its line for the list], ...]]`.
 //! A save is one line, so all of it is there or none. A line cut off by a kill comes with #14.
 
-use blueprint_core::ports::{Done, Place, Refused, Store, Version};
+use blueprint_core::ports::{
+    After, Done, Line as Short, Lined, Place, Record as Saves, Refused, Store, Version, Which,
+};
 use serde_json::Value;
 use std::collections::{BTreeMap, HashMap};
 use std::fs::{self, File, OpenOptions};
@@ -11,8 +13,8 @@ use std::path::Path;
 use std::sync::{Arc, Mutex};
 
 type Line = (String, String, String, Value, Vec<Record>);
-/// kind, project, key, and the record as text, so that one that can't be read stays alone with it.
-type Record = (String, String, String, String);
+/// kind, project, key, and the record as text, so that one that can't be read stays alone with it. And its line.
+type Record = (String, String, String, String, Option<Short>);
 type Key = (String, String, String);
 
 /// A clone is a second handle on the same data. Two that were opened on one file don't see each other's saves.
@@ -24,12 +26,23 @@ struct Kept {
     /// Version n is at n - 1. One that can't be read is empty.
     records: BTreeMap<Key, Vec<Option<Value>>>,
     done: HashMap<(String, String), Done>,
+    /// What `line` gives is only here, and is made again after a restart.
+    lines: BTreeMap<Key, Short>,
 }
 
 impl Kept {
-    fn keep(&mut self, done: Done, records: impl IntoIterator<Item = (Key, Option<Value>)>) {
-        for (key, value) in records {
-            self.records.entry(key).or_default().push(value);
+    fn keep(
+        &mut self,
+        done: Done,
+        records: impl IntoIterator<Item = (Key, Option<Value>, Option<Short>)>,
+    ) {
+        for (key, value, line) in records {
+            let versions = self.records.entry(key.clone()).or_default();
+            versions.push(value);
+            match line {
+                Some(line) => self.lines.insert(key, line),
+                None => self.lines.remove(&key),
+            };
         }
         self.done.insert((done.who.clone(), done.id.clone()), done);
     }
@@ -64,6 +77,7 @@ impl Small {
             file: opened,
             records: BTreeMap::new(),
             done: HashMap::new(),
+            lines: BTreeMap::new(),
         };
         for (who, id, mark, answer, records) in lines(&text, file)? {
             let done = Done {
@@ -72,8 +86,8 @@ impl Small {
                 mark,
                 answer,
             };
-            let records = records.into_iter().map(|(kind, project, key, text)| {
-                ((kind, project, key), serde_json::from_str(&text).ok())
+            let records = records.into_iter().map(|(kind, project, key, text, line)| {
+                ((kind, project, key), serde_json::from_str(&text).ok(), line)
             });
             kept.keep(done, records);
         }
@@ -93,7 +107,7 @@ pub fn spoil(file: &Path, place: &Place) -> io::Result<()> {
     let records = all.iter_mut().rev().flat_map(|line| line.4.iter_mut());
     let record = records
         .into_iter()
-        .find(|(kind, project, key, _)| (kind, project, key) == (&place.0, &place.1, &place.2))
+        .find(|(kind, project, key, ..)| (kind, project, key) == (&place.0, &place.1, &place.2))
         .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "no such record"))?;
     record.3 = "{broken".into();
     let mut text = String::new();
@@ -105,20 +119,20 @@ pub fn spoil(file: &Path, place: &Place) -> io::Result<()> {
 }
 
 impl Store for Small {
-    async fn add(&self, done: Done, records: Vec<(Place, u64, Value)>) -> Result<(), Refused> {
+    async fn add(&self, done: Done, records: Vec<Saves>) -> Result<(), Refused> {
         let mut kept = self.kept()?;
         if let Some(first) = kept.done.get(&(done.who.clone(), done.id.clone())) {
             return Err(Refused::Known(Box::new(first.clone())));
         }
-        for (i, (place, on, _)) in records.iter().enumerate() {
+        for (i, Saves { place, on, .. }) in records.iter().enumerate() {
             let newest = kept.records.get(&key(place)).map_or(0, Vec::len) as u64;
-            if newest != *on || records[..i].iter().any(|(before, ..)| before == place) {
+            if newest != *on || records[..i].iter().any(|before| before.place == *place) {
                 return Err(Refused::First);
             }
         }
-        let texts = records.iter().map(|(place, _, value)| {
-            let (kind, project, key) = key(place);
-            (kind, project, key, value.to_string())
+        let texts = records.iter().map(|one| {
+            let (kind, project, key) = key(&one.place);
+            (kind, project, key, one.value.to_string(), one.line.clone())
         });
         let line: Line = (
             done.who.clone(),
@@ -135,7 +149,7 @@ impl Store for Small {
         let records = records.into_iter();
         kept.keep(
             done,
-            records.map(|(place, _, value)| (key(&place), Some(value))),
+            records.map(|one| (key(&one.place), Some(one.value), one.line)),
         );
         Ok(())
     }
@@ -185,6 +199,58 @@ impl Store for Small {
             .filter(|((k, p, _), _)| k == kind && p == project);
         let numbers = of_it.map(|((_, _, key), versions)| (key.clone(), versions.len() as u64));
         Ok(numbers.collect())
+    }
+
+    async fn lines(&self, projects: &[String], which: Which) -> Result<Vec<Lined>, Refused> {
+        let kept = self.kept()?;
+        let of_them = kept.lines.iter().filter(|((_, p, _), _)| projects.contains(p));
+        let lines = of_them.map(|((_, project, key), line)| Lined {
+            project: project.clone(),
+            key: key.clone(),
+            line: line.clone(),
+        });
+        Ok(match which {
+            Which::Open => lines.filter(|one| one.line.is_open).collect(),
+            Which::Done { after, most } => {
+                let after = after.unwrap_or_default();
+                let done = lines.filter(|one| !one.line.is_open);
+                let rest = done.filter(|one| (&one.project, &one.key) > (&after.0, &after.1));
+                rest.take(most).collect()
+            }
+        })
+    }
+
+    async fn unlined(
+        &self,
+        made_by: &str,
+        after: After,
+        most: usize,
+    ) -> Result<Vec<(Place, Option<Value>)>, Refused> {
+        let kept = self.kept()?;
+        let is_after = |(_, project, name): &Key| {
+            let after = after.as_ref();
+            after.is_none_or(|(p, n)| (project, name) > (p, n))
+        };
+        let plans = kept.records.iter().filter(|(key, _)| {
+            let line = kept.lines.get(*key);
+            key.0 == "plan" && is_after(key) && line.is_none_or(|line| line.made_by != made_by)
+        });
+        let plans = plans.filter_map(|((_, project, key), versions)| {
+            let place = Place {
+                kind: "plan",
+                project: project.clone(),
+                key: key.clone(),
+            };
+            Some((place, versions.last()?.clone()))
+        });
+        Ok(plans.take(most).collect())
+    }
+
+    async fn line(&self, lines: Vec<(Place, Short)>) -> Result<(), Refused> {
+        let mut kept = self.kept()?;
+        kept.lines
+            .extend(lines.into_iter().map(|(place, line)| (key(&place), line)));
+        Ok(())
     }
 
     async fn find(&self, who: &str, id: &str) -> Result<Option<Done>, Refused> {

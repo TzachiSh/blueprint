@@ -9,9 +9,11 @@ mod change;
 mod form;
 mod handled;
 mod reasons;
+mod short;
 
 pub use form::Form;
 pub use handled::Handled;
+pub use short::{line, made_by};
 
 use crate::{No, clock::By, fault::together, mark::mark, no};
 use blueprint_contract::{
