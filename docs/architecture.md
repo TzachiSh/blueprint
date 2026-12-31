@@ -19,7 +19,7 @@ blueprint/
       report/          report
       grant/           grant, revoke, connections
     entities/        what it knows, with one owner each
-      plan/            what a plan is, what is open on it, where it stands, bringing an old one up
+      plan/            what a plan is, what is open on it, where it stands
       project/         what is known: the things and their contracts. One record for each project
       access/          who is connected, with which key, and what each may do where
     ports            what it needs from outside: store, events
