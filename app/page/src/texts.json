@@ -202,7 +202,6 @@
   "lookBroke": { "text": "This can’t be shown", "description": "Title in place of a plan or of the projects, when Blueprint broke while the page asked for them" },
   "lookBrokeSays": { "text": "Something broke in Blueprint. You only looked, so nothing was changed.", "description": "Under that title" },
   "pageBroke": { "text": "This page broke", "description": "Title in place of everything, when the page’s own code broke" },
-  "pageBrokeSays": { "text": "What you sent or typed is kept as before.", "description": "Under that title" },
   "notHere": { "text": "Not shown here: tests, details, other ways, affected parts, short texts and reasons", "description": "At the end of the approved version, in the window of the “i”" },
   "undoDiscard": { "text": "Undo discard", "description": "Link under a field, after Discard there. Brings the words back" },
   "outAway": { "text": "Blueprint is away. If this isn’t sent yet, nothing is lost: press again when it is back, and it counts once.", "description": "In the bar and in a window, when a press got no answer" },

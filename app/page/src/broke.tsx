@@ -77,12 +77,12 @@ function Copies({ text, className = "link copies" }: { text: string; className?:
 /** For the bars. */
 export const CopyBroke = ({ broke }: { broke: Broke }) => <Copies text={ofAsk(broke)} />;
 
-function Screen({ title, says, text }: { title: Label; says: Label; text: string }) {
+function Screen({ title, says, text }: { title: Label; says?: Label; text: string }) {
   return (
     <main>
       <section className="card start">
         <h1>{t(title)}</h1>
-        <p>{t(says)}</p>
+        {says && <p>{t(says)}</p>}
         <div className="row">
           <Press className="main" onClick={() => location.reload()}>{t("loadAgain")}</Press>
           <Copies className="ghost" text={text} />
@@ -102,6 +102,6 @@ export class Catches extends Component<{ children: ReactNode }, { text?: string 
   }
   override render() {
     const { text } = this.state;
-    return text === undefined ? this.props.children : <Screen title="pageBroke" says="pageBrokeSays" text={text} />;
+    return text === undefined ? this.props.children : <Screen title="pageBroke" text={text} />;
   }
 }
