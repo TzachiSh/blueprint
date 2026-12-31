@@ -441,7 +441,7 @@ pub async fn old_screen_choice<H: Harness>(h: &H) {
 }
 
 pub async fn one_plan_that_cant_be_read<H: Harness>(h: &H) {
-    let Plan { world, n } = Plan::sent(h).await;
+    let Plan { world, name, n } = Plan::sent(h).await;
     let ask = |name: &str, id: &str| json!({ "v": VERSION, "id": id, "do": name, "project": "p", "plan": "bad" });
     let mut write = ask("write", "b1");
     write["args"] = json!({ "rev": 0, "set": { "title": "t" } });
@@ -456,7 +456,7 @@ pub async fn one_plan_that_cant_be_read<H: Harness>(h: &H) {
         h.spoil(&place).await.expect("it is spoiled");
     };
     let world = world.again(h, spoil).await;
-    let plan = Plan { world, n };
+    let plan = Plan { world, name, n };
     let list = plan.ok(OWNER, "list", json!({})).await;
     assert_eq!(list["unreadable"], json!(["bad"]));
     assert_eq!(list["result"][0]["plan"], "x");
@@ -1525,9 +1525,9 @@ impl<S: Store> Plan<S> {
         h: &H,
         between: impl Future<Output = ()>,
     ) -> Self {
-        let Self { world, n } = self;
+        let Self { world, name, n } = self;
         let world = world.again(h, between).await;
-        Self { world, n }
+        Self { world, name, n }
     }
 
     /// After another start the owner's next line is later than this.
