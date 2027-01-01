@@ -127,7 +127,7 @@ export type Look = {
   /** The last answers that were none of them a refusal. They stay when a later look is refused. */
   got?: Answer[];
   no?: Refusal;
-  /** The ask that was refused, when something broke. While the same one goes on breaking, it stays the first: they may be copying it. */
+  /** The ask that was refused, when something broke. What stands on the screen of it comes from `useFirst`. */
   broke?: Broke | undefined;
   away: boolean;
   /** When this look began. */
@@ -236,16 +236,22 @@ export function useLook<First = undefined>(asks: Asked[], more?: (got: Answer[])
         if (now.current !== me) return;
         const { no, broke } = e instanceof Refused ? e : {};
         const busy = no?.field === "store";
-        setLook((old) => {
-          const first = same(named(old.broke), named(broke)) ? old.broke : broke;
-          return !no ? { ...old, no, broke, away: true } : busy && old.got ? { ...old, away: true } : { ...old, no, broke: first, hadKey, away: busy, began };
-        });
+        setLook((old) => (!no ? { ...old, no, broke, away: true } : busy && old.got ? { ...old, away: true } : { ...old, no, broke, hadKey, away: busy, began }));
         end(!no || busy);
       },
     );
   }, [what, news, mine, entered, again, isReady]);
   const isOld = look.got !== undefined && (look.away || look.no !== undefined || aways !== look.aways);
   return { ...look, again, isOld, isSlow };
+}
+
+/** What the button copies: while the same error goes on, in any of these looks, it stays the first one. They may be copying it. */
+export function useFirst(...looks: Look[]): Broke | undefined {
+  const [first, setFirst] = useState<Broke>();
+  const all = looks.flatMap(({ broke }) => broke ?? []);
+  const now = all.some((one) => same(named(one), named(first))) ? first : all[0];
+  if (now !== first) setFirst(now);
+  return now;
 }
 
 export type Steps = "without a key" | "with a key";

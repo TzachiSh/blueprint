@@ -32,8 +32,9 @@ type Made = Line & { title: string; unreadable?: true };
 class World {
   readonly projects = new Map<string, string[] | { why: object }>();
   readonly lines = new Map<string, Made>();
-  /** What the list of the open ones still gives, when the page isn't to learn of a change by it. News of the other checks makes it look too. */
-  still: Map<string, Made> | undefined;
+  /** What happens between two pages of the open ones, and the plans that are in none of them, because they moved meanwhile. */
+  between: (() => void) | undefined;
+  readonly moves = new Set<string>();
   /** The pages of the done ones that were asked for. */
   done: (string | undefined)[] = [];
   /** How long an answer takes that is made from now on, and how many open plans are in one. */
@@ -60,8 +61,9 @@ class World {
       const why = { code: "page_token_unknown", field: "args/page_token", says: "This isn't a token of this ask", instead: "the same ask without `page_token`, for the first page" };
       return route.fulfill({ json: { v: "0.9", id: ask.id, ok: false, why } });
     }
+    if (token && !isDone) this.between?.();
     const at = (one: Made) => `${one.waits ? 0 : 1} ${one.project} ${one.plan}`;
-    const all = [...((!isDone && this.still) || this.lines).values()].filter((one) => ["done", "dropped"].includes(one.stage ?? "") === isDone && Array.isArray(this.projects.get(one.project)));
+    const all = [...this.lines.values()].filter((one) => !this.moves.has(`#/${one.project}/${one.plan}`) && ["done", "dropped"].includes(one.stage ?? "") === isDone && Array.isArray(this.projects.get(one.project)));
     const waits = this.waiting().map(at).toSorted().join();
     const rest = all.filter((one) => !token || at(one) > token.after).toSorted((a, b) => (at(a) < at(b) ? -1 : 1));
     const result = rest.slice(0, isDone ? 100 : this.most);
@@ -514,6 +516,52 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
       });
     }
 
+    test("the error to copy stays the first one while either list goes on breaking, and its button too", async ({ page }, { testId }) => {
+      const agent = await trial.project(`now-both-${testId}`);
+      await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+      await trial.known(page);
+      await only(page, [agent]);
+      const broke: string[] = [];
+      const fate: Record<"open" | "done", "good" | "broke" | "busy"> = { open: "good", done: "good" };
+      const WHY = { broke: { code: "broke", field: "blueprint", says: "Something broke", instead: "-", copy: true }, busy: { code: "store_busy", field: "store", says: "it is away", instead: "again" } };
+      await page.route("**/ask", async (route) => {
+        const ask: Ask = route.request().postDataJSON();
+        const is = isList(ask) ? fate[ask.args?.done ? "done" : "open"] : "good";
+        if (is === "good") return route.fallback();
+        if (is === "broke") broke.push(ask.id);
+        await route.fulfill({ json: { id: ask.id, ok: false, why: WHY[is] } });
+      });
+      await page.goto(`${trial.page}/#/`);
+      await expect(now(page)).toBeVisible();
+      const button = page.getByRole("button", { name: /^(Copy for your agent|Copied)$/ });
+      /** Each list was asked for again, and the page drew what came. */
+      const goes = async (next: Partial<typeof fate>) => {
+        Object.assign(fate, next);
+        const both = [true, false].map((isDone) => page.waitForResponse((one) => one.url().endsWith("/ask") && isList(one.request().postDataJSON()) && !!one.request().postDataJSON().args.done === isDone));
+        await page.evaluate(() => dispatchEvent(new Event("online")));
+        await Promise.all(both);
+        await draws(page);
+      };
+      await goes({ done: "broke" });
+      await button.click();
+      await expect(page.getByRole("button", { name: "Copied", exact: true })).toBeVisible();
+      const text = await page.evaluate(() => navigator.clipboard.readText());
+      expect(text.split("\n")).toContain(`Id: ${broke[0]}`);
+      for (const next of [{ open: "broke" }, { done: "good" }, { done: "busy" }, { done: "broke" }, { open: "good" }] as const) {
+        await goes(next);
+        await expect(button, JSON.stringify(next)).toBeVisible();
+        await button.click();
+        expect(await page.evaluate(() => navigator.clipboard.readText()), JSON.stringify(next)).toBe(text);
+      }
+      await goes({ done: "good" });
+      await expect(button).toHaveCount(0);
+      // Another time it is another error.
+      const was = broke.length;
+      await goes({ open: "broke" });
+      await button.click();
+      await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toContain(`Id: ${broke[was]}`);
+    });
+
     test("when only what is done or dropped can't be read, that is told, and the open plans show", async ({ page }, { testId }) => {
       const agent = await trial.project(`now-rest-${testId}`);
       await agent.sends("one", { ...plan(), title: "An open one" });
@@ -815,6 +863,8 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
 
     for (const shows of [1, 2]) {
       test(`"Show more" goes on when Blueprint refuses the token of before, with ${shows === 1 ? "one page" : "two pages"} shown`, async ({ page }) => {
+        // What the other checks write is no news here, so only the press can make the page look.
+        await page.routeWebSocket(/./, () => {});
         const world = new World();
         for (const n of Array(12).keys()) world.add("a", `o${n + 10}`);
         for (const n of Array(450).keys()) world.add("b", `z${n + 100}`, { stage: "done" });
@@ -826,7 +876,6 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
 
         world.form++;
         // On the first page this one stands before all others now, and on the screen it is still open.
-        world.still = new Map(world.lines);
         world.add("a", "o10", { stage: "done" });
         const silent = await watches(page, false, "before");
         await toMore(page);
@@ -849,13 +898,68 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
         await expect(page.locator(".trouble")).toHaveCount(0);
         expect(page.url()).toBe(`${trial.page}/#/`);
 
-        world.still = undefined;
         world.add("a", "new", { stage: "with the owner", waits: { for: "approve", count: 1 } });
         await news(page, world);
         await show(page).click();
         await expect(now(page).getByRole("heading")).toHaveText("One plan waits for you");
         await expect(page.locator("a[href='#/a/o10']")).toContainText("Done or dropped");
         await expect(done).toHaveCount(100 * (shows + 2) - 1);
+      });
+    }
+
+    for (const isSeen of [false, true]) {
+      test(`the list goes on while other plans begin to wait between any two pages, ${isSeen ? "with plans on the screen" : "from the first look on"}`, async ({ page }) => {
+        const world = new World();
+        world.most = 5;
+        for (const n of Array(12).keys()) world.add("a", `m${n + 10}`);
+        world.add("b", "only");
+        const WAITS = { stage: "with the owner", waits: { for: "approve", count: 1 } };
+        const flips = () => world.add("a", "m10", world.lines.get("#/a/m10")!.waits ? {} : WAITS);
+        /** One waits for the owner, and is on none of the pages. */
+        const restless = () => {
+          world.add("b", "only", WAITS);
+          world.moves.add("#/b/only").add("#/a/m21");
+          world.between = flips;
+        };
+        if (isSeen) await opens(page, world);
+        else await page.route("**/ask", world.answers);
+        // One after the other, and never two at once.
+        let [under, most] = [0, 0];
+        const isOpen = (one: Request) => one.url().endsWith("/ask") && isList(one.postDataJSON()) && !one.postDataJSON().args.done;
+        page.on("request", (one) => void (isOpen(one) && (most = Math.max(most, ++under))));
+        for (const end of ["requestfinished", "requestfailed"] as const) page.on(end, (one) => void (isOpen(one) && under--));
+        restless();
+        if (isSeen) await news(page, world);
+        else {
+          await trial.known(page);
+          await page.goto(`${trial.page}/#/`);
+        }
+        const inB = page.locator(".project").filter({ has: page.getByRole("heading", { name: "b", exact: true }) });
+        await expect(inB).toBeVisible();
+        world.add("a", "new", { title: "A new one" });
+        await expect(async () => {
+          if (await show(page).isVisible()) await show(page).click({ timeout: 500 });
+          await expect(page.locator("a[href='#/a/new']")).toBeVisible({ timeout: 500 });
+        }).toPass({ timeout: 10_000 });
+        // What the page doesn't know it doesn't say.
+        await expect(now(page)).toContainText(/This page can’t tell whether something waits for you|More may wait that this page can’t tell/);
+        await expect(inB).not.toContainText(/No (open )?plan/);
+        await expect(page.getByText("Done or dropped")).toHaveCount(0);
+        if (isSeen) await expect(page.locator("a[href='#/a/m21']")).toBeVisible();
+        else await expect(page.locator("a[href='#/a/m21']")).toHaveCount(0);
+        expect(most, "asks for the open plans at once").toBe(1);
+
+        // And as soon as nothing changes any more, all is there, also without other news.
+        world.between = undefined;
+        world.moves.clear();
+        world.add("a", "m10");
+        await expect(async () => {
+          if (await show(page).isVisible()) await show(page).click({ timeout: 500 });
+          await expect(now(page).getByRole("heading")).toHaveText("One plan waits for you", { timeout: 500 });
+          await expect(now(page)).not.toContainText("More may wait", { timeout: 500 });
+        }).toPass({ timeout: 10_000 });
+        await expect(page.locator("a[href='#/b/only']")).toContainText("Waits for your yes");
+        await expect(page.locator("a[href='#/a/m21']")).toBeVisible();
       });
     }
 
