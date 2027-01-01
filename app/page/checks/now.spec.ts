@@ -257,14 +257,15 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
       });
     }
 
-    /** What becomes of the asks for the list from now on, and after how long. */
-    type Fate = { fails?: "busy" | "refused" | "lost" | "never" | undefined; only?: (ask: Ask) => boolean; after?: number; until?: Promise<void> };
+    /** What becomes of the asks for the list from now on, and after how long. `begins`: one of them came. */
+    type Fate = { fails?: "busy" | "refused" | "lost" | "never" | undefined; only?: (ask: Ask) => boolean; after?: number; until?: Promise<void>; begins?: () => void };
     const WHY = { busy: { code: "store_busy", field: "store", says: "it is away, or busy", instead: "ask again" }, refused: { code: "key_unknown", field: "connection", says: "nobody knows this key", instead: "-" } };
     const fated = async (page: Page, fate: Fate) => {
       await page.route("**/ask", async (route) => {
         const ask: Ask = route.request().postDataJSON();
         const { fails, only, after = 0, until } = fate;
         if (!isList(ask) || !(only?.(ask) ?? true)) return route.fallback();
+        fate.begins?.();
         await until;
         await new Promise((resolve) => setTimeout(resolve, after));
         if (fails === "never") return;
@@ -656,7 +657,7 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
       const told = await watches(page, false, "answer everything");
       // The project comes together with its plan, so there is one change and not two. And only with the first look that is slow.
       await b.sends("one", plan());
-      const begins = page.waitForRequest((one) => one.url().endsWith("/ask") && isList(one.postDataJSON()));
+      const begins = new Promise<void>((done) => (fate.begins = done));
       fate.after = 5000;
       await draws(page);
       seen.push(b);
