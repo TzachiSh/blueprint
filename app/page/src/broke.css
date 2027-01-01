@@ -2,12 +2,12 @@
 .pop .note .trouble:has(.copies) {
   max-height: 11em;
 }
-.pop textarea:has(+ .trouble .copies) {
-  height: 2.5rem;
-}
-.pop textarea + .trouble:has(.copies) {
-  height: 5.5rem;
-  line-height: var(--head-line);
+/* A field has the sentence itself, so only the button lies over the end of the text, which can scroll out from under it. */
+.page:has(.pen > .trouble):has(.note .copies) > .in::after {
+  content: "";
+  display: block;
+  flex: none;
+  height: var(--press);
 }
 .copies > .swap {
   text-decoration: inherit;

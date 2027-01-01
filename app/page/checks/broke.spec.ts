@@ -141,10 +141,11 @@ for (const [name, viewport] of Object.entries({ small: { width: 320, height: 640
         const asked: string[] = [];
         page.on("request", (one) => one.method() === "POST" && one.postDataJSON()?.do === does && asked.push(`Id: ${one.postDataJSON().id}`));
         await press(page);
-        const told = pop(page).getByRole("alert").filter({ visible: true });
+        const told = pop(page).locator("[role=alert] > p").filter({ visible: true });
         await expect(told).toHaveCount(1);
         await expect(told).toContainText("saved");
-        await expect(told.getByRole("button", { name: COPY })).toBeInViewport({ ratio: 1 });
+        await expect(told).not.toContainText("in the plan any more");
+        await expect(pop(page).getByRole("button", { name: COPY, exact: true })).toBeInViewport({ ratio: 1 });
         const text = await copied(page, true);
         expect(text).toContain("Code: maybe_saved");
         expect(asked).toContain(/^Id: .+$/m.exec(text)?.[0]);
@@ -168,12 +169,14 @@ for (const [name, viewport] of Object.entries({ small: { width: 320, height: 640
       await pop(page).getByRole("button", { name: "Send", exact: true }).click();
       await expect(button(page)).toBeVisible();
       code = "broke";
+      await page.keyboard.press("Escape");
+      await expect(pop(page)).toHaveCount(0);
       await page.goto(`${at}/decide/orders`);
       await page.getByRole("button", { name: "They are deleted too" }).click();
       await expect.poll(() => ids.choose).toBeDefined();
       await expect(page.locator(".bar .n")).toHaveText("2");
       expect(await copied(page, true)).toContain(`Id: ${ids.choose}`);
-      await page.goto(`${at}/plan/unsaved`);
+      await page.locator(".bar").getByRole("button", { name: "Not saved" }).click();
       const rows = pop(page).locator(".not-saved li");
       await expect(rows).toHaveCount(2);
       for (const [n, id] of [ids.words, ids.choose].entries()) {
@@ -183,15 +186,15 @@ for (const [name, viewport] of Object.entries({ small: { width: 320, height: 640
         await its.click();
         await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toContain(`Id: ${id}`);
       }
-      // One more try breaks again, and has a new ask.
-      const before = ids.words;
-      const row = rows.first();
+      // One more try breaks again, and has a new ask. Only words keep theirs, so that they count once.
+      const before = ids.choose;
+      const row = rows.last();
       await row.getByRole("button", { name: "Try again" }).click();
-      await expect.poll(() => ids.words).not.toBe(before);
+      await expect.poll(() => ids.choose).not.toBe(before);
       const its = row.getByRole("button", { name: COPY, exact: true });
       await expect(its).toBeEnabled();
       await its.click();
-      await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toContain(`Id: ${ids.words}`);
+      await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toContain(`Id: ${ids.choose}`);
       await fits(page);
     });
 

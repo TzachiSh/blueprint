@@ -1932,14 +1932,15 @@ p.stage {
   overflow: auto;
 }
 .page:has(.pen > .trouble) .note {
-  > .trouble {
+  > .trouble > p,
+  > .trouble:not(:has(.copies)) {
     display: none;
   }
-  > div {
+  &:not(:has(.copies)) > div {
     visibility: visible !important;
   }
 }
-.pop .note:has(> div) + .does {
+.pop .note:has(> :not(.trouble)) + .does {
   margin-top: var(--gap-2);
 }
 .pop .does {

@@ -92,7 +92,7 @@ function named(one: Said): string | undefined {
 /** Whether what they said still has somewhere to go. Words can be said on what is gone, and Restore is about that. */
 export function hasPlace(screen: Screen, one: Said): boolean {
   const { on = "", choose, words } = argsOf(one);
-  if (on === "plan") return true;
+  if (one.ask.do === "drop" || on === "plan") return true;
   if (on.startsWith("line/")) return screen.lines.some(({ n }) => on === `line/${n}`);
   if (words !== undefined && screen.approved && on in places(screen.approved.plan)) return true;
   if (words !== undefined && screen.gone.some((gone) => on === ("decision" in gone ? `decisions/${gone.decision}` : `contract/${gone.line}`))) return true;
@@ -309,12 +309,15 @@ export function Field({ field, ...props }: Writes & { field?: Ref<HTMLTextAreaEl
           setDraft(isBlank ? "" : value);
         }}
       />
-      {told && <Trouble is={told} scrolls />}
+      {told && <Trouble is={{ says: told.says }} scrolls />}
       <Sends name={props.name} send={props.send} args={props.args} />
     </div>
   );
 }
-/** What went wrong with a press in this window. A field gives it a part of its own room, so that it covers nothing. */
+/**
+ * What went wrong with a press in this window. A field gives the sentence a part of its own room, so that it covers nothing. Its button
+ * stands at the foot of the window, where nobody types.
+ */
 export const Told = createContext<Wrong | undefined>(undefined);
 /** One place for a button that only opens something, and for an Undo. */
 export const Shares = ({ undo, children }: { undo: { is: ReactNode } | undefined; children: ReactNode }) => (undo ? <span className="shares">{children}{undo.is}</span> : children);
