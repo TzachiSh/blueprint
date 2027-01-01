@@ -87,7 +87,7 @@ struct Chose {
 }
 
 /// The way that they took last at a decision, and what was there before it. That counts for nothing since.
-#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Took {
     way: String,
