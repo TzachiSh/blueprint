@@ -2,7 +2,7 @@
 // also when another tab knew it earlier. Here the looks of the first tab come late, and those of the others at once.
 import { expect, type Page } from "@playwright/test";
 import { test } from "./still.ts";
-import { type Agent, approves, example, Trial } from "./trial.ts";
+import { type Agent, approves, example, SAVED_BOX, Trial } from "./trial.ts";
 
 const trial = new Trial();
 const OWN = "contract/orders/a";
@@ -58,7 +58,7 @@ async function opens(tab: Page, plan: string): Promise<void> {
 const PRESSES: Record<string, { before: () => Promise<unknown>; press: (page: Page) => Promise<void>; has?: string }> = {
   Approve: { before: () => agent.sends("one", example()), press: approves, has: ".after-yes .stop:not([style*=hidden])" },
   Stop: { before: async () => (await agent.sends("one", example()), await approvedAlready("one")), press: (page) => button(page, "Stop").click(), has: "[data-is=stopped]" },
-  Setup: { before: () => agent.sends("one", example()), press: (page) => page.getByRole("checkbox").first().click(), has: ".approval input:checked" },
+  Setup: { before: () => agent.sends("one", example()), press: (page) => page.getByRole("checkbox").first().click(), has: `.approval ${SAVED_BOX}:checked` },
   Restore: { before: () => changed("one", true), press: (page) => button(page, "Revert").click() },
   Accept: { before: () => changed("one", false), press: (page) => button(page, "Accept").click(), has: ".change [aria-pressed=true]" },
 };

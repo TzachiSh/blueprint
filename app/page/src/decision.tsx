@@ -21,8 +21,8 @@ export function decisionsOf({ screen, parts, now, said }: Known) {
   const looked = (d: Decision) => goes(d).length > 0 || now.screen.seen[d.key]?.saw === mark(d);
   /** Blueprint knows that they looked at it, so their yes says the same. */
   const reviewed = (d: Decision) => goes(d).some((one) => one.ended !== undefined) || now.screen.seen[d.key]?.saw === mark(d);
-  /** They looked at it, and then the agent wrote it anew. What they pressed doesn't count for this text. */
-  const anew = (d: Decision) => !!now.screen.seen[d.key] && !looked(d);
+  /** They looked at it, and then the agent changed it. What they pressed doesn't count for this text. */
+  const changed = (d: Decision) => !!now.screen.seen[d.key] && !looked(d);
   /**
    * Which way stands, and nothing else says it. Room is kept for the ways of this screen only, so one that isn't among them
    * has no name here. `took`: it is theirs, and the agent didn't write it yet. `isTheirs`: they had one open here, or took one since.
@@ -45,14 +45,14 @@ export function decisionsOf({ screen, parts, now, said }: Known) {
   /** The way that couldn't be saved. */
   const fails = (d: Decision) => ways(pressed(d).filter((one) => one.why)).at(-1);
   const led = all.filter((d) => d.weight === "large" || d.lasting || parts.small_decisions);
-  return { all, led, small: all.filter((d) => !led.includes(d)), looked, reviewed, standing, chosen, sends, fails, anew, first: led.find((d) => !looked(d)) };
+  return { all, led, small: all.filter((d) => !led.includes(d)), looked, reviewed, standing, chosen, sends, fails, changed, first: led.find((d) => !looked(d)) };
 }
 
 export function DecisionCard({ decision }: { decision: Decision }) {
   const here = useHere();
   const { screen, news: all, project, plan } = here;
   const { standing, sends, fails } = decisionsOf(here);
-  const [isAnew] = useState(() => decisionsOf(here).anew(decision));
+  const [isChanged] = useState(() => decisionsOf(here).changed(decision));
   const say = useSay();
   const can = useCan();
   const on = `decisions/${decision.key}`;
@@ -93,7 +93,7 @@ export function DecisionCard({ decision }: { decision: Decision }) {
       <p className="about" dir="auto">
         {decision.about}
         {decision.lasting && <Danger />}
-        {isAnew ? <span className="tag new">Written anew since you looked</span> : <NewsTag on={on} />}
+        {isChanged ? <span className="tag new">Changed since you looked</span> : <NewsTag on={on} />}
       </p>
       {decision.today && <Text className="quiet">{decision.today}</Text>}
       {screen.stage === "approved" && can && ways.length > 0 && (

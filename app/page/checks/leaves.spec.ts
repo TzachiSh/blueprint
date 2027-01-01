@@ -2,7 +2,7 @@
 // waits in it is gone with the page. So whatever they pressed is saved, or told as not saved, and no yes goes ahead of the rest.
 import { expect, type Page } from "@playwright/test";
 import { test } from "./still.ts";
-import { type Agent, approves, comes, example, Trial } from "./trial.ts";
+import { type Agent, approves, comes, example, savedBox, Trial } from "./trial.ts";
 
 const trial = new Trial();
 const LINES = [1, 2, 3, 4, 5];
@@ -214,6 +214,35 @@ test("of two presses on one place the second waits for the first when they leave
   await expect.poll(() => order, { timeout: 15_000 }).toEqual(["First way", "saved", "Third way", "saved"]);
   const chosen = (await agent.read("ways")).lines.filter(({ chosen, closed }: { chosen?: boolean; closed: boolean }) => chosen && !closed);
   expect(chosen.map(({ words }: { words: string }) => words)).toEqual(["Third way"]);
+});
+
+test("a box under Setup shows a press at once, and the next one takes it back while the first is still being saved", async ({ page }) => {
+  for (const end of ["saved", "refused"]) {
+    await agent.sends(end, example());
+    const asks: boolean[] = [];
+    const goes = Promise.withResolvers<void>();
+    await page.unrouteAll({ behavior: "ignoreErrors" });
+    await page.route("**/ask", async (route) => {
+      const ask = route.request().postDataJSON();
+      if (ask.do !== "say" || ask.args.ready === undefined) return route.continue();
+      asks.push(ask.args.ready);
+      await goes.promise;
+      if (end === "saved") return route.continue();
+      await route.fulfill({ json: { id: ask.id, ok: false, why: { code: "store_busy", field: "store", says: "it is away", instead: "again" } } });
+    });
+    await opens(page, end);
+    await box(page).click();
+    await expect(box(page)).toBeChecked({ timeout: 1000 });
+    if (end === "saved") {
+      await box(page).click();
+      await expect(box(page)).not.toBeChecked({ timeout: 1000 });
+    }
+    goes.resolve();
+    await expect(savedBox(box(page))).not.toBeChecked({ timeout: 15_000 });
+    await expect(lost(page)).toHaveCount(end === "saved" ? 0 : 1);
+    expect(asks).toEqual(end === "saved" ? [true, false] : [true]);
+    expect(await isSetUp(end)).toBe(false);
+  }
 });
 
 test("what they took back before they left never goes out", async ({ context }) => {

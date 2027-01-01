@@ -6,9 +6,9 @@ use blueprint_checks::answering;
 use on_file::new;
 
 #[tokio::test]
-async fn a_decision_written_anew_wasnt_looked_at() {
-    answering::a_decision_written_anew_wasnt_looked_at(&new(
-        "a_decision_written_anew_wasnt_looked_at",
+async fn a_decision_whose_text_changed_wasnt_looked_at() {
+    answering::a_decision_whose_text_changed_wasnt_looked_at(&new(
+        "a_decision_whose_text_changed_wasnt_looked_at",
     ))
     .await;
 }

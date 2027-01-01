@@ -6,7 +6,7 @@ import { mkdirSync, mkdtempSync, readFileSync, realpathSync, symlinkSync, writeF
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { expect, type Page } from "@playwright/test";
+import { expect, type Locator, type Page } from "@playwright/test";
 
 const given = (name: string): string => {
   const value = process.env[name];
@@ -207,6 +207,10 @@ export async function changesAtOnce(page: Page): Promise<void> {
 export const progress = (page: Page) => page.locator(".progress");
 /** The button that opens all of the plan, on the screen after the last question. The question screens have it too, and don't count here. */
 export const whole = (page: Page) => page.locator("#page:has(.bar .yes) .plan-head").getByRole("button", { name: "Whole plan" });
+/** A box under Setup shows a press at once, and is busy until Blueprint has it. So a checked box alone says only that somebody pressed. */
+export const SAVED_BOX = "input[type=checkbox]:not([aria-busy=true])";
+/** This box, once Blueprint has what it shows. */
+export const savedBox = (box: Locator) => box.and(box.page().locator(SAVED_BOX));
 /** In the whole plan: the mark at each place that isn't as they last saw it, with the place in `data-on`. */
 export const marked = (page: Page) => page.locator(".pop > .page .mark[data-on]").filter({ visible: true });
 /** What the page says of a yes that arrived. */
