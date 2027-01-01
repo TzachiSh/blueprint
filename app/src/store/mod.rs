@@ -1,5 +1,5 @@
 //! Keeps everything, in Dolt. Each save is one Dolt commit, and an old version comes from Dolt's history.
-//! All SQL is in sql/: `tables` and `old` run at every start, `fill` once, and `queries` are what the store asks.
+//! All SQL is in sql/: `tables` run at every start, and `queries` are what the store asks.
 //! In and out: `Store` in core/src/ports.rs. What it has to hold to is tried by checks/.
 //! Check: scripts/up.sh
 
@@ -73,40 +73,14 @@ async fn tables(mut one: MySqlConnection) -> anyhow::Result<()> {
         sql!("tables/plans"),
         sql!("tables/connections"),
         sql!("tables/asks"),
-        sql!("old/records"),
-        sql!("old/done"),
     ] {
         start(file, &mut one).await?;
-    }
-    for (name, file) in [
-        ("records_closed", sql!("old/records_closed")),
-        ("done_closed", sql!("old/done_closed")),
-    ] {
-        let asks = sql!("old/is_closed");
-        let there = sqlx::query_scalar::<_, i64>(asks.text).bind(name);
-        if step("starting", asks.file, there.fetch_one(&mut one)).await? == 0 {
-            start(file, &mut one).await?;
-        }
     }
     let asks = sql!("tables/has_lines");
     let there = sqlx::query_scalar::<_, i64>(asks.text);
     if step("starting", asks.file, there.fetch_one(&mut one)).await? == 0 {
         start(sql!("tables/lines"), &mut one).await?;
     }
-    // Once, and all of it or nothing: what is there already was filled, or saved since.
-    let mut all = step("beginning", "", one.begin()).await?;
-    let asks = sql!("fill/is_filled");
-    let filled = sqlx::query_scalar::<_, bool>(asks.text);
-    if !step("starting", asks.file, filled.fetch_one(&mut *all)).await? {
-        for file in [
-            sql!("fill/plans"),
-            sql!("fill/connections"),
-            sql!("fill/asks"),
-        ] {
-            start(file, &mut all).await?;
-        }
-    }
-    step("committing", "", all.commit()).await?;
     // Also what a start that was cut off here left without a commit.
     for file in [sql!("tables/add"), sql!("tables/commit")] {
         start(file, &mut one).await?;
@@ -319,13 +293,7 @@ async fn get(
     if newest.as_ref().is_none_or(|newest| newest.n == at) {
         return Ok(newest);
     }
-    for file in [sql!("queries/plan_old"), sql!("queries/plan_older")] {
-        let old = one(placed(file, place).bind(Some(at)), on).await?;
-        if old.is_some() {
-            return Ok(old);
-        }
-    }
-    Ok(None)
+    one(placed(sql!("queries/plan_old"), place).bind(Some(at)), on).await
 }
 
 /// All of it, up to the commit, which ends the transaction. When it returns before that, nothing was saved.

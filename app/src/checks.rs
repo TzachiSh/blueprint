@@ -423,67 +423,6 @@ plan "p" "a", version 1"#,
     assert_eq!(said(old), Some((1, Some(json!(SECRET)))));
 }
 
-/// A database that a Blueprint before the commits filled. Two start on it at once, after one that was cut off.
-#[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs Docker: scripts/up.sh"]
-async fn an_old_database_opens() {
-    let on = database("older", "create database older").await;
-    let mut old = beside(&on.0).await;
-    let write = "insert into records (kind, project, name, n, value, who, id) values
-        ('plan', 'p', 'a', 1, '\"a 1\"', 'cli/w', '1'), ('plan', 'p', 'a', 2, '1.0', 'cli/w', '2'),
-        ('plan', 'P', 'a', 1, '{broken', 'cli/w', '3'), ('project', 'p', '', 1, '\"known\"', 'cli/w', '2'),
-        ('access', '', '', 1, '\"keys 1\"', 'owner/', '4'), ('access', '', '', 2, '\"keys 2\"', 'owner/', '5')";
-    for file in [
-        include_str!("store/sql/old/records.sql"),
-        include_str!("store/sql/old/done.sql"),
-        write,
-        "insert into done values ('cli/w', '1', 'its mark', '\"first\"')",
-        // Cut off after the first tables.
-        include_str!("store/sql/tables/ignored.sql"),
-        include_str!("store/sql/tables/plans.sql"),
-        include_str!("store/sql/old/records_closed.sql"),
-    ] {
-        sqlx::raw_sql(file).execute(&mut old).await.expect(file);
-    }
-    let was = "select concat(kind, project, name, n, value, who, id) from records order by 1";
-    let before = texts(&mut old, was).await;
-
-    let (store, other) = tokio::join!(on.open(), on.open());
-    let (store, _other) = (store.expect("one opens"), other.expect("the other opens"));
-    let (a, access) = (place("plan", "p", "a"), place("access", "", ""));
-    for (place, at, should) in [
-        (&a, None, (2, Some(json!(1.0)))),
-        (&a, Some(1), (1, Some(json!("a 1")))),
-        (&place("plan", "P", "a"), None, (1, None)),
-        (&place("project", "p", ""), None, (1, Some(json!("known")))),
-        (&access, None, (2, Some(json!("keys 2")))),
-        (&access, Some(1), (1, Some(json!("keys 1")))),
-    ] {
-        let got = store.get(place, at).await.expect("get");
-        assert_eq!(said(got), Some(should), "{place:?} {at:?}");
-    }
-    let same = store.add(ask("cli/w", "1", json!(0)), vec![]).await;
-    assert!(matches!(same, Err(Refused::Known(first)) if first.answer == "first"));
-    let next = store.add(
-        ask("cli/w", "6", json!(0)),
-        vec![(a.clone(), 2, json!(3)).into()],
-    );
-    next.await.expect("a save on what was there");
-
-    // Another start changes nothing, and an older Blueprint can't write beside it.
-    let store = on.open().await.expect("it opens again");
-    let newest = store.get(&a, None).await.expect("get");
-    assert_eq!(said(newest), Some((3, Some(json!(3)))));
-    for late in [
-        "insert into records values ('plan', 'p', 'a', 3, '0', 'cli/w', '9')",
-        "insert into done values ('cli/w', '9', '', '0')",
-    ] {
-        let no = sqlx::raw_sql(late).execute(&mut old).await.unwrap_err();
-        assert!(no.to_string().contains("newer Blueprint"), "{no}");
-    }
-    assert_eq!(texts(&mut old, was).await, before);
-}
-
 fn confirmed() -> std::path::PathBuf {
     let home = config::read().expect("the settings of the check").home;
     home.join("confirmed")

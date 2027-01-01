@@ -899,7 +899,7 @@
  },
  {
   "who": "page",
-  "what": "What the agent handled, and the decision that was written anew",
+  "what": "What the agent handled, and the decision that it changed",
   "ask": {
    "v": "0.9",
    "id": "r19",

@@ -1,7 +1,7 @@
 """The way that the owner chose last is what they approve. The orders of what both sides do, by what became of the last press, and random games with three agents.
 The contract tells here for which way the agent wrote it: "for b", or "for b, 3" in other words. Blueprint doesn't know that, so this looks at the result, and not at how the core decides.
-The steps: `e:b` is the way b of a second decision, `begins` is a write that `arrives` later, and `older` leaves the plan as an older Blueprint did."""
-import json,random,sys
+The steps: `e:b` is the way b of a second decision, and `begins` is a write that `arrives` later."""
+import random,sys
 from story import T,O,A,L,dec,P1,M1
 D="decisions/d"; E="decisions/e"
 of=lambda says: says.removeprefix("for ").split(",")[0]          # `a` and `a, 3` are one way
@@ -104,21 +104,6 @@ UNSEEN={ "none":{
   "41":"press b; begins both b; press c; arrives; decision c; send done; approve",
   "late-after-not":"press b; sentence for a, mine; begins contract b; press a; send not; arrives; send; approve",
   "their-sentence, a-false-done":"press b; sentence for b; press a; send done; approve"}}
-OLDER={ "none":{
-  "open":"press b; contract b; press c; older; press a",
-  "6":"press b; both b; send done; older a; press c; press a",
-  "7":"press b; both b; send done; older a; press a",
-  "7 approved":"press b; both b; send done; older a; approve; press a",
-  "36":"press b; both b; send not; older a; press a",
-  "35":"press b; both b; send done; older a; decision a, 2; send; press a, 2",
-  "both-anew":"press b; both b; send done; both a2; send; approve; older; press a2",
-  "nothing-written":"press b; older; press a",
-  "29":"press b; press a; older; approve; press a; is approved",
-  "never":"older; approve; press a; is approved"},
- "line":{
-  "since":"press b; older; contract b; press a"},
- "same":{
-  "45":"press b; both b; send done; older a; press b; decision b; no-done; press b; send not"}}
 def theirs():          # the owner's own sentence, for every way: before they choose, in between, after it, and where the contract follows the decision again. Gives name, steps, what the last press gets, and whether the two are parted for good
     for start in("","approve; ","shares a; send; ","shares a; send; approve; "):
         for w in "abc":
@@ -129,7 +114,7 @@ def theirs():          # the owner's own sentence, for every way: before they ch
             yield n+"after",f"{start}press b; press a; {s}","none",False          # the sentence is what they said last, and the agent has it
             yield n+"on what is written",f"{start}press b; both b; send done; press a; {s}; press b","line",False
             if "shares" in start: yield n+"for two decisions",f"{start}press b; press e:b; {s}; press a; press e:a","line",False
-# In UNSEEN the agent changes only the decision or only the contract while no choice is open, or the owner writes a sentence then, or as it answers `not`, or its `done` isn't true. Left out on purpose. So are the plans in OLDER in which the two had parted already.
+# In UNSEEN the agent changes only the decision or only the contract while no choice is open, or the owner writes a sentence then, or as it answers `not`, or its `done` isn't true. Left out on purpose.
 class G(T):
     def __init__(s): super().__init__(); s.begun=None; s.start(); s.write({D:ways("a"),P1:L("for a")}); s.send("done")
     def write(s,x): s.ok(A,"write",rev=s.see()["rev"],set=x)
@@ -171,16 +156,9 @@ class G(T):
         elif what=="no-done": assert not s.send("done"),"an untrue `done`"
         elif what=="no-way": assert s.no(O,"say",on=D,choose=w,saw=s.see()["marks"][D])["field"]=="choose"
         elif what=="approve": s.yes()
-        elif what=="older": s.older(w)
         elif what=="is": assert s.see()["stage"]==w
         else: raise KeyError(what)
         s.turns(); return r
-    def older(s,w):          # `done` was true with the decision still at `w`, and a choice had the `rev` of its press
-        c=s.b.s.c; n,r=c.execute("select n,rec from r where kind='plan' order by n desc limit 1").fetchone(); r=json.loads(r)
-        if w: r["plan"]["decisions"][0]={**ways(w),"key":"d"}
-        for l in r["lines"]:
-            if "lines" in l and not l["closed"]: l["rev"]=r["rev"]
-        c.execute("update r set rec=? where kind='plan' and n=?",(json.dumps(r),n))
 def order(name,steps,want):
     g=G(); last=None
     for x in steps.split("; "):
@@ -194,11 +172,9 @@ def order(name,steps,want):
     if want=="none" and steps.split("; ")[-1].startswith("press") and "e:" not in steps: assert v["rev"]==before[0]["rev"]+any(l.get("chosen") and not l["closed"] for l in before[0]["lines"]),name
     return of(d)!=of(p)          # the decision and the contract are for two ways
 ALL=[(n,o,w,h is UNSEEN) for h in(COUNTS,UNSEEN) for w,t in h.items() for n,o in t.items()]+list(theirs())
-def one(i): n,o,w,parted=ALL[i%len(ALL)]; is_=order(n,o,w); assert is_ or not parted or n in("34","late, nothing-open"),n          # for both.py, which can't make an older plan there
+def one(i): n,o,w,parted=ALL[i%len(ALL)]; is_=order(n,o,w); assert is_ or not parted or n in("34","late, nothing-open"),n          # for both.py
 def orders():
     for i in range(len(ALL)): one(i)
-    for w,t in OLDER.items():
-        for n,o in t.items(): order(n,o,w)
 AGENTS=("careful","careless","slow")
 def play(seed,agent,turns=40):
     """The careful agent writes the decision and the contract for one way and says what is true. The careless one leaves one of them behind, and says `done` whenever Blueprint takes it. What the slow one writes and sends arrives late.
@@ -257,7 +233,7 @@ def play(seed,agent,turns=40):
     if g.see()["stage"]!="approved": log.append("the end"); g.step("send not"); g.yes()          # nobody is ever stuck
     return cnt
 if __name__=="__main__":
-    orders(); print("the orders:",len(ALL)+sum(map(len,OLDER.values())))
+    orders(); print("the orders:",len(ALL))
     for agent in AGENTS:
         tot={}
         for s in range(int(sys.argv[1]),int(sys.argv[2])):
