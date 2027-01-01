@@ -1,6 +1,7 @@
 // The asks of the page, and whether the parts of Blueprint are there.
 import { type Answer, type Asked, Client, type Health, listen } from "blueprint-sdk";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { same } from "./compare.ts";
 import { isText, keep, kept } from "./kept.ts";
 
 declare global {
@@ -108,7 +109,9 @@ export function begin(): void {
 }
 
 /** A program goes by `code`, and never by a sentence. */
-export type Refusal = { code: string; field: string; says: string; instead: string };
+export type Refusal = { code: string; field: string; says: string; instead: string; /** The owner can't mend it alone. errors.json says which. */ copy?: true };
+/** An ask that broke, for whoever looks for the cause. */
+export type Broke = { code: string; ask: Asked; id: string; at: number };
 export const refusal = (answer?: Answer): Refusal | undefined =>
   answer && !answer.ok ? (answer.why as Refusal) : undefined;
 
@@ -118,6 +121,8 @@ export type Look = {
   /** The last answers that were none of them a refusal. They stay when a later look is refused. */
   got?: Answer[];
   no?: Refusal;
+  /** The ask that was refused, when something broke. While the same ask goes on breaking, it stays the first one: they may be copying it. */
+  broke?: Broke | undefined;
   away: boolean;
   /** When this look began. */
   began: number;
@@ -126,11 +131,16 @@ export type Look = {
   isOld: boolean;
 };
 
+/** Only with an error that has the button. */
+export const brokeOf = ({ copy, code }: Refusal, ask: Asked, id: string, at: number): Broke | undefined => (copy ? { code, ask, id, at } : undefined);
+
 class Refused extends Error {
   readonly no: Refusal;
-  constructor(no: Refusal) {
+  readonly broke: Broke | undefined;
+  constructor(no: Refusal, ask: Asked, id: string) {
     super(no.says);
     this.no = no;
+    this.broke = brokeOf(no, ask, id, Date.now());
   }
 }
 /** The answers to all of these, or the first thing that went wrong. */
@@ -140,7 +150,7 @@ const answers = (asks: Asked[], ends: AbortController[]): Promise<Answer[]> =>
     ends.push(mine);
     const got = await client.ask(ask, { ends: mine.signal });
     const no = refusal(got);
-    if (no) throw new Refused(no);
+    if (no) throw new Refused(no, ask, got.id);
     return got;
   }));
 
@@ -204,9 +214,12 @@ export function useLook<First = undefined>(asks: Asked[], more?: (got: Answer[])
       },
       (e: unknown) => {
         if (now.current !== me) return;
-        const no = e instanceof Refused ? e.no : undefined;
+        const { no, broke } = e instanceof Refused ? e : {};
         const busy = no?.field === "store";
-        setLook((old) => (!no ? { ...old, no, away: true } : busy && old.got ? { ...old, away: true } : { ...old, no, hadKey, away: busy, began }));
+        setLook((old) => {
+          const first = same([old.broke?.code, old.broke?.ask], [broke?.code, broke?.ask]) ? old.broke : broke;
+          return !no ? { ...old, no, broke, away: true } : busy && old.got ? { ...old, away: true } : { ...old, no, broke: first, hadKey, away: busy, began };
+        });
         end(!no || busy);
       },
     );
