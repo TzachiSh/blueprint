@@ -24,7 +24,9 @@ pub struct Plans<S: Store> {
     n: AtomicU64,
 }
 
-pub const ALL: [&str; 6] = ["approved", "dropped", "own", "waits", "way", "words"];
+pub const ALL: [&str; 7] = [
+    "approved", "back", "dropped", "own", "waits", "way", "words",
+];
 
 impl<S: Store> Plans<S> {
     pub async fn made<H: Harness<Store = S>>(h: &H) -> Self {
@@ -36,7 +38,7 @@ impl<S: Store> Plans<S> {
             all.ask(AGENT, "write", plan, write).await;
             all.ask(AGENT, "send", plan, json!({ "rev": 1 })).await;
         }
-        for plan in ["approved", "dropped"] {
+        for plan in ["approved", "back", "dropped"] {
             let saw = all.see(plan).await["view"].clone();
             all.ask(OWNER, "approve", plan, json!({ "saw": saw })).await;
         }
@@ -50,6 +52,13 @@ impl<S: Store> Plans<S> {
         let rev = all.ask(AGENT, "write", "way", write).await["rev"].clone();
         let send = json!({ "rev": rev, "handled": [done(&n, "-")] });
         all.ask(AGENT, "send", "way", send).await;
+        // They want back what they approved.
+        let rev = all.see("back").await["rev"].clone();
+        let write = json!({ "rev": rev, "set": { P: line("another", "s2") } });
+        let rev = all.ask(AGENT, "write", "back", write).await["rev"].clone();
+        all.ask(AGENT, "send", "back", json!({ "rev": rev })).await;
+        let back = json!({ "on": P, "words": "Put it back", "back": true });
+        all.ask(OWNER, "say", "back", back).await;
         // Words that were answered, and words that are open.
         let say = |words: &str| json!({ "on": P, "words": words });
         let n = all.ask(OWNER, "say", "words", say("shorter")).await["n"].clone();
