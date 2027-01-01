@@ -103,14 +103,27 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1440, height: 900
       await expect(pop(page).getByText("The same list", { exact: true }).filter({ visible: true })).toBeVisible();
     });
 
-    test("a plan that is being written and has no short texts yet has its title, and what Blueprint counts", async ({ page }) => {
-      const { short: _, ...set } = plain({ "decisions/d1": { ...small(1), name: undefined } });
-      await agent.run({ do: "write", plan: "older", args: { rev: 0, set } });
-      await page.goto(`${trial.page}/#/${agent.project}/older/plan`);
+    /** As a plan that was approved before `send` needed the short texts: nobody can send one any more, so they are taken out of the answer. */
+    const without = (page: Page, takes: (plan: any) => void) =>
+      page.route("**/ask", async (route) => {
+        if (route.request().postDataJSON().do !== "read") return route.continue();
+        const got = await (await route.fetch()).json();
+        if (got.ok) takes(got.result.plan);
+        await route.fulfill({ json: got });
+      });
+    test("a plan without the short texts has its title, and what Blueprint counts", async ({ page }) => {
+      await without(page, (plan) => {
+        delete plan.short;
+        for (const one of plan.decisions) delete one.name;
+      });
+      const at = await agent.sends("older", plain({ "decisions/d1": small(1) }));
+      await page.goto(`${at}/plan`);
       await expect(page.getByRole("heading", { level: 1, name: "Orders in a list" })).toBeVisible();
       await expect(page.getByRole("heading", { name: "Summary" })).toHaveCount(0);
       await expect(page.getByRole("button", { name: /Small thing 1.*Way 1/ })).toBeVisible();
       for (const one of await page.getByRole("heading").filter({ visible: true }).all()) expect((await one.textContent())?.trim()).not.toBe("");
+      await approve(page).click();
+      await expect(pop(page)).toContainText("Danger: not stated by the agent");
     });
 
     test("each of eight changes stands in the open, with the reason and the way back", async ({ page }) => {
@@ -1170,6 +1183,16 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1440, height: 900
       await comes(page);
       await page.locator(".act .to-lost button").click();
       await expect(pop(page)).toContainText("“The first one”");
+    });
+
+    test("what the agent didn't state is said, also beside the loss of a decision", async ({ page }) => {
+      await without(page, (plan) => delete plan.short.lost);
+      const lost = "The old orders are gone";
+      for (const [id, more] of [["lost", { ...small(1), lost }], ["lasting", { ...small(1), lasting: true }]] as const) {
+        await page.goto(`${await agent.sends(id, plain({ "decisions/d1": more }))}/plan/approve`);
+        await expect(pop(page).getByText("Danger: not stated by the agent"), id).toBeVisible();
+        await expect(pop(page).locator(".losses > li"), id).toHaveCount(1);
+      }
     });
 
     test("a step that is gone, new or tried otherwise stands under Changes, with its requirement, and asks for nothing", async ({ page }) => {
