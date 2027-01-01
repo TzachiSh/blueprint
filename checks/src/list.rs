@@ -21,6 +21,10 @@ use std::{
 use tokio::sync::Notify;
 
 const P: &str = "contract/new-one/p";
+/// Keys with a part of the rights.
+const ANSWERS: By = ("a key that answers", "");
+const APPROVES: By = ("a key that approves", "");
+const READS: By = ("a key that reads", "");
 
 impl<S: Store> Plan<S> {
     /// The list of all projects.
@@ -68,38 +72,37 @@ impl<S: Store> Plan<S> {
         }
     }
 
-    /// The line of the only plan says what `read` and `todo` say, for each connection.
-    async fn agrees(&self) -> Value {
-        let read = self.ok(OWNER, "read", json!({})).await;
-        let screen = &read["result"];
-        for by in [
-            OWNER,
-            AGENT,
-            ("a key that answers", ""),
-            ("a key that approves", ""),
+    /// The line of the only plan says what `read` says, and the list and `todo` give each connection what stands here. The
+    /// two take it from the same function, so neither can say what is right.
+    async fn gives(&self, owner: &Value, answers: &Value, approves: &Value) {
+        let screen = self.see().await;
+        let steps = screen["plan"]["steps"].as_array().map_or(0, Vec::len);
+        let args = match screen["stage"] == "dropped" {
+            true => json!({ "done": true }),
+            false => json!({}),
+        };
+        for (by, waits) in [
+            (OWNER, owner),
+            (ANSWERS, answers),
+            (APPROVES, approves),
+            (READS, &Value::Null),
+            (AGENT, &Value::Null),
         ] {
-            let done = json!({ "done": screen["stage"] == "dropped" });
-            let args = if done["done"] == true {
-                done
-            } else {
-                json!({})
-            };
-            let got = self.list(by, args).await;
+            let got = self.list(by, args.clone()).await;
             let line = &got["result"][0];
-            let steps = screen["plan"]["steps"].as_array().map_or(0, Vec::len);
             assert_eq!(line["title"], screen["plan"]["title"], "{got}");
             assert_eq!(line["stage"], screen["stage"]);
             assert_eq!(line["has"], screen["has"]);
             assert_eq!(line["steps"], steps);
-            let what = self.ok(by, "todo", json!({})).await["result"][0]["what"].clone();
-            let should = match by == AGENT {
-                true => Value::Null,
-                false => waits(&what),
-            };
-            assert_eq!(line["waits"], should, "for {}: {what}", by.0);
-            assert_eq!(got["waiting"], u64::from(!should.is_null()));
+            assert_eq!(&line["waits"], waits, "the list, for {}", by.0);
+            assert_eq!(got["waiting"], u64::from(!waits.is_null()), "{}", by.0);
+            // `todo` of an agent is its work, and answering.rs looks at that.
+            if by != AGENT {
+                let todo = self.ok(by, "todo", json!({})).await;
+                let what = &todo["result"][0]["what"];
+                assert_eq!(&in_one(what), waits, "`todo`, for {}: {what}", by.0);
+            }
         }
-        self.list(OWNER, json!({})).await["result"][0]["waits"].clone()
     }
 }
 
@@ -112,23 +115,21 @@ fn start(words: &str) -> String {
     }
 }
 
-/// What a line of the list has to say, by the items of `todo`.
-fn waits(what: &Value) -> Value {
+/// The items that `todo` gives somebody who decides, as a line of the list has them. They are all of one kind.
+fn in_one(what: &Value) -> Value {
     let items: Vec<&Value> = what.as_array().into_iter().flatten().collect();
-    let lines: Vec<&&Value> = items
-        .iter()
-        .filter(|one| one.get("line").is_some())
-        .collect();
-    if let Some(first) = lines.first() {
-        let words = start(first["words"].as_str().unwrap());
-        return json!({ "for": "answer", "count": lines.len(), "words": words });
-    }
     let Some(first) = items.first() else {
         return Value::Null;
     };
+    if let Some(words) = first["words"].as_str() {
+        assert!(items.iter().all(|one| one["line"].is_u64()), "{what}");
+        return json!({ "for": "answer", "count": items.len(), "words": start(words) });
+    }
+    assert_eq!(items.len(), 1, "{what}");
     if let Some(ready) = first["set up"].as_array() {
         return json!({ "for": "setup", "count": ready.len() });
     }
+    assert!(first["approve"].is_u64(), "{what}");
     let mut waits = json!({ "for": "approve", "count": 1 });
     if let Some(handled) = first["handled"].as_array().filter(|all| !all.is_empty()) {
         waits["handled"] = json!(handled.len());
@@ -149,51 +150,70 @@ async fn also_in<S: Store>(world: &World<S>, project: &str) {
     world.own("grant", Some(project), cli).await;
 }
 
-/// A line says the same as `todo` and `read`, wherever the plan stands, and for whoever may do only a part.
-pub async fn a_line_says_what_todo_says<H: Harness>(h: &H) {
+/// Wherever the plan stands: what waits, and for whom. What the owner sets up goes with the right to answer.
+pub async fn each_gets_what_it_may_do<H: Harness>(h: &H) {
     let plan = Plan::new(h).await;
-    for (to, can) in [("answers", "answer"), ("approves", "approve")] {
+    for (to, can) in [
+        ("answers", json!(["read", "answer"])),
+        ("approves", json!(["read", "approve"])),
+        ("reads", json!(["read"])),
+    ] {
         let key = seal(&format!("a key that {to}"));
-        let grant = json!({ "to": to, "can": ["read", can], "key": key });
+        let grant = json!({ "to": to, "can": can, "key": key });
         plan.world.own("grant", Some("p"), grant).await;
     }
+    let none = &Value::Null;
     plan.ok(AGENT, "write", json!({ "rev": 0, "set": full() }))
         .await;
-    assert_eq!(plan.agrees().await, Value::Null);
-    plan.write(json!({ "setup/mail": { "what": "two accounts" } }))
-        .await;
+    plan.gives(none, none, none).await;
+    let setup =
+        json!({ "setup/mail": { "what": "two accounts" }, "setup/key": { "what": "a key" } });
+    plan.write(setup).await;
     plan.send(&[]).await;
-    assert_eq!(plan.agrees().await["for"], "approve");
+    let approve = &json!({ "for": "approve", "count": 1 });
+    plan.gives(approve, none, approve).await;
     // Hebrew, because a sign isn't a byte. With 200 all of it stands there, and a longer one ends with "…".
     for long in [200, 201, 1200] {
         let words = plan.words(P, "why?").await;
-        assert_eq!(plan.agrees().await, Value::Null, "it is the agent's turn");
+        plan.gives(none, none, none).await;
         // So much of the line comes from Blueprint.
-        let own = format!("Not done, your line {words}: ").len();
-        let how = json!([{ "n": words, "did": "not", "how": "א".repeat(long - own) }]);
-        plan.send(how.as_array().unwrap()).await;
-        let waits = plan.agrees().await;
-        let words = waits["words"].as_str().unwrap();
-        assert_eq!(words.ends_with('…'), long > 200, "{words}");
+        let own = format!("Not done, your line {words}: ");
+        let how = "א".repeat(long - own.len());
+        let not = json!([{ "n": words, "did": "not", "how": how }]);
+        plan.send(not.as_array().unwrap()).await;
+        let says = match long > 200 {
+            true => format!("{own}{}…", "א".repeat(200 - own.len())),
+            false => own + &how,
+        };
+        let answer = &json!({ "for": "answer", "count": 1, "words": says });
+        plan.gives(answer, answer, none).await;
+        // It waits for the answer also while the agent writes again.
+        plan.write(json!({ "about": format!("about {long}") }))
+            .await;
+        assert_eq!(plan.see().await["stage"], "writing");
+        plan.gives(answer, answer, none).await;
+        plan.send(&[]).await;
         let todo = plan.ok(OWNER, "todo", json!({})).await;
-        let what = todo["result"][0]["what"].as_array().unwrap();
-        for line in what.iter().filter_map(|one| one.get("line")) {
-            plan.take(line).await;
-        }
+        plan.take(&todo["result"][0]["what"][0]["line"]).await;
     }
-    assert_eq!(plan.agrees().await["for"], "approve");
+    let approve = &json!({ "for": "approve", "count": 1, "handled": 3 });
+    plan.gives(approve, none, approve).await;
     plan.approve().await;
-    assert_eq!(plan.agrees().await, json!({ "for": "setup", "count": 1 }));
-    let saw = plan.see().await["marks"]["setup/mail"].clone();
-    let ready = json!({ "on": "setup/mail", "ready": true, "saw": saw });
-    plan.ok(OWNER, "say", ready).await;
-    assert_eq!(plan.agrees().await, Value::Null);
+    for count in [2, 1] {
+        let setup = &json!({ "for": "setup", "count": count });
+        plan.gives(setup, setup, none).await;
+        let on = ["setup/mail", "setup/key"][count - 1];
+        let saw = plan.see().await["marks"][on].clone();
+        let ready = json!({ "on": on, "ready": true, "saw": saw });
+        plan.ok(OWNER, "say", ready).await;
+    }
+    plan.gives(none, none, none).await;
     plan.words("plan", "open it again").await;
-    plan.agrees().await;
+    plan.gives(none, none, none).await;
     plan.ok(ANOTHER, "take", json!({})).await;
-    plan.agrees().await;
+    plan.gives(none, none, none).await;
     plan.ok(OWNER, "drop", json!({})).await;
-    plan.agrees().await;
+    plan.gives(none, none, none).await;
     // Without a word of the ask it isn't there any more, and with it it is.
     assert_eq!(plan.pages(OWNER, json!({})).await, [""; 0]);
     let done = json!({ "done": true });
