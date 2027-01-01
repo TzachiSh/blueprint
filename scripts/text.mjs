@@ -81,7 +81,7 @@ const rules = [
   field("setup", "How", (one) => one.how),
   ["setup", /^The owner doesn't say yet that it is there$/, (_, one, { S }) => !S.ready[one.key]],
   ["setup", /^The owner said that it is there$/, (_, one, { S }) => sameAsNow(S.ready[one.key].saw, S, `setup/${one.key}`)],
-  ["setup", /^The owner said that it is there, and it was written anew since\. It counts once they say it again$/, (_, one, { S }) => S.ready[one.key] && !sameAsNow(S.ready[one.key].saw, S, `setup/${one.key}`)],
+  ["setup", /^The owner said that it is there, and the entry changed since\. It counts once they say it again$/, (_, one, { S }) => S.ready[one.key] && !sameAsNow(S.ready[one.key].saw, S, `setup/${one.key}`)],
   field("things", "What it is", (one) => one.about),
   field("things", "Uses", (one) => one.uses.join(", ")),
 

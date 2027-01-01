@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import AxeBuilder from "@axe-core/playwright";
 import { expect, type Page } from "@playwright/test";
 import { test } from "./still.ts";
-import { changesAtOnce, type Agent, approve, approves, approved, card, example, marked, next, plan, progress, showSent, Trial, whole } from "./trial.ts";
+import { changesAtOnce, type Agent, approve, approves, approved, card, example, marked, next, plan, progress, savedBox, showSent, Trial, whole } from "./trial.ts";
 
 const trial = new Trial();
 /** Whatever opens with a press, by that press. */
@@ -143,7 +143,7 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
       // Right after it folded, the page takes no press for 0.7 seconds.
       await page.waitForTimeout(800);
       await progress(page).getByRole("button", { name: /^Setup/ }).click();
-      await expect(mail).toBeChecked();
+      await expect(savedBox(mail)).toBeChecked();
       await page.getByRole("button", { name: "Stop", exact: true }).click();
       await expect(progress(page).getByText("Nobody builds until you approve again.")).toBeVisible();
       expect((await agent.read("story")).stage).toBe("with the owner");
@@ -205,7 +205,7 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
       await expect.poll(() => placesOf(page)).toEqual(all);
       await expect(rowOf(page, "decisions/who").getByText("Replaced", { exact: true })).toBeVisible();
       await page.goto(`${at}/decide/who`);
-      await expect(card(page).getByText("Written anew since you looked")).toBeVisible();
+      await expect(card(page).getByText("Changed since you looked")).toBeVisible();
     });
 
     test("every field of a plan is on the page", async ({ page }) => {
@@ -298,6 +298,7 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
       await expect(card(page)).toBeVisible();
       await says({ title: "The second title", about: "Another aim", "decisions/orders": { ...example()["decisions/orders"], why: "The law says so" } });
       await expect(card(page).locator(".changes")).toContainText("1 other place");
+      await expect(card(page).locator(".about .tag.new")).toHaveText("Replaced");
       await was().locator("summary").click();
       await expect(was()).toContainText(why);
       await expect(was()).not.toContainText("The law says so");
@@ -487,7 +488,7 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
       })();
       const mail = page.getByRole("checkbox", { name: /the switch at the mail service/ });
       await mail.click();
-      await expect(mail).toBeChecked({ timeout: 6000 });
+      await expect(savedBox(mail)).toBeChecked({ timeout: 6000 });
       isOver = true;
       await storm;
       await page.unrouteAll({ behavior: "ignoreErrors" });
@@ -583,12 +584,12 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
       await expect(page.getByRole("alert").filter({ hasText: "away" })).toBeVisible();
       told.resolve();
       await page.unrouteAll({ behavior: "wait" });
-      await expect(mail).toBeChecked({ timeout: 15_000 });
+      await expect(savedBox(mail)).toBeChecked({ timeout: 15_000 });
       await expect(page.getByRole("alert")).toHaveCount(0);
       await mail.click();
-      await expect(mail).not.toBeChecked();
+      await expect(savedBox(mail)).not.toBeChecked();
       await mail.click();
-      await expect(mail).toBeChecked();
+      await expect(savedBox(mail)).toBeChecked();
     });
 
     test("what the owner typed stays, over the bell, a reload and a refused press", async ({ page }) => {
@@ -611,7 +612,7 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
       // A press with the old text is refused, and says so. The new one comes when they ask for it, and the words are still there.
       await page.getByRole("button", { name: /They are deleted too/ }).click();
       const bar = page.locator(".bar");
-      await expect(bar.getByRole("alert").filter({ hasText: "wrote this anew" })).toBeInViewport({ ratio: 1 });
+      await expect(bar.getByRole("alert").filter({ hasText: "changed this since you looked" })).toBeInViewport({ ratio: 1 });
       await bar.getByRole("button", { name: "Show the new one" }).click();
       await expect(card(page).getByText("The tax office")).toBeVisible();
       await expect(field).toHaveValue("Keep them for a year");
@@ -848,7 +849,7 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
       const [, other] = example()["decisions/orders"].instead;
       await agent.run({ do: "write", plan: "way", args: { rev, set: { "decisions/orders": { ...example()["decisions/orders"], instead: [other] } } } });
       await page.getByRole("button", { name: "Show the new one" }).click({ timeout: 15_000 });
-      await expect(card(page).getByText("Written anew since you looked")).toBeVisible();
+      await expect(card(page).getByText("Changed since you looked")).toBeVisible();
       await expect(card(page).getByRole("status")).toContainText("You take “They are deleted too”.");
       // The agent still writes, so the whole plan stands on the screen itself.
       await page.goto("about:blank");

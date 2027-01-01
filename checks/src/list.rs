@@ -350,6 +350,18 @@ pub async fn a_later_page_says_start_again<H: Harness>(h: &H) {
         .map(name)
         .collect();
     assert_eq!(again, ["p/0", "p/a", "p/b"]);
+
+    // Other plans wait for them too when a right is taken or given between two pages.
+    let right = json!({ "can": ["approve"] });
+    for (name, whom, waiting) in [("revoke", "from", 0), ("grant", "to", 2)] {
+        let (second, _) = first(OWNER, json!({ "page_size": 3 })).await;
+        let mut args = right.clone();
+        args[whom] = json!("page");
+        plan.world.own(name, Some("p"), args).await;
+        let page = plan.list(OWNER, second).await;
+        assert!(says(&page), "{name}: {page}");
+        assert_eq!(page["waiting"], waiting, "{name}: {page}");
+    }
 }
 
 /// Those that are dropped come in pages of their own, and a token only fits its ask. The list of one project has all of its

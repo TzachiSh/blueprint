@@ -51,12 +51,8 @@ pub struct Plan {
     /// The lines of the contract that the owner wrote themselves, by key.
     wrote: BTreeMap<String, Wrote>,
     /// What they want back, by its place. It is over once they say something else there, or the agent said `not`.
-    /// An older Blueprint doesn't know it, and opens the plan as long as there is nothing in it.
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     wants: BTreeMap<String, Wish>,
-    /// By its decision, where the lines don't say it: they took the agent's own way, or something was there before it. An
-    /// older Blueprint can't open a plan that has it.
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    /// The way that they took last, by its decision.
     took: BTreeMap<String, Took>,
     stopped: Option<Press>,
     dropped: Option<Press>,
@@ -93,7 +89,7 @@ struct Chose {
 }
 
 /// The way that they took last at a decision, and what was there before it. That counts for nothing since.
-#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Took {
     way: String,
@@ -119,7 +115,6 @@ struct Wish {
     /// The text that they want back, as it was when they said so.
     says: String,
     /// The plan ended it. So it is back also when the plan leaves it out: then it holds as before.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     stays: bool,
 }
 
