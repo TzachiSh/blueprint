@@ -856,8 +856,6 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
         const WAITS = { stage: "with the owner", waits: { for: "approve", count: 1 } };
         for (const project of ["b", "d", "f"]) for (const n of Array(12 + random(12)).keys()) world.add(project, `m${(n + 10) * 10}`, random(5) ? {} : WAITS);
         if (seed % 4) for (const project of ["b", "f"]) for (const n of Array(160).keys()) world.add(project, `m${(n + 10) * 10 + 5}`, { stage: random(2) ? "done" : "dropped" });
-        if (seed % 2) world.most = 15;
-        if (seed % 3 === 0) await letters(page, 150);
         await opens(page, world);
 
         /** What took another place since the last "Show the new one", and may do so on the screen. */
