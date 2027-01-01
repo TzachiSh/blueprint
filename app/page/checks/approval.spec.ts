@@ -7,7 +7,7 @@ const trial = new Trial();
 test.describe.configure({ mode: "parallel" });
 
 const line = (says: string) => ({ says, step: "list", no_check: "Only a trial" });
-const small = (n: number) => ({ about: `Small thing ${n}`, decided: `Way ${n}`, name: `Way ${n}`, why: "The shortest", instead: [{ says: `Other ${n}`, name: `Other ${n}`, means: "Longer", good: "Freer", bad: "Slower" }], weight: "small", settles: ["orders/list"] });
+const small = (n: number) => ({ about: `Small thing ${n}`, decided: `Way ${n}`, ...inShort(`Way ${n}`), why: "The shortest", instead: [{ says: `Other ${n}`, name: `Other ${n}`, means: "Longer", good: "Freer", bad: "Slower" }], weight: "small", settles: ["orders/list"] });
 /** A plan with only what one needs, and `short` and the rest on top of it. */
 const plain = (more: object) => ({
   title: "Orders in a list", about: "One list of all orders", why: "The owner asked on Dec 28", today: "Orders stand in five places", build: "Small. One agent",
@@ -333,7 +333,7 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1440, height: 900
     });
 
     test("the link in the bar leads to a sentence that they wrote anew and didn’t send, when its line is gone", async ({ page }) => {
-      const at = `${await agent.sends("anew", plain({ "contract/orders/export": line("The list can be exported"), "setup/key": { what: "Make a key", how: "In its settings" } }))}/plan`;
+      const at = `${await agent.sends("anew", plain({ "contract/orders/export": line("The list can be exported"), "setup/key": { what: "Make a key", how: "In its settings", name: "Make a key" } }))}/plan`;
       // Another one stands there too, so that not just any words do.
       for (const [on, opens, words] of [["setup/key", "Change", "About the key"], ["contract/orders/export", "Rewrite", "The list can be exported as a table"]] as const) {
         await page.goto("about:blank");
@@ -1755,7 +1755,7 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1440, height: 900
 
     for (const [how, state, set] of [
       ["wrote the question anew", "The agent changed this", { why: "Another reason" }],
-      ["took the way out", "Not in the plan any more", { instead: [{ says: "A third", name: "A third", means: "Longer" }] }],
+      ["took the way out", "Not in the plan any more", { instead: [{ says: "A third", ...inShort("A third"), means: "Longer" }] }],
       ["took the question out", "Not in the plan any more", undefined],
     ] as const) {
       test(`an answer that isn’t saved, after the agent ${how}, can only be discarded`, async ({ page }) => {
@@ -2006,7 +2006,7 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1440, height: 900
         { set: { ...small(1), lost: text(1) } },
         { set: { ...small(2), weight: "large", lost: text(2) } },
         { set: { ...small(3), lasting: true, name: text(3) } },
-        { set: { ...small(4), instead: [{ says: "Other 4", name: "Other 4", means: "Longer", lost: text(4) }] }, picks: true },
+        { set: { ...small(4), instead: [{ says: "Other 4", ...inShort("Other 4"), means: "Longer", lost: text(4) }] }, picks: true },
         // The agent wrote the same words in both places.
         { set: { ...small(5), lasting: true, lost: text(5) }, lost: [{ what: text(5) }] },
       ];
