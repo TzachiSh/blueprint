@@ -2,10 +2,11 @@
 import type { Capability, Parts, Plan, Say, Screen } from "blueprint-sdk";
 import { createContext, type ReactNode, type Ref, useCallback, useContext, useId, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { flushSync } from "react-dom";
-import type { Refusal } from "./blueprint.ts";
+import type { Broke, Refusal } from "./blueprint.ts";
+import { Trouble } from "./broke.tsx";
 import { fieldName, fields, type News, places } from "./compare.ts";
 import { isText, keep, kept, names, version, watch } from "./kept.ts";
-import { argsOf, isBefore, isInDoubt, isYes, leave as leaveUnsaved, passes, type Press as Pressed, type Said, say, textOf, undo } from "./said.ts";
+import { argsOf, brokenOf, isBefore, isInDoubt, isYes, leave as leaveUnsaved, passes, type Press as Pressed, type Said, say, textOf, undo } from "./said.ts";
 import { isTheirs } from "./saw.ts";
 import { Press } from "./shell.tsx";
 import { t } from "./texts.ts";
@@ -34,9 +35,11 @@ export type Here = Still & {
   /** What they said and the plan doesn't have yet. */
   said: Said[];
   /** What went wrong. It stands in the bar, on whichever screen they are by then. */
-  trouble: string | undefined;
+  trouble: Wrong | undefined;
   show: () => void;
 };
+/** What went wrong, in one text. `broke` is the ask that it is about, when the owner can't mend that alone. */
+export type Wrong = { says: string; broke?: Broke | undefined };
 export const Where = createContext<Here | undefined>(undefined);
 export function useHere(): Here {
   const here = useContext(Where);
@@ -89,7 +92,7 @@ function named(one: Said): string | undefined {
 /** Whether what they said still has somewhere to go. Words can be said on what is gone, and Restore is about that. */
 export function hasPlace(screen: Screen, one: Said): boolean {
   const { on = "", choose, words } = argsOf(one);
-  if (on === "plan") return true;
+  if (one.ask.do === "drop" || on === "plan") return true;
   if (on.startsWith("line/")) return screen.lines.some(({ n }) => on === `line/${n}`);
   if (words !== undefined && screen.approved && on in places(screen.approved.plan)) return true;
   if (words !== undefined && screen.gone.some((gone) => on === ("decision" in gone ? `decisions/${gone.decision}` : `contract/${gone.line}`))) return true;
@@ -97,8 +100,9 @@ export function hasPlace(screen: Screen, one: Said): boolean {
   return !!place && (choose === undefined || place.decided === choose || !!place.instead?.some(({ says }) => says === choose));
 }
 /** What isn't saved, in one text. All of it is named, because it may be on another screen by then. */
-export function unsaved(at: string, said: Said[], { screen, began }: Here["now"], /** Beside the place itself, so it has no name. */ isThere = false): string | undefined {
+export function unsaved(at: string, said: Said[], { screen, began }: Here["now"], /** Beside the place itself, so it has no name. */ isThere = false): Wrong | undefined {
   const says: string[] = [];
+  let broke: Broke | undefined;
   const all = said.filter((one) => one.why && !isYes(one));
   const last = all.findLast((one) => argsOf(one).choose) ?? all.at(-1);
   if (last?.why && last.why !== "past") {
@@ -106,6 +110,7 @@ export function unsaved(at: string, said: Said[], { screen, began }: Here["now"]
     // More than one stands by name in the window that the link beside this opens. There each has "Try again".
     if (isThere) says.push(t("outNot"));
     else if (known.length === 1) says.push(t("outNotOf", { what: known[0] ?? "" }));
+    if (hasPlace(screen, last)) broke = brokenOf(last);
     says.push(!hasPlace(screen, last) ? t("outNoPlace") : unsure(last, began) ?? told(last.why));
     if (typeof last.why === "object" && last.why.field === "saw" && !argsOf(last).choose) says.push(t("outNoCount"));
     if (names(`draft/${at}/`).some((name) => name.replace(/^says /, "") === argsOf(last).on)) says.push(t("outTyped"));
@@ -116,7 +121,8 @@ export function unsaved(at: string, said: Said[], { screen, began }: Here["now"]
   else if (no === "past") says.push(t("outPast"));
   else if (no === "away") says.push(t("outYes"));
   else if (typeof no === "object") says.push(no.field === "saw" ? t("outNewer") : t("outYesNot", { why: yes && passes(yes, began) ? `${t("outCant")} ${t("outAgain")}` : told(no) }));
-  return says.length > 0 ? says.join(" ") : undefined;
+  if (yes && !isBefore(yes, screen)) broke ??= brokenOf(yes);
+  return says.length > 0 ? { says: says.join(" "), broke } : undefined;
 }
 
 /** The mark of a line as the owner knows it: as it is on the screen, or as their own sentence left it since. */
@@ -318,13 +324,16 @@ export function Field({ field, ...props }: Writes & { field?: Ref<HTMLTextAreaEl
           setDraft(isBlank ? "" : value);
         }}
       />
-      {told && <p role="alert" className="trouble" tabIndex={0}>{told}</p>}
+      {told && <Trouble is={{ says: told.says }} scrolls />}
       <Sends name={props.name} send={props.send} args={props.args} />
     </div>
   );
 }
-/** What went wrong with a press in this window. A field gives it a part of its own room, so that it covers nothing. */
-export const Told = createContext<string | undefined>(undefined);
+/**
+ * What went wrong with a press in this window. A field gives the sentence a part of its own room, so that it covers nothing. Its button
+ * stands at the foot of the window, where nobody types.
+ */
+export const Told = createContext<Wrong | undefined>(undefined);
 /** One place for a button that only opens something, and for an Undo. */
 export const Shares = ({ undo, children }: { undo: { is: ReactNode } | undefined; children: ReactNode }) => (undo ? <span className="shares">{children}{undo.is}</span> : children);
 /** It opens below its button, and is open when something stands in it already. */
