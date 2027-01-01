@@ -168,17 +168,20 @@ function Projects() {
   const { health } = useBlueprint();
   const look = useLook([open()], nextOf, fates);
   const { got, began, again, first: became } = look;
-  const [opened, setOpened] = useState<Open>();
-  if (got && became && opened?.got !== got) setOpened(openOf(opened, got, began, became.all));
+  // What a look brought counts in this very drawing. Else what is kept on the screen below would be without it.
+  const [lastOpened, setOpened] = useState<Open>();
+  let opened = lastOpened;
+  if (got && became && opened?.got !== got) setOpened((opened = openOf(opened, got, began, became.all)));
   /** So many pages of those that are done or dropped. They come again only when the owner wants more, or while there are none. */
   const wants = useRef(1);
-  const [ended, setEnded] = useState<Ended>();
+  const [lastEnded, setEnded] = useState<Ended>();
   // Asked for after the open ones: a plan that isn't open by then is in here, and none can fall between the two.
   const rest = useLook([endedPage()], (got) => {
     const { next_page_token } = got.at(-1) as unknown as ProjectsGives;
     return next_page_token && got.length < wants.current ? [endedPage(next_page_token)] : [];
-  }, undefined, { isOnce: !isNone(ended), isReady: !!opened });
-  if (rest.got && ended?.got !== rest.got) setEnded(endedOf(rest.got, rest.began));
+  }, undefined, { isOnce: !isNone(lastEnded), isReady: !!opened });
+  let ended = lastEnded;
+  if (rest.got && ended?.got !== rest.got) setEnded((ended = endedOf(rest.got, rest.began)));
   // Each is told, and none holds up the other.
   const isOld = look.isOld || rest.isOld || (!!look.got && !rest.got && (rest.away || !!rest.no));
   const no = look.no ?? (look.got && rest.no);
