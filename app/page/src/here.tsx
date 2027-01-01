@@ -15,7 +15,7 @@ export type Still = {
   screen: Screen;
   parts: Parts;
   can: Capability[];
-  /** What the agent wrote anew since the owner saw it: every place that isn't as it was. */
+  /** What the agent changed since the owner saw it: every place that isn't as it was. */
   news: News[];
   /** They saw the whole plan before, so whatever isn't in `news` is as it was. */
   isAll: boolean;
@@ -62,7 +62,7 @@ export function told(no: Refusal | "away" | "old"): string {
   // An answer that got lost looks the same as an ask that never arrived.
   if (no === "away") return t("outAway");
   if (no === "old") return t("outOld");
-  if (no.field === "saw") return t("outAnew");
+  if (no.field === "saw") return t("outChanged");
   if (no.field === "connection") return t("outPage");
   return t("outRefused", { says: no.says });
 }
@@ -167,7 +167,7 @@ export function Fold({ title, note, children, open }: { title: string; note?: st
   );
 }
 
-/** Whether the agent wrote this place anew. `was` is nothing when it is new. */
+/** Whether the agent changed this place. `was` is nothing when it is new. */
 export function useNews(on: string): News | undefined {
   return useHere().news.find((news) => news.on === on);
 }
@@ -185,7 +185,22 @@ export function Swap({ all, is, className }: { all: (string | undefined)[]; is: 
 /** The mark on a place that is new, or not as it was. */
 export function NewsTag({ on }: { on: string }) {
   const news = useNews(on);
-  return news && <span className="tag new">{news.was === undefined ? "New" : "Written anew"}</span>;
+  return news && <span className="tag new">{t(news.was === undefined ? "new" : "replaced")}</span>;
+}
+
+/**
+ * What only they can set up, as they left it: a press shows at once, and the next one takes it back. One that isn't saved shows no more,
+ * and the bar tells it. It is busy until Blueprint has it.
+ */
+export function SetupBox({ of, label }: { of: string; label?: string }) {
+  const { screen, now, said } = useHere();
+  const can = useCan();
+  const say = useSay();
+  const on = `setup/${of}`;
+  const saw = screen.marks[on] ?? "";
+  const last = said.findLast((one) => !one.why && argsOf(one).on === on && argsOf(one).saw === saw && argsOf(one).ready !== undefined);
+  const ready = last ? !!argsOf(last).ready : now.screen.ready[of]?.saw === saw;
+  return <input type="checkbox" aria-label={label} aria-busy={!!last} checked={ready} disabled={!can || !now.parts.setup} onChange={() => say({ on, ready: !ready, saw })} />;
 }
 
 /** The fields that this page doesn't know, by their name and as text. */

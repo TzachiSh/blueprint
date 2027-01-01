@@ -245,7 +245,7 @@ pub async fn done_only_when_the_contract_changed<H: Harness>(on: impl Fn(&str) -
     plan.send(&[self::done(&n, "a line of its own")]).await;
 }
 
-pub async fn a_decision_written_anew_wasnt_looked_at<H: Harness>(h: &H) {
+pub async fn a_decision_whose_text_changed_wasnt_looked_at<H: Harness>(h: &H) {
     let plan = Plan::sent(h).await;
     plan.look().await;
     let approve = json!([{ "approve": 1, "handled": [] }]);

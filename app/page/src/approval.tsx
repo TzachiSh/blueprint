@@ -8,7 +8,7 @@ import { useBlueprint } from "./blueprint.ts";
 import { OneThing, Unsent } from "./contract.tsx";
 import { decisionsOf } from "./decision.tsx";
 import { afterColon, allChanges, placeOf as reasonOn, together, type Change, type Hard, hardOf, hasStayed, lostWith, nameOf, oldOf, reasonsOf, shortOf } from "./facts.ts";
-import { type Decision, Field, type Here, isAccepted, type Line, link, markOf, Pen, planOf, Rest, Swap, Text, unsaved, useCan, useDraft, useHere, useNews, useOut, useSay, type Writes } from "./here.tsx";
+import { type Decision, Field, type Here, isAccepted, type Line, link, markOf, Pen, planOf, Rest, SetupBox, Swap, Text, unsaved, useCan, useDraft, useHere, useNews, useOut, useSay, type Writes } from "./here.tsx";
 import { aboutPages, Head } from "./head.tsx";
 import { IdRow } from "./id.tsx";
 import { version, watch } from "./kept.ts";
@@ -301,18 +301,14 @@ function SetupMark({ on }: { on: string }) {
 }
 /** `hasMarks`: on the plan, what is new to them. Their yes covers it, and the mark leaves its room behind, so nothing moves. */
 export function SetupRows({ hasMarks = false }: { hasMarks?: boolean }) {
-  const { screen, now } = useHere();
-  const can = useCan();
-  const say = useSay();
+  const { screen } = useHere();
   const isGiven = useNow().label !== t("approve");
   return planOf(screen).setup?.map((one) => {
     const on = `setup/${one.key}`;
-    const saw = screen.marks[on] ?? "";
-    const isReady = now.screen.ready[one.key]?.saw === saw;
     const name = one.name ?? one.what;
     return (
       <div className="part-of" key={one.key} id={on}>
-        <label><input type="checkbox" aria-label={t("setupDone", { name })} checked={isReady} disabled={!can || !now.parts.setup} onChange={() => say({ on, ready: !isReady, saw })} /></label>
+        <label><SetupBox of={one.key} label={t("setupDone", { name })} /></label>
         <Row to={on}>{hasMarks && <span className="its-mark" style={isGiven ? { visibility: "hidden" } : undefined}><SetupMark on={on} /></span>}<span dir="auto">{name}</span></Row>
       </div>
     );
