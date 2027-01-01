@@ -630,7 +630,7 @@ NAME={"type":"string","pattern":"^[a-z0-9][a-z0-9-]{0,40}$"}; SOME={"type":"arra
 IN={"grant":shape(["to","can"],to=NAME,can=SOME,key={"type":"string","pattern":"^sha256:[0-9a-f]{64}$"}),"revoke":shape(["from"],**{"from":NAME,"can":SOME}),"connections":shape([])}
 def grant(t,a,who): return {"can":give(t,who["project"],a["to"],a["can"],a.get("key"),{"by":who["name"],"at":who["at"]})}
 def revoke(t,a,who): return {"can":take_back(t,who["project"],a["from"],a.get("can"),{"by":who["name"],"at":who["at"]})}
-def connections(t,a,who): return {"result":[{"name":n,"can":{p:x for p,x in c["can"].items()},"changed":c["changed"]} for n,c in t["connections"].items()]}
+def connections(t,a,who): return {"result":[{"name":n,"can":{p:x for p,x in c["can"].items()},"changed":c["changed"]} for n,c in sorted(t["connections"].items())]}
 add(NEEDS_,LOADS,IN,globals())
 
 # In place of Dolt here.
