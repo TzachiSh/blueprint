@@ -32,6 +32,8 @@ type Made = Line & { title: string; unreadable?: true };
 class World {
   readonly projects = new Map<string, string[] | { why: object }>();
   readonly lines = new Map<string, Made>();
+  /** What the list of the open ones still gives, when the page isn't to learn of a change by it. News of the other checks makes it look too. */
+  still: Map<string, Made> | undefined;
   /** The pages of the done ones that were asked for. */
   done: (string | undefined)[] = [];
   /** How long an answer takes that is made from now on, and how many open plans are in one. */
@@ -59,7 +61,7 @@ class World {
       return route.fulfill({ json: { v: "0.9", id: ask.id, ok: false, why } });
     }
     const at = (one: Made) => `${one.waits ? 0 : 1} ${one.project} ${one.plan}`;
-    const all = [...this.lines.values()].filter((one) => ["done", "dropped"].includes(one.stage ?? "") === isDone && Array.isArray(this.projects.get(one.project)));
+    const all = [...((!isDone && this.still) || this.lines).values()].filter((one) => ["done", "dropped"].includes(one.stage ?? "") === isDone && Array.isArray(this.projects.get(one.project)));
     const waits = this.waiting().map(at).toSorted().join();
     const rest = all.filter((one) => !token || at(one) > token.after).toSorted((a, b) => (at(a) < at(b) ? -1 : 1));
     const result = rest.slice(0, isDone ? 100 : this.most);
@@ -502,8 +504,11 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
           await draws(page);
         }
         expect(await copied()).toBe(text);
-        breaks = "none";
-        await page.evaluate(() => dispatchEvent(new Event("online")));
+        // With nothing on the screen, a good answer would bring the list by itself, and another button under the finger.
+        if (!isSeen) page.on("request", (one) => void (one.isNavigationRequest() && (breaks = "none")));
+        else breaks = "none";
+        if (!isSeen) await page.getByRole("button", { name: "Load it again" }).click();
+        else await page.evaluate(() => dispatchEvent(new Event("online")));
         await expect(page.getByRole("button", { name: /^(Copy for your agent|Copied)$/ })).toHaveCount(0);
         await expect(now(page)).toBeVisible();
       });
@@ -821,6 +826,7 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
 
         world.form++;
         // On the first page this one stands before all others now, and on the screen it is still open.
+        world.still = new Map(world.lines);
         world.add("a", "o10", { stage: "done" });
         const silent = await watches(page, false, "before");
         await toMore(page);
@@ -843,6 +849,7 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
         await expect(page.locator(".trouble")).toHaveCount(0);
         expect(page.url()).toBe(`${trial.page}/#/`);
 
+        world.still = undefined;
         world.add("a", "new", { stage: "with the owner", waits: { for: "approve", count: 1 } });
         await news(page, world);
         await show(page).click();
