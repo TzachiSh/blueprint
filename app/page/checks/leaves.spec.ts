@@ -70,10 +70,10 @@ test("whoever leaves for the list of many projects and closes it right then has 
     await opens(tab, plan);
     for (const n of LINES) await restore(tab, n);
     const asks: string[] = [];
-    // Of the plan, a look may still be under way. Only the list asks for all projects, and for what waits.
+    // Of the plan, a look may still be under way. Only the list asks for all projects.
     tab.on("request", (one) => {
       const ask = one.url().endsWith("/ask") ? one.postDataJSON() : undefined;
-      if (ask?.do === "say" || ask?.do === "todo" || (ask?.do === "list" && !ask.project)) asks.push(ask.do);
+      if (ask?.do === "say" || (ask?.do === "list" && !ask.project)) asks.push(ask.do);
     });
     await plans(tab);
     await tab.waitForTimeout(wait);

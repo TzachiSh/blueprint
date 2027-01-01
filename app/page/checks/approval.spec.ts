@@ -2084,7 +2084,7 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1440, height: 900
       const asks: string[] = [];
       page.on("request", (one) => {
         const ask = one.url().endsWith("/ask") ? one.postDataJSON() : undefined;
-        if (ask?.do === "approve" || ask?.do === "todo" || (ask?.do === "list" && !ask.project)) asks.push(ask.do);
+        if (ask?.do === "approve" || (ask?.do === "list" && !ask.project)) asks.push(ask.do);
       });
       await page.getByRole("link", { name: "Plans" }).click();
       await expect(page.locator("#now")).toBeVisible();
