@@ -167,16 +167,8 @@ impl Plan {
     /// The way that they took last, once it stands in the plan: the agent did it, or had it already. Once they approved
     /// another one there, that one counts.
     fn way(&self, on: &str) -> Option<&str> {
-        let (way, rev) = match self.took.get(on) {
-            Some(took) => (&took.way, Some(took.rev)),
-            None => {
-                let mut lines = self.lines.iter().rev().filter(|x| x.said.on == on);
-                let last =
-                    lines.find(|x| x.chose.is_some() && x.said.did == Some(SaidDid::Done))?;
-                (&last.said.words, last.said.handled_rev)
-            }
-        };
-        let is_new = rev >= Some(self.approved_at());
+        let Took { way, rev, .. } = self.took.get(on)?;
+        let is_new = *rev >= self.approved_at();
         let approved = self.as_approved(on);
         let stands = is_new || approved.is_some_and(|one| one["says"] == *way);
         stands.then_some(way)
@@ -191,16 +183,13 @@ impl Plan {
             .filter(|x| x.change.is_some())
             .last()
             .map_or(0, |x| x.n);
-        self.took.remove(on);
-        if heard > 0 || !reasons.is_empty() || self.way(on) != Some(way) {
-            let took = Took {
-                way: way.into(),
-                rev: self.rev,
-                heard,
-                reasons,
-            };
-            self.took.insert(on.into(), took);
-        }
+        let took = Took {
+            way: way.into(),
+            rev: self.rev,
+            heard,
+            reasons,
+        };
+        self.took.insert(on.into(), took);
     }
 
     fn approved_at(&self) -> u64 {
@@ -258,8 +247,6 @@ impl Plan {
         let lines = approved.flatten().filter_map(|one| one["key"].as_str());
         let lines = lines.chain(self.wrote.keys().map(String::as_str));
         let places = lines.map(|line| format!("contract/{line}"));
-        let ways = self.lines.iter().filter(|line| line.chose.is_some());
-        let places = places.chain(ways.map(|line| line.said.on.clone()));
         let places = places.chain(self.took.keys().cloned());
         let ends = self
             .entries("contract")

@@ -358,6 +358,22 @@ pub async fn a_later_page_says_start_again<H: Harness>(h: &H) {
         let again: Vec<&Value> = again.map(|one| &one["plan"]).collect();
         assert_eq!(again, ["0", "a", "b"]);
     }
+
+    // Other plans wait for them too when a right is taken or given between two pages.
+    for (name, whom, waiting) in [("revoke", "from", 0), ("grant", "to", 2)] {
+        let mut lists = Vec::new();
+        for project in [None, Some("p")] {
+            lists.push((project, first(OWNER, project, size.clone()).await.0));
+        }
+        let mut args = json!({ "can": ["approve"] });
+        args[whom] = json!("page");
+        plan.world.own(name, Some("p"), args).await;
+        for (project, second) in lists {
+            let page = plan.list(OWNER, project, second).await;
+            assert!(says(&page), "{name}: {page}");
+            assert_eq!(page["waiting"], waiting, "{name}: {page}");
+        }
+    }
 }
 
 /// Those that are dropped come in pages of their own, and a token only fits its ask.

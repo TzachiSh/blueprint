@@ -127,7 +127,7 @@ One `id` goes the whole way, and every line in the telemetry about an ask has it
 - **Dolt keeps the versions.** A record is one row, and each save is one Dolt commit that names the connection and the `id` of the ask. An old version comes from Dolt's history. The core knows only the number of a version, so a simpler store can keep them its own way.
 - **No branches and no tags.** A plan and the project are saved in one commit, and the approved plan stands in its record.
 - **The connections and the done asks have tables of their own,** which are in no commit, because a push sends every table that a commit has. Only the plans and the project may ever be pushed to somebody else. A save writes all of them at once.
-- **The SQL of the store** is in `app/src/store/sql/`, one statement in each file, and built into the program. Every start makes what isn't there yet. A database from before the commits is filled over once: its old tables stay as they are, and Dolt refuses an older Blueprint that writes into them.
+- **The SQL of the store** is in `app/src/store/sql/`, one statement in each file, and built into the program. Every start makes what isn't there yet.
 
 ## What a store has to pass
 `checks/` has this list as one function, and the smallest real store, in one file, that passes it. So the core is checked without Dolt. `scripts/up.sh` runs the same on a Dolt of its own.

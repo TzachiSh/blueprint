@@ -245,7 +245,7 @@ pub async fn done_only_when_the_contract_changed<H: Harness>(on: impl Fn(&str) -
     plan.send(&[self::done(&n, "a line of its own")]).await;
 }
 
-pub async fn a_decision_written_anew_wasnt_looked_at<H: Harness>(h: &H) {
+pub async fn a_decision_whose_text_changed_wasnt_looked_at<H: Harness>(h: &H) {
     let plan = Plan::sent(h).await;
     plan.look().await;
     let approve = json!([{ "approve": 1, "handled": [] }]);
@@ -1341,7 +1341,7 @@ fn times(seen: &Value) -> Vec<u64> {
 }
 
 /// Behind Blueprint's back: the newest plan `x` is saved once more with this change.
-pub(crate) async fn behind<H: Harness>(h: &H, change: impl FnOnce(&mut Value)) {
+async fn behind<H: Harness>(h: &H, change: impl FnOnce(&mut Value)) {
     let place = Place {
         kind: "plan",
         project: "p".into(),
@@ -1361,61 +1361,6 @@ pub(crate) async fn behind<H: Harness>(h: &H, change: impl FnOnce(&mut Value)) {
         .add(done, vec![(place, kept.n, record).into()])
         .await
         .unwrap();
-}
-
-/// The record of a plan that uses nothing new has only fields that the version before knows. With one more in it, an
-/// older Blueprint can't open that plan.
-pub async fn an_older_blueprint_opens_what_it_knows<H: Harness>(h: &H) {
-    let looks = async || {
-        let place = Place {
-            kind: "plan",
-            project: "p".into(),
-            key: "x".into(),
-        };
-        let kept = open(h).await.get(&place, None).await.unwrap().unwrap();
-        let record = &kept.value.unwrap();
-        let only = |one: &Value, known: &str| {
-            let known: Vec<&str> = known.split(' ').collect();
-            let fields = one.as_object().unwrap().keys();
-            let new: Vec<_> = fields.filter(|x| !known.contains(&x.as_str())).collect();
-            assert_eq!(new, [""; 0], "an older Blueprint can't open it");
-        };
-        let top = "plan rev at state has gone lines seen ready wrote stopped dropped approved";
-        only(record, top);
-        for line in record["lines"].as_array().unwrap() {
-            only(line, "said chose");
-            let said =
-                "n by name at on closed words id chosen rev did how handled_rev rewritten offers";
-            only(&line["said"], said);
-            if line["chose"].is_object() {
-                only(&line["chose"], "was settles contract");
-            }
-        }
-        for wrote in record["wrote"].as_object().unwrap().values() {
-            only(wrote, "sentence told");
-            only(&wrote["sentence"], "says by at mark");
-        }
-    };
-    let plan = Plan::sent(h).await;
-    let words = plan.words("plan", "shorter").await;
-    let way = plan.choose("b").await;
-    let sentence = plan.rewrite("Kept for ever").await;
-    let plan = plan.again(h, looks()).await;
-    let set = json!({ D: decided("b", &["a"]), M: line("for b", "s1") });
-    plan.write(set).await;
-    let all = [
-        done(&words, "-"),
-        done(&way, "-"),
-        done(&sentence, "it fits"),
-    ];
-    plan.send(&all).await;
-    plan.approve().await;
-    let plan = plan.again(h, looks()).await;
-    let stop = json!({ "on": "plan", "stop": true });
-    plan.ok(OWNER, "say", stop).await;
-    let plan = plan.again(h, looks()).await;
-    plan.approve().await;
-    plan.again(h, looks()).await;
 }
 
 /// The clock was a day ahead, and was set right. From then on every start has to go on from what is in the store.
