@@ -1,6 +1,7 @@
 // The asks of the page, and whether the parts of Blueprint are there.
 import { type Answer, type Asked, Client, type Health, listen } from "blueprint-sdk";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { same } from "./compare.ts";
 import { isText, keep, kept } from "./kept.ts";
 
 declare global {
@@ -120,7 +121,7 @@ export type Look = {
   /** The last answers that were none of them a refusal. They stay when a later look is refused. */
   got?: Answer[];
   no?: Refusal;
-  /** The ask that was refused, when something broke. While the same goes on, it stays the first one: they may be copying it. */
+  /** The ask that was refused, when something broke. While the same ask goes on breaking, it stays the first one: they may be copying it. */
   broke?: Broke | undefined;
   away: boolean;
   /** When this look began. */
@@ -214,7 +215,7 @@ export function useLook<First = undefined>(asks: Asked[], more?: (got: Answer[])
         const { no, broke } = e instanceof Refused ? e : {};
         const busy = no?.field === "store";
         setLook((old) => {
-          const first = old.broke?.code === broke?.code ? old.broke : broke;
+          const first = same([old.broke?.code, old.broke?.ask], [broke?.code, broke?.ask]) ? old.broke : broke;
           return !no ? { ...old, no, broke, away: true } : busy && old.got ? { ...old, away: true } : { ...old, no, broke: first, hadKey, away: busy, began };
         });
         end(!no || busy);

@@ -68,7 +68,8 @@ function Copies({ text, className = "link copies" }: { /** Without one nobody se
       <span className="heard" role="status">{is === "copyForAgent" ? "" : t(is)}</span>
       <dialog ref={box} className="by-hand" aria-label={t("copyForAgent")}>
         <p>{t("copyByHand")}</p>
-        <pre ref={all} dir="auto">{text}</pre>
+        {/* What they pressed for, also when another error comes while they copy it. */}
+        <pre ref={all} dir="auto">{last?.text ?? text}</pre>
         <Press className="ghost" onClick={() => box.current?.close()}>{t("close")}</Press>
       </dialog>
     </>

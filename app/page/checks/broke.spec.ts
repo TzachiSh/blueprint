@@ -47,11 +47,11 @@ const fits = (page: Page) => expect.poll(() => page.evaluate(() => document.docu
 const SECRET = "hunter2-Sup3rSecret";
 /** Every sentence of it has a secret. */
 const secrets = () => ({ ...example(), title: `Title ${SECRET}`, about: `About ${SECRET}`, why: `password=${SECRET}`, today: `http://10.1.2.3/${SECRET}` });
-/** Answers in Blueprint's place, as it would with this error. What it says has a secret in it, too. */
-const refuses = (page: Page, does: string, code: string, more: object = {}, isWell = () => false) =>
+/** Answers in Blueprint's place, as it would with this error. What it says has a secret in it, too. `does`: which ask breaks now, if any. */
+const refuses = (page: Page, does: () => string | undefined, code: string, more: object = {}) =>
   page.route("**/ask", async (route) => {
     const ask = route.request().postDataJSON();
-    if (ask.do !== does || isWell()) return route.fallback();
+    if (ask.do !== does()) return route.fallback();
     await route.fulfill({ json: { id: ask.id, ok: false, why: { code, field: `blueprint/${SECRET}`, says: `It says ${SECRET}`, instead: `Do ${SECRET}`, details: { was: SECRET }, ...more } } });
   });
 
@@ -74,8 +74,8 @@ for (const [name, viewport] of Object.entries({ small: { width: 320, height: 640
         if (!isAllowed) await cantCopy(page);
         const plan = `look-${isAllowed}`;
         const at = await agent.sends(plan, secrets());
-        let isWell = false;
-        await refuses(page, "read", "broke", { copy: true }, () => isWell);
+        let breaks: string | undefined = "read";
+        await refuses(page, () => breaks, "broke", { copy: true });
         // With each news the page asks again.
         const asked: string[] = [];
         page.on("request", (one) => one.method() === "POST" && one.postDataJSON()?.do === "read" && asked.push(`Id: ${one.postDataJSON().id}`));
@@ -89,19 +89,32 @@ for (const [name, viewport] of Object.entries({ small: { width: 320, height: 640
         expect(text).toContain("telemetry.jsonl");
         isClean(text);
         await fits(page);
-        // It goes on breaking with each news, and what they copy stays as it is. Once the second look begins, the first one has ended.
-        for (const n of [1, 2]) {
-          const before = asked.length;
-          await agent.sends(`${plan}-more-${n}`, example());
-          await expect.poll(() => asked.length).toBeGreaterThan(before);
-        }
+        // Once the second look begins, the first one has ended.
+        const looksAgain = async (why: string) => {
+          for (const n of [1, 2]) {
+            const before = asked.length;
+            await agent.sends(`${plan}-${why}-${n}`, example());
+            await expect.poll(() => asked.length).toBeGreaterThan(before);
+          }
+        };
+        // It goes on breaking with each news, and what they copy stays as it is.
+        await looksAgain("goes-on");
         if (isAllowed) await expect(page.getByRole("button", { name: "Copied", exact: true })).toBeVisible({ timeout: 100 });
-        else {
+        else expect(await byHand(page).locator("pre").innerText()).toBe(text);
+        // Now another ask breaks. What they have in hand stays, and the next press gives the new one.
+        breaks = "list";
+        await looksAgain("other");
+        if (!isAllowed) {
           expect(await byHand(page).locator("pre").innerText()).toBe(text);
           await byHand(page).getByRole("button", { name: "Close" }).click();
         }
+        const other = await copied(page.locator("main"), isAllowed);
+        expect(other.split("\n")).toContain("Ask: list");
+        expect(other).not.toContain(/^Id: .+$/m.exec(text)?.[0]);
+        isClean(other);
+        if (!isAllowed) await byHand(page).getByRole("button", { name: "Close" }).click();
         // Blueprint is well again only when the page loads anew. Were it before, the page would show the plan by itself, and the button be gone.
-        page.on("request", (one) => void (isWell ||= one.isNavigationRequest()));
+        page.on("request", (one) => void (one.isNavigationRequest() && (breaks = undefined)));
         await page.getByRole("button", { name: "Load it again" }).click();
         await expect(button(page)).toHaveCount(0);
         await expect(page.getByText(`Title ${SECRET}`).first()).toBeVisible();
@@ -156,7 +169,7 @@ for (const [name, viewport] of Object.entries({ small: { width: 320, height: 640
       test(`a press that breaks inside a window gives its ask there: ${what}`, async ({ page }) => {
         const plan = `in-${what.toLowerCase().replaceAll(" ", "-")}`;
         await page.goto(`${await agent.sends(plan, example())}/${to}`);
-        await refuses(page, does, "maybe_saved", { copy: true });
+        await refuses(page, () => does, "maybe_saved", { copy: true });
         const asked: string[] = [];
         page.on("request", (one) => one.method() === "POST" && one.postDataJSON()?.do === does && asked.push(`Id: ${one.postDataJSON().id}`));
         await press(page);
@@ -175,7 +188,7 @@ for (const [name, viewport] of Object.entries({ small: { width: 320, height: 640
 
     test("a yes that breaks gives its ask in the bar, and in the window of Approve", async ({ page }) => {
       await page.goto(`${await agent.sends("yes", example())}/plan`);
-      await refuses(page, "approve", "maybe_saved", { copy: true });
+      await refuses(page, () => "approve", "maybe_saved", { copy: true });
       let id: string | undefined;
       page.on("request", (one) => void (one.method() === "POST" && one.postDataJSON()?.do === "approve" && (id = one.postDataJSON().id)));
       await approves(page);
@@ -256,7 +269,7 @@ for (const [name, viewport] of Object.entries({ small: { width: 320, height: 640
       await expect(page.getByRole("heading", { name: "There is no such plan here" })).toBeVisible();
       await expect(button(page)).toHaveCount(0);
       await page.goto(`${at}/decide/orders`);
-      await refuses(page, "say", "store_busy");
+      await refuses(page, () => "say", "store_busy");
       await page.getByRole("button", { name: "They are deleted too" }).click();
       await expect(page.locator(".bar").getByRole("alert")).toBeVisible({ timeout: 25_000 });
       await expect(button(page)).toHaveCount(0);
