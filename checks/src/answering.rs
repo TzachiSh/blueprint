@@ -1324,7 +1324,7 @@ fn times(seen: &Value) -> Vec<u64> {
 }
 
 /// Behind Blueprint's back: the newest plan `x` is saved once more with this change.
-pub(crate) async fn behind<H: Harness>(h: &H, change: impl FnOnce(&mut Value)) {
+async fn behind<H: Harness>(h: &H, change: impl FnOnce(&mut Value)) {
     let place = Place {
         kind: "plan",
         project: "p".into(),

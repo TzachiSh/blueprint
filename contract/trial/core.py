@@ -426,7 +426,7 @@ def content(ds): return mark([d[:3] for d in ds])
 def differs_from_last(p,r,k):
     z=r["last"][k]; ds=otherwise(z["line"],find(r["plan"],"contract",k),now(p,k)); return sentence(ds) if z.get("alone") else ds
 def their_way(r,on):          # the way that they took last, once it stands in the plan: the agent did it, or had it already. Once they approved another one there, that one counts
-    t=r["took"].get(on) or next(({"way":l["words"],"rev":l["handled_rev"]} for l in reversed(r["lines"]) if l["on"]==on and "lines" in l and l.get("did")=="done"),None); a=r["approved"]
+    t=r["took"].get(on); a=r["approved"]
     return t["way"] if t and (not a or t["rev"]>=a["rev"] or (stands(a["plan"],on) or {}).get("says")==t["way"]) else None
 def takes(r,on,way):          # from now on this way is theirs, and what was there before it counts for nothing: the reasons, and what they heard.
     t={"way":way,"rev":r["rev"],"heard":max([l["n"] for l in r["lines"] if l["by"]=="agent" and l["on"]==on and "change" in l],default=0),"reasons":sorted(w for k,w in whys(r["plan"]) if k==on)}; r["took"][on]=t
@@ -448,7 +448,7 @@ def tell(p,r,who):          # what isn't as they said last. One line of the agen
         if not ds or spared: continue
         x=z["line"] if own else find(old,"contract",k); q=f"\"{x['says']}\""; head=f"You wrote {q}" if own else f"You approved that {q} ends" if x.get("ends") else f"You approved {q}"
         news["contract/"+k]=(content(ds),head+", and now "+", and ".join(d[3] for d in ds)+("" if own else ". The agent gave no reason"),z["rev"] if own else approved,own)
-    for on in {*r["took"],*(l["on"] for l in r["lines"] if "lines" in l)}-{*r["wants"],*given}:
+    for on in {*r["took"]}-{*r["wants"],*given}:
         if (w:=their_way(r,on)) and (ds:=otherwise({"says":w},stands(r["plan"],on),None)): news[on]=(content(ds),f"You took \"{w}\", and now {ds[0][3]}. The agent gave no reason",approved,False)
     for x in r["plan"]["contract"]:          # they said nothing there, and the plan ends it
         k=x["key"]; on="contract/"+k
