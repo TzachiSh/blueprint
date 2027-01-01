@@ -238,7 +238,7 @@ fn setup(page: &mut Page, one: &Value, screen: &Value) {
         Value::Null => "The owner doesn't say yet that it is there",
         saw if *saw == screen["marks"][format!("setup/{key}")] => "The owner said that it is there",
         _ => {
-            "The owner said that it is there, and it was written anew since. It counts once they say it again"
+            "The owner said that it is there, and the entry changed since. It counts once they say it again"
         }
     };
     page.line(2, owner);
