@@ -66,7 +66,7 @@ pub fn line(plan: Option<&Plan>, made_by: &str) -> Line {
 }
 
 impl Plan {
-    fn short(&self) -> Short {
+    pub(super) fn short(&self) -> Short {
         let asks = |by| self.lines.iter().filter(move |line| line.open_of(by));
         let words = asks(SaidBy::Agent).map(|line| &line.said.words).next();
         Short {
@@ -107,12 +107,11 @@ impl Short {
         &self.has
     }
 
-    /// What `todo` gives whoever decides, in one line: `open_for` in mod.rs has the same order.
-    /// `waits`: whether the build waits for what only the owner can set up.
-    pub fn waits_for(&self, can: &[Capability], waits: bool) -> Option<Waits> {
-        let is_with_the_owner = self.stage == Stage::WithTheOwner;
+    /// What waits here for whoever decides, the first one first. `todo` gives the items of all of it, and the list only
+    /// the first. `waits`: whether the build waits for what only the owner can set up.
+    pub fn waits_for(&self, can: &[Capability], waits: bool) -> Vec<Waits> {
         if can.contains(&Capability::Write) || self.stage == Stage::Dropped {
-            return None;
+            return Vec::new();
         }
         let one = |r#for, count| Waits {
             for_: r#for,
@@ -120,24 +119,24 @@ impl Short {
             words: None,
             handled: None,
         };
-        if is_with_the_owner && self.asks == 0 {
+        if self.stage == Stage::WithTheOwner && self.asks == 0 {
             let may = can.contains(&Capability::Approve) && !self.is_agents_turn;
-            return may.then(|| Waits {
+            let approve = may.then(|| Waits {
                 handled: Some(self.handled).filter(|n| *n > 0),
                 ..one(WaitsFor::Approve, 1)
             });
+            return approve.into_iter().collect();
         }
         if !can.contains(&Capability::Answer) {
-            return None;
+            return Vec::new();
         }
-        if self.asks > 0 {
-            return Some(Waits {
-                words: self.words.clone(),
-                ..one(WaitsFor::Answer, self.asks)
-            });
-        }
+        let answer = (self.asks > 0).then(|| Waits {
+            words: self.words.clone(),
+            ..one(WaitsFor::Answer, self.asks)
+        });
         let sets_up = self.stage == Stage::Approved && waits && self.unready > 0;
-        sets_up.then(|| one(WaitsFor::Setup, self.unready))
+        let setup = sets_up.then(|| one(WaitsFor::Setup, self.unready));
+        answer.into_iter().chain(setup).collect()
     }
 
     pub fn listed(
