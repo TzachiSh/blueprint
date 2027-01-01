@@ -1,30 +1,11 @@
 // The id of a part, for whoever wants to name it to an agent. It is its place, as `write` and `say` name it.
 // Check: app/page/checks/head.spec.ts
 import { useRef, useState } from "react";
+import { copy } from "./clipboard.ts";
 import { Swap, useHere } from "./here.tsx";
 import { Press } from "./shell.tsx";
 import { t } from "./texts.ts";
 import "./id.css";
-
-/** Puts it on the clipboard. A page that came without https from another computer has only the old way. */
-async function copy(text: string): Promise<boolean> {
-  try {
-    await navigator.clipboard.writeText(text);
-    return true;
-  } catch {
-    let isTaken = false;
-    const give = (e: ClipboardEvent) => {
-      e.preventDefault();
-      e.stopImmediatePropagation();
-      e.clipboardData?.setData("text/plain", text);
-      isTaken = !!e.clipboardData;
-    };
-    addEventListener("copy", give, { capture: true, once: true });
-    const isDone = document.execCommand("copy");
-    removeEventListener("copy", give, true);
-    return isDone && isTaken;
-  }
-}
 
 /**
  * `on`: the place, and without it the plan. Copy takes the project and the plan with it. No place and no id of a plan has a `#`, and
