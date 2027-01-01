@@ -58,7 +58,7 @@ function Copies({ text, className = "link copies" }: { /** Without one nobody se
     if (button.current) getSelection()?.selectAllChildren(button.current);
     const isCopied = await copy(text);
     getSelection()?.removeAllRanges();
-    // The text is there before its window opens, which has its size from it.
+    // The text has to be there before it can be marked.
     flushSync(() => setLast({ text, is: isCopied ? "copied" : "marked" }));
     if (isCopied) return;
     box.current?.showModal();

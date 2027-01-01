@@ -13,13 +13,14 @@
   text-decoration: inherit;
   text-underline-offset: inherit;
 }
-/* The text for the agent, where the browser doesn't let the page copy it. A long one scrolls by itself, and Close stays in sight. */
+/* The text for the agent, where the browser doesn't let the page copy it. A long one scrolls by itself, and
+   Close stays in sight. Each text has the same window, so Close stands where it stood the last time. */
 .by-hand[open] {
   display: grid;
   grid-template-rows: auto minmax(0, 1fr) auto;
   justify-items: start;
   width: min(35rem, 100% - 2 * var(--gap-3));
-  max-height: calc(100dvh - 2 * var(--gap-3));
+  height: min(42rem, 100dvh - 2 * var(--gap-3));
   margin: auto;
   border: 1px solid var(--line);
   border-radius: var(--round-card);
