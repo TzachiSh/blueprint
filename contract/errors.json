@@ -520,9 +520,9 @@
     "says": "the owner wrote it, so it isn't so `already`",
     "instead": "without `already`"
   },
-  "written_anew": {
+  "text_changed": {
     "when": "The place has another text by now",
-    "says": "Somebody wrote this anew since you looked",
+    "says": "Somebody changed this since you looked",
     "instead": "read it again",
     "owner": {
       "instead": "Look at the new text, then press again"
