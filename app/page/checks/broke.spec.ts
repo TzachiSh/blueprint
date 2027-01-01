@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
 import { type AddressInfo, connect, createServer } from "node:net";
 import { join } from "node:path";
-import { expect, type Page } from "@playwright/test";
+import { expect, type Locator, type Page } from "@playwright/test";
 import { test } from "./still.ts";
 import { type Agent, approve, approves, card, example, Trial } from "./trial.ts";
 
@@ -11,12 +11,6 @@ const trial = new Trial();
 const COPY = "Copy for your agent";
 /** The one that they can press: behind an open window the bar has one too. */
 const button = (page: Page) => page.locator(":is(main, footer, dialog.pop[open])").getByRole("button", { name: COPY, exact: true }).filter({ visible: true }).last();
-/** It takes no press in its first moment. */
-const presses = async (page: Page) => {
-  await expect(button(page)).toBeInViewport({ ratio: 1 });
-  await expect(button(page)).toBeEnabled();
-  await button(page).click();
-};
 /** The page of the window that is open. */
 const pop = (page: Page) => page.locator(".pop > .page").filter({ visible: true });
 const byHand = (page: Page) => page.getByRole("dialog", { name: COPY });
@@ -25,14 +19,23 @@ const cantCopy = (page: Page) =>
     navigator.clipboard.writeText = () => Promise.reject(new Error("not here"));
     document.execCommand = () => false;
   });
-/** What they get, on the clipboard or marked. */
-async function copied(page: Page, isAllowed: boolean): Promise<string> {
-  if (isAllowed) await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
-  await presses(page);
+const bar = (page: Page) => page.locator(".bar");
+/** What the button there gives them, on the clipboard or marked. Behind a window the bar may still say "Copied" from before. */
+async function copied(where: Locator, isAllowed: boolean): Promise<string> {
+  const page = where.page();
   if (isAllowed) {
-    await expect(page.getByRole("button", { name: "Copied", exact: true })).toBeVisible();
+    await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+    await page.evaluate(() => navigator.clipboard.writeText("nothing yet"));
+  }
+  const its = where.getByRole("button", { name: COPY, exact: true }).filter({ visible: true });
+  await expect(its).toBeInViewport({ ratio: 1 });
+  // It takes no press in its first moment.
+  await expect(its).toBeEnabled();
+  await its.click();
+  if (isAllowed) {
+    await expect(where.getByRole("button", { name: "Copied", exact: true })).toBeVisible();
     // A screen reader says it, too.
-    await expect(page.getByRole("status").filter({ hasText: /^Copied$/ })).toHaveCount(1);
+    await expect(where.getByRole("status").filter({ hasText: /^Copied$/ })).toHaveCount(1);
     return page.evaluate(() => navigator.clipboard.readText());
   }
   const text = await byHand(page).locator("pre").innerText();
@@ -45,10 +48,10 @@ const SECRET = "hunter2-Sup3rSecret";
 /** Every sentence of it has a secret. */
 const secrets = () => ({ ...example(), title: `Title ${SECRET}`, about: `About ${SECRET}`, why: `password=${SECRET}`, today: `http://10.1.2.3/${SECRET}` });
 /** Answers in Blueprint's place, as it would with this error. What it says has a secret in it, too. */
-const refuses = (page: Page, does: string, code: string, more: object = {}) =>
+const refuses = (page: Page, does: string, code: string, more: object = {}, isWell = () => false) =>
   page.route("**/ask", async (route) => {
     const ask = route.request().postDataJSON();
-    if (ask.do !== does) return route.fallback();
+    if (ask.do !== does || isWell()) return route.fallback();
     await route.fulfill({ json: { id: ask.id, ok: false, why: { code, field: `blueprint/${SECRET}`, says: `It says ${SECRET}`, instead: `Do ${SECRET}`, details: { was: SECRET }, ...more } } });
   });
 
@@ -71,22 +74,24 @@ for (const [name, viewport] of Object.entries({ small: { width: 320, height: 640
         if (!isAllowed) await cantCopy(page);
         const plan = `look-${isAllowed}`;
         const at = await agent.sends(plan, secrets());
-        await refuses(page, "read", "broke", { copy: true });
+        let isWell = false;
+        await refuses(page, "read", "broke", { copy: true }, () => isWell);
         // With each news the page asks again.
         const asked: string[] = [];
         page.on("request", (one) => one.method() === "POST" && one.postDataJSON()?.do === "read" && asked.push(`Id: ${one.postDataJSON().id}`));
         await page.goto(at);
         await expect(page.getByRole("heading", { name: "This can’t be shown" })).toBeVisible();
         await expect(page.getByRole("button", { name: "Load it again" })).toBeInViewport({ ratio: 1 });
-        const text = await copied(page, isAllowed);
+        const text = await copied(page.locator("main"), isAllowed);
         for (const line of ["Code: broke", "Ask: read", `Project: "${agent.project}"`, `Plan: "${plan}"`]) expect(text.split("\n")).toContain(line);
         expect(asked).toContain(/^Id: .+$/m.exec(text)?.[0]);
         expect(text).toMatch(/^When: \d{4}-\d\d-\d\dT[\d:.]+Z$/m);
         expect(text).toContain("telemetry.jsonl");
         isClean(text);
         await fits(page);
-        await page.unroute("**/ask");
         if (!isAllowed) await byHand(page).getByRole("button", { name: "Close" }).click();
+        // Blueprint is well again only when the page loads anew. Were it before, the page would show the plan by itself, and the button be gone.
+        page.on("request", (one) => void (isWell ||= one.isNavigationRequest()));
         await page.getByRole("button", { name: "Load it again" }).click();
         await expect(button(page)).toHaveCount(0);
         await expect(page.getByText(`Title ${SECRET}`).first()).toBeVisible();
@@ -110,7 +115,7 @@ for (const [name, viewport] of Object.entries({ small: { width: 320, height: 640
         expect(faults.join("\n"), "the fault itself names the secret").toContain(SECRET);
         await expect(page.locator("body")).not.toContainText(SECRET);
         await expect(page.getByRole("button", { name: "Load it again" })).toBeInViewport({ ratio: 1 });
-        const text = await copied(page, isAllowed);
+        const text = await copied(page.locator("main"), isAllowed);
         expect(text).toMatch(/^Fault: \w*Error$/m);
         expect(text).toMatch(/^Place: assets\/[\w.-]+\.js, line \d+, column \d+$/m);
         isClean(text);
@@ -150,7 +155,7 @@ for (const [name, viewport] of Object.entries({ small: { width: 320, height: 640
         await expect(told).toContainText("saved");
         await expect(told).not.toContainText("in the plan any more");
         await expect(pop(page).getByRole("button", { name: COPY, exact: true })).toBeInViewport({ ratio: 1 });
-        const text = await copied(page, true);
+        const text = await copied(pop(page), true);
         expect(text).toContain("Code: maybe_saved");
         expect(asked).toContain(/^Id: .+$/m.exec(text)?.[0]);
         isClean(text);
@@ -165,12 +170,12 @@ for (const [name, viewport] of Object.entries({ small: { width: 320, height: 640
       page.on("request", (one) => void (one.method() === "POST" && one.postDataJSON()?.do === "approve" && (id = one.postDataJSON().id)));
       await approves(page);
       await expect(page.locator(".bar").getByRole("alert")).toContainText("Not approved", { timeout: 15_000 });
-      expect(await copied(page, true)).toContain(`Id: ${id}`);
+      expect(await copied(bar(page), true)).toContain(`Id: ${id}`);
       await approve(page).click();
       const told = pop(page).getByRole("alert");
       await expect(told).toContainText("Not approved");
       await expect(told.getByRole("button", { name: COPY, exact: true })).toBeInViewport({ ratio: 1 });
-      const text = await copied(page, true);
+      const text = await copied(pop(page), true);
       expect(text).toContain("Ask: approve");
       expect(text).toContain(`Id: ${id}`);
       isClean(text);
@@ -208,7 +213,7 @@ for (const [name, viewport] of Object.entries({ small: { width: 320, height: 640
         for (const one of order) await PRESSES[one]();
         await expect(page.locator(".bar .n")).toHaveText("2");
         // It tells of the way, also when words came after it.
-        const text = await copied(page, true);
+        const text = await copied(bar(page), true);
         expect(text).toContain("Code: broke");
         expect(text).toContain(`Id: ${ids.choose}`);
         await page.locator(".bar").getByRole("button", { name: "Not saved" }).click();
@@ -291,7 +296,7 @@ test.describe("for real", () => {
         });
         await page.getByRole("button", { name: "They are deleted too" }).click();
         await expect(button(page)).toBeVisible({ timeout: 60_000 });
-        const text = await copied(page, true);
+        const text = await copied(bar(page), true);
         expect(text).toContain("Code: maybe_saved");
         // Nothing but the text, and the settings that it names: where the log is, and the id.
         const [, id = "none"] = /^Id: (.+)$/m.exec(text) ?? [];
