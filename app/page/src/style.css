@@ -378,6 +378,16 @@ button:is(:disabled, [aria-disabled]) {
   color: var(--act);
   background: var(--chosen);
 }
+/* What became of a yes takes the place of "on its way" by itself, and no row may get another height from it. */
+.project .tag.has-room::after {
+  content: "Your yes didn’t go out";
+  display: block;
+  height: 0;
+  visibility: hidden;
+}
+.project .tag.has-room:not(.hot)::after {
+  padding-inline: var(--gap-2);
+}
 /* It waits for the owner, and nothing is wrong. */
 .whole h3.hot {
   color: var(--act);

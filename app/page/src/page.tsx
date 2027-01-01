@@ -82,13 +82,33 @@ function drawn(name: string, list: ListGives, todo: TodoGives, became: Record<st
   // With a yes on its way, nobody knows whether the plan still waits for one.
   const open = new Set(todo.result.filter(({ plan, what }) => fateOf(plan) === "open" && what.some((one) => "approve" in one)).map(({ plan }) => plan));
   const waits = new Map(todo.result.filter(({ plan }) => !open.has(plan)).map((one) => [one.plan, waitsFor(one.what, fateOf(one.plan))]));
-  const plans = list.result.map(({ plan, title, stage }) => ({ plan, title: title ?? plan, stage, isOpen: open.has(plan), waits: waits.get(plan) }));
+  const plans = list.result.map(({ plan, title, stage }) => {
+    const [isOpen, waiting] = [open.has(plan), waits.get(plan)];
+    const line = { says: waiting?.says ?? (isOpen ? "Your yes is on its way" : STAGES[stage]), isHot: !!waiting };
+    return { plan, title: title ?? plan, stage, isOpen, waits: waiting, line };
+  });
   const unreadable = list.unreadable ?? [];
   // Whoever may not approve isn't told what waits for a yes, and nobody knows what a plan waits for that can't be read.
   const isAll = list.can.includes("answer") && list.can.includes("approve") && unreadable.length === 0 && open.size === 0;
   return { name, plans: plans.sort((a, b) => Number(!!b.waits) - Number(!!a.waits)), unreadable, isAll };
 }
 type Drawn = ReturnType<typeof drawn>;
+
+/**
+ * The list on the screen, with what became of each yes that was on its way there. Only the line of its plan says it: the order and the
+ * card on top go by `waits`, and that waits for a press. So does whatever the plan needs of them once it is approved.
+ */
+function withFates(still: Drawn[], now: Drawn[]): Drawn[] {
+  return still.map((project) => {
+    const plans = now.find(({ name }) => name === project.name)?.plans;
+    return { ...project, plans: project.plans.map((one) => {
+      const is = one.isOpen && plans?.find(({ plan }) => plan === one.plan);
+      if (!is || is.isOpen) return one;
+      const { stage } = is;
+      return { ...one, stage, isOpen: false, line: stage === "approved" ? { says: STAGES.approved, isHot: false } : is.line };
+    }) };
+  });
+}
 
 const namesOf = ([list]: Answer[]) => Object.keys((list as unknown as ProjectsGives | undefined)?.projects ?? {}).sort();
 const eachOf = (got: Answer[]) => namesOf(got).flatMap((project): Asked[] => [{ do: "list", project }, { do: "todo", project }]);
@@ -110,6 +130,8 @@ function Projects() {
   const [steps, goOn] = useSteps(look, hasNoPlan(still.length > 0 ? still : now), still.length > 0);
   // Projects without a plan come below the steps. For a plan the steps go, so that waits for a press.
   if (still.length === 0 && now && now.length > 0 && (!steps || hasNoPlan(now))) setStill(now);
+  const known = now && withFates(still, now);
+  if (known && !same(still, known)) setStill(known);
   const projects = still.length > 0 && <><Now projects={still} />{still.map((one) => <OneProject key={one.name} project={one} />)}</>;
   const says =
     steps === "without a key" ? <NotLetIn />
@@ -182,16 +204,23 @@ function OneProject({ project: { name, plans, unreadable } }: { project: Drawn }
       <h2 dir="auto">{name}</h2>
       {plans.length === 0 && <p className="quiet">No plan yet. Ask your agent for something, and its plan stands here.</p>}
       <ul className="plain">
-        {plans.map(({ plan, title, stage, isOpen, waits }) => (
-          <li key={plan}>
-            <a className="go" href={link(name, plan)}>
-              <b dir="auto">{title}</b>
-              <span className={waits ? "tag hot" : "tag"}>{waits?.says ?? (isOpen ? "Your yes is on its way" : STAGES[stage])}</span>
-            </a>
-          </li>
-        ))}
+        {plans.map((one) => <OnePlan key={one.plan} project={name} plan={one} />)}
       </ul>
       {unreadable.map((id) => <p key={id} className="hot">{id}: this plan can’t be read.</p>)}
     </section>
+  );
+}
+
+function OnePlan({ project, plan: { plan, title, isOpen, line } }: { project: string; plan: Drawn["plans"][number] }) {
+  // Its line changes by itself, so the room for the longest one is there from the start.
+  const [hasRoom, setRoom] = useState(isOpen);
+  if (isOpen && !hasRoom) setRoom(true);
+  return (
+    <li>
+      <a className="go" href={link(project, plan)}>
+        <b dir="auto">{title}</b>
+        <span className={["tag", line.isHot && "hot", hasRoom && "has-room"].filter(Boolean).join(" ")}>{line.says}</span>
+      </a>
+    </li>
   );
 }
