@@ -9,7 +9,8 @@ That command gets a new folder for its store as the last argument. It writes {"o
 an answer for each line that it reads: {"key", "session", "ask"}. With no command, the trial plays against itself."""
 import json,os,subprocess,sys,tempfile
 import core,fuzz,games,ways
-PLAY,LOG,COUNT=[],[],[0]          # the other core of this game, the last asks, and how many there were
+PLAY,LOG,COUNT,HAS=[],[],[0],set()          # the other core of this game, the last asks, how many there were, and the projects where PART has its rights
+PART=[{"key":f"only {can}","session":"","may":can} for can in("answer","approve","read")]          # no game has a key with a part of the owner's rights
 class Differs(Exception): pass
 class Other:
     def __init__(s,owner):
@@ -46,11 +47,20 @@ key_of,alone=core.Core.owner_key,core.Core.handle
 def owner_key(self,*a):          # a new core here is a new one there
     key=key_of(self,*a)
     if PLAY: PLAY.pop().p.kill()
+    HAS.clear()
     PLAY.append(Other(key)); return key
 def both(self,who,ask):
     x=json.loads(json.dumps(alone(self,who,ask)))
     if ask.get("do") in fuzz.CANT: return x
-    LOG.append(ask); COUNT[0]+=1; y=PLAY[0].ask(who,ask); PLAY[0].same(x,y,(ask.get("project"),ask.get("plan"))); lists(self,who); return x
+    LOG.append(ask); COUNT[0]+=1; y=PLAY[0].ask(who,ask); PLAY[0].same(x,y,(ask.get("project"),ask.get("plan"))); lists(self,who)
+    if x["ok"] and core.ASKS[ask["do"]][0]!="read" and ask.get("project"): parts(self,ask["project"])
+    return x
+def parts(self,pj):          # after every change, what waits for a key with a part of the rights
+    for who in PART:
+        two=lambda by,do,**a: (q:={"v":core.VER,"id":f"part {COUNT[0]} {do} {who['may']}","do":do,"project":pj,"args":a},LOG.append(q),PLAY[0].same(json.loads(json.dumps(alone(self,by,q))),PLAY[0].ask(by,q),(pj,None)))
+        if pj not in HAS: two(self.owner,"grant",to=f"only-{who['may']}",can=sorted({"read",who["may"]}),key=core.seal(who["key"]))
+        two(who,"todo"); lists(self,who)
+    HAS.add(pj)
 def lists(self,who):          # no game asks for the list, so after every ask both give it here, to the last page
     n=COUNT[0]
     for a in({"page_size":1+n%3},{"done":True,"page_size":1+n%2}):

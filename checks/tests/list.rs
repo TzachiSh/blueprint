@@ -11,8 +11,8 @@ async fn a_line_says_what_list_and_todo_say() {
 }
 
 #[tokio::test]
-async fn a_line_says_what_todo_says() {
-    list::a_line_says_what_todo_says(&new("a_line_says_what_todo_says")).await;
+async fn each_gets_what_it_may_do() {
+    list::each_gets_what_it_may_do(&new("a_line_says_what_todo_says")).await;
 }
 
 #[tokio::test]
