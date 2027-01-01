@@ -3,7 +3,7 @@ import type { Agreed, Gone } from "blueprint-sdk";
 import { useState } from "react";
 import { fields, headField, headOf, kindOf, type News } from "./compare.ts";
 import { Shorts } from "./short.tsx";
-import { type Decision, Fold, type Line, link, many, NewsTag, OneLine, Pen, planOf, Rest, Sends, Talk, Text, type Thing, useCan, useDraft, markOf, useHere, useNews, useSay, Swap, useTyped, Was } from "./here.tsx";
+import { type Decision, Fold, type Line, link, many, NewsTag, OneLine, Pen, planOf, Rest, Sends, SetupBox, Talk, Text, type Thing, useCan, useDraft, markOf, useHere, useNews, useSay, Swap, useTyped, Was } from "./here.tsx";
 import { CHANGED, decisionsOf, TOOK } from "./decision.tsx";
 import { argsOf } from "./said.ts";
 import { Danger } from "./pop.tsx";
@@ -93,7 +93,7 @@ function InShort() {
   return <Fold title="In short"><Shorts of={short} /></Fold>;
 }
 
-/** Every place that the agent wrote anew or took out. It is said that the rest is as it was: `news` has to be all of it. */
+/** Every place that the agent changed or took out. It is said that the rest is as it was: `news` has to be all of it. */
 export function Changes() {
   const { news, isAll } = useHere();
   if (news.length === 0) return null;
@@ -174,7 +174,7 @@ function Decided() {
 }
 
 const NOT_LOOKED = "Not looked at";
-const ANEW = "Written anew since you looked";
+const ANEW = "Changed since you looked";
 
 /**
  * The text says which way stands, and the marks say whether they looked and what became of their last press. The room for
@@ -361,7 +361,7 @@ function OneOfContract({ line }: { line: Line }) {
               {parts.rewrite && (
                 <Pen
                   name={`says ${on}`}
-                  open="Write this line anew"
+                  open={t("rewrite")}
                   label="How it should be"
                   hint="Your sentence stands at once. The agent makes the rest fit it."
                   first={line.says}
@@ -379,9 +379,8 @@ function OneOfContract({ line }: { line: Line }) {
 }
 
 function Setup() {
-  const { screen, parts, now } = useHere();
+  const { screen, parts } = useHere();
   const can = useCan();
-  const say = useSay();
   const { setup = [] } = planOf(screen);
   if (setup.length === 0) return null;
   return (
@@ -391,17 +390,10 @@ function Setup() {
       <ul className="plain">
         {setup.map((one) => {
           const on = `setup/${one.key}`;
-          const saw = screen.marks[on] ?? "";
-          const ready = now.screen.ready[one.key]?.saw === saw;
           return (
             <li key={one.key} id={on}>
               <label className="need">
-                <input
-                  type="checkbox"
-                  checked={ready}
-                  disabled={!can || !now.parts.setup}
-                  onChange={() => say({ on, ready: !ready, saw })}
-                />
+                <SetupBox of={one.key} />
                 <span dir="auto" className="text">{one.what}</span>
                 <NewsTag on={on} />
               </label>
