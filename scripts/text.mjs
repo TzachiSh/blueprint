@@ -122,7 +122,8 @@ const rules = [
     const one = list.result.find((one) => one.plan === id);
     return one.stage === stage && one.has === has && one.accepted === +accepted && one.steps === +steps && (one.title ?? "").split(/\s+/).join(" ").trim() === title;
   }],
-  ["lists", /^There is no plan here\. Those that are done or dropped come with `--done`, and only they\.$/, (_, __, { list }) => list.result.length === 0],
+  ["lists", /^There is no plan here\. Those that are done or dropped come with `--done`, and only they\.$/, (_, __, { list, isDone }) => !isDone && list.result.length === 0],
+  ["lists", /^There is no plan here that is done or dropped\.$/, (_, __, { list, isDone }) => isDone && list.result.length === 0],
   ["lists", /^- (\S+): this plan can't be read$/, ([, id], _, { list }) => list.result.some((one) => one.plan === id && one.unreadable)],
 
   // `todo`
@@ -507,7 +508,7 @@ export async function game(outside, project, seed, turns) {
       compare("lists", said.lists, now);
       const over = await text("list", "--done");
       log.push(over);
-      compare("lists", over, { ...now, list: now.done });
+      compare("lists", over, { ...now, list: now.done, isDone: true });
       log[log.length - 1] = "";
       if (now.screens[id]) {
         said.read = await text("read", id);
