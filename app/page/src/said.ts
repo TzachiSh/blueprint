@@ -139,7 +139,8 @@ const isOver = (at: string, one: Said, now: Now) =>
   isThere(one, now) || (one.gone !== undefined && now.began >= one.gone) || (!!one.why && (now.screen.stage === "dropped" || (one.field !== undefined && !kept(draftOf(at, one), isText))));
 function settle(at: string, one: Said, now: Now): void {
   forget(at, one);
-  if (!isThere(one, now)) return;
+  // Of one that another tab took out, that tab saw to the field. What stands there now was typed since.
+  if (one.gone !== undefined || !isThere(one, now)) return;
   // It leaves its field, unless they went on writing there. Words that aren't saved come back into it.
   if (one.field === undefined || kept(draftOf(at, one), isText)?.trim() !== textOf(one)) return;
   const lost = saidOn(at).find((other) => other.why && other.field === one.field);
