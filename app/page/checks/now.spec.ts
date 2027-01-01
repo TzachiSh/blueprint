@@ -525,6 +525,9 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
       await page.getByRole("button", { name: "Show more that are done or dropped" }).click();
       await expect(done).toHaveCount(150);
       await draws(page);
+      // Where the button was, nothing can be pressed.
+      await expect(page.getByText("More that are done or dropped", { exact: true })).toBeVisible();
+      await expect(page.getByRole("button", { name: "Show more that are done or dropped" })).toHaveCount(0);
       await expect(now(page).getByRole("heading")).toHaveText("One plan waits for you");
       await expect(now(page).getByRole("button")).toHaveText("Go through it");
       await expect(page.getByText("It asks")).toHaveCount(0);
@@ -539,7 +542,8 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
       const [a, b] = [await trial.project(`now-place-a-${testId}`), await trial.project(`now-place-b-${testId}`)];
       await a.sends("first", plan());
       await b.sends("mine", { ...plan(), title: "Where I am" });
-      await b.sends("over", { ...plan(), title: "It ends" });
+      // One right above it, and one right below.
+      for (const id of ["ends", "over"]) await b.sends(id, { ...plan(), title: "It ends" });
       await trial.known(page);
       const asks: Ask[] = [];
       page.on("request", (one) => void (one.url().endsWith("/ask") && asks.push(one.postDataJSON())));
@@ -565,9 +569,9 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
       const askedForDone = () => asks.filter((one) => isList(one) && one.args?.done).length;
       const before = askedForDone();
 
-      // Plans come above it, and one below it ends. Until the press nothing moves.
+      // Plans come above it, and the one right above it and the one right below it end. Until the press nothing moves.
       for (const id of ["a1", "a2", "a3"]) await a.sends(id, plan());
-      await trial.ask("page", { do: "drop", project: b.project, plan: "over" });
+      for (const id of ["ends", "over"]) await trial.ask("page", { do: "drop", project: b.project, plan: id });
       await expect(show(page)).toBeVisible({ timeout: 15_000 });
       expect(await top()).toBe(was);
       await expect(mine).toBeFocused();
@@ -576,7 +580,7 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
         // Without Playwright's scrolling before a press.
         if (await show(page).isVisible()) await show(page).evaluate((one: HTMLElement) => one.click());
         await expect(card(a, "a3")).toBeAttached({ timeout: 500 });
-        await expect(card(b, "over")).toContainText("Done or dropped", { timeout: 500 });
+        for (const id of ["ends", "over"]) await expect(card(b, id)).toContainText("Done or dropped", { timeout: 500 });
       }).toPass({ timeout: 20_000 });
       expect(Math.abs((await top()) - was), "what they looked at is where it was").toBeLessThan(2);
       await expect(done).toHaveCount(200);
