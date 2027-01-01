@@ -81,7 +81,7 @@ fn answers_with_none(up: &TcpListener) {
     let mut ask = vec![0; size];
     from.read_exact(&mut ask).unwrap();
     let ask: Value = serde_json::from_slice(&ask).unwrap();
-    let answer = json!({ "v": ask["v"], "id": ask["id"], "ok": true, "result": [], "can": ["read"], "parts": {}, "waiting": 0 });
+    let answer = json!({ "v": ask["v"], "id": ask["id"], "ok": true, "result": [], "can": [], "parts": {}, "waiting": 0 });
     let answer = answer.to_string();
     write!(
         on,
