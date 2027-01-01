@@ -186,6 +186,25 @@ for (const [name, viewport] of Object.entries({ small: { width: 320, height: 640
       });
     }
 
+    test("Escape closes the window with the text to copy by hand, and only then the one behind it", async ({ page }) => {
+      await cantCopy(page);
+      const at = await agent.sends("escape", example());
+      await page.goto(`${at}/plan/drop`);
+      await refuses(page, () => "drop", "maybe_saved", { copy: true });
+      await pop(page).getByRole("button", { name: "Drop it for good" }).click();
+      await copied(pop(page), false);
+      const isIn = page.url();
+      await page.keyboard.press("Escape");
+      await expect(byHand(page)).toHaveCount(0);
+      // Time for the page to go a step back.
+      await page.waitForTimeout(500);
+      await expect(pop(page)).toBeVisible();
+      expect(page.url()).toBe(isIn);
+      await page.keyboard.press("Escape");
+      await expect(page.locator("dialog[open]")).toHaveCount(0);
+      await expect(page).not.toHaveURL(isIn);
+    });
+
     test("a yes that breaks gives its ask in the bar, and in the window of Approve", async ({ page }) => {
       await page.goto(`${await agent.sends("yes", example())}/plan`);
       await refuses(page, () => "approve", "maybe_saved", { copy: true });
