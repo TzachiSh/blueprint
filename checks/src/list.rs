@@ -252,10 +252,10 @@ pub async fn each_project_has_its_own_rights<H: Harness>(h: &H) {
         ("a key that approves in-p", "p"),
         ("a key that approves in-q", "q"),
     ] {
-        let got = plan.list((by, ""), json!({})).await;
+        let got = plan.list((by, ""), None, json!({})).await;
         let mut is: BTreeMap<String, Value> = BTreeMap::new();
         for line in got["result"].as_array().unwrap() {
-            is.insert(name(line), line["waits"].clone());
+            is.insert(name(None, line), line["waits"].clone());
         }
         let waits = |project: &str| match project == may {
             true => json!({ "for": "approve", "count": 1 }),
@@ -264,6 +264,10 @@ pub async fn each_project_has_its_own_rights<H: Harness>(h: &H) {
         let should = ["p", "q"].map(|project| (format!("{project}/x"), waits(project)));
         assert_eq!(is, BTreeMap::from(should), "may approve only in {may}");
         assert_eq!(got["waiting"], 1, "{got}");
+        for project in ["p", "q"] {
+            let got = plan.list((by, ""), Some(project), json!({})).await;
+            assert_eq!(got["result"][0]["waits"], waits(project), "{got}");
+        }
     }
 }
 
