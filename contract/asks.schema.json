@@ -1365,6 +1365,10 @@
     "details": {
      "type": "object",
      "description": "The facts of this error, by their names. errors.json says for each code what they are"
+    },
+    "copy": {
+     "const": true,
+     "description": "Only for the owner, and only with an error that they can't mend alone: the page has a button that copies it for their agent"
     }
    }
   },

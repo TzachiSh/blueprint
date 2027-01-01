@@ -2,6 +2,7 @@
 import type { ListGives, Screen } from "blueprint-sdk";
 import { type ReactNode, useEffect, useLayoutEffect, useMemo, useState } from "react";
 import { useLook, useSteps } from "./blueprint.ts";
+import { NotLooked } from "./broke.tsx";
 import { places } from "./compare.ts";
 import { ActBar, Approval, barRests, shownOn, ToRead } from "./approval.tsx";
 import { Whole } from "./contract.tsx";
@@ -42,7 +43,7 @@ function typedElsewhere(at: string, { screen, parts, can }: Here["now"], said: S
 
 export function PlanPage({ project, plan, view }: { project: string; plan: string; view: string[] }) {
   const look = useLook([{ do: "read", project, plan }, { do: "list", project, args: { page_size: 1 } }]);
-  const { got, no, away, began, again } = look;
+  const { got, no, broke, away, began, again } = look;
   const [kept, setKept] = useState<Still & { of: string; turn: number }>();
   const at = `${encodeURIComponent(project)}/${plan}`;
   // A popup of the whole plan has an address of its own, and stands on the same screen.
@@ -85,7 +86,7 @@ export function PlanPage({ project, plan, view }: { project: string; plan: strin
     <>
       {!isHead && <Top isAsking={!still && !steps && !no} path={[{ name: project, to: "#/" }, { name: title }]} />}
       {now && still ? (
-        <Where.Provider value={{ ...still, project, plan, at, now, said, trouble: unsaved(at, said, now) ?? (no && told(no)), show }}>
+        <Where.Provider value={{ ...still, project, plan, at, now, said, trouble: unsaved(at, said, now) ?? (no && { says: told(no), broke }), show }}>
           <Inside view={view} turn={still.turn} />
         </Where.Provider>
       ) : steps ? (
@@ -95,6 +96,8 @@ export function PlanPage({ project, plan, view }: { project: string; plan: strin
           )}
           <Bar show={now && goOn}>{now ? <b>The plan is here.</b> : <State />}</Bar>
         </>
+      ) : broke ? (
+        <NotLooked broke={broke} />
       ) : no ? (
         <NotShown title={no.field === "plan" || no.field === "project" ? "There is no such plan here" : "This can’t be shown"}>{no.says}.</NotShown>
       ) : (

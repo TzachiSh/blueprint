@@ -1,6 +1,7 @@
 // The asks of the page, and whether the parts of Blueprint are there.
 import { type Answer, type Asked, Client, type Health, listen } from "blueprint-sdk";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { same } from "./compare.ts";
 import { isText, keep, kept } from "./kept.ts";
 
 declare global {
@@ -114,7 +115,9 @@ export function begin(): void {
 }
 
 /** A program goes by `code`, and never by a sentence. */
-export type Refusal = { code: string; field: string; says: string; instead: string };
+export type Refusal = { code: string; field: string; says: string; instead: string; /** The owner can't mend it alone. errors.json says which. */ copy?: true };
+/** An ask that broke, for whoever looks for the cause. */
+export type Broke = { code: string; ask: Asked; id: string; at: number };
 export const refusal = (answer?: Answer): Refusal | undefined =>
   answer && !answer.ok ? (answer.why as Refusal) : undefined;
 
@@ -124,6 +127,8 @@ export type Look = {
   /** The last answers that were none of them a refusal. They stay when a later look is refused. */
   got?: Answer[];
   no?: Refusal;
+  /** The ask that was refused, when something broke. While the same one goes on breaking, it stays the first: they may be copying it. */
+  broke?: Broke | undefined;
   away: boolean;
   /** When this look began. */
   began: number;
@@ -134,13 +139,20 @@ export type Look = {
   isSlow: boolean;
 };
 
+/** Only with an error that has the button. */
+export const brokeOf = ({ copy, code }: Refusal, ask: Asked, id: string, at: number): Broke | undefined => (copy ? { code, ask, id, at } : undefined);
+
 class Refused extends Error {
   readonly no: Refusal;
-  constructor(no: Refusal) {
+  readonly broke: Broke | undefined;
+  constructor(no: Refusal, ask: Asked, id: string) {
     super(no.says);
     this.no = no;
+    this.broke = brokeOf(no, ask, id, Date.now());
   }
 }
+/** What the owner knows of it. Which page of a list it was says nothing to them, and that can change while the same error goes on. */
+const named = (broke?: Broke) => broke && { ...broke.ask, args: undefined, code: broke.code };
 /** The answers to all of these, or the first thing that went wrong. A token that Blueprint doesn't know any more is an answer: whoever sent it begins again. */
 const answers = (asks: Asked[], ends: AbortController[]): Promise<Answer[]> =>
   Promise.all(asks.map(async (ask) => {
@@ -148,7 +160,7 @@ const answers = (asks: Asked[], ends: AbortController[]): Promise<Answer[]> =>
     ends.push(mine);
     const got = await (ask.do === "list" ? lists : client).ask(ask, { ends: mine.signal });
     const no = refusal(got);
-    if (no && no.code !== "page_token_unknown") throw new Refused(no);
+    if (no && no.code !== "page_token_unknown") throw new Refused(no, ask, got.id);
     return got;
   }));
 
@@ -160,6 +172,8 @@ const over = (ends: AbortController[]) => ends.toReversed().forEach((one) => one
 
 /** A look that takes so long is told as slow. */
 const SLOW = 6000;
+/** So long the page waits before it asks once more for what it got no answer to. */
+export const AGAIN = 3000;
 
 /**
  * Asks all of these together, once `before` gave its `first`, then what `more` makes of all answers so far, until that is nothing, and again
@@ -200,7 +214,7 @@ export function useLook<First = undefined>(asks: Asked[], more?: (got: Answer[])
       clearTimeout(me.slow);
       setIsSlow(false);
       now.current = undefined;
-      if (isAway) setTimeout(again, 3000);
+      if (isAway) setTimeout(again, AGAIN);
       else if (me.hasNews) again();
     };
     const whole = async () => {
@@ -220,9 +234,12 @@ export function useLook<First = undefined>(asks: Asked[], more?: (got: Answer[])
       },
       (e: unknown) => {
         if (now.current !== me) return;
-        const no = e instanceof Refused ? e.no : undefined;
+        const { no, broke } = e instanceof Refused ? e : {};
         const busy = no?.field === "store";
-        setLook((old) => (!no ? { ...old, no, away: true } : busy && old.got ? { ...old, away: true } : { ...old, no, hadKey, away: busy, began }));
+        setLook((old) => {
+          const first = same(named(old.broke), named(broke)) ? old.broke : broke;
+          return !no ? { ...old, no, broke, away: true } : busy && old.got ? { ...old, away: true } : { ...old, no, broke: first, hadKey, away: busy, began };
+        });
         end(!no || busy);
       },
     );
