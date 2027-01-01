@@ -160,6 +160,8 @@ const answers = (asks: Asked[], ends: AbortController[]): Promise<Answer[]> =>
  */
 const over = (ends: AbortController[]) => ends.toReversed().forEach((one) => one.abort());
 
+/** So long the page waits before it asks once more for what it got no answer to. */
+export const AGAIN = 3000;
 /**
  * Asks all of these together, once `before` gave its `first`, then what `more` makes of their answers, and again whenever there is news. All that is one look: it is good
  * when every answer is, and what became of it stays until the next one ends. What a component asks first is what it asks for as long as it is
@@ -193,7 +195,7 @@ export function useLook<First = undefined>(asks: Asked[], more?: (got: Answer[])
     const end = (isAway: boolean) => {
       over(me.ends);
       now.current = undefined;
-      if (isAway) setTimeout(again, 3000);
+      if (isAway) setTimeout(again, AGAIN);
       else if (me.hasNews) again();
     };
     const whole = async () => {
