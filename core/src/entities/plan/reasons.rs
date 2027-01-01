@@ -191,16 +191,13 @@ impl Plan {
             .filter(|x| x.change.is_some())
             .last()
             .map_or(0, |x| x.n);
-        self.took.remove(on);
-        if heard > 0 || !reasons.is_empty() || self.way(on) != Some(way) {
-            let took = Took {
-                way: way.into(),
-                rev: self.rev,
-                heard,
-                reasons,
-            };
-            self.took.insert(on.into(), took);
-        }
+        let took = Took {
+            way: way.into(),
+            rev: self.rev,
+            heard,
+            reasons,
+        };
+        self.took.insert(on.into(), took);
     }
 
     fn approved_at(&self) -> u64 {
