@@ -1,4 +1,5 @@
 // Something broke, and the owner can't mend it alone: a button copies it for their agent, with nothing secret in it.
+import { randomUUID } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
 import { type AddressInfo, connect, createServer } from "node:net";
 import { join } from "node:path";
@@ -56,7 +57,8 @@ for (const [name, viewport] of Object.entries({ small: { width: 320, height: 640
     test.use({ viewport });
     let agent: Agent;
     test.beforeAll(async () => {
-      agent = await trial.project(`broke-${name}`);
+      // The checks can run again on the same Blueprint.
+      agent = await trial.project(`broke-${name}-${randomUUID().slice(0, 8)}`);
     });
     test.beforeEach(({ page }) => trial.known(page));
     const isClean = (text: string) => {
