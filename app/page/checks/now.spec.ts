@@ -37,9 +37,9 @@ class World {
   /** How long an answer takes that is made from now on, and how many open plans are in one. */
   after = 0;
   most = 500;
-  /** How many answers are on their way, and when the last ask came or was answered. */
-  open = 0;
-  last = 0;
+  /** Since the last news: the open plans were asked for anew, and all of that was answered. */
+  isAsked = false;
+  isKnown = false;
   add(project: string, plan: string, more: Partial<Made> = {}) {
     if (!this.projects.has(project)) this.projects.set(project, ["read", "search", "answer", "approve"]);
     this.lines.set(`#/${project}/${plan}`, { project, plan, title: `Plan ${plan}`, stage: "writing", ...more });
@@ -48,11 +48,10 @@ class World {
   answers = async (route: Route) => {
     const ask: Ask = route.request().postDataJSON();
     if (!isList(ask)) return route.fallback();
-    this.open++;
-    this.last = Date.now();
     const isDone = !!ask.args?.done;
     const token: { after: string; waits: string } | undefined = ask.args?.page_token && JSON.parse(ask.args.page_token);
     if (isDone) this.done.push(token?.after);
+    else if (!token) this.isAsked = true;
     const at = (one: Made) => `${one.waits ? 0 : 1} ${one.project} ${one.plan}`;
     const all = [...this.lines.values()].filter((one) => ["done", "dropped"].includes(one.stage ?? "") === isDone && Array.isArray(this.projects.get(one.project)));
     const waits = this.waiting().map(at).toSorted().join();
@@ -66,8 +65,7 @@ class World {
     };
     await new Promise((resolve) => setTimeout(resolve, this.after));
     await route.fulfill({ json });
-    this.open--;
-    this.last = Date.now();
+    if (!isDone && !json.next_page_token && !json.start_again) this.isKnown = this.isAsked;
   };
 }
 /** Where the heading of each project, each plan and each place of “Show more” is on the screen, and whether somebody sees it. */
@@ -674,11 +672,14 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
       await page.evaluate(() => document.fonts.ready);
       await draws(page);
     };
-    const news = (page: Page) => page.evaluate(() => dispatchEvent(new Event("online")));
-    /** The page has all its answers, drew them, and has asked for nothing more in a third of a second. */
-    const rests = async (page: Page, world: World) => {
-      while (world.open > 0 || Date.now() - world.last < 300) await page.waitForTimeout(50);
-      await draws(page);
+    const news = (page: Page, world: World) => {
+      Object.assign(world, { isAsked: false, isKnown: false });
+      return page.evaluate(() => dispatchEvent(new Event("online")));
+    };
+    /** The page knows all that the last news was about, and drew it. */
+    const knows = async (page: Page, world: World) => {
+      await expect.poll(() => world.isKnown, { timeout: 20_000 }).toBe(true);
+      for (const _ of [1, 2, 3]) await draws(page);
     };
     /** Presses there with the mouse, without the scrolling that Playwright does by itself. Gives a second press on the same point. */
     const presses = async (page: Page, button: Locator, at = 0.5) => {
@@ -711,7 +712,7 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
           // News while the answer is on its way brings no page that nobody asked for.
           await page.waitForTimeout(120);
           await again();
-          await news(page);
+          await news(page, world);
           const done = page.locator("a[href*='/z']");
           await expect.poll(() => done.count()).toBeGreaterThan(100 * turn);
           await draws(page);
@@ -736,7 +737,7 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
       await opens(page, world);
       await page.locator("a[href='#/b/m010']").evaluate((one) => scrollBy({ top: one.getBoundingClientRect().top - 5, behavior: "instant" }));
       world.add("b", "m010", { stage: "with the owner", waits: { for: "approve", count: 1 } });
-      await news(page);
+      await news(page, world);
       await expect(show(page)).toBeVisible();
       const was = await stands(page);
       const again = await presses(page, show(page));
@@ -806,7 +807,7 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
             const asked = world.done.length;
             const again = await presses(page, button);
             if (random(2)) change();
-            if (random(2)) await news(page);
+            if (random(2)) await news(page, world);
             await page.waitForTimeout(120);
             await again();
             await expect.poll(async () => (await stands(page)).all.filter(({ name }) => name.startsWith("more")).length + Number((await button.count()) === 0), what).toBeGreaterThan(was.all.filter(({ name }) => name.startsWith("more")).length);
@@ -819,14 +820,14 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
           }
           await draws(page);
           const before = await stands(page);
-          await news(page);
+          await news(page, world);
           // Something changes between two pages of one answer.
           if (random(2)) {
             await draws(page);
             change();
-            await news(page);
+            await news(page, world);
           }
-          await rests(page, world);
+          await knows(page, world);
           same(before, await stands(page), `${what}: news alone`);
           if (!(await show(page).isVisible())) continue;
           const again = await presses(page, show(page));
