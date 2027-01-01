@@ -188,6 +188,21 @@ export function NewsTag({ on }: { on: string }) {
   return news && <span className="tag new">{news.was === undefined ? "New" : "Written anew"}</span>;
 }
 
+/**
+ * What only they can set up, as they left it: a press shows at once, and the next one takes it back. One that isn't saved shows no more,
+ * and the bar tells it. It is busy until Blueprint has it.
+ */
+export function SetupBox({ of, label }: { of: string; label?: string }) {
+  const { screen, now, said } = useHere();
+  const can = useCan();
+  const say = useSay();
+  const on = `setup/${of}`;
+  const saw = screen.marks[on] ?? "";
+  const last = said.findLast((one) => !one.why && argsOf(one).on === on && argsOf(one).saw === saw && argsOf(one).ready !== undefined);
+  const ready = last ? !!argsOf(last).ready : now.screen.ready[of]?.saw === saw;
+  return <input type="checkbox" aria-label={label} aria-busy={!!last} checked={ready} disabled={!can || !now.parts.setup} onChange={() => say({ on, ready: !ready, saw })} />;
+}
+
 /** The fields that this page doesn't know, by their name and as text. */
 export function Rest({ of, but }: { of: Record<string, unknown>; but: string[] }) {
   const others = Object.entries(of).filter(([name]) => !but.includes(name));

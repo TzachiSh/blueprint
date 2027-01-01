@@ -1,7 +1,7 @@
 // Whatever the owner said arrives, or they see that it didn't: when the tab closes, when Blueprint is slow, and when an answer gets lost.
 import { type BrowserContext, chromium, expect, type Page } from "@playwright/test";
 import { test } from "./still.ts";
-import { type Agent, approve, approves, approved, card, comes, comesLate, example, marked, next, plan, progress, showSent, Trial, TURNS, whole } from "./trial.ts";
+import { type Agent, approve, approves, approved, card, comes, comesLate, example, marked, next, plan, progress, savedBox, showSent, Trial, TURNS, whole } from "./trial.ts";
 
 const trial = new Trial();
 type Ask = { id: string; do: string; args: Record<string, unknown> };
@@ -97,7 +97,7 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
         await expect(undo(page)).toBeVisible();
         const back = await comesBack(page, at);
         await expect(back.getByRole("alert").filter({ hasText: "Your yes didn’t go out" })).toBeVisible({ timeout: 15_000 });
-        await expect(mail(back)).toBeChecked({ timeout: 15_000 });
+        await expect(savedBox(mail(back))).toBeChecked({ timeout: 15_000 });
         expect((await agent.read(id)).stage).toBe("with the owner");
         // Pressed again, it counts, and nothing is left to tell.
         await approves(back);
@@ -116,7 +116,7 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
       await page.waitForTimeout(5700);
       await undo(page).click();
       lets();
-      await expect(mail(page)).toBeChecked({ timeout: 15_000 });
+      await expect(savedBox(mail(page))).toBeChecked({ timeout: 15_000 });
       await page.waitForTimeout(1500);
       expect((await agent.read("undo")).stage).toBe("with the owner");
       await page.unrouteAll({ behavior: "wait" });
@@ -668,7 +668,7 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
         await expect(undo(third)).toBeVisible();
       });
       await expect(other.getByRole("alert").filter({ hasText: "Your yes didn’t go out" })).toBeVisible({ timeout: 15_000 });
-      await expect(mail(other)).toBeChecked();
+      await expect(savedBox(mail(other))).toBeChecked();
       expect((await agent.read(`${id}-yes`)).stage).toBe("with the owner");
 
       // Stop, on its way in one and told in the other.
