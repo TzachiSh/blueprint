@@ -174,7 +174,7 @@ function Decided() {
 }
 
 const NOT_LOOKED = "Not looked at";
-const ANEW = "Changed since you looked";
+const SINCE = "Changed since you looked";
 
 /**
  * The text says which way stands, and the marks say whether they looked and what became of their last press. The room for
@@ -192,7 +192,7 @@ function OneDecided({ decision }: { decision: Decision }) {
   const looks = was?.saw === mark || is?.at !== was?.at || pressed.some((one) => argsOf(one).saw === mark);
   const [isLooked, setLooked] = useState(looks);
   if (looks && !isLooked) setLooked(true);
-  const [isAnew] = useState(!!is && !isLooked);
+  const [isChanged] = useState(!!is && !isLooked);
 
   const { known, took, stands, isTheirs } = decisionsOf(here).standing(decision);
   // What the agent does with its own way is told in the bar, and the text that they read here stays.
@@ -211,7 +211,7 @@ function OneDecided({ decision }: { decision: Decision }) {
         <b><Swap all={[...known, TOOK, CHANGED]} is={text} /></b>
         <span>
           {decision.lasting && <Danger />}
-          {isAnew ? <Swap className="tag new" all={[]} is={isLooked ? undefined : ANEW} /> : <NewsTag on={on} />}
+          {isChanged ? <Swap className="tag new" all={[]} is={isLooked ? undefined : SINCE} /> : <NewsTag on={on} />}
           {hasOthers ? (
             <>
               <Swap className="tag" all={[]} is={look} />
