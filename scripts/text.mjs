@@ -600,7 +600,7 @@ export async function everywhere(outside, project, empty) {
     for (let n = 0; n < 120; n++) assert.equal((await agent("write", `plan-${n}`, { rev: 0, set: { title: `Z ${n}` } })).ok, true);
     const { result, projects, next_page_token } = await outside.ask(outside.key("cli"), { do: "list", args: { page_size: 500 } });
     const should = result.map(({ project, plan, title, stage, has, steps, accepted, bugs }) =>
-      `- ${project}/${plan} (${stage}, with window ${has}, ${accepted} of ${steps} steps accepted${bugs ? `, open bugs: ${bugs}` : ""}): ${title.trim().split(/\s+/).join(" ")}`);
+      `- ${project}/${plan} (${stage}, with window ${has}, ${accepted} of ${steps} steps accepted${bugs ? `, open bugs: ${bugs}` : ""}): ${printable(title.trim().split(/\s+/).join(" "))}`);
     // What it says at its end leads through all of them. 500 on a page are all that a check here has, or it goes on too.
     const first = await text();
     const got = [];
