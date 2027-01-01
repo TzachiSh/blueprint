@@ -4,7 +4,7 @@
 use crate::{
     answering::{D, M, P, decided, done, not, settling},
     passes::Harness,
-    planning::{AGENT, OWNER, Plan, line},
+    planning::{AGENT, OWNER, Plan, line, short},
     ways::Dice,
 };
 use blueprint_core::ports::Store;
@@ -19,7 +19,7 @@ fn with(says: &str, more: Value) -> Value {
 }
 
 fn because(why: &str) -> Value {
-    json!({ "short": { "was": [{ "line": "new-one/p", "why": why }] } })
+    json!({ "short": short(json!([{ "line": "new-one/p", "why": why }])) })
 }
 
 fn q_because(why: &str) -> Value {
@@ -206,7 +206,7 @@ pub async fn a_decision_that_they_want_back<H: Harness>(on: impl Fn(&str) -> H) 
     let n = plan.back(D).await;
     let way_n = plan.choose("c").await;
     let mut set = json!({ D: way("c"), M: line("other", "s1") });
-    set["short"] = json!({ "was": [{ "line": "new-one/m", "why": "for c" }] });
+    set["short"] = short(json!([{ "line": "new-one/m", "why": "for c" }]));
     plan.write(set).await;
     plan.send(&[done(&n, "-"), done(&way_n, "-")]).await;
     plan.told(&[]).await;
@@ -231,7 +231,7 @@ pub async fn a_way_that_they_took_and_the_agent_turns_back<H: Harness>(on: impl 
             }
             plan
         };
-        let was = |of: &str, key: &str| json!({ "was": [{ of: key, "why": "r" }] });
+        let was = |of: &str, key: &str| short(json!([{ of: key, "why": "r" }]));
         let is_a = r#"You took "b", and now it says "a". The agent gave no reason"#;
         let gone = r#"You took "b", and now it is taken out. The agent gave no reason"#;
         for approve in [true, false] {
@@ -304,7 +304,7 @@ fn turned(whys: &[&str]) -> Value {
     let whys = whys.iter();
     let whys = whys.map(|why| json!({ "decision": "d", "why": why }));
     let all: Vec<Value> = [line].into_iter().chain(whys).collect();
-    json!({ "was": all })
+    short(json!(all))
 }
 
 impl<S: Store> Plan<S> {
@@ -468,7 +468,7 @@ pub async fn the_way_that_counts_is_their_last<H: Harness>(on: impl Fn(&str) -> 
         plan.turns_to("a", &[TURNED]).await;
 
         let plan = took("two").await;
-        let for_c = json!({ "was": [{ "decision": "d", "why": "c is theirs" }] });
+        let for_c = short(json!([{ "decision": "d", "why": "c is theirs" }]));
         plan.write(json!({ "short": for_c })).await;
         plan.takes(own, "c", "for c").await;
         let is_a = r#"You took "c", and now it says "a". The agent gave no reason"#;
@@ -497,7 +497,7 @@ pub async fn the_way_that_counts_is_their_last<H: Harness>(on: impl Fn(&str) -> 
         // No reason is enough for a wish.
         let plan = took("wish").await;
         let n = plan.back(D).await;
-        let because = json!({ "was": [{ "decision": "d", "why": "r" }] });
+        let because = short(json!([{ "decision": "d", "why": "r" }]));
         plan.write(json!({ D: way("a"), "short": because })).await;
         let is_a = r#"You took "b" and want it back, and now it says "a""#;
         plan.done_and_told(&n, &[is_a]).await;
@@ -677,7 +677,7 @@ pub async fn a_step_goes_without_a_reason<H: Harness>(on: impl Fn(&str) -> H) {
         plan.write(json!({ "steps/s3": { "title": "t", "depends_on": ["s1"], "checks": [{ "does": "d", "gives": "g" }] } })).await;
         plan.send(&[]).await;
         plan.approve().await;
-        let was = json!({ "was": was });
+        let was = short(json!(was));
         plan.write(json!({ "short": was })).await;
         plan.remove(&["steps/s3"]).await;
         plan.send(&[]).await;
@@ -762,7 +762,7 @@ pub async fn a_wish_is_for_one_place<H: Harness>(on: impl Fn(&str) -> H) {
     let why = |line: &str| json!({ "line": line, "why": "shorter" });
     let mut set = with("q", json!({}));
     set[M] = line("mm", "s1");
-    set["short"] = json!({ "was": [why("new-one/p"), why("new-one/m")] });
+    set["short"] = short(json!([why("new-one/p"), why("new-one/m")]));
     assert_eq!(plan.sends(set).await, []);
     let n = plan.back(P).await;
     plan.write(with("p", json!({}))).await;
@@ -1593,7 +1593,7 @@ pub async fn a_lines_whole_life<H: Harness>(h: &H, seed: u64) -> Seen {
             42..47 => {
                 life.why = dice.one(&[None, Some("r1"), Some("r2"), Some(" r1 "), Some("r2\n")]);
                 log.push(format!("the reason {:?}", life.why));
-                let short = json!({ "short": { "was": [] } });
+                let short = json!({ "short": short(json!([])) });
                 plan.write(life.why.map_or(short, because)).await;
             }
             47..75 if !agents.is_empty() => {

@@ -4,7 +4,7 @@
 
 use crate::{
     passes::Harness,
-    planning::{AGENT, OWNER, Plan, decision, full, line, step},
+    planning::{AGENT, OWNER, Plan, decision, full, line, short, step, way},
     way_in::{PAGE, Quiet, open},
 };
 use blueprint_core::{
@@ -35,7 +35,7 @@ pub(crate) fn not(n: &Value, how: &str) -> Value {
 /// What the agent decided for something else, with the other ways.
 pub(crate) fn decided(what: &str, ways: &[&str]) -> Value {
     let mut decision = decision(json!(what), json!("b"));
-    let ways = ways.iter().map(|w| json!({ "says": w, "means": "-" }));
+    let ways = ways.iter().map(|w| way(json!(w)));
     decision["instead"] = ways.collect();
     decision
 }
@@ -676,7 +676,7 @@ pub async fn taken_out_line_shows<H: Harness>(h: &H) {
 
 /// The short text with the reason for one line that isn't as it was approved.
 fn because(line: &str, why: &str) -> Value {
-    json!({ "was": [{ "line": line, "name": "n", "why": why }] })
+    short(json!([{ "line": line, "name": "n", "why": why }]))
 }
 
 impl<S: Store> Plan<S> {
@@ -720,10 +720,10 @@ pub async fn what_was_approved_doesnt_go_without_a_reason<H: Harness>(on: impl F
     plan.send(&[]).await;
     assert_eq!(plan.asked().await, says("q"));
     // The reason comes after all, and goes again.
-    let short = json!({ "short": because("new-one/p", "nobody used it") });
-    assert_eq!(plan.sends(short).await, []);
+    let given = json!({ "short": because("new-one/p", "nobody used it") });
+    assert_eq!(plan.sends(given).await, []);
     assert_eq!(plan.see().await["lines"][0]["did"], "taken back");
-    let nothing = json!({ "short": { "gets": "a" } });
+    let nothing = json!({ "short": short(json!([])) });
     assert_eq!(plan.sends(nothing).await, says("q"));
     // They took it. Another text is another matter.
     plan.take(&json!(2)).await;
@@ -933,7 +933,7 @@ pub async fn a_second_change_is_heard_too<H: Harness>(on: impl Fn(&str) -> H) {
     // The value beside a secret is in no line, and yet each change of it is told.
     let plan = Plan::approved(&on("secret")).await;
     let secret = json!({ "name": "A_KEY", "type": "n", "secret": true });
-    let short = json!({ "was": [{ "line": "new-one/m", "why": "it is one" }] });
+    let short = short(json!([{ "line": "new-one/m", "why": "it is one" }]));
     let mut set = with("setting", secret);
     set["short"] = short;
     assert_eq!(plan.sends(set).await, []);
@@ -1194,7 +1194,7 @@ pub async fn read_gives_what_it_knows<H: Harness>(on: impl Fn(&str) -> H) {
         let see = plan.see().await;
         json!([see["not_looked_at"], see["not_ready"], see["next"]])
     };
-    plan.write(json!({ "setup/mail": { "what": "an account" } }))
+    plan.write(json!({ "setup/mail": { "name": "n", "what": "an account" } }))
         .await;
     plan.send(&[]).await;
     assert_eq!(lists().await, json!([["d"], ["mail"], []]));
@@ -1220,8 +1220,10 @@ pub async fn read_gives_what_it_knows<H: Harness>(on: impl Fn(&str) -> H) {
     plan.words("plan", "wait").await;
     assert_eq!(lists().await, json!([[], [], []]));
     // Another text wasn't looked at, and isn't set up.
-    plan.write(json!({ D: decided("z", &["b"]), "setup/mail": { "what": "two accounts" } }))
-        .await;
+    plan.write(
+        json!({ D: decided("z", &["b"]), "setup/mail": { "name": "n", "what": "two accounts" } }),
+    )
+    .await;
     assert_eq!(lists().await, json!([["d"], ["mail"], []]));
 
     // Words that say the same as another way are no choice.
@@ -1258,7 +1260,7 @@ pub async fn read_gives_what_it_knows<H: Harness>(on: impl Fn(&str) -> H) {
 /// The two forms of `say` that no story of the trial for this part tells: `ready` and `stop`. And `drop`.
 pub async fn ready_stop_and_drop<H: Harness>(h: &H) {
     let plan = Plan::sent(h).await;
-    let setup = |what: &str| json!({ "setup/mail": { "what": what } });
+    let setup = |what: &str| json!({ "setup/mail": { "name": "n", "what": what } });
     let ready = async |ready: bool| {
         let saw = plan.mark("setup/mail").await;
         let say = json!({ "on": "setup/mail", "ready": ready, "saw": saw });
@@ -1390,7 +1392,7 @@ pub async fn times_go_on_after_a_restart<H: Harness>(h: &H) {
     let plan = plan.later_than(h, &stopped).await;
 
     // And so does the time of a setup that is taken back.
-    let key = json!({ "setup/key": { "what": "a key", "why": "w", "how": "h" } });
+    let key = json!({ "setup/key": { "name": "n", "what": "a key", "why": "w", "how": "h" } });
     plan.write(key).await;
     let say = |ready: bool, saw: Value| json!({ "on": "setup/key", "ready": ready, "saw": saw });
     let saw = plan.mark("setup/key").await;

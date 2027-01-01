@@ -379,7 +379,7 @@
     "says": "{part} is missing",
     "instead": "the form in `guide`",
     "details": {
-      "part": "its field"
+      "part": "its place, such as `why` or `decisions/<key>/name`"
     }
   },
   "part_empty": {
@@ -387,7 +387,7 @@
     "says": "{part} is empty",
     "instead": "the form in `guide`",
     "details": {
-      "part": "its field"
+      "part": "its place, such as `why` or `decisions/<key>/name`"
     }
   },
   "depends_on_nothing": {

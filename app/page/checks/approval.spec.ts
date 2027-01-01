@@ -1,17 +1,17 @@
 // The screen where the owner approves: what stands on it, what opens, and what becomes of a yes.
 import { chromium, expect, type Locator, type Page } from "@playwright/test";
 import { test } from "./still.ts";
-import { type Agent, approve, approved, approves, changesAtOnce, comes, example, letters, marked, plan, progress, sure, Trial, undone } from "./trial.ts";
+import { type Agent, approve, approved, approves, changesAtOnce, comes, example, letters, marked, plan, progress, sure, Trial, undone, inShort, SHORT } from "./trial.ts";
 
 const trial = new Trial();
 test.describe.configure({ mode: "parallel" });
 
 const line = (says: string) => ({ says, step: "list", no_check: "Only a trial" });
-const small = (n: number) => ({ about: `Small thing ${n}`, decided: `Way ${n}`, name: `Way ${n}`, why: "The shortest", instead: [{ says: `Other ${n}`, name: `Other ${n}`, means: "Longer", good: "Freer", bad: "Slower" }], weight: "small", settles: ["orders/list"] });
+const small = (n: number) => ({ about: `Small thing ${n}`, decided: `Way ${n}`, ...inShort(`Way ${n}`), why: "The shortest", instead: [{ says: `Other ${n}`, name: `Other ${n}`, means: "Longer", good: "Freer", bad: "Slower" }], weight: "small", settles: ["orders/list"] });
 /** A plan with only what one needs, and `short` and the rest on top of it. */
 const plain = (more: object) => ({
   title: "Orders in a list", about: "One list of all orders", why: "The owner asked on Dec 28", today: "Orders stand in five places", build: "Small. One agent",
-  "steps/list": { title: "The list" }, "things/orders": { name: "Orders", label: "feature", about: "What people bought", state: "changes", uses: [] }, "contract/orders/list": line("All orders stand in one list"), ...more,
+  "steps/list": { title: "The list" }, "things/orders": { name: "Orders", label: "feature", about: "What people bought", state: "changes", uses: [] }, "contract/orders/list": line("All orders stand in one list"), short: SHORT, ...more,
 });
 const EIGHT = Array.from({ length: 8 }, (_, n) => n + 1);
 const reasons = (all: number[]) => all.map((n) => ({ line: `orders/l${n}`, name: `Name ${n}`, why: `Reason ${n}` }));
@@ -118,8 +118,20 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1440, height: 900
       await expect(pop(page).getByText("The same list", { exact: true }).filter({ visible: true })).toBeVisible();
     });
 
+    /** As a plan that was approved before `send` needed the short texts: nobody can send one any more, so they are taken out of the answer. */
+    const without = (page: Page, takes: (plan: any) => void) =>
+      page.route("**/ask", async (route) => {
+        if (route.request().postDataJSON().do !== "read") return route.continue();
+        const got = await (await route.fetch()).json();
+        if (got.ok) takes(got.result.plan);
+        await route.fulfill({ json: got });
+      });
     test("a plan without the short texts has its title, and what Blueprint counts", async ({ page }) => {
-      const at = await agent.sends("older", plain({ "decisions/d1": { ...small(1), name: undefined } }));
+      await without(page, (plan) => {
+        delete plan.short;
+        for (const one of plan.decisions) delete one.name;
+      });
+      const at = await agent.sends("older", plain({ "decisions/d1": small(1) }));
       await page.goto(`${at}/plan`);
       await expect(page.getByRole("heading", { level: 1, name: "Orders in a list" })).toBeVisible();
       await expect(page.getByRole("heading", { name: "Summary" })).toHaveCount(0);
@@ -336,7 +348,7 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1440, height: 900
     });
 
     test("the link in the bar leads to a sentence that they wrote anew and didn’t send, when its line is gone", async ({ page }) => {
-      const at = `${await agent.sends("anew", plain({ "contract/orders/export": line("The list can be exported"), "setup/key": { what: "Make a key", how: "In its settings" } }))}/plan`;
+      const at = `${await agent.sends("anew", plain({ "contract/orders/export": line("The list can be exported"), "setup/key": { what: "Make a key", how: "In its settings", name: "Make a key" } }))}/plan`;
       // Another one stands there too, so that not just any words do.
       for (const [on, opens, words] of [["setup/key", "Change", "About the key"], ["contract/orders/export", "Rewrite", "The list can be exported as a table"]] as const) {
         await page.goto("about:blank");
@@ -1007,7 +1019,7 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1440, height: 900
       const at = await agent.sends("turned", plain({ "decisions/d1": one, "decisions/d2": two, short: { gets: "A list", lost: [] } }));
       const { marks } = await agent.read("turned");
       await trial.ask("page", { do: "say", project: agent.project, plan: "turned", args: { on: "decisions/d1", choose: "Other 1", saw: marks["decisions/d1"] } });
-      const other = { ...one, decided: "Other 1", name: "Other 1", instead: [{ says: "Way 1", means: "Shorter" }] };
+      const other = { ...one, decided: "Other 1", name: "Other 1", instead: [{ says: "Way 1", means: "Shorter", ...inShort("Way 1") }] };
       const [{ n }] = (await agent.read("turned")).lines;
       await again("turned", { "decisions/d1": other, "contract/orders/list": { ...line("All orders stand in one list"), detail: "In the other way" } }, { handled: [{ n, did: "done", how: "It is so now" }] });
       await yes("turned");
@@ -1042,7 +1054,7 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1440, height: 900
 
     test("a way that the agent turned from has its reason on the card, and without one it waits for them", async ({ page }) => {
       const one = small(1);
-      const other = { ...one, decided: "Other 1", name: "Other 1", instead: [{ says: "Way 1", means: "Shorter" }] };
+      const other = { ...one, decided: "Other 1", name: "Other 1", instead: [{ says: "Way 1", means: "Shorter", ...inShort("Way 1") }] };
       const list = { ...line("All orders stand in one list"), detail: "In the other way" };
       for (const why of ["It was too slow", undefined]) {
         const id = why ? "why" : "no-why";
@@ -1077,7 +1089,7 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1440, height: 900
 
     test("their own way answers what the agent said there, so “Accept” after it isn’t told as lost, and nobody says that they accepted", async ({ page }) => {
       const one = small(1);
-      const other = { ...one, decided: "Other 1", name: "Other 1", instead: [{ says: "Way 1", means: "Shorter" }] };
+      const other = { ...one, decided: "Other 1", name: "Other 1", instead: [{ says: "Way 1", means: "Shorter", ...inShort("Way 1") }] };
       const at = await agent.sends("way-then-accept", plain({ "decisions/d1": one, short: { gets: "A list", lost: [] } }));
       const read = () => agent.read("way-then-accept");
       await trial.ask("page", { do: "say", project: agent.project, plan: "way-then-accept", args: { on: "decisions/d1", choose: "Other 1", saw: (await read()).marks["decisions/d1"] } });
@@ -1189,10 +1201,10 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1440, height: 900
     });
 
     test("what the agent didn't state is said, also beside the loss of a decision", async ({ page }) => {
+      await without(page, (plan) => delete plan.short.lost);
       const lost = "The old orders are gone";
       for (const [id, more] of [["lost", { ...small(1), lost }], ["lasting", { ...small(1), lasting: true }]] as const) {
-        const { rev: _, ...set } = plain({ "decisions/d1": more, short: { gets: "A list" } }) as Record<string, unknown>;
-        await page.goto(`${await agent.sends(id, set)}/plan/approve`);
+        await page.goto(`${await agent.sends(id, plain({ "decisions/d1": more }))}/plan/approve`);
         await expect(pop(page).getByText("Danger: not stated by the agent"), id).toBeVisible();
         await expect(pop(page).locator(".losses > li"), id).toHaveCount(1);
       }
@@ -1758,7 +1770,7 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1440, height: 900
 
     for (const [how, state, set] of [
       ["wrote the question anew", "The agent changed this", { why: "Another reason" }],
-      ["took the way out", "Not in the plan any more", { instead: [{ says: "A third", name: "A third", means: "Longer" }] }],
+      ["took the way out", "Not in the plan any more", { instead: [{ says: "A third", ...inShort("A third"), means: "Longer" }] }],
       ["took the question out", "Not in the plan any more", undefined],
     ] as const) {
       test(`an answer that isn’t saved, after the agent ${how}, can only be discarded`, async ({ page }) => {
@@ -1819,7 +1831,7 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1440, height: 900
       const at = `${await agent.sends("seen", plain(wrote))}/plan`;
       const whole = async () => {
         await page.getByRole("button", { name: "Whole plan" }).click();
-        await expect(pop(page).getByRole("heading", { level: 2, name: "Orders in a list" })).toBeVisible();
+        await expect(pop(page).getByRole("heading", { level: 2, name: SHORT.gets, exact: true })).toBeVisible();
       };
       await page.goto(at);
       await whole();
@@ -2009,7 +2021,7 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1440, height: 900
         { set: { ...small(1), lost: text(1) } },
         { set: { ...small(2), weight: "large", lost: text(2) } },
         { set: { ...small(3), lasting: true, name: text(3) } },
-        { set: { ...small(4), instead: [{ says: "Other 4", name: "Other 4", means: "Longer", lost: text(4) }] }, picks: true },
+        { set: { ...small(4), instead: [{ says: "Other 4", ...inShort("Other 4"), means: "Longer", lost: text(4) }] }, picks: true },
         // The agent wrote the same words in both places.
         { set: { ...small(5), lasting: true, lost: text(5) }, lost: [{ what: text(5) }] },
       ];
@@ -2029,7 +2041,7 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1440, height: 900
 
     test("a way that loses something has the mark as soon as they took it, and no more once they went back", async ({ page }) => {
       const lost = "The bills of a deleted user are gone";
-      const at = await agent.sends("takes", plain({ "decisions/d1": { ...small(1), instead: [{ says: "Other 1", means: "Longer", lost }] }, short: { gets: "A list", lost: [] } }));
+      const at = await agent.sends("takes", plain({ "decisions/d1": { ...small(1), instead: [{ says: "Other 1", means: "Longer", ...inShort("Other 1"), lost }] }, short: { gets: "A list", lost: [] } }));
       const row = page.locator(".approval").getByRole("button", { name: /Small thing 1|Way 1|Other 1/ });
       const has = async (is: boolean) => {
         await page.goto(`${at}/plan`);
