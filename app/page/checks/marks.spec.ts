@@ -2,12 +2,12 @@
 // newer plan. Each check asks for all that is visible in the row, so nothing beside it can say something else.
 import { expect, type Page } from "@playwright/test";
 import { test } from "./still.ts";
-import { type Agent, card, comesLate, letters as setLetters, next, plan, showSent, Trial, TURNS, whole } from "./trial.ts";
+import { type Agent, card, comesLate, letters as setLetters, next, plan, showSent, Trial, TURNS, whole, inShort } from "./trial.ts";
 
 const trial = new Trial();
 const [ABOUT, OWN, DATE, SIZE] = ["How the list is sorted", "By name", "By date", "By size"];
 const LONG = `By what somebody did last, ${"and by the day on which they did it, ".repeat(8)}and then by name`;
-const ways = (...all: string[]) => all.map((says) => ({ says, means: `The list goes ${says.toLowerCase()}` }));
+const ways = (...all: string[]) => all.map((says) => ({ says, means: `The list goes ${says.toLowerCase()}`, ...inShort(says) }));
 type Ask = { id: string; do: string; args: Record<string, unknown> };
 
 for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800 }, phone: { width: 390, height: 780 } })) {
@@ -20,7 +20,7 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
     test.beforeEach(({ page }) => trial.known(page));
 
     const decision = (decided: string, others: string[] = [], more: object = {}) => ({
-      "decisions/sort": { about: ABOUT, decided, why: "It is short", weight: "large", settles: ["delete-user/ask"], ...(others.length > 0 && { instead: ways(...others) }), ...more },
+      "decisions/sort": { about: ABOUT, decided, ...inShort(decided), why: "It is short", weight: "large", settles: ["delete-user/ask"], ...(others.length > 0 && { instead: ways(...others) }), ...more },
     });
     /** The agent writes the decision anew. What the owner said on it stays open unless `closes`. */
     const writes = async (id: string, set: object, closes = false) => {

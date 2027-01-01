@@ -45,13 +45,13 @@ LINE={"type":"string","pattern":"^line/[0-9]+$"}
 mark=lambda x: hashlib.sha256(json.dumps(x,sort_keys=True).encode()).hexdigest()[:10]
 GUIDE=lambda: open(os.path.dirname(os.path.abspath(__file__))+"/../guide.md").read()
 def form():          # the plan, as `write` takes it, made from the schema
-    need=[x if isinstance(x,str) else x[0] for x in S["x-to-send"]]
-    def show(v):
-        if "properties" in v: return "{"+", ".join(f'"{k}"{"" if k in v["required"] else "?"}: {show(x)}' for k,x in v["properties"].items() if k!="key")+"}"
-        if v.get("type")=="array": lo,hi=v.get("minItems",0),v.get("maxItems"); return "["+(f"{lo} to {hi} of " if hi else "")+show(v["items"])+"]"
+    def need(p): return any(x==p or x.startswith(p+"/") and not x.startswith(p+"/*") for x in S["x-to-send"])          # it, or something in it. The entries of a list aren't needed themselves
+    def show(v,p):
+        if "properties" in v: return "{"+", ".join(f'"{k}"{"" if k in v["required"] or need(p+"/"+k) else "?"}: {show(x,p+"/"+k)}' for k,x in v["properties"].items() if k!="key")+"}"
+        if v.get("type")=="array": lo,hi=v.get("minItems",0),v.get("maxItems"); return "["+(f"{lo} to {hi} of " if hi else "")+show(v["items"],p+"/*")+"]"
         if "enum" in v: return json.dumps(" or ".join(v["enum"]))
         return "true or false" if v.get("type")=="boolean" else '"..."'
-    return "{\n"+",\n".join(f' "{k}{"/<thing>/<line>" if k=="contract" else "/<key>" if "key" in v.get("items",{}).get("required",[]) else ""}"{"" if k in need else "?"}: {show(v["items"] if "key" in v.get("items",{}).get("required",[]) else v)}' for k,v in S["properties"].items() if v.get("x-form",True))+"\n}"
+    return "{\n"+",\n".join(f' "{k}{"/<thing>/<line>" if k=="contract" else "/<key>" if "key" in v.get("items",{}).get("required",[]) else ""}"{"" if need(k) else "?"}: {show(v["items"],k+"/*") if "key" in v.get("items",{}).get("required",[]) else show(v,k)}' for k,v in S["properties"].items() if v.get("x-form",True))+"\n}"
 PARTS={"review":True,"noticed":True,"setup":True,"stop":True,"rewrite":True,"cause":True,"small_decisions":False}      # how the parts to try are set. The trial does what `setup`, `stop`, `rewrite` and `cause` say, and has no settings
 CAN=["read","search","write","answer","approve"]
 def fits(x,left=32):          # what every store can hold and give back exactly
@@ -84,9 +84,15 @@ def unseen(r): return [d["key"] for d in r["plan"].get("decisions",[]) if r["see
 def settled(r): return {x["key"]:mark([x.get(k) for k in("says","detail","setting")]+[bool(x.get("ends"))]) for x in r["plan"].get("contract",[])}      # what each line says, without its example and its step
 def open_choice(r,on=None): return [l for l in lines(r,"owner") if "lines" in l and on in(None,l["on"])]
 def lines(r,by): return [l for l in r["lines"] if l["by"]==by and not l["closed"]]
+def gaps(x,place,at=""):      # what `send` needs and isn't there, by its place, and whether it is there and empty. In the short texts a list may be empty
+    first,_,rest=place.partition("/")
+    if first=="*": return [g for i,y in enumerate(x or []) for g in gaps(y,rest,f"{at}{y.get('key',i)}/")]
+    if rest: return gaps((x or {}).get(first),rest,f"{at}{first}/")
+    if first not in (x or {}): return [(at+first,False)]
+    return [(at+first,True)] if x[first]=="" or x[first]==[] and not at else []
 def missing(pl):      # (code, details) of each fault
     ks=[x["key"] for x in pl.get("steps",[])]; ls=pl.get("contract",[]); ts=[x["key"] for x in pl.get("things",[])]; thing=lambda x: x["key"].split("/")[0]
-    m=[("part_empty" if f in pl else "part_missing",{"part":f}) for f in S["x-to-send"] if not pl.get(f)]
+    m=[("part_empty" if empty else "part_missing",{"part":g}) for f in S["x-to-send"] for g,empty in gaps(pl,f)]
     m+=[("depends_on_nothing",{"step":x["key"],"on":d}) for x in pl.get("steps",[]) for d in x.get("depends_on",[]) if d not in ks]
     m+=[("step_keeps_nothing",{"step":k}) for k in ks if not any(x["step"]==k for x in ls) and not find(pl,"steps",k).get("checks")]
     m+=[("kept_by_nothing",{"requirement":x["key"],"step":x["step"]}) for x in ls if x["step"] not in ks]

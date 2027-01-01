@@ -231,16 +231,19 @@ impl Plan {
 
     /// What the owner can't decide without, and what doesn't hang together.
     fn unfit(&self, form: &Form) -> Result<Vec<No>, No> {
-        let gap = |part: &String| {
-            let code = match self.plan.get(part) {
-                Some(Value::String(text)) if text.is_empty() => code!("part_empty"),
-                Some(Value::Array(all)) if all.is_empty() => code!("part_empty"),
-                None => code!("part_missing"),
-                _ => return None,
+        let gap = |(part, is_empty): (String, bool)| {
+            let code = if is_empty {
+                code!("part_empty")
+            } else {
+                code!("part_missing")
             };
-            Some(No::new(code, "plan", [("part", json!(part))]))
+            No::new(code, "plan", [("part", json!(part))])
         };
-        let mut out: Vec<No> = form.to_send.iter().filter_map(gap).collect();
+        let mut out: Vec<No> = form
+            .gaps(&Value::Object(self.plan.clone()))
+            .into_iter()
+            .map(gap)
+            .collect();
         let plan = self.typed()?;
         let steps: HashSet<&str> = plan.steps.iter().map(|x| x.key.as_str()).collect();
         let lines: HashSet<&str> = plan.contract.iter().map(|x| x.key.as_str()).collect();
