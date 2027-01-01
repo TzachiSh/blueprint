@@ -120,7 +120,7 @@ export type Look = {
   /** The last answers that were none of them a refusal. They stay when a later look is refused. */
   got?: Answer[];
   no?: Refusal;
-  /** The ask that was refused, when something broke. */
+  /** The ask that was refused, when something broke. While the same goes on, it stays the first one: they may be copying it. */
   broke?: Broke | undefined;
   away: boolean;
   /** When this look began. */
@@ -213,7 +213,10 @@ export function useLook<First = undefined>(asks: Asked[], more?: (got: Answer[])
         if (now.current !== me) return;
         const { no, broke } = e instanceof Refused ? e : {};
         const busy = no?.field === "store";
-        setLook((old) => (!no ? { ...old, no, broke, away: true } : busy && old.got ? { ...old, away: true } : { ...old, no, broke, hadKey, away: busy, began }));
+        setLook((old) => {
+          const first = old.broke?.code === broke?.code ? old.broke : broke;
+          return !no ? { ...old, no, broke, away: true } : busy && old.got ? { ...old, away: true } : { ...old, no, broke: first, hadKey, away: busy, began };
+        });
         end(!no || busy);
       },
     );

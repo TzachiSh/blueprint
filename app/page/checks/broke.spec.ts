@@ -89,7 +89,17 @@ for (const [name, viewport] of Object.entries({ small: { width: 320, height: 640
         expect(text).toContain("telemetry.jsonl");
         isClean(text);
         await fits(page);
-        if (!isAllowed) await byHand(page).getByRole("button", { name: "Close" }).click();
+        // It goes on breaking with each news, and what they copy stays as it is. Once the second look begins, the first one has ended.
+        for (const n of [1, 2]) {
+          const before = asked.length;
+          await agent.sends(`${plan}-more-${n}`, example());
+          await expect.poll(() => asked.length).toBeGreaterThan(before);
+        }
+        if (isAllowed) await expect(page.getByRole("button", { name: "Copied", exact: true })).toBeVisible({ timeout: 100 });
+        else {
+          expect(await byHand(page).locator("pre").innerText()).toBe(text);
+          await byHand(page).getByRole("button", { name: "Close" }).click();
+        }
         // Blueprint is well again only when the page loads anew. Were it before, the page would show the plan by itself, and the button be gone.
         page.on("request", (one) => void (isWell ||= one.isNavigationRequest()));
         await page.getByRole("button", { name: "Load it again" }).click();
