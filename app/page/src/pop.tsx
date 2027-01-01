@@ -287,6 +287,8 @@ export function Pop({ pages, path, told }: { pages: Page[]; path: string[]; told
       className="pop"
       aria-labelledby={at && titleOf(at)}
       onCancel={(e) => {
+        // React tells it of a window inside this one too.
+        if (e.target !== e.currentTarget) return;
         e.preventDefault();
         close();
       }}
