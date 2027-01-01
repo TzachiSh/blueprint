@@ -1,10 +1,10 @@
 // Something broke, and the owner can't mend it alone: a button copies it for their agent, with nothing secret in it.
-import { writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { type AddressInfo, connect, createServer } from "node:net";
 import { join } from "node:path";
 import { expect, type Page } from "@playwright/test";
 import { test } from "./still.ts";
-import { type Agent, card, example, Trial } from "./trial.ts";
+import { type Agent, approve, approves, card, example, Trial } from "./trial.ts";
 
 const trial = new Trial();
 const COPY = "Copy for your agent";
@@ -30,6 +30,8 @@ async function copied(page: Page, isAllowed: boolean): Promise<string> {
   await presses(page);
   if (isAllowed) {
     await expect(page.getByRole("button", { name: "Copied", exact: true })).toBeVisible();
+    // A screen reader says it, too.
+    await expect(page.getByRole("status").filter({ hasText: /^Copied$/ })).toHaveCount(1);
     return page.evaluate(() => navigator.clipboard.readText());
   }
   const text = await byHand(page).locator("pre").innerText();
@@ -154,49 +156,81 @@ for (const [name, viewport] of Object.entries({ small: { width: 320, height: 640
       });
     }
 
-    test("of two presses that aren’t saved, the bar copies the one that it tells of, and “Not saved” has a button for each that broke", async ({ page }) => {
-      const at = await agent.sends("two", example());
-      await page.goto(`${at}/plan/ask`);
-      const ids: Record<string, string> = {};
-      let code = "maybe_saved";
-      await page.route("**/ask", async (route) => {
-        const one = route.request().postDataJSON();
-        if (one.do !== "say") return route.fallback();
-        ids[one.args.choose ? "choose" : "words"] = one.id;
-        await route.fulfill({ json: { id: one.id, ok: false, why: { code, field: "blueprint", says: "It says", instead: "Do", copy: true } } });
-      });
-      await pop(page).getByRole("textbox").fill("Some words");
-      await pop(page).getByRole("button", { name: "Send", exact: true }).click();
-      await expect(button(page)).toBeVisible();
-      code = "broke";
-      await page.keyboard.press("Escape");
-      await expect(pop(page)).toHaveCount(0);
-      await page.goto(`${at}/decide/orders`);
-      await page.getByRole("button", { name: "They are deleted too" }).click();
-      await expect.poll(() => ids.choose).toBeDefined();
-      await expect(page.locator(".bar .n")).toHaveText("2");
-      expect(await copied(page, true)).toContain(`Id: ${ids.choose}`);
-      await page.locator(".bar").getByRole("button", { name: "Not saved" }).click();
-      const rows = pop(page).locator(".not-saved li");
-      await expect(rows).toHaveCount(2);
-      for (const [n, id] of [ids.words, ids.choose].entries()) {
-        const its = rows.nth(n).getByRole("button", { name: COPY, exact: true });
-        await expect(its).toBeInViewport({ ratio: 1 });
-        await expect(its).toBeEnabled();
-        await its.click();
-        await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toContain(`Id: ${id}`);
-      }
-      // One more try breaks again, and has a new ask. Only words keep theirs, so that they count once.
-      const before = ids.choose;
-      const row = rows.last();
-      await row.getByRole("button", { name: "Try again" }).click();
-      await expect.poll(() => ids.choose).not.toBe(before);
-      const its = row.getByRole("button", { name: COPY, exact: true });
-      await expect(its).toBeEnabled();
-      await its.click();
-      await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toContain(`Id: ${ids.choose}`);
+    test("a yes that breaks gives its ask in the bar, and in the window of Approve", async ({ page }) => {
+      await page.goto(`${await agent.sends("yes", example())}/plan`);
+      await refuses(page, "approve", "maybe_saved", { copy: true });
+      let id: string | undefined;
+      page.on("request", (one) => void (one.method() === "POST" && one.postDataJSON()?.do === "approve" && (id = one.postDataJSON().id)));
+      await approves(page);
+      await expect(page.locator(".bar").getByRole("alert")).toContainText("Not approved", { timeout: 15_000 });
+      expect(await copied(page, true)).toContain(`Id: ${id}`);
+      await approve(page).click();
+      const told = pop(page).getByRole("alert");
+      await expect(told).toContainText("Not approved");
+      await expect(told.getByRole("button", { name: COPY, exact: true })).toBeInViewport({ ratio: 1 });
+      const text = await copied(page, true);
+      expect(text).toContain("Ask: approve");
+      expect(text).toContain(`Id: ${id}`);
+      isClean(text);
       await fits(page);
     });
+
+    for (const order of [["words", "choose"], ["choose", "words"]] as const) {
+      test(`of two presses that aren’t saved, ${order.join(" and then ")}, the bar copies the one that it tells of, and “Not saved” has a button for each that broke`, async ({ page }) => {
+        const at = await agent.sends(`two-${order[0]}`, example());
+        const ids: Record<string, string> = {};
+        const CODES = { words: "maybe_saved", choose: "broke" };
+        await page.route("**/ask", async (route) => {
+          const one = route.request().postDataJSON();
+          if (one.do !== "say") return route.fallback();
+          const what = one.args.choose ? "choose" : "words";
+          ids[what] = one.id;
+          await route.fulfill({ json: { id: one.id, ok: false, why: { code: CODES[what], field: "blueprint", says: "It says", instead: "Do", copy: true } } });
+        });
+        const PRESSES = {
+          words: async () => {
+            await page.goto(`${at}/plan/ask`);
+            await pop(page).getByRole("textbox").fill("Some words");
+            await pop(page).getByRole("button", { name: "Send", exact: true }).click();
+            await expect.poll(() => ids.words).toBeDefined();
+            await expect(button(page)).toBeVisible();
+            await page.keyboard.press("Escape");
+            await expect(pop(page)).toHaveCount(0);
+          },
+          choose: async () => {
+            await page.goto(`${at}/decide/orders`);
+            await page.getByRole("button", { name: "They are deleted too" }).click();
+            await expect.poll(() => ids.choose).toBeDefined();
+          },
+        };
+        for (const one of order) await PRESSES[one]();
+        await expect(page.locator(".bar .n")).toHaveText("2");
+        // It tells of the way, also when words came after it.
+        const text = await copied(page, true);
+        expect(text).toContain("Code: broke");
+        expect(text).toContain(`Id: ${ids.choose}`);
+        await page.locator(".bar").getByRole("button", { name: "Not saved" }).click();
+        const rows = pop(page).locator(".not-saved li");
+        await expect(rows).toHaveCount(2);
+        for (const [n, what] of order.entries()) {
+          const its = rows.nth(n).getByRole("button", { name: COPY, exact: true });
+          await expect(its).toBeInViewport({ ratio: 1 });
+          await expect(its).toBeEnabled();
+          await its.click();
+          await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toContain(`Id: ${ids[what]}`);
+        }
+        // One more try breaks again, and has a new ask. Only words keep theirs, so that they count once.
+        const before = ids.choose;
+        const row = rows.nth(order.indexOf("choose"));
+        await row.getByRole("button", { name: "Try again" }).click();
+        await expect.poll(() => ids.choose).not.toBe(before);
+        const its = row.getByRole("button", { name: COPY, exact: true });
+        await expect(its).toBeEnabled();
+        await its.click();
+        await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toContain(`Id: ${ids.choose}`);
+        await fits(page);
+      });
+    }
 
     test("an error with a step of its own has no button", async ({ page }) => {
       const at = await agent.sends("step", example());
@@ -215,50 +249,60 @@ for (const [name, viewport] of Object.entries({ small: { width: 320, height: 640
 
 test.describe("for real", () => {
   test.use({ viewport: { width: 320, height: 640 } });
-  test("a press that breaks inside Blueprint: what is copied leads to its lines in the log", async ({ page }) => {
-    test.setTimeout(120_000);
-    // Between Blueprint and its store, so that a commit gets lost. Were it only the answer, the next look would find it saved.
-    let words: string | undefined;
-    const [, there] = /^store = .+@.+:(\d+)\//m.exec(trial.file("config.toml")) ?? [];
-    const between = createServer((from) => {
-      const to = connect(Number(there), "127.0.0.1");
-      let isLost = false;
-      from.on("data", (sent) => {
-        isLost ||= !!words && sent.includes(words);
-        if (!isLost) to.write(sent);
+  for (const [is, log] of [["where it is by itself", undefined], ["where the setting puts it", "elsewhere.log"]] as const) {
+    test(`a press that breaks inside Blueprint: what is copied leads to its lines in the log, ${is}`, async ({ page }) => {
+      test.setTimeout(120_000);
+      // Between Blueprint and its store, so that a commit gets lost. Were it only the answer, the next look would find it saved.
+      let words: string | undefined;
+      const [, there] = /^store = .+@.+:(\d+)\//m.exec(trial.file("config.toml")) ?? [];
+      const between = createServer((from) => {
+        const to = connect(Number(there), "127.0.0.1");
+        let isLost = false;
+        from.on("data", (sent) => {
+          isLost ||= !!words && sent.includes(words);
+          if (!isLost) to.write(sent);
+        });
+        to.on("data", (got) => void (isLost || from.write(got)));
+        for (const [one, other] of [[from, to], [to, from]] as const) one.on("error", () => {}).on("close", () => other.destroy());
       });
-      to.on("data", (got) => void (isLost || from.write(got)));
-      for (const [one, other] of [[from, to], [to, from]] as const) one.on("error", () => {}).on("close", () => other.destroy());
+      await new Promise<void>((done) => between.listen(0, "127.0.0.1", done));
+      const other = Trial.first("7");
+      const config = other.file("config.toml").replace(/^(store = .+@.+:)\d+/m, `$1${(between.address() as AddressInfo).port}`);
+      const writes = (set: string) => writeFileSync(join(other.home, "config.toml"), set + config);
+      const set = log ? `telemetry = ${JSON.stringify(join(other.home, log))}\n` : "";
+      writes(set);
+      try {
+        await other.start();
+        // The settings of the agent have a place for the log already.
+        writes("");
+        const agent = await other.project("real");
+        writes(set);
+        const at = await agent.sends("real", example());
+        await other.known(page);
+        await page.goto(`${at}/decide/orders`);
+        await expect(card(page)).toBeVisible();
+        // Only the commit has the id of its ask in these words.
+        await page.route("**/ask", async (route) => {
+          const ask = route.request().postDataJSON();
+          if (ask.do === "say") words = `ask "${ask.id}"`;
+          await route.continue();
+        });
+        await page.getByRole("button", { name: "They are deleted too" }).click();
+        await expect(button(page)).toBeVisible({ timeout: 60_000 });
+        const text = await copied(page, true);
+        expect(text).toContain("Code: maybe_saved");
+        // Nothing but the text, and the settings that it names: where the log is, and the id.
+        const [, id = "none"] = /^Id: (.+)$/m.exec(text) ?? [];
+        const [, setting = "none"] = /When the setting `(\w+)` is set, that is the log instead/.exec(text) ?? [];
+        const [, its] = new RegExp(`^${setting} = "(.+)"$`, "m").exec(other.file("config.toml")) ?? [];
+        const [file = "none"] = /\w+\.jsonl/.exec(text) ?? [];
+        const lines = readFileSync(its ?? join(other.home, file), "utf8").split("\n").filter((line) => line.includes(id));
+        expect(lines.some((line) => line.includes('"message":"in"'))).toBe(true);
+        expect(lines.some((line) => line.includes("maybe_saved"))).toBe(true);
+      } finally {
+        await other.stop();
+        between.close();
+      }
     });
-    await new Promise<void>((done) => between.listen(0, "127.0.0.1", done));
-    const other = Trial.first("7");
-    writeFileSync(join(other.home, "config.toml"), other.file("config.toml").replace(/^(store = .+@.+:)\d+/m, `$1${(between.address() as AddressInfo).port}`));
-    try {
-      await other.start();
-      const agent = await other.project("real");
-      const at = await agent.sends("real", example());
-      await other.known(page);
-      await page.goto(`${at}/decide/orders`);
-      await expect(card(page)).toBeVisible();
-      // Only the commit has the id of its ask in these words.
-      await page.route("**/ask", async (route) => {
-        const ask = route.request().postDataJSON();
-        if (ask.do === "say") words = `ask "${ask.id}"`;
-        await route.continue();
-      });
-      await page.getByRole("button", { name: "They are deleted too" }).click();
-      await expect(button(page)).toBeVisible({ timeout: 60_000 });
-      const text = await copied(page, true);
-      expect(text).toContain("Code: maybe_saved");
-      // Nothing but the text: the file that it names, and the id.
-      const [, id = "none"] = /^Id: (.+)$/m.exec(text) ?? [];
-      const [file = "none"] = /\w+\.jsonl/.exec(text) ?? [];
-      const lines = other.file(file).split("\n").filter((line) => line.includes(id));
-      expect(lines.some((line) => line.includes('"message":"in"'))).toBe(true);
-      expect(lines.some((line) => line.includes("maybe_saved"))).toBe(true);
-    } finally {
-      await other.stop();
-      between.close();
-    }
-  });
+  }
 });
