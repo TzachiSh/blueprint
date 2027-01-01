@@ -394,10 +394,10 @@ button:is(:disabled, [aria-disabled]) {
   visibility: hidden;
 }
 .project .tag.has-room::before {
-  content: "Your yes is on its way";
+  content: attr(data-going);
 }
 .project .tag.has-room::after {
-  content: "Your yes didn’t go out";
+  content: attr(data-not-out);
 }
 .project .tag.has-room:not(.hot)::before,
 .project .tag.has-room:not(.hot)::after {

@@ -222,5 +222,8 @@
   "itsWay": { "text": "“{way}” for “{about}”", "description": "The same, for another way of a decision" },
   "itsMark": { "text": "your mark on “{about}”", "description": "The same, for a mark in Setup" },
   "itsNoMark": { "text": "that you took your mark away on “{about}”", "description": "The same, for a mark that was taken away" },
-  "itsWords": { "text": "“{words}”", "description": "The same, for what they wrote" }
+  "itsWords": { "text": "“{words}”", "description": "The same, for what they wrote" },
+  "yesGoing": { "text": "Your yes is on its way", "description": "Line of a plan in the list, until the page knows what became of the yes" },
+  "yesNotOut": { "text": "Your yes didn’t go out", "description": "Line of a plan in the list, after a yes that wasn’t saved" },
+  "yesNoCount": { "text": "Your yes didn’t count", "description": "Line of a plan in the list, after a yes for an earlier version" }
 }

@@ -9,6 +9,7 @@ import { link, many, told } from "./here.tsx";
 import { PlanPage } from "./plan.tsx";
 import { type Fate, fates, resume } from "./said.ts";
 import { Bar, NotLetIn, Press, Problem, Start, State, Top, Waiting } from "./shell.tsx";
+import { t } from "./texts.ts";
 
 /** The address: #/<project>/<plan>, and what of it. */
 function useAddress(): string[] {
@@ -51,9 +52,10 @@ export function Page() {
   return <Projects />;
 }
 
-/** What the line and the card say of a yes that isn't in the plan. */
-const notIn = (fate: Exclude<Fate, "open">) =>
-  fate === "before" || (typeof fate === "object" && fate.field === "saw") ? "Your yes didn’t count" : "Your yes didn’t go out";
+/** The yes was for an earlier version. */
+const isLate = (fate: Fate) => fate === "before" || (typeof fate === "object" && fate.field === "saw");
+/** What the line says of a yes that isn't in the plan. */
+const notIn = (fate: Exclude<Fate, "open">) => t(isLate(fate) ? "yesNoCount" : "yesNotOut");
 
 type Waits = { says: string; why: string; words?: string; more?: string; does: string; to: string[]; turn: number };
 /** What a plan waits for, when that is the owner. What holds up an agent has the first turn. `why` says only what `todo` tells. */
@@ -69,7 +71,7 @@ function waitsFor(what: Item[], fate: Fate | undefined): Waits | undefined {
   }
   if (sent && fate && fate !== "open") {
     const says = notIn(fate);
-    if (says === "Your yes didn’t count") return { says, why: "There is a newer version, and your yes was for the one before. It isn’t approved.", does: "Open the new one", to: ["plan"], turn: -1 };
+    if (isLate(fate)) return { says, why: "There is a newer version, and your yes was for the one before. It isn’t approved.", does: "Open the new one", to: ["plan"], turn: -1 };
     const why = fate === "past" ? "something that you said before isn’t saved" : typeof fate === "object" ? "Blueprint couldn’t save it" : "Blueprint was away";
     return { says, why: `You pressed Approve, and ${why}. It isn’t approved.`, does: "Approve it again", to: ["plan"], turn: -1 };
   }
@@ -88,7 +90,7 @@ function drawn(name: string, list: ListGives, todo: TodoGives, became: Record<st
   const waits = new Map(todo.result.filter(({ plan, what }) => !(open.has(plan) && what.some((one) => "approve" in one))).map((one) => [one.plan, waitsFor(one.what, fateOf(one.plan))]));
   const plans = list.result.map(({ plan, title, stage }) => {
     const [fate, isOpen, waiting] = [fateOf(plan), open.has(plan), waits.get(plan)];
-    const line = isOpen ? { says: "Your yes is on its way", isHot: false } : { says: waiting?.says ?? STAGES[stage], isHot: !!waiting };
+    const line = isOpen ? { says: t("yesGoing"), isHot: false } : { says: waiting?.says ?? STAGES[stage], isHot: !!waiting };
     /** What the line of a yes says that was on its way until now. */
     const ends = stage === "approved" ? { says: STAGES.approved, isHot: false } : fate && fate !== "open" ? { says: notIn(fate), isHot: true } : line;
     return { plan, title: title ?? plan, stage, isOpen, waits: waiting, line, ends };
@@ -242,7 +244,9 @@ function OnePlan({ project, plan: { plan, title, isOpen, line } }: { project: st
     <li>
       <a className="go" href={link(project, plan)}>
         <b dir="auto">{title}</b>
-        <span className={["tag", line.isHot && "hot", hasRoom && "has-room"].filter(Boolean).join(" ")}><span>{line.says}</span></span>
+        <span className={["tag", line.isHot && "hot", hasRoom && "has-room"].filter(Boolean).join(" ")} data-going={t("yesGoing")} data-not-out={t("yesNotOut")}>
+          <span>{line.says}</span>
+        </span>
       </a>
     </li>
   );
