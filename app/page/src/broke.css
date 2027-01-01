@@ -20,6 +20,7 @@
   grid-template-rows: auto minmax(0, 1fr) auto;
   justify-items: start;
   width: min(35rem, 100% - 2 * var(--gap-3));
+  max-height: none;
   height: min(42rem, 100dvh - 2 * var(--gap-3));
   margin: auto;
   border: 1px solid var(--line);
