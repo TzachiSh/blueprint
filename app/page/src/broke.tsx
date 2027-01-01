@@ -3,6 +3,7 @@
 // of the owner, no message of a fault, and no address.
 // Check: app/page/checks/broke.spec.ts
 import { Component, type ReactNode, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import type { Broke } from "./blueprint.ts";
 import { copy } from "./clipboard.ts";
 import { Swap, type Wrong } from "./here.tsx";
@@ -57,7 +58,8 @@ function Copies({ text, className = "link copies" }: { /** Without one nobody se
     if (button.current) getSelection()?.selectAllChildren(button.current);
     const isCopied = await copy(text);
     getSelection()?.removeAllRanges();
-    setLast({ text, is: isCopied ? "copied" : "marked" });
+    // The text is there before its window opens, which has its size from it.
+    flushSync(() => setLast({ text, is: isCopied ? "copied" : "marked" }));
     if (isCopied) return;
     box.current?.showModal();
     if (all.current) getSelection()?.selectAllChildren(all.current);
@@ -69,7 +71,7 @@ function Copies({ text, className = "link copies" }: { /** Without one nobody se
       <dialog ref={box} className="by-hand" aria-label={t("copyForAgent")}>
         <p>{t("copyByHand")}</p>
         {/* What they pressed for, also when another error comes while they copy it. */}
-        <pre ref={all} dir="auto">{last?.text ?? text}</pre>
+        <pre ref={all} dir="auto">{last?.text}</pre>
         <Press className="ghost" onClick={() => box.current?.close()}>{t("close")}</Press>
       </dialog>
     </>
