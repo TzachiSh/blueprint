@@ -460,7 +460,7 @@ fn is_empty(value: &Value) -> bool {
 
 /// What `list` gives: a line for each plan of this page, and at the end whether others follow. Without a project each has its
 /// project before its name, and under the first page stands all that the answer says of the projects.
-pub fn list(answer: &Value, is_done: bool) -> String {
+pub fn list(answer: &Value, args: &Value) -> String {
     let mut page = Page::default();
     for one in answer["result"].as_array().into_iter().flatten() {
         let mut one = Fields::of(one);
@@ -487,15 +487,15 @@ pub fn list(answer: &Value, is_done: bool) -> String {
         one.rest(&mut page, 2);
     }
     if page.0.is_empty() {
-        page.line(
-            0,
-            match is_done {
-                true => "There is no plan here that is done or dropped.",
-                false => {
-                    "There is no plan here. Those that are done or dropped come with `--done`, and only they."
-                }
-            },
-        );
+        let says = if args["page_token"].is_string() {
+            // The plans that were to come ended meanwhile.
+            "Nothing more is here."
+        } else if args["done"] == true {
+            "There is no plan here that is done or dropped."
+        } else {
+            "There is no plan here. Those that are done or dropped come with `--done`, and only they."
+        };
+        page.line(0, says);
     }
     if !answer["projects"].is_null() {
         let mut left = Fields::of(answer);
