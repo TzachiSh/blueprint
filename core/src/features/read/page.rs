@@ -121,7 +121,8 @@ pub fn list(got: &mut Loaded, args: &Value, who: &Who) -> Result<Map<String, Val
         let ones = lines.into_iter().map(|line| {
             let short = Short::read(&line.line.short);
             let can = table.can(who.by.name, Some(&line.project));
-            let waits = short.as_ref().and_then(|x| x.waits_for(can, parts.setup));
+            let waits = short.as_ref().map(|x| x.waits_for(can, parts.setup));
+            let waits = waits.and_then(|all| all.into_iter().next());
             let at = At {
                 waits_not: waits.is_none(),
                 project: line.project,
