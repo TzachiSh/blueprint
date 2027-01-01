@@ -458,9 +458,9 @@ fn is_empty(value: &Value) -> bool {
     }
 }
 
-/// What `list` gives: a line for each plan of this page, and whether others follow. Without a project each has its project
-/// before its name, and under the first page stands all that the answer says of the projects.
-pub fn list(answer: &Value) -> String {
+/// What `list` gives: a line for each plan of this page, and at the end whether others follow. Without a project each has its
+/// project before its name, and under the first page stands all that the answer says of the projects.
+pub fn list(answer: &Value, is_done: bool) -> String {
     let mut page = Page::default();
     for one in answer["result"].as_array().into_iter().flatten() {
         let mut one = Fields::of(one);
@@ -487,23 +487,31 @@ pub fn list(answer: &Value) -> String {
         one.rest(&mut page, 2);
     }
     if page.0.is_empty() {
-        page.line(0, "There is no plan here. Those that are done or dropped come with `--done`, and only they.");
+        page.line(
+            0,
+            match is_done {
+                true => "There is no plan here that is done or dropped.",
+                false => {
+                    "There is no plan here. Those that are done or dropped come with `--done`, and only they."
+                }
+            },
+        );
+    }
+    if !answer["projects"].is_null() {
+        let mut left = Fields::of(answer);
+        for name in ["ok", "id", "result", "start_again", "next_page_token"] {
+            left.take(name);
+        }
+        left.rest(&mut page, 0);
+    }
+    if answer["start_again"] == true {
+        page.line(0, "Other plans wait now than at the first page. Ask for that one again: the same without `--page_token`");
     }
     if let Some(token) = answer["next_page_token"].as_str() {
         page.line(
             0,
             &format!("There are more. The next ones: the same with `--page_token {token}`"),
         );
-    }
-    if answer["start_again"] == true {
-        page.line(0, "Other plans wait now than at the first page. Ask for that one again: the same without `--page_token`");
-    }
-    if !answer["projects"].is_null() {
-        let mut left = Fields::of(answer);
-        for name in ["ok", "id", "result", "next_page_token"] {
-            left.take(name);
-        }
-        left.rest(&mut page, 0);
     }
     page.0
 }

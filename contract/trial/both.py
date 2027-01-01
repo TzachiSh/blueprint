@@ -50,17 +50,30 @@ def owner_key(self,*a):          # a new core here is a new one there
 def both(self,who,ask):
     x=json.loads(json.dumps(alone(self,who,ask)))
     if ask.get("do") in fuzz.CANT: return x
-    LOG.append(ask); COUNT[0]+=1; y=PLAY[0].ask(who,ask); PLAY[0].same(x,y,(ask.get("project"),ask.get("plan"))); lists(self,who); return x
-def lists(self,who):          # no game asks for the list, so after every ask both give it here, to the last page
-    n=COUNT[0]
-    for a in({"page_size":1+n%3},{"done":True,"page_size":1+n%2}):
-        mine=theirs=None
-        while True:
-            q=lambda token: {"v":core.VER,"id":f"list {n} {token and len(token)}"[:200],"do":"list","args":{**a,**({"page_token":token} if token else {})}}
-            LOG.append(q(mine)); x=json.loads(json.dumps(alone(self,who,q(mine)))); y=PLAY[0].ask(who,q(theirs)); mine,theirs=x.pop("next_page_token",None),y.pop("next_page_token",None)
-            PLAY[0].same({k:v for k,v in x.items() if k!="id"},{k:v for k,v in y.items() if k!="id"},(None,None))
-            if bool(mine)!=bool(theirs): raise Differs("only one core has another page")
-            if not mine: break
+    LOG.append(ask); COUNT[0]+=1; y=PLAY[0].ask(who,ask); PLAY[0].same(x,y,(ask.get("project"),ask.get("plan"))); lists(self,who,ask); return x
+def pages(self,who,pj,a):          # the lines of this list, to the last page, and both cores give the same
+    n,mine,theirs,all_=COUNT[0],None,None,[]
+    while True:
+        q=lambda token: {"v":core.VER,"id":f"list {n} {token and len(token)}"[:200],"do":"list",**({"project":pj} if pj else {}),"args":{**a,**({"page_token":token} if token else {})}}
+        LOG.append(q(mine)); x=json.loads(json.dumps(alone(self,who,q(mine)))); y=PLAY[0].ask(who,q(theirs)); mine,theirs=x.pop("next_page_token",None),y.pop("next_page_token",None)
+        PLAY[0].same({k:v for k,v in x.items() if k!="id"},{k:v for k,v in y.items() if k!="id"},(pj,None))
+        if bool(mine)!=bool(theirs): raise Differs("only one core has another page")
+        if not x["ok"]: return None,()
+        all_+=x["result"]
+        if not mine: return all_,x.get("can",())
+def lists(self,who,ask):          # no game asks for the list, so after every ask both give it here, of all projects and of this one
+    n,pj,p=COUNT[0],ask.get("project"),ask.get("plan")
+    for of in(None,pj) if isinstance(pj,str) and pj else(None,):
+        (open_,can),(done,_)=pages(self,who,of,{"page_size":1+n%3}),pages(self,who,of,{"done":True,"page_size":1+n%2})
+    if not(of and open_ is not None and isinstance(p,str)): return
+    see=lambda do,**k: json.loads(json.dumps(alone(self,who,{"v":core.VER,"id":f"{do} {n}","do":do,"project":pj,**k})))          # a line says what `read` and `todo` say
+    line=next((x for x in open_+done if x["plan"]==p),None); r,t=see("read",plan=p),see("todo")
+    if not r["ok"] or not t["ok"]: return
+    if not line: raise Differs(f"`read` gives {p}, and no list has it")
+    r=r["result"]; what=next((x["what"] for x in t["result"] if x["plan"]==p),[])
+    for k,v in(("stage",r["stage"]),("has",r["has"]),("title",r["plan"].get("title"))):
+        if line.get(k)!=v: raise Differs(f"the list says {k} {line.get(k)!r} of {p}, and `read` {v!r}")
+    if "write" not in can and bool(line.get("waits"))!=bool(what): raise Differs(f"the list says {line.get('waits')} of {p}, and `todo` {what}")
 LATER={"report":({"rev":1,"step":"s","state":"built","text":"x"},{"plan":"x"}),"things":({},{}),"search":({"words":"x"},{})}          # what can be left out
 def without(names):          # whoever starts it says what is left out, and never the other core
     if no:=set(names)-set(LATER): sys.exit(f"--without takes only {', '.join(LATER)}, and not {', '.join(sorted(no))}")

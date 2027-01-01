@@ -251,7 +251,7 @@ impl<S: Store, E: Events> Core<S, E> {
                 let (mut got, _) = self.load(asked, feature, Some(&table)).await?;
                 let now = feature.news.map(|news| news(&got, &asks));
                 if feature.loads.contains(&Load::Lines) {
-                    // It is about many projects, and what may be read there can be another by now.
+                    // What may be read in the projects of these lines can be another by now.
                     let newest = self.table().await.map_err(refused)?.1;
                     if newest.as_ref() != Some(&table) {
                         who = who_is(newest.as_ref(), asked.key, &self.made)?;

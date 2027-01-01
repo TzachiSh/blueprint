@@ -593,32 +593,32 @@ export async function everywhere(outside, project, empty) {
     return got.out;
   };
   const lines = (text) => text.split("\n").filter((line) => line.startsWith("- "));
-  const names = (text) => lines(text).map((line) => line.split(" ")[1].replace(/:$/, ""));
-  const next = (text) => /^There are more\. The next ones: the same with `(--page_token) (\S+)`$/m.exec(text)?.slice(1);
+  const next = (text) => /^There are more\. The next ones: the same with `(--page_token) (\S+)`\n$/m.exec(text)?.slice(1);
   const begins = /^Other plans wait now than at the first page\./m;
   try {
     for (let n = 0; n < 120; n++) assert.equal((await agent("write", `plan-${n}`, { rev: 0, set: { title: `Z ${n}` } })).ok, true);
     const { result, projects, next_page_token } = await outside.ask(outside.key("cli"), { do: "list", args: { page_size: 500 } });
-    const should = result.map((one) => `${one.project}/${one.plan}`);
+    const should = result.map(({ project, plan, title, stage, has, steps, accepted, bugs }) =>
+      `- ${project}/${plan} (${stage}, with window ${has}, ${accepted} of ${steps} steps accepted${bugs ? `, open bugs: ${bugs}` : ""}): ${title.trim().split(/\s+/).join(" ")}`);
     // What it says at its end leads through all of them. 500 on a page are all that a check here has, or it goes on too.
     const first = await text();
     const got = [];
     for (let said = first; ; ) {
-      got.push(...names(said));
+      got.push(...lines(said));
       assert.doesNotMatch(said, begins);
       const more = next(said);
       if (!more) break;
-      assert.equal(names(said).length, 100);
+      assert.equal(lines(said).length, 100);
       said = await text(...more);
     }
     assert.ok(got.length > 100);
     assert.deepEqual(got.slice(0, should.length), should);
     assert.equal(got.length > should.length, next_page_token !== undefined);
-    assert.ok(got.includes(`${project}/plan-119`));
+    assert.ok(got.some((line) => line.startsWith(`- ${project}/plan-119 (`)));
 
     // The first page has all projects, also the one without a plan, and what isn't said is said by its name.
     for (const name of Object.keys(projects)) assert.match(first, new RegExp(`^  ${name}: `, "m"));
-    assert.ok(Object.keys(projects).includes(empty) && !got.some((name) => name.startsWith(`${empty}/`)));
+    assert.ok(Object.keys(projects).includes(empty) && !got.some((line) => line.startsWith(`- ${empty}/`)));
     assert.match(first, /^waiting: 0$/m);
     assert.doesNotMatch(first, /null|undefined/);
 

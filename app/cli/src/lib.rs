@@ -155,7 +155,7 @@ async fn in_text(
         }
         // Only a whole plan comes like this.
         _ if answer["result"]["plan"].is_object() => text::plan(&answer["result"]),
-        "list" => text::list(&answer),
+        "list" => text::list(&answer, ask["args"]["done"] == true),
         "todo" => todo_in_text(client, window, &ask["project"], answer).await?,
         _ => text::other(&answer),
     })
@@ -163,10 +163,7 @@ async fn in_text(
 
 /// The pages of the list after this one, as long as there are any.
 async fn rest(client: &Client, ask: &Value, page: &Value) -> anyhow::Result<Vec<Value>> {
-    let mut ask = json!({ "do": "list", "project": ask["project"], "args": ask["args"] });
-    if ask["args"].is_null() {
-        ask["args"] = json!({});
-    }
+    let mut ask = ask.clone();
     ask["args"]["page_size"] = json!(500);
     let mut token = page["next_page_token"].clone();
     let mut all = Vec::new();
