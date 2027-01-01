@@ -93,7 +93,7 @@ function InShort() {
   return <Fold title="In short"><Shorts of={short} /></Fold>;
 }
 
-/** Every place that the agent wrote anew or took out. It is said that the rest is as it was: `news` has to be all of it. */
+/** Every place that the agent changed or took out. It is said that the rest is as it was: `news` has to be all of it. */
 export function Changes() {
   const { news, isAll } = useHere();
   if (news.length === 0) return null;
@@ -174,7 +174,7 @@ function Decided() {
 }
 
 const NOT_LOOKED = "Not looked at";
-const ANEW = "Written anew since you looked";
+const ANEW = "Changed since you looked";
 
 /**
  * The text says which way stands, and the marks say whether they looked and what became of their last press. The room for
@@ -361,7 +361,7 @@ function OneOfContract({ line }: { line: Line }) {
               {parts.rewrite && (
                 <Pen
                   name={`says ${on}`}
-                  open="Write this line anew"
+                  open={t("rewrite")}
                   label="How it should be"
                   hint="Your sentence stands at once. The agent makes the rest fit it."
                   first={line.says}

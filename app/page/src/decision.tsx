@@ -93,7 +93,7 @@ export function DecisionCard({ decision }: { decision: Decision }) {
       <p className="about" dir="auto">
         {decision.about}
         {decision.lasting && <Danger />}
-        {isAnew ? <span className="tag new">Written anew since you looked</span> : <NewsTag on={on} />}
+        {isAnew ? <span className="tag new">Changed since you looked</span> : <NewsTag on={on} />}
       </p>
       {decision.today && <Text className="quiet">{decision.today}</Text>}
       {screen.stage === "approved" && can && ways.length > 0 && (
