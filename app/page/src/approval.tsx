@@ -5,10 +5,11 @@ import type { Screen } from "blueprint-sdk";
 import { Fragment, type ReactNode, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { fields, headOf, kindOf, type News, places } from "./compare.ts";
 import { useBlueprint } from "./blueprint.ts";
+import { Trouble } from "./broke.tsx";
 import { OneThing, Unsent } from "./contract.tsx";
 import { decisionsOf } from "./decision.tsx";
 import { afterColon, allChanges, placeOf as reasonOn, together, type Change, type Hard, hardOf, hasStayed, lostWith, nameOf, oldOf, reasonsOf, shortOf } from "./facts.ts";
-import { type Decision, Field, type Here, isAccepted, type Line, link, markOf, Pen, planOf, Rest, SetupBox, Swap, Text, unsaved, useCan, useDraft, useHere, useNews, useOut, useSay, type Writes } from "./here.tsx";
+import { type Decision, Field, type Here, isAccepted, type Line, link, markOf, Pen, planOf, Rest, SetupBox, Swap, Text, unsaved, useCan, useDraft, useHere, useNews, useOut, useSay, type Writes, type Wrong } from "./here.tsx";
 import { aboutPages, Head } from "./head.tsx";
 import { IdRow } from "./id.tsx";
 import { isText, kept, names, version, watch } from "./kept.ts";
@@ -684,7 +685,8 @@ function useAway(): string | undefined {
     : health !== undefined && !health.store ? t("storeAway") : undefined;
 }
 /** The bar is behind a popup, so that says it too. */
-function useTold(path: string[]): string | undefined {
+function useTold(path: string[]): Wrong | undefined {
+  const away = useAway();
   const { at, said, now } = useHere();
   const id = path.at(-1);
   // Only what they pressed here. The bar has the rest, and the window of what isn't saved names each by itself.
@@ -697,7 +699,7 @@ function useTold(path: string[]): string | undefined {
     return on === place || now.screen.lines.some((line) => on === `line/${line.n}` && line.on === place);
   };
   const isFor = id !== undefined && id !== "unsaved" && !(id === "approve" || id === "drop");
-  return useAway() ?? (id === "unsaved" ? undefined : unsaved(at, said.filter(isHere), now, isFor));
+  return away ? { says: away } : (id === "unsaved" ? undefined : unsaved(at, said.filter(isHere), now, isFor));
 }
 
 let restsUntil = 0;
@@ -716,7 +718,8 @@ export function ActBar({ says, jump, isOld, children }: { says?: string | undefi
   const isGoing = said.some((one) => !one.why && !("seen" in argsOf(one)));
   const [hasLost, setHasLost] = useState(false);
   if (hasLost !== (lost > 0 || (hasLost && isGoing))) setHasLost(!hasLost);
-  const [no, more] = away || trouble ? [away ?? trouble, jump ? says : undefined] : [undefined, says];
+  const no = away ? { says: away } : trouble;
+  const more = no && !jump ? undefined : says;
   // It stays the same link while something is on its way.
   const [way, setWay] = useState<string>();
   if (jump && more && way !== more) setWay(more);
@@ -735,7 +738,7 @@ export function ActBar({ says, jump, isOld, children }: { says?: string | undefi
     <footer className="bar yes-bar" onClickCapture={stops}>
       <div className="box act">
         <div className={["says", ...(no || more || isOld || lost > 0 ? [] : ["none"]), ...(hasLost ? ["lost-too"] : [])].join(" ")}>
-          <div className="told" role="status" tabIndex={no ? 0 : undefined}>{no && <p role={away ? undefined : "alert"} className="trouble">{no}</p>}</div>
+          <div className="told" role="status" tabIndex={no ? 0 : undefined}>{no && <Trouble is={no} isAway={!!away} />}</div>
           <div className="more-of" role="status">
             {way && <span className="jump"><Comes key={way} isAway={!jump || !more} isKnown={isFirst} onClick={() => jump?.()}>{way}</Comes></span>}
             {more && !jump && <p>{more}</p>}

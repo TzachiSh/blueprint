@@ -2,7 +2,8 @@
 // Which page is open stands in the address, so Back goes one step back, and from the first page it closes. Whatever can be pressed on
 // a page stands at its top or its bottom, and never where a row of the page before stood: a late second press meets only text.
 import { type MouseEvent, type ReactNode, type RefObject, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { link, Shares, Told } from "./here.tsx";
+import { Trouble } from "./broke.tsx";
+import { link, Shares, Told, type Wrong } from "./here.tsx";
 import { Press } from "./shell.tsx";
 import { t } from "./texts.ts";
 
@@ -175,7 +176,7 @@ function look(dialog: HTMLElement) {
 const titleOf = (id: string) => `title-${id.replace(/\W/g, "-")}`;
 
 /** `path`: the pages that are open, the one on the screen last. All pages are there from the start, so what somebody typed on one stays. */
-export function Pop({ pages, path, told }: { pages: Page[]; path: string[]; told?: string | undefined }) {
+export function Pop({ pages, path, told }: { pages: Page[]; path: string[]; told?: Wrong | undefined }) {
   const now = pages.find(({ id }) => id === path.at(-1));
   const [root] = path;
   const box = useRef<HTMLDialogElement>(null);
@@ -286,6 +287,8 @@ export function Pop({ pages, path, told }: { pages: Page[]; path: string[]; told
       className="pop"
       aria-labelledby={at && titleOf(at)}
       onCancel={(e) => {
+        // React tells it of a window inside this one too.
+        if (e.target !== e.currentTarget) return;
         e.preventDefault();
         close();
       }}
@@ -300,7 +303,7 @@ export function Pop({ pages, path, told }: { pages: Page[]; path: string[]; told
   );
 }
 
-function OnePage({ page: { id, title, body, note, first, does = [], isSure, ahead }, told, isNow, isTurned, hasButtons, keeps }: { page: Page; /** What went wrong with a press. */ told: string | undefined; isNow: boolean; isTurned: boolean; /** Some page of this window has. */ hasButtons: boolean; keeps: (top: number) => void }) {
+function OnePage({ page: { id, title, body, note, first, does = [], isSure, ahead }, told, isNow, isTurned, hasButtons, keeps }: { page: Page; /** What went wrong with a press. */ told: Wrong | undefined; isNow: boolean; isTurned: boolean; /** Some page of this window has. */ hasButtons: boolean; keeps: (top: number) => void }) {
   // What opens stands below what is open already, so nothing moves.
   const [opened, setOpened] = useState<number[]>([]);
   // What wasn't sent when they came is the one thing to do here, in the left half: "Show it" in the bar lies under the right one.
@@ -325,7 +328,7 @@ function OnePage({ page: { id, title, body, note, first, does = [], isSure, ahea
     one?.querySelector<HTMLElement>("textarea, button")?.focus({ preventScroll: true });
   }, [last]);
   // Over the end of the text of the window of Approve, so nothing moves. Once it was there the text keeps the room to scroll out from under it.
-  const over = isSure ? (told ?? note) : undefined;
+  const over = isSure ? (told ? <Trouble is={told} /> : note && <p>{note}</p>) : undefined;
   const [hadOver, setHadOver] = useState(false);
   if (hadOver !== (isNow && (hadOver || !!over))) setHadOver(!hadOver);
   const isBare = (!note || !!isSure) && !first && does.length === 0;
@@ -342,13 +345,13 @@ function OnePage({ page: { id, title, body, note, first, does = [], isSure, ahea
         {opened.map((n) => <div key={n} className="opened">{does[n]?.opens}</div>)}
         </Told>
       </div>
-      {isSure && <div className="over-end" role="status">{over && <p role={told ? "alert" : undefined} className={told ? "trouble" : undefined}>{over}</p>}</div>}
+      {isSure && <div className="over-end" role="status">{over}</div>}
       {isSure && <More of={inside} ahead={ahead} />}
       <footer className={isBare ? "none" : undefined}>
         {!isSure && (
           <div className="note">
             {note && <div style={told ? { visibility: "hidden" } : undefined}>{note}</div>}
-            {told && <p role="alert" className="trouble" tabIndex={0}>{told}</p>}
+            {told && <Trouble is={told} scrolls />}
           </div>
         )}
         {isBare && hasButtons && <More of={inside} />}

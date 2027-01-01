@@ -140,7 +140,7 @@ fn refusal(
     let id = id.text.as_str();
     tracing::info!(id, ok = false, code = code.name(), field, "out");
     let says = errors::texts(code, &details, reader);
-    let answer = errors::refusal(id, code, field, says, &details);
+    let answer = errors::refusal(id, code, field, says, &details, reader);
     (status, Json(answer)).into_response()
 }
 

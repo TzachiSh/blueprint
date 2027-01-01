@@ -604,7 +604,8 @@
     "says": "This may be saved, but something broke",
     "instead": "the same ask again, with the same id",
     "owner": {
-      "instead": "Look in the plan whether it is there. If it isn't, press again"
+      "instead": "Look in the plan whether it is there. If it isn't, press again",
+      "copy": true
     }
   },
   "broke": {
@@ -612,7 +613,8 @@
     "says": "Something broke in Blueprint",
     "instead": "the same ask again. If it stays so, tell whoever runs Blueprint",
     "owner": {
-      "instead": "Do the same again. If it breaks again, press Ctrl-C where Blueprint runs, and start it again: `blueprint up`"
+      "instead": "Do the same again. If it breaks again, press Ctrl-C where Blueprint runs, and start it again: `blueprint up`",
+      "copy": true
     }
   },
   "cause_missing": {

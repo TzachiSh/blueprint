@@ -391,6 +391,31 @@ button:is(:disabled, [aria-disabled]) {
   color: var(--act);
   background: var(--chosen);
 }
+/* What became of a yes takes the place of "on its way" by itself, and no row may get another height from it. So the two longest lie
+   behind it unseen, however many lines they take with these letters. A hot one has less room, so they always stand as in one. */
+.project .tag.has-room {
+  display: inline-grid;
+}
+.project .tag.has-room > span,
+.project .tag.has-room::before,
+.project .tag.has-room::after {
+  grid-area: 1 / 1;
+  align-self: center;
+}
+.project .tag.has-room::before,
+.project .tag.has-room::after {
+  visibility: hidden;
+}
+.project .tag.has-room::before {
+  content: attr(data-going);
+}
+.project .tag.has-room::after {
+  content: attr(data-not-out);
+}
+.project .tag.has-room:not(.hot)::before,
+.project .tag.has-room:not(.hot)::after {
+  padding-inline: var(--gap-2);
+}
 /* It waits for the owner, and nothing is wrong. */
 .whole h3.hot {
   color: var(--act);
@@ -752,6 +777,17 @@ summary::after {
 .trouble {
   color: var(--danger);
   font-weight: 500;
+}
+.trouble > p {
+  margin: 0;
+}
+/* Only for screen readers. */
+.heard {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
 }
 @media (min-width: 51.25em) {
   .head p {
@@ -1453,7 +1489,7 @@ p.stage {
   max-height: min(8rem, 30svh);
   overflow: auto;
 }
-.act .told > p {
+.act .told > .trouble {
   padding-block: var(--gap-2) var(--gap-1);
 }
 .act .more-of {
@@ -1623,7 +1659,7 @@ p.stage {
   .sure .does > :last-child {
     grid-column: 3;
   }
-  .sure .page > .over-end > p {
+  .sure .page > .over-end > * {
     bottom: 0;
   }
   .sure .goes-on {
@@ -1716,7 +1752,7 @@ p.stage {
   bottom: var(--foot);
   flex: none;
 }
-.over-end > p {
+.over-end > * {
   position: absolute;
   inset: auto 0 0;
   margin: 0;
@@ -1735,7 +1771,7 @@ p.stage {
     height: var(--press);
   }
 }
-.below .over-end > p {
+.below .over-end > * {
   bottom: var(--press);
 }
 .sure .in.had-over.had-over::after {
@@ -1934,14 +1970,15 @@ p.stage {
   overflow: auto;
 }
 .page:has(.pen > .trouble) .note {
-  > .trouble {
+  > .trouble > p,
+  > .trouble:not(:has(.copies)) {
     display: none;
   }
-  > div {
+  &:not(:has(.copies)) > div {
     visibility: visible !important;
   }
 }
-.pop .note:has(> div) + .does {
+.pop .note:has(> :not(.trouble)) + .does {
   margin-top: var(--gap-2);
 }
 .pop .does {
@@ -2081,7 +2118,7 @@ p.stage {
   .pop footer {
     padding: 16px 32px 20px;
   }
-  .over-end > p {
+  .over-end > * {
     padding-inline: 32px;
   }
   .goes-on > p {
@@ -2173,6 +2210,14 @@ p.stage {
   grid-template-columns: minmax(0, 1fr) auto;
   gap: var(--gap-3);
   align-items: center;
+}
+.not-saved .ways {
+  display: grid;
+  justify-items: end;
+}
+.not-saved .ways > .link {
+  grid-area: 1 / 1;
+  text-align: end;
 }
 .not-saved .state .link {
   min-height: var(--press);

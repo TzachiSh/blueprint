@@ -4,11 +4,13 @@
 import type { Answer, Asked, Listed, ProjectsGives, Stage } from "blueprint-sdk";
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useBlueprint, useLook, useSteps } from "./blueprint.ts";
+import { NotLooked } from "./broke.tsx";
 import { same } from "./compare.ts";
 import { link, many, told } from "./here.tsx";
 import { PlanPage } from "./plan.tsx";
 import { type Fate, fates, resume } from "./said.ts";
 import { Bar, NotLetIn, Press, Problem, Start, State, Top, Waiting } from "./shell.tsx";
+import { t } from "./texts.ts";
 
 /** The address: #/<project>/<plan>, and what of it. */
 function useAddress(): string[] {
@@ -51,6 +53,11 @@ export function Page() {
   return <Projects />;
 }
 
+/** The yes was for an earlier version. */
+const isLate = (fate: Fate) => fate === "before" || (typeof fate === "object" && fate.field === "saw");
+/** What the line says of a yes that isn't in the plan. */
+const notIn = (fate: Exclude<Fate, "open">) => t(isLate(fate) ? "yesNoCount" : "yesNotOut");
+
 type Waits = { says: string; why: string; words?: string; more?: string; does: string; to: string[]; turn: number };
 /** What a plan waits for, when that is the owner. What holds up an agent has the first turn. `why` says only what the list tells. */
 function waitsFor(it: NonNullable<Listed["waits"]>, fate: Fate | undefined): Waits {
@@ -60,12 +67,11 @@ function waitsFor(it: NonNullable<Listed["waits"]>, fate: Fate | undefined): Wai
   if (it.for === "setup") {
     return { says: "Waits for your setup", why: `You approved it. The building waits for ${many(it.count, "thing")} that only you can set up.`, does: "Set it up", to: ["plan", "setup"], turn: 1 };
   }
-  if (fate === "before" || (typeof fate === "object" && fate.field === "saw")) {
-    return { says: "Your yes didn’t count", why: "There is a newer version, and your yes was for the one before. It isn’t approved.", does: "Open the new one", to: ["plan"], turn: -1 };
-  }
-  if (fate) {
+  if (fate && fate !== "open") {
+    const says = notIn(fate);
+    if (isLate(fate)) return { says, why: "There is a newer version, and your yes was for the one before. It isn’t approved.", does: "Open the new one", to: ["plan"], turn: -1 };
     const why = fate === "past" ? "something that you said before isn’t saved" : typeof fate === "object" ? "Blueprint couldn’t save it" : "Blueprint was away";
-    return { says: "Your yes didn’t go out", why: `You pressed Approve, and ${why}. It isn’t approved.`, does: "Approve it again", to: ["plan"], turn: -1 };
+    return { says, why: `You pressed Approve, and ${why}. It isn’t approved.`, does: "Approve it again", to: ["plan"], turn: -1 };
   }
   return { says: "Waits for your yes", why: `${it.handled ? "The agent worked on what you said. " : ""}Nobody builds it before your yes.`, does: "Go through it", to: [], turn: 2 };
 }
@@ -91,16 +97,30 @@ function nextOf(got: Answer[]): Asked[] {
 type Can = NonNullable<ProjectsGives["projects"]>[string];
 const canRead = (can?: Can) => Array.isArray(can) && can.includes("read");
 
-/** `isOver`: it isn't open any more. `isAbove`: it waits for the owner, or did when it ended. */
-type Row = { project: string; plan: string; title: string; stage: Stage | "left"; unreadable: boolean; isOpen: boolean; waits: Waits | undefined; isOver: boolean; isAbove: boolean };
-const atOf = (one: Line) => `${encodeURIComponent(one.project ?? "")}/${one.plan}`;
+/** What its line says. */
+type Says = { says: string; isHot: boolean };
+/**
+ * `isOver`: it isn't open any more. `isAbove`: it waits for the owner, or did when it ended. `isOpen`: nobody knows what became of their yes.
+ * `ends`: what the line of a yes says that was on its way until now. `wasOpen`: it was on its way when this was drawn, so the card on top
+ * can't tell whether the plan waits.
+ */
+type Row = { project: string; plan: string; title: string; stage: Stage | "left"; unreadable: boolean; isOpen: boolean; wasOpen: boolean; waits: Waits | undefined; line: Says; ends: Says; isOver: boolean; isAbove: boolean };
+const atOf = (one: { project?: string; plan: string }) => `${encodeURIComponent(one.project ?? "")}/${one.plan}`;
+const quiet = (stage: Stage | "left"): Says => ({ says: STAGES[stage], isHot: false });
+const endsOf = (fate: Fate | undefined, line: Says): Says => (fate && fate !== "open" ? { says: notIn(fate), isHot: true } : line);
+const leftRow = (row: Omit<Row, "stage" | "unreadable" | "line" | "ends" | "isOver">, fate?: Fate): Row =>
+  ({ ...row, stage: "left", unreadable: false, isOpen: false, wasOpen: false, waits: undefined, line: quiet("left"), ends: endsOf(fate, quiet("left")), isOver: true });
 function rowOf(one: Line, isOver: boolean, fate?: Fate): Row {
-  const row = { project: one.project ?? "", plan: one.plan, title: one.plan, isOpen: false, waits: undefined, isOver, isAbove: false };
-  if ("unreadable" in one) return { ...row, stage: "left", unreadable: true };
-  // With a yes on its way, nobody knows whether the plan still waits for one.
-  const isOpen = one.waits?.for === "approve" && fate === "open";
-  const waits = one.waits && !isOpen ? waitsFor(one.waits, fate) : undefined;
-  return { ...row, title: one.title ?? one.plan, stage: one.stage, unreadable: false, isOpen, waits, isAbove: !!waits };
+  const row = { project: one.project ?? "", plan: one.plan, title: one.plan, isOpen: false, wasOpen: false, waits: undefined, isAbove: false };
+  if ("unreadable" in one) return { ...leftRow(row), unreadable: true, isOver };
+  const { stage } = one;
+  // Nobody knows yet what became of the yes, unless the list says by now that the plan is approved or over.
+  const isOpen = fate === "open" && (stage === "writing" || stage === "with the owner");
+  // Nor does anybody know then whether the plan still waits for one.
+  const waits = one.waits && !(isOpen && one.waits.for === "approve") ? waitsFor(one.waits, fate) : undefined;
+  const line = isOpen ? { says: t("yesGoing"), isHot: false } : waits ? { says: waits.says, isHot: true } : quiet(stage);
+  const ends = stage === "approved" ? quiet(stage) : endsOf(fate, line);
+  return { ...row, title: one.title ?? one.plan, stage, unreadable: false, isOpen, wasOpen: isOpen, waits, line, ends, isOver, isAbove: !!waits };
 }
 
 /** What stands in the list, above the first “Show more”. `first`: the first page of those that are done or dropped. */
@@ -115,12 +135,23 @@ function nextShown(was: Shown | undefined, open: ProjectsGives[], became: Record
   const rows = new Map<string, Row>();
   for (const [at, row] of was?.rows ?? []) {
     const isSame = row.isOver || !canRead(projects[row.project]);
-    rows.set(at, isSame ? row : { ...row, stage: "left", unreadable: false, isOpen: false, waits: undefined, isOver: true });
+    rows.set(at, isSame ? row : leftRow(row, became[at]));
   }
   for (const one of first?.result ?? []) if (!rows.has(atOf(one))) rows.set(atOf(one), rowOf(one, true));
   // One that changed while the page asked can come twice. The later one is newer.
   for (const one of open.flatMap(({ result }) => result)) rows.set(atOf(one), rowOf(one, false, became[atOf(one)]));
   return { projects, rows, first };
+}
+/**
+ * What stands there now, with what became of each yes that was on its way. Only the line of its plan says it. The rest waits for a press,
+ * also what the plan needs of them once it is approved. The same object when there is none.
+ */
+function withFates(shown: Shown, next: Shown): Shown {
+  const ended = [...shown.rows].flatMap(([at, row]): [string, Row][] => {
+    const is = row.isOpen && next.rows.get(at);
+    return is && !is.isOpen && !is.unreadable ? [[at, { ...row, isOpen: false, line: is.ends }]] : [];
+  });
+  return ended.length === 0 ? shown : { ...shown, rows: new Map([...shown.rows, ...ended]) };
 }
 const byProject = (rows: Iterable<Row>) => {
   const of = new Map<string, Row[]>();
@@ -143,7 +174,7 @@ function drawn({ projects, rows, first }: Shown) {
     plans.sort((a, b) => Number(b.isAbove) - Number(a.isAbove) || (a.plan < b.plan ? -1 : 1));
     // Whoever may not approve isn't told what waits for a yes, and nobody knows what a plan waits for that can't be read.
     const may = Array.isArray(can) ? can : [];
-    const isAll = canRead(can) && may.includes("answer") && may.includes("approve") && !plans.some((one) => one.isOpen || one.unreadable);
+    const isAll = canRead(can) && may.includes("answer") && may.includes("approve") && !plans.some((one) => one.wasOpen || one.unreadable);
     const none = !canRead(can) || plans.length > 0 ? undefined : isNone(first) ? "No plan yet." : "No open plan.";
     return { name, plans, isAll, none, no: Array.isArray(can) ? undefined : can.why.says };
   });
@@ -191,6 +222,7 @@ function Projects() {
   // Each is told, and none holds up the other.
   const isOld = look.isOld || rest.isOld || (!!look.got && !rest.got && (rest.away || !!rest.no));
   const no = look.no ?? (look.got && rest.no);
+  const broke = look.no ? look.broke : look.got && rest.broke;
   const away = look.away || rest.away;
   const isSlow = look.isSlow || rest.isSlow;
   useEffect(() => {
@@ -209,6 +241,8 @@ function Projects() {
   const [steps, goOn] = useSteps(look, hasNoPlan(still ?? now), !!still);
   // Projects without a plan come below the steps. For a plan the steps go, so that waits for a press.
   if (!still && now && hasBoth && now.length > 0 && (!steps || hasNoPlan(now))) setShown(next);
+  const known = shown && next && withFates(shown, next);
+  if (known !== shown) setShown(known);
   const hold = useStay();
   // What more brings comes below the press by itself, and nothing above it changes.
   const later = shown?.first && shown.first === first ? ended.pages.slice(1) : [];
@@ -237,18 +271,19 @@ function Projects() {
     steps === "without a key" ? <NotLetIn />
     : steps ? <Start projects={projects} />
     : projects ? <main>{projects}</main>
+    : broke ? <NotLooked broke={broke} />
     : no ? <main><Problem title="This can’t be shown"><p>{no.says}.</p></Problem></main>
     : <Waiting away={away || health === "away"} />;
   // While Blueprint is away the bar says it by itself.
   const isTold = isOld && health !== "away";
-  const trouble = isOld && no && !away ? told(no) : isTold ? "Blueprint doesn’t answer everything right now." : undefined;
+  const trouble = isOld && no && !away ? { says: told(no), broke } : isTold ? { says: "Blueprint doesn’t answer everything right now." } : undefined;
   const take = () => {
     hold();
     setShown(next);
     goOn();
   };
   // Before the first project there is nothing new to show.
-  const show = now && (still ? !same(still, now) : now.length > 0) ? take : undefined;
+  const show = now && (still ? !same(seen(still), seen(now)) : now.length > 0) ? take : undefined;
   const since = still && isSlow && !isOld && new Date(began).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
   return (
     <>
@@ -300,32 +335,50 @@ const STAGES: Record<Stage | "left", string> = {
   left: "Done or dropped",
 };
 
-/** What the owner does next, over all projects: the first plan that waits, why, and one press that goes there. */
-function Now({ projects }: { projects: OfProject[] }) {
+/** All that the screen says of these projects. Nothing else is worth a press. */
+const seen = (projects: OfProject[]) => ({
+  card: cardOf(projects),
+  projects: projects.map(({ name, plans, none, no }) => ({ name, none, no, plans: plans.map(({ plan, title, line, unreadable }) => (unreadable ? { plan } : { plan, title, line })) })),
+});
+/** What the card on top says. */
+function cardOf(projects: OfProject[]) {
   const plans = projects.flatMap(({ name, plans }) => plans.map((one) => ({ ...one, project: name })));
   const waiting = plans.flatMap(({ waits, ...one }) => (waits ? [{ ...one, ...waits }] : [])).sort((a, b) => a.turn - b.turn);
   const [first] = waiting;
   const isAll = projects.every((one) => one.isAll);
   if (!first) {
     const open = plans.filter(({ stage }) => !["done", "dropped", "left"].includes(stage)).length;
-    return (
-      <section className="card start" id="now">
-        <h2>{isAll ? "Nothing waits for you" : "This page can’t tell whether something waits for you"}</h2>
-        {isAll && open > 0 && <p className="quiet">It is the agent’s turn on {many(open, "plan")}.</p>}
-      </section>
-    );
+    return {
+      head: isAll ? "Nothing waits for you" : "This page can’t tell whether something waits for you",
+      quiet: isAll && open > 0 ? `It is the agent’s turn on ${many(open, "plan")}.` : undefined,
+    };
   }
+  const { project, plan, title, why, words, more, does, to } = first;
+  return {
+    head: `${waiting.length === 1 ? "One plan waits" : `${waiting.length} plans wait`} for you`,
+    first: { project, title, why, words, more, does, to: link(project, plan, ...to) },
+    quiet: isAll ? undefined : "More may wait that this page can’t tell.",
+  };
+}
+
+/** What the owner does next, over all projects: the first plan that waits, why, and one press that goes there. */
+function Now({ projects }: { projects: OfProject[] }) {
+  const { head, first, quiet } = cardOf(projects);
   return (
     <section className="card start" id="now">
-      <h2>{waiting.length === 1 ? "One plan waits" : `${waiting.length} plans wait`} for you</h2>
-      <p className="text"><b dir="auto">{first.title}</b> <small dir="auto">{first.project}</small></p>
-      <p className="why">{first.why}</p>
-      {first.words && <p dir="auto" className="text words">{first.words}</p>}
-      {first.more && <p>{first.more}</p>}
-      <div className="row">
-        <Press className="main" onClick={() => void (location.hash = link(first.project, first.plan, ...first.to))}>{first.does}</Press>
-      </div>
-      {!isAll && <p className="quiet">More may wait that this page can’t tell.</p>}
+      <h2>{head}</h2>
+      {first && (
+        <>
+          <p className="text"><b dir="auto">{first.title}</b> <small dir="auto">{first.project}</small></p>
+          <p className="why">{first.why}</p>
+          {first.words && <p dir="auto" className="text words">{first.words}</p>}
+          {first.more && <p>{first.more}</p>}
+          <div className="row">
+            <Press className="main" onClick={() => void (location.hash = first.to)}>{first.does}</Press>
+          </div>
+        </>
+      )}
+      {quiet && <p className="quiet">{quiet}</p>}
     </section>
   );
 }
@@ -337,16 +390,25 @@ function OneProject({ project: { name, plans, none, no } }: { project: OfProject
       {no && <p className="hot">{no}.</p>}
       {none && <p className="quiet">{none} Ask your agent for something, and its plan stands here.</p>}
       <ul className="plain">
-        {plans.filter((one) => !one.unreadable).map(({ plan, title, stage, isOpen, waits }) => (
-          <li key={plan}>
-            <a className="go" href={link(name, plan)}>
-              <b dir="auto">{title}</b>
-              <span className={waits ? "tag hot" : "tag"}>{waits?.says ?? (isOpen ? "Your yes is on its way" : STAGES[stage])}</span>
-            </a>
-          </li>
-        ))}
+        {plans.filter((one) => !one.unreadable).map((one) => <OnePlan key={one.plan} plan={one} />)}
       </ul>
       {plans.filter((one) => one.unreadable).map(({ plan }) => <p key={plan} className="hot">{plan}: this plan can’t be read.</p>)}
     </section>
+  );
+}
+
+function OnePlan({ plan: { project, plan, title, isOpen, line } }: { plan: Row }) {
+  // Its line changes by itself, so the room for each that can come is there from the start.
+  const [hasRoom, setRoom] = useState(isOpen);
+  if (isOpen && !hasRoom) setRoom(true);
+  return (
+    <li>
+      <a className="go" href={link(project, plan)}>
+        <b dir="auto">{title}</b>
+        <span className={["tag", line.isHot && "hot", hasRoom && "has-room"].filter(Boolean).join(" ")} data-going={t("yesGoing")} data-not-out={t("yesNotOut")}>
+          <span>{line.says}</span>
+        </span>
+      </a>
+    </li>
   );
 }

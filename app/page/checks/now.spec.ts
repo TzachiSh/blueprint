@@ -457,6 +457,58 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
       await page.unrouteAll({ behavior: "ignoreErrors" });
     });
 
+    for (const isSeen of [false, true]) {
+      test(`a list that goes on breaking keeps the first ask to copy, also when another page breaks${isSeen ? ", with plans on the screen" : ""}`, async ({ page }, { testId }) => {
+        const agent = await trial.project(`now-breaks-${testId}`);
+        await agent.sends("one", plan());
+        await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+        await trial.known(page);
+        await only(page, [agent]);
+        const broke: string[] = [];
+        /** Which page breaks: the first, or the second of an answer that has two. */
+        let breaks: "none" | "first" | "second" = isSeen ? "none" : "first";
+        await page.route("**/ask", async (route) => {
+          const ask: Ask = route.request().postDataJSON();
+          if (!isList(ask) || ask.args?.done || breaks === "none") return route.fallback();
+          const token = ask.args?.page_token;
+          if (breaks === "second" && !token) {
+            const projects = { [agent.project]: ["read", "search", "answer", "approve"] };
+            return route.fulfill({ json: { v: "0.9", id: ask.id, ok: true, parts: {}, waiting: 0, result: [], projects, next_page_token: `token ${broke.length}` } });
+          }
+          broke.push(ask.id);
+          await route.fulfill({ json: { id: ask.id, ok: false, why: { code: "broke", field: "blueprint", says: "Something broke", instead: "-", copy: true } } });
+        });
+        await page.goto(`${trial.page}/#/`);
+        if (isSeen) {
+          await expect(now(page)).toBeVisible();
+          breaks = "first";
+          await page.evaluate(() => dispatchEvent(new Event("online")));
+        }
+        const copied = async () => {
+          const button = page.getByRole("button", { name: /^(Copy for your agent|Copied)$/ });
+          await expect(button).toBeEnabled();
+          await button.click();
+          await expect(page.getByRole("button", { name: "Copied", exact: true })).toBeVisible();
+          return page.evaluate(() => navigator.clipboard.readText());
+        };
+        const text = await copied();
+        expect(text.split("\n")).toContain("Ask: list");
+        expect(text.split("\n")).toContain(`Id: ${broke[0]}`);
+        for (const next of ["first", "second", "second"] as const) {
+          breaks = next;
+          const before = broke.length;
+          await page.evaluate(() => dispatchEvent(new Event("online")));
+          await expect.poll(() => broke.length).toBeGreaterThan(before);
+          await draws(page);
+        }
+        expect(await copied()).toBe(text);
+        breaks = "none";
+        await page.evaluate(() => dispatchEvent(new Event("online")));
+        await expect(page.getByRole("button", { name: /^(Copy for your agent|Copied)$/ })).toHaveCount(0);
+        await expect(now(page)).toBeVisible();
+      });
+    }
+
     test("when only what is done or dropped can't be read, that is told, and the open plans show", async ({ page }, { testId }) => {
       const agent = await trial.project(`now-rest-${testId}`);
       await agent.sends("one", { ...plan(), title: "An open one" });

@@ -78,6 +78,9 @@ struct Texts {
 struct Owner {
     says: Option<String>,
     instead: Option<String>,
+    /// They can't mend it alone, so the page has a button that copies it for their agent.
+    #[serde(default)]
+    copy: bool,
 }
 
 static ALL: LazyLock<Result<HashMap<String, Texts>, String>> =
@@ -177,6 +180,7 @@ pub fn refusal(
     field: &str,
     (says, instead): (String, String),
     details: &Details,
+    reader: Reader,
 ) -> Value {
     let known = |name: &str| code.texts().is_some_and(|x| x.details.contains_key(name));
     let details = details.iter().filter(|(name, _)| known(name));
@@ -186,6 +190,9 @@ pub fn refusal(
     let mut why = json!({ "code": code.0, "field": field, "says": says, "instead": instead });
     if !details.is_empty() {
         why["details"] = details.into();
+    }
+    if reader == Reader::Owner && code.texts().is_some_and(|x| x.owner.copy) {
+        why["copy"] = true.into();
     }
     json!({ "id": id, "ok": false, "why": why })
 }

@@ -116,8 +116,9 @@ impl<S: Store, E: Events> Core<S, E> {
                 let known = FIELDS.contains(&field) || self.form.knows(field);
                 let field = if known { field } else { "?" };
                 tracing::info!(id, ok = false, code = no.code.name(), field, "out");
-                let says = says(&no, self.reader(key));
-                refusal(id, no.code, &no.field, says, &no.details)
+                let reader = self.reader(key);
+                let says = says(&no, reader);
+                refusal(id, no.code, &no.field, says, &no.details, reader)
             }
         }
     }
