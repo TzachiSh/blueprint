@@ -1,7 +1,7 @@
 // The card on top of the projects: what waits for the owner, why, and one press that goes there.
-import { expect, type Page, type Request } from "@playwright/test";
+import { expect, type Locator, type Page, type Request, type Route } from "@playwright/test";
 import { test } from "./still.ts";
-import { type Agent, example, plan, progress, Trial } from "./trial.ts";
+import { type Agent, example, letters, plan, progress, Trial } from "./trial.ts";
 
 const trial = new Trial();
 const now = (page: Page) => page.locator("#now");
@@ -27,6 +27,77 @@ const lists = (page: Page, agent: Agent, has: (mine: Line[]) => boolean) =>
     const got: List = await one.json();
     return has(got.result.filter(({ project }) => project === agent.project));
   });
+type Made = Line & { title: string; unreadable?: true };
+/** A Blueprint that nobody runs: it gives its list as the contract says, in pages that go on after the last line of the one before. */
+class World {
+  readonly projects = new Map<string, string[] | { why: object }>();
+  readonly lines = new Map<string, Made>();
+  /** The pages of the done ones that were asked for. */
+  done: (string | undefined)[] = [];
+  /** How long an answer takes that is made from now on, and how many open plans are in one. */
+  after = 0;
+  most = 500;
+  /** How many answers are on their way, and when the last ask came or was answered. */
+  open = 0;
+  last = 0;
+  add(project: string, plan: string, more: Partial<Made> = {}) {
+    if (!this.projects.has(project)) this.projects.set(project, ["read", "search", "answer", "approve"]);
+    this.lines.set(`#/${project}/${plan}`, { project, plan, title: `Plan ${plan}`, stage: "writing", ...more });
+  }
+  waiting = () => [...this.lines.values()].filter((one) => one.waits && Array.isArray(this.projects.get(one.project)));
+  answers = async (route: Route) => {
+    const ask: Ask = route.request().postDataJSON();
+    if (!isList(ask)) return route.fallback();
+    this.open++;
+    this.last = Date.now();
+    const isDone = !!ask.args?.done;
+    const token: { after: string; waits: string } | undefined = ask.args?.page_token && JSON.parse(ask.args.page_token);
+    if (isDone) this.done.push(token?.after);
+    const at = (one: Made) => `${one.waits ? 0 : 1} ${one.project} ${one.plan}`;
+    const all = [...this.lines.values()].filter((one) => ["done", "dropped"].includes(one.stage ?? "") === isDone && Array.isArray(this.projects.get(one.project)));
+    const waits = this.waiting().map(at).toSorted().join();
+    const rest = all.filter((one) => !token || at(one) > token.after).toSorted((a, b) => (at(a) < at(b) ? -1 : 1));
+    const result = rest.slice(0, isDone ? 100 : this.most);
+    const json = {
+      v: "0.9", id: ask.id, ok: true, parts: {}, waiting: this.waiting().length, result: structuredClone(result),
+      ...(!token && { projects: Object.fromEntries(this.projects) }),
+      ...(token && !isDone && token.waits !== waits && { start_again: true }),
+      ...(rest.length > result.length && { next_page_token: JSON.stringify({ after: at(result.at(-1)!), waits: token?.waits ?? waits }) }),
+    };
+    await new Promise((resolve) => setTimeout(resolve, this.after));
+    await route.fulfill({ json });
+    this.open--;
+    this.last = Date.now();
+  };
+}
+/** Where the heading of each project, each plan and each place of “Show more” is on the screen, and whether somebody sees it. */
+const stands = (page: Page) =>
+  page.evaluate(() => {
+    const end = document.querySelector(".bar")!.getBoundingClientRect().top;
+    let part = 0;
+    const all = [...document.querySelectorAll(".project h2, .project a, .more-rows")].map((one) => {
+      const { top, bottom } = one.getBoundingClientRect();
+      const name = one.matches("a") ? one.getAttribute("href")! : one.matches("h2") ? `${one.textContent} in part ${part}` : `more ${++part}`;
+      return { name, top, isSeen: bottom > 0 && top < end };
+    });
+    return { scrolled: scrollY, all };
+  });
+type Stands = Awaited<ReturnType<typeof stands>>;
+/** After their press on "Show the new one": as many of those that they saw are where they were as any scrolling could keep there. */
+const keepsAll = (was: Stands, is: Stands, what: string) => {
+  // Whoever is at the top sees what waits, and stays there.
+  if (was.scrolled === 0) return expect(is.scrolled, what).toBe(0);
+  const now = new Map(is.all.map((one) => [one.name, one.top]));
+  const by = was.all.flatMap(({ name, top, isSeen }) => (isSeen && now.has(name) ? [{ name, by: now.get(name)! - top }] : []));
+  const alike = (to: number) => by.filter((one) => Math.abs(one.by - to) < 1.5).length;
+  const can = Math.max(0, ...by.filter((one) => is.scrolled + one.by >= 0).map((one) => alike(one.by)));
+  expect(alike(0), `${what}: ${can} of ${by.length} can stay. Moved: ${by.filter((one) => Math.abs(one.by) >= 1.5).map((one) => `${one.name} by ${Math.round(one.by)}`).join(", ")}`).toBe(can);
+};
+const same = (was: Stands, is: Stands, what: string) => {
+  const now = new Map(is.all.map((one) => [one.name, one.top]));
+  expect(is.scrolled, what).toBe(was.scrolled);
+  expect(was.all.filter((one) => Math.abs((now.get(one.name) ?? Infinity) - one.top) > 1).map((one) => `${one.name} from ${one.top} to ${now.get(one.name)}`), what).toEqual([]);
+};
 /** Looks at each frame from now on. Gives what the bar said in those where this wasn't so. */
 const watches = async (page: Page, has: boolean, words: string): Promise<() => Promise<string[]>> => {
   const wrong = await page.evaluateHandle(([has, words]) => {
@@ -42,6 +113,8 @@ const watches = async (page: Page, has: boolean, words: string): Promise<() => P
   return () => wrong.evaluate((all) => [...all]);
 };
 
+/** Each plays another game of changes and presses. */
+const SEEDS = [1, 2, 3, 16];
 for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800 }, phone: { width: 390, height: 780 } })) {
   test.describe(name, () => {
     test.use({ viewport });
@@ -278,21 +351,21 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
      * The page asks this once more, and it is over: an answer came, or the page broke it off, because another ask of the same look was
      * refused some milliseconds earlier. All answers are bad then, so in both cases the page has none that is good.
      */
-    const asks = (page: Page, fits: (ask: Ask) => boolean) => {
-      const isIt = { predicate: (one: Request) => one.url().endsWith("/ask") && fits(one.postDataJSON()), timeout: 30_000 };
+    const asks = (page: Page) => {
+      const isIt = { predicate: (one: Request) => one.url().endsWith("/ask") && isList(one.postDataJSON()), timeout: 30_000 };
       const both = [page.waitForEvent("requestfinished", isIt), page.waitForEvent("requestfailed", isIt)];
       // Nobody waits for the other one.
       for (const one of both) one.catch(() => {});
       return Promise.race(both);
     };
 
-    const FAILS: Record<string, { fails: "busy" | "refused" | "lost"; only?: (ask: Ask) => boolean; sets: ("both" | "first" | "second")[] }> = {
+    const FAILS: Record<string, { fails: "busy" | "lost"; sets: ("both" | "first" | "second")[] }> = {
       "the store is busy, and a project is added": { fails: "busy", sets: ["first", "both"] },
       "the store is busy, and a project is taken away": { fails: "busy", sets: ["both", "first"] },
       "answers get lost, and a project takes the place of another": { fails: "lost", sets: ["first", "second"] },
       "the store is busy, and a project goes and comes back": { fails: "busy", sets: ["both", "first", "both"] },
     };
-    for (const [what, { fails, only: which, sets }] of Object.entries(FAILS)) {
+    for (const [what, { fails, sets }] of Object.entries(FAILS)) {
       test(`what failed is told until a good answer has come, also a slow one: ${what}`, async ({ page }, { testId }) => {
         test.setTimeout(120_000);
         const [a, b] = [await trial.project(`now-fate-a-${testId}`), await trial.project(`now-fate-b-${testId}`)];
@@ -307,7 +380,7 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
         await page.goto(`${trial.page}/#/`);
         await expect(now(page).getByRole("heading")).toHaveText("Nothing waits for you");
 
-        Object.assign(fate, { fails, ...(which && { only: which }) });
+        fate.fails = fails;
         await a.sends("one", plan());
         await b.sends("one", plan());
         await expect(before(page)).toBeVisible({ timeout: 15_000 });
@@ -316,11 +389,10 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
           // It fails once more for these projects, and slowly. Only then the answers are good, and still slow.
           Object.assign(fate, { fails, after: 5000 });
           sees(set);
-          const isIt = (ask: Ask) => isList(ask) && (which?.(ask) ?? true);
-          if (fails === "lost") await page.waitForEvent("requestfailed", { predicate: (one) => one.url().endsWith("/ask") && isIt(one.postDataJSON()), timeout: 30_000 });
+          if (fails === "lost") await page.waitForEvent("requestfailed", { predicate: (one) => one.url().endsWith("/ask") && isList(one.postDataJSON()), timeout: 30_000 });
           else {
             await a.sends(`more-${sets.indexOf(set)}-${Date.now()}`, plan());
-            await asks(page, isIt);
+            await asks(page);
           }
         }
         fate.fails = undefined;
@@ -591,6 +663,196 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
       await expect(more).toHaveCount(0);
       expect(Math.abs((await top()) - was)).toBeLessThan(2);
     });
+
+    const MORE = "Show more that are done or dropped";
+    /** The page got this list, and drew it. */
+    const opens = async (page: Page, world: World) => {
+      await trial.known(page);
+      await page.route("**/ask", world.answers);
+      await page.goto(`${trial.page}/#/`);
+      await expect(now(page)).toBeVisible();
+      await page.evaluate(() => document.fonts.ready);
+      await draws(page);
+    };
+    const news = (page: Page) => page.evaluate(() => dispatchEvent(new Event("online")));
+    /** The page has all its answers, drew them, and has asked for nothing more in a third of a second. */
+    const rests = async (page: Page, world: World) => {
+      while (world.open > 0 || Date.now() - world.last < 300) await page.waitForTimeout(50);
+      await draws(page);
+    };
+    /** Presses there with the mouse, without the scrolling that Playwright does by itself. Gives a second press on the same point. */
+    const presses = async (page: Page, button: Locator, at = 0.5) => {
+      const { x, y, width, height } = (await button.boundingBox())!;
+      const press = () => page.mouse.click(x + width / 2, y + height * at);
+      await press();
+      return press;
+    };
+    /** As far down as this goes. */
+    const toMore = (page: Page) => page.getByRole("button", { name: MORE }).evaluate((one) => one.scrollIntoView({ block: "center", behavior: "instant" }));
+
+    for (const [what, size] of Object.entries({ "": 100, ", with large letters": 200 })) {
+      test(`a second press on "Show more" does nothing, and nothing moves, however late it comes and whatever ended before${what}`, async ({ page }) => {
+        const world = new World();
+        for (const n of Array(12).keys()) world.add("a", `o${n + 10}`);
+        world.add("b", "zz-broken", { stage: "done", unreadable: true });
+        for (const n of Array(250).keys()) world.add("b", `z${n + 100}`, { stage: "done" });
+        if (size !== 100) await letters(page, size);
+        await opens(page, world);
+        for (const turn of [1, 2]) {
+          // They end between two pages, and the page doesn't know it yet.
+          for (const n of [0, 1, 2]) world.add("a", `o${10 * turn + n}`, { stage: "done" });
+          world.after = 400;
+          await toMore(page);
+          await draws(page);
+          const was = await stands(page);
+          const button = page.getByRole("button", { name: MORE });
+          // At its lower edge, where what comes below is nearest.
+          const again = await presses(page, button, 0.95);
+          // News while the answer is on its way brings no page that nobody asked for.
+          await page.waitForTimeout(120);
+          await again();
+          await news(page);
+          const done = page.locator("a[href*='/z']");
+          await expect.poll(() => done.count()).toBeGreaterThan(100 * turn);
+          await draws(page);
+          same(was, await stands(page), `press ${turn}`);
+          await expect(done).toHaveCount(Math.min(100 * (turn + 1), 250));
+          await page.waitForTimeout(900);
+          await again();
+          await draws(page);
+          expect(page.url()).toBe(`${trial.page}/#/`);
+          same(was, await stands(page), `after the second press ${turn}`);
+        }
+        await expect(page.getByText("zz-broken: this plan can’t be read.")).toBeVisible();
+        expect(new Set(world.done).size, "each page was asked for once").toBe(world.done.length);
+        expect(world.done).toHaveLength(3);
+      });
+    }
+
+    test("a plan that begins to wait leaves the others where they are, also when it is the first one in sight", async ({ page }) => {
+      const world = new World();
+      for (const n of Array(60).keys()) world.add("b", `m${String(n).padStart(3, "0")}`);
+      world.add("c", "last");
+      await opens(page, world);
+      await page.locator("a[href='#/b/m010']").evaluate((one) => scrollBy({ top: one.getBoundingClientRect().top - 5, behavior: "instant" }));
+      world.add("b", "m010", { stage: "with the owner", waits: { for: "approve", count: 1 } });
+      await news(page);
+      await expect(show(page)).toBeVisible();
+      const was = await stands(page);
+      const again = await presses(page, show(page));
+      await expect(now(page).getByRole("heading")).toHaveText("One plan waits for you");
+      await draws(page);
+      keepsAll(was, await stands(page), "after the press");
+      await page.waitForTimeout(120);
+      await again();
+      await draws(page);
+      expect(page.url()).toBe(`${trial.page}/#/`);
+    });
+
+    for (const seed of SEEDS) {
+      test(`whatever changes, each row that can stay does: game ${seed}`, async ({ page }) => {
+        test.setTimeout(120_000);
+        // The same game each time for the same seed.
+        let at = seed * 7919;
+        const random = (below: number) => {
+          at = (at * 48_271) % 2_147_483_647;
+          return at % below;
+        };
+        const one = <T>(of: T[]): T | undefined => of[random(of.length)];
+        const world = new World();
+        const WAITS = { stage: "with the owner", waits: { for: "approve", count: 1 } };
+        for (const project of ["b", "d", "f"]) for (const n of Array(12 + random(12)).keys()) world.add(project, `m${(n + 10) * 10}`, random(5) ? {} : WAITS);
+        if (seed % 4) for (const project of ["b", "f"]) for (const n of Array(160).keys()) world.add(project, `m${(n + 10) * 10 + 5}`, { stage: random(2) ? "done" : "dropped" });
+        if (seed % 2) world.most = 15;
+        if (seed % 3 === 0) await letters(page, 150);
+        await opens(page, world);
+
+        /** What took another place since the last "Show the new one", and may do so on the screen. */
+        const went = new Set<string>();
+        const isOver = ({ stage }: Made) => stage === "done" || stage === "dropped";
+        const change = () => {
+          const plans = [...world.lines.values()];
+          const open = plans.filter((one) => !isOver(one));
+          const put = (it: Made | undefined, more: Partial<Made>, goes: boolean) => {
+            if (!it) return;
+            const { waits: _, ...rest } = it;
+            world.lines.set(`#/${it.project}/${it.plan}`, { ...rest, ...more });
+            if (goes) went.add(`#/${it.project}/${it.plan}`);
+          };
+          const project = one(["a", "b", "c", "d", "e", "f", "g"])!;
+          const does = random(10);
+          if (does < 3) put(one(open.filter((it) => !it.waits)), { stage: "done" }, false);
+          else if (does < 5) put(one(open.filter((it) => !it.waits)), WAITS, true);
+          else if (does < 6) put(one(open.filter((it) => it.waits)), { stage: "writing" }, true);
+          else if (does < 7) put(one(plans.filter(isOver)), { stage: "writing" }, true);
+          else if (does < 9) world.add(project, `m${100 + random(300)}n`, random(2) ? {} : WAITS);
+          else if (random(3) === 0) world.projects.delete(project);
+          else if (random(2)) world.projects.set(project, { why: { code: "broke", field: "store", says: "This project can't be given", instead: "-" } });
+          else world.projects.set(project, ["read", "search", "answer", "approve"]);
+        };
+        const button = page.getByRole("button", { name: MORE });
+        for (const turn of Array(10).keys()) {
+          const what = `game ${seed}, turn ${turn}`;
+          for (const _ of Array(1 + random(4)).keys()) change();
+          // Now and then they turn the window.
+          if (random(4) === 0) await page.setViewportSize(turn % 2 ? viewport : { width: viewport.height, height: viewport.width });
+          const scrolls = random(5);
+          await page.evaluate(([scrolls, part]) => scrollTo({ top: scrolls === 0 ? 0 : scrolls === 1 ? document.body.scrollHeight : (document.body.scrollHeight * part!) / 100, behavior: "instant" }), [scrolls, random(40)]);
+          world.after = random(3) * 150;
+          if (random(3) === 0 && (await button.count()) > 0) {
+            await toMore(page);
+            await draws(page);
+            const was = await stands(page);
+            const asked = world.done.length;
+            const again = await presses(page, button);
+            if (random(2)) change();
+            if (random(2)) await news(page);
+            await page.waitForTimeout(120);
+            await again();
+            await expect.poll(async () => (await stands(page)).all.filter(({ name }) => name.startsWith("more")).length + Number((await button.count()) === 0), what).toBeGreaterThan(was.all.filter(({ name }) => name.startsWith("more")).length);
+            await draws(page);
+            await again();
+            await draws(page);
+            expect(page.url(), what).toBe(`${trial.page}/#/`);
+            expect.soft(world.done.length, `${what}: one press, one page`).toBe(asked + 1);
+            same(was, await stands(page), what);
+          }
+          await draws(page);
+          const before = await stands(page);
+          await news(page);
+          // Something changes between two pages of one answer.
+          if (random(2)) {
+            await draws(page);
+            change();
+            await news(page);
+          }
+          await rests(page, world);
+          same(before, await stands(page), `${what}: news alone`);
+          if (!(await show(page).isVisible())) continue;
+          const again = await presses(page, show(page));
+          await draws(page);
+          const is = await stands(page);
+          keepsAll(before, is, what);
+          await again();
+          expect(page.url(), what).toBe(`${trial.page}/#/`);
+
+          // All that is open stands there once, and nothing went that they saw, but with its project.
+          const there = is.all.map(({ name }) => name).filter((name) => name.startsWith("#/"));
+          expect(new Set(there).size, `${what}: none twice`).toBe(there.length);
+          const can = (name: string) => Array.isArray(world.projects.get(name.split("/")[1]!));
+          const open = [...world.lines].filter(([name, it]) => !isOver(it) && can(name)).map(([name]) => name);
+          expect(open.filter((name) => !there.includes(name)), what).toEqual([]);
+          const had = before.all.map(({ name }) => name).filter((name) => name.startsWith("#/") && can(name));
+          expect(had.filter((name) => !there.includes(name)), what).toEqual([]);
+          const waits = world.waiting().length;
+          await expect(now(page).getByRole("heading"), what).toHaveText(waits === 0 ? /^(Nothing waits|This page)/ : waits === 1 ? "One plan waits for you" : `${waits} plans wait for you`);
+          // Only what began or stopped to wait, or came back, goes to another place among the others.
+          const stayed = (all: string[], of: string[]) => all.filter((name) => of.includes(name) && !went.has(name));
+          expect(stayed(there, had), what).toEqual(stayed(had, there));
+          went.clear();
+        }
+      });
+    }
 
     test("a list that never comes is told as slow, and within 15 seconds as old", async ({ page }, { testId }) => {
       const agent = await trial.project(`now-hangs-${testId}`);

@@ -164,13 +164,13 @@ const SLOW = 6000;
 /**
  * Asks all of these together, once `before` gave its `first`, then what `more` makes of all answers so far, until that is nothing, and again
  * whenever there is news. All that is one look: it is good when every answer is, and what became of it stays until the next one ends.
- * `isOnce`: news alone brings no other look after a good one, as long as Blueprint wasn't away since. `isReady`: no look begins before.
+ * `isReady`: no look begins before.
  * What a component asks first is what it asks for as long as it is there, and other asks later are ignored: give it a `key` of what it asks
  * about, as `PlanPage` has. While Blueprint is away the last answer stays. News that comes during a look waits for its end: when each one
  * began the look anew, many of them at once would leave the page without any. When the look is over, or the component goes, what it still
  * asks ends.
  */
-export function useLook<First = undefined>(asks: Asked[], more?: (got: Answer[]) => Asked[], before?: () => Promise<First>, { isOnce = false, isReady = true } = {}): Look & { first?: First | undefined } {
+export function useLook<First = undefined>(asks: Asked[], more?: (got: Answer[]) => Asked[], before?: () => Promise<First>, { isReady = true } = {}): Look & { first?: First | undefined } {
   const { news, entered, aways } = useBlueprint();
   const [mine, setMine] = useState(0);
   const [look, setLook] = useState<Omit<Look, "again" | "isOld" | "isSlow"> & { aways: number; first?: First | undefined }>({ hadKey: hasKey(), away: false, began: 0, aways: 0 });
@@ -178,8 +178,6 @@ export function useLook<First = undefined>(asks: Asked[], more?: (got: Answer[])
   const [what] = useState({ asks, more, before });
   /** The look that is under way, and whether there was news since it began. */
   const now = useRef<{ hasNews: boolean; ends: AbortController[]; slow: ReturnType<typeof setTimeout> }>(undefined);
-  /** The last look was good: how often somebody had asked for one by then, and how often Blueprint was away. */
-  const good = useRef<{ mine: number; aways: number }>(undefined);
   const again = useCallback(() => setMine((n) => n + 1), []);
   useEffect(() => () => {
     if (now.current) over(now.current.ends);
@@ -192,7 +190,6 @@ export function useLook<First = undefined>(asks: Asked[], more?: (got: Answer[])
       now.current.hasNews = true;
       return;
     }
-    if (isOnce && good.current?.mine === mine && good.current.aways === state.aways) return;
     let began = Date.now();
     const { aways } = state;
     const hadKey = hasKey();
@@ -218,21 +215,17 @@ export function useLook<First = undefined>(asks: Asked[], more?: (got: Answer[])
     whole().then(
       ({ first, got }) => {
         if (now.current !== me) return;
-        good.current = { mine, aways };
         setLook({ first, got, hadKey, away: false, began, aways });
         end(false);
       },
       (e: unknown) => {
         if (now.current !== me) return;
-        good.current = undefined;
         const no = e instanceof Refused ? e.no : undefined;
         const busy = no?.field === "store";
         setLook((old) => (!no ? { ...old, no, away: true } : busy && old.got ? { ...old, away: true } : { ...old, no, hadKey, away: busy, began }));
         end(!no || busy);
       },
     );
-    // `isOnce` alone begins nothing: it counts when something else does.
-    // oxlint-disable-next-line react/exhaustive-deps
   }, [what, news, mine, entered, again, isReady]);
   const isOld = look.got !== undefined && (look.away || look.no !== undefined || aways !== look.aways);
   return { ...look, again, isOld, isSlow };
