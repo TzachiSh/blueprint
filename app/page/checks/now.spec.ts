@@ -654,11 +654,12 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
       await page.goto(`${trial.page}/#/`);
       await expect(now(page).getByRole("heading")).toHaveText("Nothing waits for you");
       const told = await watches(page, false, "answer everything");
-      fate.after = 5000;
-      // The project comes together with its plan, so there is one change and not two.
+      // The project comes together with its plan, so there is one change and not two. And only with the first look that is slow.
       await b.sends("one", plan());
-      seen.push(b);
       const begins = page.waitForRequest((one) => one.url().endsWith("/ask") && isList(one.postDataJSON()));
+      fate.after = 5000;
+      await draws(page);
+      seen.push(b);
       await page.evaluate(() => dispatchEvent(new Event("online")));
       await begins;
       await expect(before(page)).toHaveCount(0);
