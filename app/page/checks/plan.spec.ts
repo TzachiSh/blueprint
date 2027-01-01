@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import AxeBuilder from "@axe-core/playwright";
 import { expect, type Page } from "@playwright/test";
 import { test } from "./still.ts";
-import { changesAtOnce, type Agent, approve, approves, approved, card, example, marked, next, plan, progress, showSent, Trial, whole } from "./trial.ts";
+import { changesAtOnce, type Agent, approve, approves, approved, card, example, marked, next, plan, progress, savedBox, showSent, Trial, whole } from "./trial.ts";
 
 const trial = new Trial();
 /** Whatever opens with a press, by that press. */
@@ -143,7 +143,7 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
       // Right after it folded, the page takes no press for 0.7 seconds.
       await page.waitForTimeout(800);
       await progress(page).getByRole("button", { name: /^Setup/ }).click();
-      await expect(mail).toBeChecked();
+      await expect(savedBox(mail)).toBeChecked();
       await page.getByRole("button", { name: "Stop", exact: true }).click();
       await expect(progress(page).getByText("Nobody builds until you approve again.")).toBeVisible();
       expect((await agent.read("story")).stage).toBe("with the owner");
@@ -488,7 +488,7 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
       })();
       const mail = page.getByRole("checkbox", { name: /the switch at the mail service/ });
       await mail.click();
-      await expect(mail).toBeChecked({ timeout: 6000 });
+      await expect(savedBox(mail)).toBeChecked({ timeout: 6000 });
       isOver = true;
       await storm;
       await page.unrouteAll({ behavior: "ignoreErrors" });
@@ -584,12 +584,12 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
       await expect(page.getByRole("alert").filter({ hasText: "away" })).toBeVisible();
       told.resolve();
       await page.unrouteAll({ behavior: "wait" });
-      await expect(mail).toBeChecked({ timeout: 15_000 });
+      await expect(savedBox(mail)).toBeChecked({ timeout: 15_000 });
       await expect(page.getByRole("alert")).toHaveCount(0);
       await mail.click();
-      await expect(mail).not.toBeChecked();
+      await expect(savedBox(mail)).not.toBeChecked();
       await mail.click();
-      await expect(mail).toBeChecked();
+      await expect(savedBox(mail)).toBeChecked();
     });
 
     test("what the owner typed stays, over the bell, a reload and a refused press", async ({ page }) => {

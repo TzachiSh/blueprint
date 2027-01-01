@@ -3,7 +3,7 @@ import type { Agreed, Gone } from "blueprint-sdk";
 import { useState } from "react";
 import { fields, headField, headOf, kindOf, type News } from "./compare.ts";
 import { Shorts } from "./short.tsx";
-import { type Decision, Fold, type Line, link, many, NewsTag, OneLine, Pen, planOf, Rest, Sends, Talk, Text, type Thing, useCan, useDraft, markOf, useHere, useNews, useSay, Swap, useTyped, Was } from "./here.tsx";
+import { type Decision, Fold, type Line, link, many, NewsTag, OneLine, Pen, planOf, Rest, Sends, SetupBox, Talk, Text, type Thing, useCan, useDraft, markOf, useHere, useNews, useSay, Swap, useTyped, Was } from "./here.tsx";
 import { CHANGED, decisionsOf, TOOK } from "./decision.tsx";
 import { argsOf } from "./said.ts";
 import { Danger } from "./pop.tsx";
@@ -379,9 +379,8 @@ function OneOfContract({ line }: { line: Line }) {
 }
 
 function Setup() {
-  const { screen, parts, now } = useHere();
+  const { screen, parts } = useHere();
   const can = useCan();
-  const say = useSay();
   const { setup = [] } = planOf(screen);
   if (setup.length === 0) return null;
   return (
@@ -391,17 +390,10 @@ function Setup() {
       <ul className="plain">
         {setup.map((one) => {
           const on = `setup/${one.key}`;
-          const saw = screen.marks[on] ?? "";
-          const ready = now.screen.ready[one.key]?.saw === saw;
           return (
             <li key={one.key} id={on}>
               <label className="need">
-                <input
-                  type="checkbox"
-                  checked={ready}
-                  disabled={!can || !now.parts.setup}
-                  onChange={() => say({ on, ready: !ready, saw })}
-                />
+                <SetupBox of={one.key} />
                 <span dir="auto" className="text">{one.what}</span>
                 <NewsTag on={on} />
               </label>
