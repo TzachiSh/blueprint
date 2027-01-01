@@ -4,7 +4,7 @@
 // has no more way to go, and each tab goes on showing it until a look of its own tells what became of it.
 import type { Asked, Screen } from "blueprint-sdk";
 import { useEffect, useLayoutEffect, useMemo, useSyncExternalStore } from "react";
-import { ask as send, type Refusal, refusal } from "./blueprint.ts";
+import { AGAIN, ask as send, type Refusal, refusal } from "./blueprint.ts";
 import { isObject, same } from "./compare.ts";
 import { isText, keep, kept, names, read, version, watch, whenTaken } from "./kept.ts";
 
@@ -331,22 +331,21 @@ async function fateOf(at: string): Promise<Fate | undefined> {
   const began = Date.now();
   const got = await send({ do: "read", project, plan }).catch(() => undefined);
   const no = got && refusal(got);
-  if (!got || no) {
-    // It is gone, and the yes with it.
-    if (no && (no.field === "plan" || no.field === "project")) for (const one of mine) forget(at, one);
-    return undefined;
-  }
+  // It is gone, and the yes with it.
+  if (no && (no.field === "plan" || no.field === "project")) return void mine.forEach((one) => forget(at, one));
+  // Only the plan tells it, and it couldn't be read.
+  if (!got || no) return "open";
   const now = { screen: got.result as Screen, began };
   for (const one of mine) if (isOver(at, one, now)) settle(at, one, now);
   const last = saidOn(at).findLast((one) => isYes(one) && one.why);
-  if (!last?.why || now.screen.stage !== "with the owner") return undefined;
+  if (!last?.why) return undefined;
   return isBefore(last, now.screen) ? "before" : last.why;
 }
 /** So long the list waits for a yes, so that it is right from the start. Longer than that, only the place of that plan is open. */
 const SOON = 2000;
 /** What is still being found out. Another look waits for the same answer, so none pile up. */
 const asked = new Map<string, Promise<Fate | undefined>>();
-/** What became of each yes from this browser that isn't known to be in its plan, and those that nobody knows yet. */
+/** What became of each yes from this browser that isn't known to be in its plan, and for those that nobody knows yet, when to look again. */
 export async function fates(): Promise<{ all: Record<string, Fate>; open: Promise<unknown>[] }> {
   const all: Record<string, Fate> = {};
   const open: Promise<unknown>[] = [];
@@ -356,7 +355,7 @@ export async function fates(): Promise<{ all: Record<string, Fate>; open: Promis
     asked.set(at, one);
     const fate = await Promise.race([one, soon]);
     if (fate) all[at] = fate;
-    if (fate === "open") open.push(one);
+    if (fate === "open") open.push(one.then((is) => (is === "open" ? new Promise((done) => setTimeout(done, AGAIN)) : is)));
   }));
   return { all, open };
 }

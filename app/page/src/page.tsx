@@ -51,6 +51,10 @@ export function Page() {
   return <Projects />;
 }
 
+/** What the line and the card say of a yes that isn't in the plan. */
+const notIn = (fate: Exclude<Fate, "open">) =>
+  fate === "before" || (typeof fate === "object" && fate.field === "saw") ? "Your yes didn’t count" : "Your yes didn’t go out";
+
 type Waits = { says: string; why: string; words?: string; more?: string; does: string; to: string[]; turn: number };
 /** What a plan waits for, when that is the owner. What holds up an agent has the first turn. `why` says only what `todo` tells. */
 function waitsFor(what: Item[], fate: Fate | undefined): Waits | undefined {
@@ -63,12 +67,11 @@ function waitsFor(what: Item[], fate: Fate | undefined): Waits | undefined {
   if (missing.length > 0) {
     return { says: "Waits for your setup", why: `You approved it. The building waits for ${many(missing.length, "thing")} that only you can set up.`, does: "Set it up", to: ["plan", "setup"], turn: 1 };
   }
-  if (sent && (fate === "before" || (typeof fate === "object" && fate.field === "saw"))) {
-    return { says: "Your yes didn’t count", why: "There is a newer version, and your yes was for the one before. It isn’t approved.", does: "Open the new one", to: ["plan"], turn: -1 };
-  }
-  if (sent && fate) {
+  if (sent && fate && fate !== "open") {
+    const says = notIn(fate);
+    if (says === "Your yes didn’t count") return { says, why: "There is a newer version, and your yes was for the one before. It isn’t approved.", does: "Open the new one", to: ["plan"], turn: -1 };
     const why = fate === "past" ? "something that you said before isn’t saved" : typeof fate === "object" ? "Blueprint couldn’t save it" : "Blueprint was away";
-    return { says: "Your yes didn’t go out", why: `You pressed Approve, and ${why}. It isn’t approved.`, does: "Approve it again", to: ["plan"], turn: -1 };
+    return { says, why: `You pressed Approve, and ${why}. It isn’t approved.`, does: "Approve it again", to: ["plan"], turn: -1 };
   }
   if (sent) {
     return { says: "Waits for your yes", why: `${sent.handled.length > 0 ? "The agent worked on what you said. " : ""}Nobody builds it before your yes.`, does: "Go through it", to: [], turn: 2 };
@@ -79,13 +82,16 @@ function waitsFor(what: Item[], fate: Fate | undefined): Waits | undefined {
 /** What stands there of one project. Those that wait for the owner come first. */
 function drawn(name: string, list: ListGives, todo: TodoGives, became: Record<string, Fate>) {
   const fateOf = (plan: string) => became[`${encodeURIComponent(name)}/${plan}`];
-  // With a yes on its way, nobody knows whether the plan still waits for one.
-  const open = new Set(todo.result.filter(({ plan, what }) => fateOf(plan) === "open" && what.some((one) => "approve" in one)).map(({ plan }) => plan));
-  const waits = new Map(todo.result.filter(({ plan }) => !open.has(plan)).map((one) => [one.plan, waitsFor(one.what, fateOf(one.plan))]));
+  // Nobody knows yet what became of the yes, unless the list says by now that the plan is approved or over.
+  const open = new Set(list.result.filter(({ plan, stage }) => fateOf(plan) === "open" && (stage === "writing" || stage === "with the owner")).map(({ plan }) => plan));
+  // Nor does anybody know then whether the plan still waits for one.
+  const waits = new Map(todo.result.filter(({ plan, what }) => !(open.has(plan) && what.some((one) => "approve" in one))).map((one) => [one.plan, waitsFor(one.what, fateOf(one.plan))]));
   const plans = list.result.map(({ plan, title, stage }) => {
-    const [isOpen, waiting] = [open.has(plan), waits.get(plan)];
-    const line = { says: waiting?.says ?? (isOpen ? "Your yes is on its way" : STAGES[stage]), isHot: !!waiting };
-    return { plan, title: title ?? plan, stage, isOpen, waits: waiting, line };
+    const [fate, isOpen, waiting] = [fateOf(plan), open.has(plan), waits.get(plan)];
+    const line = isOpen ? { says: "Your yes is on its way", isHot: false } : { says: waiting?.says ?? STAGES[stage], isHot: !!waiting };
+    /** What the line of a yes says that was on its way until now. */
+    const ends = stage === "approved" ? { says: STAGES.approved, isHot: false } : fate && fate !== "open" ? { says: notIn(fate), isHot: true } : line;
+    return { plan, title: title ?? plan, stage, isOpen, waits: waiting, line, ends };
   });
   const unreadable = list.unreadable ?? [];
   // Whoever may not approve isn't told what waits for a yes, and nobody knows what a plan waits for that can't be read.
@@ -95,8 +101,8 @@ function drawn(name: string, list: ListGives, todo: TodoGives, became: Record<st
 type Drawn = ReturnType<typeof drawn>;
 
 /**
- * The list on the screen, with what became of each yes that was on its way there. Only the line of its plan says it: the order and the
- * card on top go by `waits`, and that waits for a press. So does whatever the plan needs of them once it is approved.
+ * The list on the screen, with what became of each yes that was on its way there. Only the line of its plan says it. The rest waits for a
+ * press, also what the plan needs of them once it is approved.
  */
 function withFates(still: Drawn[], now: Drawn[]): Drawn[] {
   return still.map((project) => {
@@ -104,8 +110,7 @@ function withFates(still: Drawn[], now: Drawn[]): Drawn[] {
     return { ...project, plans: project.plans.map((one) => {
       const is = one.isOpen && plans?.find(({ plan }) => plan === one.plan);
       if (!is || is.isOpen) return one;
-      const { stage } = is;
-      return { ...one, stage, isOpen: false, line: stage === "approved" ? { says: STAGES.approved, isHot: false } : is.line };
+      return { ...one, isOpen: false, line: is.ends };
     }) };
   });
 }
@@ -146,7 +151,7 @@ function Projects() {
     setStill(now ?? []);
     goOn();
   };
-  const show = now && !same(still, now) ? take : undefined;
+  const show = now && !same(shown(still), shown(now)) ? take : undefined;
   return (
     <>
       <Top isAsking path={[]} />
@@ -168,32 +173,50 @@ const STAGES: Record<Stage, string> = {
   dropped: "Dropped",
 };
 
-/** What the owner does next, over all projects: the first plan that waits, why, and one press that goes there. */
-function Now({ projects }: { projects: Drawn[] }) {
+/** All that the screen says of these projects. Nothing else is worth a press. */
+const shown = (projects: Drawn[]) => ({
+  card: cardOf(projects),
+  projects: projects.map(({ name, plans, unreadable }) => ({ name, unreadable, plans: plans.map(({ plan, title, line }) => ({ plan, title, line })) })),
+});
+/** What the card on top says. */
+function cardOf(projects: Drawn[]) {
   const plans = projects.flatMap(({ name, plans }) => plans.map((one) => ({ ...one, project: name })));
   const waiting = plans.flatMap(({ waits, ...one }) => (waits ? [{ ...one, ...waits }] : [])).sort((a, b) => a.turn - b.turn);
   const [first] = waiting;
   const isAll = projects.every((one) => one.isAll);
   if (!first) {
     const open = plans.filter(({ stage }) => stage !== "done" && stage !== "dropped").length;
-    return (
-      <section className="card start" id="now">
-        <h2>{isAll ? "Nothing waits for you" : "This page can’t tell whether something waits for you"}</h2>
-        {isAll && open > 0 && <p className="quiet">It is the agent’s turn on {many(open, "plan")}.</p>}
-      </section>
-    );
+    return {
+      head: isAll ? "Nothing waits for you" : "This page can’t tell whether something waits for you",
+      quiet: isAll && open > 0 ? `It is the agent’s turn on ${many(open, "plan")}.` : undefined,
+    };
   }
+  const { project, plan, title, why, words, more, does, to } = first;
+  return {
+    head: `${waiting.length === 1 ? "One plan waits" : `${waiting.length} plans wait`} for you`,
+    first: { project, title, why, words, more, does, to: link(project, plan, ...to) },
+    quiet: isAll ? undefined : "More may wait that this page can’t tell.",
+  };
+}
+
+/** What the owner does next, over all projects: the first plan that waits, why, and one press that goes there. */
+function Now({ projects }: { projects: Drawn[] }) {
+  const { head, first, quiet } = cardOf(projects);
   return (
     <section className="card start" id="now">
-      <h2>{waiting.length === 1 ? "One plan waits" : `${waiting.length} plans wait`} for you</h2>
-      <p className="text"><b dir="auto">{first.title}</b> <small dir="auto">{first.project}</small></p>
-      <p className="why">{first.why}</p>
-      {first.words && <p dir="auto" className="text words">{first.words}</p>}
-      {first.more && <p>{first.more}</p>}
-      <div className="row">
-        <Press className="main" onClick={() => void (location.hash = link(first.project, first.plan, ...first.to))}>{first.does}</Press>
-      </div>
-      {!isAll && <p className="quiet">More may wait that this page can’t tell.</p>}
+      <h2>{head}</h2>
+      {first && (
+        <>
+          <p className="text"><b dir="auto">{first.title}</b> <small dir="auto">{first.project}</small></p>
+          <p className="why">{first.why}</p>
+          {first.words && <p dir="auto" className="text words">{first.words}</p>}
+          {first.more && <p>{first.more}</p>}
+          <div className="row">
+            <Press className="main" onClick={() => void (location.hash = first.to)}>{first.does}</Press>
+          </div>
+        </>
+      )}
+      {quiet && <p className="quiet">{quiet}</p>}
     </section>
   );
 }
@@ -212,14 +235,14 @@ function OneProject({ project: { name, plans, unreadable } }: { project: Drawn }
 }
 
 function OnePlan({ project, plan: { plan, title, isOpen, line } }: { project: string; plan: Drawn["plans"][number] }) {
-  // Its line changes by itself, so the room for the longest one is there from the start.
+  // Its line changes by itself, so the room for each that can come is there from the start.
   const [hasRoom, setRoom] = useState(isOpen);
   if (isOpen && !hasRoom) setRoom(true);
   return (
     <li>
       <a className="go" href={link(project, plan)}>
         <b dir="auto">{title}</b>
-        <span className={["tag", line.isHot && "hot", hasRoom && "has-room"].filter(Boolean).join(" ")}>{line.says}</span>
+        <span className={["tag", line.isHot && "hot", hasRoom && "has-room"].filter(Boolean).join(" ")}><span>{line.says}</span></span>
       </a>
     </li>
   );

@@ -378,13 +378,28 @@ button:is(:disabled, [aria-disabled]) {
   color: var(--act);
   background: var(--chosen);
 }
-/* What became of a yes takes the place of "on its way" by itself, and no row may get another height from it. */
+/* What became of a yes takes the place of "on its way" by itself, and no row may get another height from it. So the two longest lie
+   behind it unseen, however many lines they take with these letters. A hot one has less room, so they always stand as in one. */
+.project .tag.has-room {
+  display: inline-grid;
+}
+.project .tag.has-room > span,
+.project .tag.has-room::before,
 .project .tag.has-room::after {
-  content: "Your yes didn’t go out";
-  display: block;
-  height: 0;
+  grid-area: 1 / 1;
+  align-self: center;
+}
+.project .tag.has-room::before,
+.project .tag.has-room::after {
   visibility: hidden;
 }
+.project .tag.has-room::before {
+  content: "Your yes is on its way";
+}
+.project .tag.has-room::after {
+  content: "Your yes didn’t go out";
+}
+.project .tag.has-room:not(.hot)::before,
 .project .tag.has-room:not(.hot)::after {
   padding-inline: var(--gap-2);
 }

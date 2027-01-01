@@ -2088,35 +2088,67 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1440, height: 900
       });
     }
 
-    /** Only these projects are in the list. The other checks write plans at the same time. */
-    const only = (page: Page, agents: Agent[], more: object = {}) =>
+    /** Only these projects are in the list, with `more` of some. The other checks write plans at the same time. */
+    const only = (page: Page, agents: Agent[], more: Record<string, object> = {}) =>
       page.route("**/ask", async (route) => {
         const { do: does, project } = route.request().postDataJSON();
         if (does !== "list") return route.fallback();
         const response = await route.fetch();
         const got = await response.json();
-        if (project) return route.fulfill({ response, json: { ...got, ...(project === agent.project && more) } });
+        if (project) return route.fulfill({ response, json: { ...got, ...more[project] } });
         const mine = agents.map((one) => one.project);
         got.projects = Object.fromEntries(Object.entries(got.projects).filter(([name]) => mine.includes(name)));
         await route.fulfill({ response, json: got });
       });
+    const busy = (id: string) => ({ json: { id, ok: false, why: { code: "store_busy", field: "store", says: "it is away", instead: "again" } } });
     /** They approve this plan, and go to the list while the yes hangs. Gives what lets it go on. */
-    const hangs = async (page: Page, plan: string, isSaved = true): Promise<() => void> => {
+    const hangs = async (page: Page, plan: string, isSaved = true, { project } = agent): Promise<() => void> => {
       let goOn = () => {};
       const held = new Promise<void>((done) => (goOn = done));
       await page.route("**/ask", async (route) => {
-        const { id, do: does } = route.request().postDataJSON();
-        if (does !== "approve") return route.fallback();
+        const ask = route.request().postDataJSON();
+        if (ask.do !== "approve" || ask.project !== project || ask.plan !== plan) return route.fallback();
         await held;
         if (isSaved) return route.continue();
-        await route.fulfill({ json: { id, ok: false, why: { code: "store_busy", field: "store", says: "it is away", instead: "again" } } });
+        await route.fulfill(busy(ask.id));
       });
-      await page.goto(`${trial.page}/#/${agent.project}/${plan}/plan`);
+      // On a busy computer a check can take longer than half a minute, and the page would give up on the yes by then.
+      await page.addInitScript(() => {
+        const real = AbortSignal.timeout.bind(AbortSignal);
+        AbortSignal.timeout = (ms) => (ms === 30_000 ? new AbortController().signal : real(ms));
+      });
+      await page.goto(`${trial.page}/#/${project}/${plan}/plan`);
       await approves(page);
       await page.getByRole("link", { name: "Plans" }).click();
-      await expect(row(page, agent.project, plan)).toContainText("Your yes is on its way", { timeout: 6000 });
+      await expect(row(page, project, plan)).toContainText("Your yes is on its way", { timeout: 6000 });
       return goOn;
     };
+    /** Every line that the plan has from now on, one after the other. */
+    const linesOf = async (page: Page, plan: string): Promise<() => Promise<string[]>> => {
+      await page.evaluate((to) => {
+        const all: string[] = [];
+        (window as unknown as { lines: string[] }).lines = all;
+        const look = () => {
+          const says = document.querySelector(`a[href="${to}"] .tag`)?.textContent ?? "";
+          if (all.at(-1) !== says) all.push(says);
+          requestAnimationFrame(look);
+        };
+        look();
+      }, `#/${agent.project}/${plan}`);
+      return () => page.evaluate(() => (window as unknown as { lines: string[] }).lines);
+    };
+    /** The list looked anew, from the start to the end. */
+    const looks = async (page: Page) => {
+      const isTodo = (one: { url: () => string; request: () => { postDataJSON: () => { do: string } } }) => one.url().endsWith("/ask") && one.request().postDataJSON().do === "todo";
+      // One may be under way already, so the second is whole.
+      for (let n = 0; n < 2; n++) {
+        const ends = page.waitForResponse(isTodo, { timeout: 12_000 });
+        await page.evaluate(() => dispatchEvent(new Event("online")));
+        await ends;
+        await page.waitForTimeout(300);
+      }
+    };
+    const WAY = "Your yes is on its way";
 
     for (const [became, says] of [["saved", "Approved"], ["not saved", "Your yes didn’t go out"], ["for an older version", "Your yes didn’t count"]] as const) {
       for (const isBeside of [false, true]) {
@@ -2152,29 +2184,154 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1440, height: 900
       }
     }
 
-    test("when only the line of a yes is new, the list offers nothing", async ({ page }) => {
-      // With a plan that can't be read, the card on top can't tell what waits, before the yes and after it.
-      await only(page, [agent], { unreadable: ["broken"] });
+    for (const isSent of [false, true]) {
+      test(`the line of a yes stays with it while the agent writes${isSent ? " and sends" : ""}, and then says that it didn’t count`, async ({ page }) => {
+        test.setTimeout(60_000);
+        await only(page, [agent]);
+        await agent.sends("yes", plain({ title: "The one with the yes" }));
+        await agent.sends("beside", plain({ title: "The one beside" }));
+        const goOn = await hangs(page, "yes");
+        const lines = await linesOf(page, "yes");
+        const wrote = await agent.run({ do: "write", plan: "yes", args: { rev: (await agent.read("yes")).rev, set: { about: "Another one" } } });
+        await looks(page);
+        expect(await lines()).toEqual([WAY]);
+        if (isSent) {
+          await agent.run({ do: "send", plan: "yes", args: { rev: wrote.rev } });
+          await looks(page);
+          expect(await lines()).toEqual([WAY]);
+        }
+        goOn();
+        await expect(row(page, agent.project, "yes")).toContainText("Your yes didn’t count");
+        if (!isSent) await agent.run({ do: "send", plan: "yes", args: { rev: wrote.rev } });
+        await looks(page);
+        expect(await lines()).toEqual([WAY, "Your yes didn’t count"]);
+        await page.unrouteAll({ behavior: "ignoreErrors" });
+      });
+    }
+
+    test("the line of a yes that isn’t saved stays with it while nobody can read the plan", async ({ page }) => {
+      test.setTimeout(60_000);
+      await only(page, [agent]);
       await agent.sends("yes", plain({ title: "The one with the yes" }));
-      const goOn = await hangs(page, "yes");
-      await page.evaluate(() => {
-        const look = () => {
-          if (document.querySelector(".bar .more:not([hidden])")) document.body.dataset.offered = "yes";
-          requestAnimationFrame(look);
-        };
-        look();
+      const goOn = await hangs(page, "yes", false);
+      const lines = await linesOf(page, "yes");
+      let fails = 3;
+      await page.route("**/ask", async (route) => {
+        const ask = route.request().postDataJSON();
+        if (ask.do !== "read" || fails === 0) return route.fallback();
+        fails--;
+        await route.fulfill(busy(ask.id));
       });
       goOn();
-      await expect(row(page, agent.project, "yes")).toContainText("Approved");
-      // Another look comes to the same.
-      await page.evaluate(() => dispatchEvent(new Event("online")));
-      await page.waitForTimeout(1500);
-      await expect(page.locator("body[data-offered]")).toHaveCount(0);
-      await agent.sends("more", plain({ title: "One more" }));
-      await expect(offer(page)).toBeVisible({ timeout: 12_000 });
-      await expect(page.locator("body[data-offered]")).toHaveCount(1);
+      // Nothing else is new meanwhile, so the page has to ask once more by itself.
+      await expect(row(page, agent.project, "yes")).toContainText("Your yes didn’t go out", { timeout: 20_000 });
+      expect(fails).toBe(0);
+      expect(await lines()).toEqual([WAY, "Your yes didn’t go out"]);
       await page.unrouteAll({ behavior: "ignoreErrors" });
     });
+
+    test("a yes that is saved while the list looks is told as approved", async ({ page }) => {
+      test.setTimeout(60_000);
+      await only(page, [agent]);
+      await agent.sends("yes", plain({ title: "The one with the yes" }));
+      await agent.sends("beside", plain({ title: "The one beside" }));
+      const goOn = await hangs(page, "yes");
+      const lines = await linesOf(page, "yes");
+      // The list still says that it waits, and by the time of what waits it is approved.
+      let isBetween = false;
+      const listed = Promise.withResolvers<void>();
+      await page.route("**/ask", async (route) => {
+        const ask = route.request().postDataJSON();
+        if (isBetween || ask.project !== agent.project || !["list", "todo"].includes(ask.do)) return route.fallback();
+        if (ask.do === "list") {
+          const response = await route.fetch();
+          expect((await response.json()).result.find((one: { plan: string }) => one.plan === "yes").stage).toBe("with the owner");
+          await route.fulfill({ response });
+          return listed.resolve();
+        }
+        await listed.promise;
+        isBetween = true;
+        goOn();
+        await expect.poll(() => stage("yes")).toBe("approved");
+        await route.continue();
+      });
+      await page.evaluate(() => dispatchEvent(new Event("online")));
+      await expect.poll(() => isBetween, { timeout: 12_000 }).toBe(true);
+      await looks(page);
+      expect(await lines()).toEqual([WAY, "Approved"]);
+      await page.unrouteAll({ behavior: "ignoreErrors" });
+    });
+
+    for (const what of ["a plan of it can’t be read", "a plan of another project can’t be read", "a yes of another project is still on its way"] as const) {
+      test(`when only the line of a yes is new and ${what}, the list offers nothing`, async ({ page }, { testId }) => {
+        test.setTimeout(60_000);
+        // So the card on top can't tell what waits, before the yes and after it.
+        const other = await trial.project(`z-${testId}`);
+        const broken = { unreadable: ["broken"] };
+        await only(page, [agent, other], what === "a plan of it can’t be read" ? { [agent.project]: broken } : what === "a plan of another project can’t be read" ? { [other.project]: broken } : {});
+        await agent.sends("yes", plain({ title: "The one with the yes" }));
+        let second = () => {};
+        if (what === "a yes of another project is still on its way") {
+          await other.sends("second", plain({ title: "The second yes" }));
+          second = await hangs(page, "second", true, other);
+        }
+        const goOn = await hangs(page, "yes");
+        await looks(page);
+        await page.evaluate(() => {
+          const look = () => {
+            if (document.querySelector(".bar .more:not([hidden])")) document.body.dataset.offered = "yes";
+            requestAnimationFrame(look);
+          };
+          look();
+        });
+        goOn();
+        await expect(row(page, agent.project, "yes")).toContainText("Approved");
+        // Another look comes to the same.
+        await looks(page);
+        await expect(page.locator("body[data-offered]")).toHaveCount(0);
+        second();
+        await agent.sends("more", plain({ title: "One more" }));
+        await expect(offer(page)).toBeVisible({ timeout: 12_000 });
+        await expect(page.locator("body[data-offered]")).toHaveCount(1);
+        await page.unrouteAll({ behavior: "ignoreErrors" });
+      });
+    }
+
+    for (const [became, says] of [["saved", "Approved"], ["not saved", "Your yes didn’t go out"], ["for an older version", "Your yes didn’t count"]] as const) {
+      test(`no row moves when the line says that a yes was ${became}, also with large letters`, async ({ page }, { testId }) => {
+        test.setTimeout(60_000);
+        const other = await trial.project(`z-${testId}`);
+        await only(page, [agent, other]);
+        await agent.sends("yes", plain({ title: "The one with the yes" }));
+        await other.sends("below", plain({ title: "The one below" }));
+        const goOn = await hangs(page, "yes", became !== "not saved");
+        if (became === "for an older version") await again("yes", { about: "Another one" });
+        /** The top and the height of each row and each card, in windows of these widths and with letters of these sizes. They change while the page is open. */
+        const places = async () => {
+          const all: Record<string, number[][]> = {};
+          for (const width of [320, 360, 390, 1440]) {
+            await page.setViewportSize({ width, height: 800 });
+            for (const percent of [100, 150, 200, 300]) {
+              all[`${width} px, ${percent} %`] = await page.evaluate((percent) => {
+                document.documentElement.style.fontSize = `${percent}%`;
+                // Whoever sets other letters knows that all of it moves.
+                dispatchEvent(new Event("resize"));
+                return [...document.querySelectorAll("#now, .project, .project li")].map((one) => {
+                  const { top, height } = one.getBoundingClientRect();
+                  return [Math.round(top + scrollY), Math.round(height)];
+                });
+              }, percent);
+            }
+          }
+          return all;
+        };
+        const before = await places();
+        goOn();
+        await expect(row(page, agent.project, "yes")).toContainText(says);
+        expect(await places()).toEqual(before);
+        await page.unrouteAll({ behavior: "ignoreErrors" });
+      });
+    }
 
     test("a yes goes out before the list asks for anything", async ({ page }) => {
       for (const n of [1, 2, 3, 4]) await agent.sends(`more${n}`, example());
