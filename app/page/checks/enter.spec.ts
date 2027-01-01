@@ -111,9 +111,11 @@ test("the first project comes together with its plan, and the steps stay until t
   await page.getByRole("button", { name: "Copy: blueprint up", exact: true }).click();
   const pressed = page.getByRole("button", { name: /^(Copied|Marked): blueprint up$/ });
   await expect(pressed).toBeVisible();
+  // Nothing is there yet, so nothing has changed.
+  const shows = page.getByRole("button", { name: "Show the new one" });
+  await expect(shows).toBeHidden();
   has = [agent.project];
   await page.evaluate(() => dispatchEvent(new Event("online")));
-  const shows = page.getByRole("button", { name: "Show the new one" });
   await expect(shows).toBeVisible({ timeout: 15_000 });
   await expect(pressed).toBeVisible();
   await shows.click();

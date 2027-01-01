@@ -53,9 +53,10 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
       page.route("**/ask", async (route) => {
         const ask = route.request().postDataJSON();
         if (!isList(ask)) return route.continue();
+        // Those of now: an answer from before a project came isn't told as one from after.
+        const mine = agents.map((one) => one.project);
         const response = await route.fetch();
         const got = await response.json();
-        const mine = agents.map((one) => one.project);
         if (got.projects) got.projects = Object.fromEntries(Object.entries(got.projects).filter(([project]) => mine.includes(project)));
         got.result = got.result?.filter(({ project }: Line) => mine.includes(project));
         await route.fulfill({ response, json: got });
@@ -170,7 +171,9 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
       page.route("**/ask", async (route) => {
         const ask: Ask = route.request().postDataJSON();
         if (!isList(ask)) return route.fallback();
-        const response = await route.fetch();
+        // The token of a later page is made up here, and Blueprint refuses one that it didn't give.
+        const { page_token, ...args } = ask.args ?? {};
+        const response = await route.fetch(page_token ? { postData: { ...ask, args } } : {});
         const got: List = await response.json();
         const mine = agents.map((one) => one.project);
         got.projects = Object.fromEntries(Object.entries(got.projects ?? {}).filter(([project]) => mine.includes(project)));
@@ -215,8 +218,10 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
       await page.goto(`${trial.page}/#/`);
       await expect(now(page).getByRole("heading")).toHaveText("Nothing waits for you");
       isAway = true;
-      seen.push(second);
+      // The project comes together with its plan, so there is one change and not two.
       await second.sends("one", plan());
+      seen.push(second);
+      await page.evaluate(() => dispatchEvent(new Event("online")));
       await expect(page.getByText("Blueprint doesn’t answer everything right now.")).toBeVisible({ timeout: 15_000 });
       await expect(before(page)).toBeVisible();
       await expect(page.locator(".bar")).not.toContainText("Press again");
@@ -252,14 +257,15 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
       });
     }
 
-    /** What becomes of the asks for the list from now on, and after how long. */
-    type Fate = { fails?: "busy" | "refused" | "lost" | "never" | undefined; only?: (ask: Ask) => boolean; after?: number; until?: Promise<void> };
+    /** What becomes of the asks for the list from now on, and after how long. `begins`: one of them came. */
+    type Fate = { fails?: "busy" | "refused" | "lost" | "never" | undefined; only?: (ask: Ask) => boolean; after?: number; until?: Promise<void>; begins?: () => void };
     const WHY = { busy: { code: "store_busy", field: "store", says: "it is away, or busy", instead: "ask again" }, refused: { code: "key_unknown", field: "connection", says: "nobody knows this key", instead: "-" } };
     const fated = async (page: Page, fate: Fate) => {
       await page.route("**/ask", async (route) => {
         const ask: Ask = route.request().postDataJSON();
         const { fails, only, after = 0, until } = fate;
         if (!isList(ask) || !(only?.(ask) ?? true)) return route.fallback();
+        fate.begins?.();
         await until;
         await new Promise((resolve) => setTimeout(resolve, after));
         if (fails === "never") return;
@@ -425,12 +431,120 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
       await expect(page.locator(".trouble")).toHaveCount(0);
     });
 
+    /** So many lines of a list, that nobody wrote. */
+    const made = (project: string, start: string, count: number, stage: string): Line[] =>
+      Array.from({ length: count }, (_, n) => ({ project, plan: `${start}${String(n).padStart(3, "0")}`, title: `Line ${n}`, stage, has: "w", agent: false, steps: 1, accepted: 0, bugs: 0 }));
+    const inList = (page: Page, one: Agent) => page.locator(".project").filter({ has: page.getByRole("heading", { name: one.project, exact: true }) });
+
+    for (const what of ["there are more", "they can't be read"]) {
+      test(`no project is said to have no plan as long as the done ones aren't all known: ${what}`, async ({ page }, { testId }) => {
+        const [a, b] = [await trial.project(`now-none-a-${testId}`), await trial.project(`now-none-b-${testId}`)];
+        await trial.known(page);
+        let isKnown = false;
+        await told(page, [a, b], (got, ask) => {
+          if (isKnown || !ask.args?.done) return { ...got, result: [] };
+          return { ...got, result: made(a.project, "a", 100, "done"), next_page_token: "more" };
+        });
+        const fate: Fate = { fails: what === "there are more" ? undefined : "busy", only: (ask) => !!ask.args?.done };
+        await fated(page, fate);
+        await page.goto(`${trial.page}/#/`);
+        await expect(inList(page, b)).toContainText("No open plan.");
+        await expect(page.getByText("No plan yet")).toHaveCount(0);
+        await expect(page.getByText("Get started")).toHaveCount(0);
+        // And once it is known that there is none, it is said.
+        isKnown = true;
+        fate.fails = undefined;
+        await page.reload();
+        await expect(inList(page, b)).toContainText("No plan yet.");
+        await expect(page.getByText("Get started")).toBeVisible();
+      });
+    }
+
+    test("a plan that is done before the open ones could be read stands with the done ones", async ({ page }, { testId }) => {
+      const agent = await trial.project(`now-between-${testId}`);
+      await trial.known(page);
+      // One done plan is there from the start. The other is open until the first look at the open ones has failed.
+      let isDone = false;
+      await told(page, [agent], (got, ask) => ({ ...got, result: ask.args?.done ? [...made(agent.project, "a", 1, "done"), ...(isDone ? made(agent.project, "between", 1, "done") : [])] : [] }));
+      const fate: Fate = { fails: "busy", only: (ask) => !ask.args?.done };
+      await fated(page, fate);
+      const refused = page.waitForResponse((one) => one.url().endsWith("/ask") && isList(one.request().postDataJSON()) && !one.request().postDataJSON().args.done);
+      await page.goto(`${trial.page}/#/`);
+      await refused;
+      await draws(page);
+      isDone = true;
+      fate.fails = undefined;
+      await expect(page.locator(`a[href="#/${agent.project}/between000"]`)).toContainText("Done", { timeout: 15_000 });
+    });
+
+    test("a plan that isn't open any more holds up nothing, and isn't read", async ({ page }, { testId }) => {
+      const [a, b] = [await trial.project(`now-left-a-${testId}`), await trial.project(`now-left-b-${testId}`)];
+      await a.sends("ends", { ...plan(), title: "It ends" });
+      await trial.known(page);
+      await only(page, [a, b]);
+      const reads: string[] = [];
+      await page.route("**/ask", (route) => {
+        const ask: Ask = route.request().postDataJSON();
+        // Never answered.
+        if (ask.do !== "read") return route.fallback();
+        reads.push(ask.do);
+      });
+      await page.goto(`${trial.page}/#/`);
+      await expect(now(page)).toContainText("It ends");
+      await trial.ask("page", { do: "drop", project: a.project, plan: "ends" });
+      await b.sends("news", { ...plan(), title: "The news" });
+      const ends = page.locator(`a[href="#/${a.project}/ends"]`);
+      await expect(async () => {
+        await show(page).click({ timeout: 1000 });
+        await expect(now(page)).toContainText("The news", { timeout: 500 });
+        await expect(ends).toContainText("ropped", { timeout: 500 });
+      }).toPass({ timeout: 10_000 });
+      await expect(page.locator(".trouble")).toHaveCount(0);
+      expect(reads).toEqual([]);
+    });
+
+    test("more that are done or dropped come alone, and what is open changes only with its own press", async ({ page }, { testId }) => {
+      const [a, b] = [await trial.project(`now-more-a-${testId}`), await trial.project(`now-more-b-${testId}`)];
+      await a.sends("first", { ...plan(), title: "The first" });
+      await trial.known(page);
+      let hasNews = false;
+      await told(page, [a, b], (got, ask) => {
+        if (ask.args?.done) {
+          const at = Number(ask.args.page_token ?? 0);
+          return { ...got, result: made(b.project, "z", 150, "done").slice(at, at + 100), next_page_token: at ? undefined : "100" };
+        }
+        const [asks] = made(b.project, "asks", 1, "with the owner");
+        return { ...got, result: [...got.result, ...(hasNews && asks ? [{ ...asks, title: "It asks", waits: { for: "answer", count: 1, words: "Why?" } }] : [])] };
+      });
+      await page.goto(`${trial.page}/#/`);
+      await expect(now(page)).toContainText("The first");
+      hasNews = true;
+      await a.sends("more", { ...plan(), title: "One more" });
+      await expect(show(page)).toBeVisible({ timeout: 15_000 });
+      const done = page.locator(".project a[href*='/z']");
+      await expect(done).toHaveCount(100);
+      await page.getByRole("button", { name: "Show more that are done or dropped" }).click();
+      await expect(done).toHaveCount(150);
+      await draws(page);
+      // Where the button was, nothing can be pressed.
+      await expect(page.getByText("More that are done or dropped", { exact: true })).toBeVisible();
+      await expect(page.getByRole("button", { name: "Show more that are done or dropped" })).toHaveCount(0);
+      await expect(now(page).getByRole("heading")).toHaveText("One plan waits for you");
+      await expect(now(page).getByRole("button")).toHaveText("Go through it");
+      await expect(page.getByText("It asks")).toHaveCount(0);
+      await expect(show(page)).toBeVisible();
+      await show(page).click();
+      await expect(now(page).getByRole("button")).toHaveText("Answer the agent");
+      await expect(done).toHaveCount(150);
+    });
+
     test("the place in the list, the row in focus and more that was loaded stay when news comes, also above", async ({ page }, { testId }) => {
       test.setTimeout(120_000);
       const [a, b] = [await trial.project(`now-place-a-${testId}`), await trial.project(`now-place-b-${testId}`)];
       await a.sends("first", plan());
       await b.sends("mine", { ...plan(), title: "Where I am" });
-      await b.sends("ends", { ...plan(), title: "It ends" });
+      // One right above it, and one right below.
+      for (const id of ["ends", "over"]) await b.sends(id, { ...plan(), title: "It ends" });
       await trial.known(page);
       const asks: Ask[] = [];
       page.on("request", (one) => void (one.url().endsWith("/ask") && asks.push(one.postDataJSON())));
@@ -456,9 +570,9 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
       const askedForDone = () => asks.filter((one) => isList(one) && one.args?.done).length;
       const before = askedForDone();
 
-      // Plans come above it, and one below it ends. Until the press nothing moves.
+      // Plans come above it, and the one right above it and the one right below it end. Until the press nothing moves.
       for (const id of ["a1", "a2", "a3"]) await a.sends(id, plan());
-      await trial.ask("page", { do: "drop", project: b.project, plan: "ends" });
+      for (const id of ["ends", "over"]) await trial.ask("page", { do: "drop", project: b.project, plan: id });
       await expect(show(page)).toBeVisible({ timeout: 15_000 });
       expect(await top()).toBe(was);
       await expect(mine).toBeFocused();
@@ -467,7 +581,7 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
         // Without Playwright's scrolling before a press.
         if (await show(page).isVisible()) await show(page).evaluate((one: HTMLElement) => one.click());
         await expect(card(a, "a3")).toBeAttached({ timeout: 500 });
-        await expect(card(b, "ends")).toContainText("Dropped", { timeout: 500 });
+        for (const id of ["ends", "over"]) await expect(card(b, id)).toContainText("Done or dropped", { timeout: 500 });
       }).toPass({ timeout: 20_000 });
       expect(Math.abs((await top()) - was), "what they looked at is where it was").toBeLessThan(2);
       await expect(done).toHaveCount(200);
@@ -541,10 +655,13 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
       await page.goto(`${trial.page}/#/`);
       await expect(now(page).getByRole("heading")).toHaveText("Nothing waits for you");
       const told = await watches(page, false, "answer everything");
-      fate.after = 5000;
-      seen.push(b);
-      const begins = page.waitForRequest((one) => one.url().endsWith("/ask") && isList(one.postDataJSON()));
+      // The project comes together with its plan, so there is one change and not two. And only with the first look that is slow.
       await b.sends("one", plan());
+      const begins = new Promise<void>((done) => (fate.begins = done));
+      fate.after = 5000;
+      await draws(page);
+      seen.push(b);
+      await page.evaluate(() => dispatchEvent(new Event("online")));
       await begins;
       await expect(before(page)).toHaveCount(0);
       await expect(show(page)).toBeVisible({ timeout: 30_000 });

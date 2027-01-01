@@ -279,7 +279,7 @@ def list_(*a): raise NotImplementedError("Core.lists")
 def listed(r,agent): return {"title":r["plan"].get("title"),"stage":stage(r),"has":r["has"],"agent":agent,"steps":len(r["plan"].get("steps",[])),"accepted":len(steps(r,"accepted")),"bugs":len(bugs(r))}
 def waits_for(r,who):          # what `todo` gives the owner, in one line
     x=[] if "write" in who["can"] else todo(r,who); l=[y for y in x if "line" in y]
-    if l: return {"for":"answer","count":len(l),"words":l[0]["words"][:200]}
+    if l: return {"for":"answer","count":len(l),"words":(w:=l[0]["words"])[:200]+("…" if len(w)>200 else "")}
     if x and "set up" in x[0]: return {"for":"setup","count":len(x[0]["set up"])}
     if x: return {"for":"approve","count":1,**({"handled":len(x[0]["handled"])} if x[0]["handled"] else {})}
 def without(x,*ks): return {k:v for k,v in x.items() if k not in ks}

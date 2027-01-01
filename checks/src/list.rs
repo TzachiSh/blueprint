@@ -109,6 +109,15 @@ impl<S: Store> Plan<S> {
     }
 }
 
+/// The first 200 signs, and "…" when there are more.
+fn start(words: &str) -> String {
+    let start: String = words.chars().take(200).collect();
+    match start == words {
+        true => start,
+        false => start + "…",
+    }
+}
+
 /// What a line of the list has to say, by the items of `todo`.
 fn waits(what: &Value) -> Value {
     let items: Vec<&Value> = what.as_array().into_iter().flatten().collect();
@@ -117,9 +126,8 @@ fn waits(what: &Value) -> Value {
         .filter(|one| one.get("line").is_some())
         .collect();
     if let Some(first) = lines.first() {
-        let words = first["words"].as_str().unwrap().chars();
-        let start: String = words.take(200).collect();
-        return json!({ "for": "answer", "count": lines.len(), "words": start });
+        let words = start(first["words"].as_str().unwrap());
+        return json!({ "for": "answer", "count": lines.len(), "words": words });
     }
     let Some(first) = items.first() else {
         return Value::Null;
@@ -162,20 +170,22 @@ pub async fn a_line_says_what_todo_says<H: Harness>(h: &H) {
         .await;
     plan.send(&[]).await;
     assert_eq!(plan.agrees().await["for"], "approve");
-    let words = plan.words(P, "why?").await;
-    assert_eq!(plan.agrees().await, Value::Null, "it is the agent's turn");
-    let long = "אבג ".repeat(300);
-    let how = json!([{ "n": words, "did": "not", "how": long }]);
-    plan.send(how.as_array().unwrap()).await;
-    plan.agrees().await;
-    let what = plan.ok(OWNER, "todo", json!({})).await["result"][0]["what"].clone();
-    for line in what
-        .as_array()
-        .unwrap()
-        .iter()
-        .filter_map(|one| one.get("line"))
-    {
-        plan.take(line).await;
+    // Hebrew, because a sign isn't a byte. With 200 all of it stands there, and a longer one ends with "…".
+    for long in [200, 201, 1200] {
+        let words = plan.words(P, "why?").await;
+        assert_eq!(plan.agrees().await, Value::Null, "it is the agent's turn");
+        // So much of the line comes from Blueprint.
+        let own = format!("Not done, your line {words}: ").len();
+        let how = json!([{ "n": words, "did": "not", "how": "א".repeat(long - own) }]);
+        plan.send(how.as_array().unwrap()).await;
+        let waits = plan.agrees().await;
+        let words = waits["words"].as_str().unwrap();
+        assert_eq!(words.ends_with('…'), long > 200, "{words}");
+        let todo = plan.ok(OWNER, "todo", json!({})).await;
+        let what = todo["result"][0]["what"].as_array().unwrap();
+        for line in what.iter().filter_map(|one| one.get("line")) {
+            plan.take(line).await;
+        }
     }
     assert_eq!(plan.agrees().await["for"], "approve");
     plan.approve().await;
@@ -470,10 +480,9 @@ async fn compared<S: Store>(
         if stage != "dropped" {
             let items = of(&owners);
             let waits = asks(&items);
-            let words = waits.first().map(|first| {
-                let words = first["words"].as_str().unwrap().chars();
-                words.take(200).collect::<String>()
-            });
+            let words = waits
+                .first()
+                .map(|first| start(first["words"].as_str().unwrap()));
             let agents = of(if one["has"] == ANOTHER.1 {
                 &second
             } else {

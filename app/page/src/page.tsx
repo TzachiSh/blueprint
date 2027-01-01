@@ -1,8 +1,8 @@
 // What the owner sees. It speaks only through the sdk.
 // In: answers. Out: asks. What it shows is in docs/spec.md, "The page".
 // Check: app/page/checks/plan.spec.ts
-import type { Answer, Asked, Listed, ProjectsGives, Screen, Stage } from "blueprint-sdk";
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import type { Answer, Asked, Listed, ProjectsGives, Stage } from "blueprint-sdk";
+import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useBlueprint, useLook, useSteps } from "./blueprint.ts";
 import { same } from "./compare.ts";
 import { link, many, told } from "./here.tsx";
@@ -52,13 +52,10 @@ export function Page() {
 }
 
 type Waits = { says: string; why: string; words?: string; more?: string; does: string; to: string[]; turn: number };
-/** The list has only the start of longer words. */
-const START = 200;
 /** What a plan waits for, when that is the owner. What holds up an agent has the first turn. `why` says only what the list tells. */
 function waitsFor(it: NonNullable<Listed["waits"]>, fate: Fate | undefined): Waits {
   if (it.for === "answer") {
-    const words = it.words && [...it.words].length >= START ? `${it.words}…` : it.words;
-    return { says: "Waits for your answer", why: "The agent says:", ...(words && { words }), ...(it.count > 1 && { more: `And ${many(it.count - 1, "more thing")}.` }), does: "Answer the agent", to: ["plan"], turn: 0 };
+    return { says: "Waits for your answer", why: "The agent says:", ...(it.words && { words: it.words }), ...(it.count > 1 && { more: `And ${many(it.count - 1, "more thing")}.` }), does: "Answer the agent", to: ["plan"], turn: 0 };
   }
   if (it.for === "setup") {
     return { says: "Waits for your setup", why: `You approved it. The building waits for ${many(it.count, "thing")} that only you can set up.`, does: "Set it up", to: ["plan", "setup"], turn: 1 };
@@ -78,91 +75,133 @@ type Line = ProjectsGives["result"][number];
 const ENDED = 100;
 const list = (args: object, page_token?: string): Asked => ({ do: "list", args: { ...args, ...(page_token && { page_token }) } });
 const open = (page_token?: string) => list({ page_size: 500 }, page_token);
-const ended = (page_token?: string) => list({ done: true, page_size: ENDED }, page_token);
+const endedPage = (page_token?: string) => list({ done: true, page_size: ENDED }, page_token);
 /** One that changed while the page asked can come twice. The later one is newer. */
 const linesOf = (pages: ProjectsGives[]) =>
   new Map(pages.flatMap(({ result }) => result).map((one): [string, Line] => [`${encodeURIComponent(one.project ?? "")}/${one.plan}`, one]));
 
-/**
- * The pages of the open plans, and behind the last one the plans that aren't open any more, each read by itself. When a page says so, they
- * begin again behind it: a plan that waits since the first one may be on none of those before.
- */
-function pagesOf(all: Answer[]) {
-  const got = all.slice(all.findLastIndex((one) => (one as unknown as ProjectsGives).start_again) + 1);
-  const last = got.findIndex((one) => !(one as unknown as ProjectsGives).next_page_token);
-  const count = last < 0 ? got.length : last + 1;
-  return { pages: got.slice(0, count) as unknown as ProjectsGives[], isWhole: last >= 0, reads: got.slice(count) };
+/** When a page says so, the open plans begin again with the next one: a plan that waits since the first page may be on none of those before. */
+function pagesOf(got: Answer[]) {
+  const all = got as unknown as ProjectsGives[];
+  return all.slice(all.findLastIndex((one) => one.start_again) + 1);
 }
-/** Of those that were open while this page is there. `left`: they aren't any more. */
-type Past = { open: Map<string, Line>; left: Map<string, Line> };
-/**
- * What the page asks for next. News doesn't load the done and dropped plans again, so one that just became that would be in neither list.
- * Only that one is read. Where its project can't be read now, that waits until it can.
- */
-function nextOf(got: Answer[], past: Past): Asked[] {
-  const { pages, isWhole, reads } = pagesOf(got);
-  if (!isWhole) return [open(pages.at(-1)?.next_page_token)];
-  const now = linesOf(pages);
-  const canRead = ({ project = "" }: Line) => {
-    const can = pages[0]?.projects?.[project];
-    return Array.isArray(can) && can.includes("read");
-  };
-  const gone = [...past.open].filter(([at]) => !now.has(at));
-  const readable = gone.filter(([, one]) => canRead(one));
-  if (reads.length < readable.length) return readable.map(([, { project = "", plan }]) => ({ do: "read", project, plan }));
-  for (const [n, [at, one]] of readable.entries()) {
-    const screen = reads[n]?.result as Screen | undefined;
-    if (screen && !("unreadable" in one)) past.left.set(at, { ...one, stage: screen.stage, title: (screen.plan as { title?: string }).title ?? one.title, waits: undefined });
-  }
-  for (const at of now.keys()) past.left.delete(at);
-  past.open = new Map([...now, ...gone.filter(([, one]) => !canRead(one))]);
-  return [];
+function nextOf(got: Answer[]): Asked[] {
+  const pages = pagesOf(got);
+  const last = pages.at(-1);
+  return last && !last.next_page_token ? [] : [open(last?.next_page_token)];
 }
 
-/** What stands there of each project. Those that wait for the owner come first. */
-function drawn(got: Answer[], ended: ProjectsGives[], { left }: Past, became: Record<string, Fate>) {
-  const { pages } = pagesOf(got);
-  const lines = new Map([...linesOf(ended), ...left, ...linesOf(pages)]);
-  const of = new Map<string, [string, Line][]>();
-  for (const [at, one] of lines) {
-    const mine = of.get(one.project ?? "");
-    if (mine) mine.push([at, one]);
-    else of.set(one.project ?? "", [[at, one]]);
+/**
+ * The open plans, as one look found them. `left`: those that were open in a look before and aren't any more, each with when that was found.
+ * So they are done or dropped. `unsure`: the same, in projects that can't be read now, so nobody knows that of them.
+ */
+type Open = { got: Answer[]; projects: NonNullable<ProjectsGives["projects"]>; lines: Map<string, Line>; left: Map<string, { line: Line; at: number }>; unsure: Map<string, Line>; became: Record<string, Fate> };
+function openOf(old: Open | undefined, got: Answer[], began: number, became: Record<string, Fate>): Open {
+  const pages = pagesOf(got);
+  const projects = pages[0]?.projects ?? {};
+  const lines = linesOf(pages);
+  const left = new Map(old?.left);
+  const unsure = new Map<string, Line>();
+  for (const [at, line] of [...(old?.unsure ?? []), ...(old?.lines ?? [])]) {
+    if (canRead(projects[line.project ?? ""])) left.set(at, { line, at: began });
+    else unsure.set(at, line);
   }
-  const projects = Object.entries(pages[0]?.projects ?? {}).sort(([a], [b]) => (a < b ? -1 : 1)).map(([name, can]) => {
-    const all = of.get(name) ?? [];
-    const plans = all.flatMap(([at, one]) => {
-      if ("unreadable" in one) return [];
-      const { plan, title, stage, waits } = one;
-      // With a yes on its way, nobody knows whether the plan still waits for one.
-      const isOpen = waits?.for === "approve" && became[at] === "open";
-      return [{ plan, title: title ?? plan, stage, isOpen, waits: waits && !isOpen ? waitsFor(waits, became[at]) : undefined }];
-    });
-    const unreadable = all.flatMap(([, one]) => ("unreadable" in one ? [one.plan] : []));
-    // Whoever may not approve isn't told what waits for a yes, and nobody knows what a plan waits for that can't be read.
-    const may = Array.isArray(can) ? can.map(String) : [];
-    const isAll = may.includes("answer") && may.includes("approve") && unreadable.length === 0 && !plans.some((one) => one.isOpen);
-    const byName = plans.sort((a, b) => Number(!!b.waits) - Number(!!a.waits) || (a.plan < b.plan ? -1 : 1));
-    return { name, plans: byName, unreadable, isAll, no: Array.isArray(can) ? undefined : can.why.says };
-  });
-  return { projects, ended: ended.length, hasMore: ended.at(-1)?.next_page_token !== undefined };
+  for (const at of lines.keys()) left.delete(at);
+  return { got, projects, lines, left, unsure, became };
+}
+/**
+ * What is done or dropped, as far as it was asked for. News doesn't load it again, so it may be older than the open plans. `turn`: the press
+ * on "Show more" that brought a plan, for all but those of the first page.
+ */
+type Ended = { got: Answer[]; lines: Map<string, Line>; turn: Map<string, number>; began: number; hasMore: boolean };
+function endedOf(got: Answer[], began: number): Ended {
+  const pages = got as unknown as ProjectsGives[];
+  const turn = new Map(pages.flatMap((page, n) => [...linesOf([page]).keys()].map((at): [string, number] => [at, n])));
+  return { got, lines: linesOf(pages), turn, began, hasMore: pages.at(-1)?.next_page_token !== undefined };
+}
+/** Nothing is done or dropped anywhere. Only then is it known of a project without an open plan that it has none at all. */
+const isNone = (ended?: Ended) => !!ended && ended.lines.size === 0 && !ended.hasMore;
+
+type Can = NonNullable<ProjectsGives["projects"]>[string];
+const canRead = (can?: Can) => Array.isArray(can) && can.includes("read");
+
+type OfPlan = { plan: string; title: string; stage: Stage | "left"; isOpen: boolean; waits: Waits | undefined };
+const planOf = (one: Exclude<Line, { unreadable: true }>): OfPlan => ({ plan: one.plan, title: one.title ?? one.plan, stage: one.stage, isOpen: false, waits: undefined });
+/** What stands there of each project. Those that wait for the owner come first. */
+function drawn({ projects, lines, left, became }: Open, ended?: Ended) {
+  const all = new Map<string, Line & { hasLeft?: true }>(ended?.lines);
+  // Which of the two a plan became that left, only a list tells that was asked for later.
+  for (const [at, one] of left) if (!ended || ended.began <= one.at || !all.has(at)) all.set(at, { ...one.line, hasLeft: true });
+  for (const [at, line] of lines) all.set(at, line);
+  const of = new Map<string, [string, Line & { hasLeft?: true }][]>();
+  /** What each press on "Show more" brought. It stands below that press, so nothing comes where it was. */
+  const more = (ended?.got.slice(1) ?? []).map(() => new Map<string, OfPlan[]>());
+  for (const one of all) {
+    const [at, line] = one;
+    const { project = "" } = line;
+    const later = more[(ended?.turn.get(at) ?? 0) - 1];
+    if (later && !lines.has(at) && !left.has(at) && !("unreadable" in line)) {
+      if (canRead(projects[project])) later.set(project, [...(later.get(project) ?? []), planOf(line)]);
+      continue;
+    }
+    const mine = of.get(project);
+    if (mine) mine.push(one);
+    else of.set(project, [one]);
+  }
+  return {
+    hasMore: !!ended?.hasMore,
+    more: more.map((one) => [...one].map(([name, plans]) => ({ name, plans }))),
+    projects: Object.entries(projects).sort(([a], [b]) => (a < b ? -1 : 1)).map(([name, can]) => {
+      // What was known of one that can't be read now is old.
+      const mine = canRead(can) ? (of.get(name) ?? []) : [];
+      const plans = mine.flatMap(([at, one]): OfPlan[] => {
+        if ("unreadable" in one) return one.hasLeft ? [{ plan: one.plan, title: one.plan, stage: "left", isOpen: false, waits: undefined }] : [];
+        if (one.hasLeft) return [{ ...planOf(one), stage: "left" }];
+        const { waits } = one;
+        // With a yes on its way, nobody knows whether the plan still waits for one.
+        const isOpen = waits?.for === "approve" && became[at] === "open";
+        return [{ ...planOf(one), isOpen, waits: waits && !isOpen ? waitsFor(waits, became[at]) : undefined }];
+      });
+      // One that is over since the page is open stays where it was, so the rows below it do too.
+      const waited = new Set(mine.flatMap(([at, one]) => {
+        const was = left.get(at)?.line;
+        return was && "waits" in was && was.waits ? [one.plan] : [];
+      }));
+      const isAbove = (one: OfPlan) => Number(!!one.waits || waited.has(one.plan));
+      const unreadable = mine.flatMap(([, one]) => ("unreadable" in one && !one.hasLeft ? [one.plan] : []));
+      // Whoever may not approve isn't told what waits for a yes, and nobody knows what a plan waits for that can't be read.
+      const may = Array.isArray(can) ? can : [];
+      const isAll = canRead(can) && may.includes("answer") && may.includes("approve") && unreadable.length === 0 && !plans.some((one) => one.isOpen);
+      const byName = plans.sort((a, b) => isAbove(b) - isAbove(a) || (a.plan < b.plan ? -1 : 1));
+      const none = !canRead(can) || mine.length > 0 ? undefined : isNone(ended) ? "No plan yet." : "No open plan.";
+      return { name, plans: byName, unreadable, isAll, none, no: Array.isArray(can) ? undefined : can.why.says };
+    }),
+  };
 }
 type Drawn = ReturnType<typeof drawn>;
 type OfProject = Drawn["projects"][number];
 
-const hasNoPlan = (all?: Drawn) => !!all?.projects.every(({ plans, unreadable, no }) => plans.length === 0 && unreadable.length === 0 && !no);
+/** Nowhere is a plan, and that is known. */
+const hasNoPlan = (all?: Drawn) => !!all?.projects.every(({ none }) => none === "No plan yet.");
 
 function Projects() {
   const { health } = useBlueprint();
-  const [past] = useState((): Past => ({ open: new Map(), left: new Map() }));
-  const look = useLook([open()], (got) => nextOf(got, past), fates);
+  const look = useLook([open()], nextOf, fates);
   const { got, began, again, first: became } = look;
-  /** So many pages of those that are done or dropped. They come again only when the owner wants more. */
+  // What a look brought counts in this very drawing. Else what is kept on the screen below would be without it.
+  const [lastOpened, setOpened] = useState<Open>();
+  let opened = lastOpened;
+  if (got && became && opened?.got !== got) setOpened((opened = openOf(opened, got, began, became.all)));
+  /** So many pages of those that are done or dropped. They come again only when the owner wants more, or while there are none. */
   const wants = useRef(1);
-  const rest = useLook([ended()], (got) => {
+  const [lastEnded, setEnded] = useState<Ended>();
+  // Asked for after the open ones: a plan that isn't open by then is in here, and none can fall between the two.
+  const rest = useLook([endedPage()], (got) => {
     const { next_page_token } = got.at(-1) as unknown as ProjectsGives;
-    return next_page_token && got.length < wants.current ? [ended(next_page_token)] : [];
-  }, undefined, true);
+    return next_page_token && got.length < wants.current ? [endedPage(next_page_token)] : [];
+  }, undefined, { isOnce: !isNone(lastEnded), isReady: !!opened });
+  let ended = lastEnded;
+  if (rest.got && ended?.got !== rest.got) setEnded((ended = endedOf(rest.got, rest.began)));
   // Each is told, and none holds up the other.
   const isOld = look.isOld || rest.isOld || (!!look.got && !rest.got && (rest.away || !!rest.no));
   const no = look.no ?? (look.got && rest.no);
@@ -173,31 +212,43 @@ function Projects() {
     for (const one of became?.open ?? []) void one.then(() => isHere && again());
     return () => void (isHere = false);
   }, [became, again]);
-  const now = useMemo(() => got && became && drawn(got, (rest.got ?? []) as unknown as ProjectsGives[], past, became.all), [got, rest.got, past, became]);
+  const now = useMemo(() => opened && drawn(opened, ended), [opened, ended]);
   // So that they don't come one after the other. The open ones wait no longer than for a slow answer.
   const hasBoth = rest.got !== undefined || rest.isSlow || rest.away || rest.no !== undefined;
   // As with a plan: what is on the screen stays until the owner wants the new one.
-  const [still, setStill] = useState<Drawn>();
+  const [shown, setShown] = useState<{ opened: Open; ended?: Ended | undefined }>();
+  const still = useMemo(() => shown && drawn(shown.opened, shown.ended), [shown]);
   const [steps, goOn] = useSteps(look, hasNoPlan(still ?? now), !!still);
   // Projects without a plan come below the steps. For a plan the steps go, so that waits for a press.
-  if (!still && now && hasBoth && now.projects.length > 0 && (!steps || hasNoPlan(now))) setStill(now);
+  if (!still && opened && now && hasBoth && now.projects.length > 0 && (!steps || hasNoPlan(now))) setShown({ opened, ended });
   const hold = useStay();
-  // They asked for more, and here it is.
-  const hasCome = !!still && !!now && still.ended > 0 && still.ended < now.ended;
+  /** What was there when they asked for more that is done or dropped. Only that comes by itself then. The open ones stay as they are. */
+  const [had, setHad] = useState<Ended>();
   useEffect(() => {
-    if (!hasCome) return;
+    if (!had || !ended || ended === had) return;
     hold();
-    setStill(now);
-  }, [hasCome, now, hold]);
+    setHad(undefined);
+    setShown((old) => old && { ...old, ended });
+  }, [had, ended, hold]);
   const more = () => {
-    wants.current = (still?.ended ?? 0) + 1;
+    wants.current = (shown?.ended?.got.length ?? 0) + 1;
+    setHad(ended);
     rest.again();
   };
   const projects = still && (
     <>
       <Now projects={still.projects} />
       {still.projects.map((one) => <OneProject key={one.name} project={one} />)}
-      {still.hasMore && <Press onClick={more}>Show more that are done or dropped</Press>}
+      {[...still.more, ...(still.hasMore ? [undefined] : [])].map((come, n) => (
+        // The same place before and after the press: a late one there finds nothing to press.
+        // oxlint-disable-next-line react/no-array-index-key
+        <Fragment key={n}>
+          <div className="more-rows">
+            {come ? <p className="quiet">More that are done or dropped</p> : <Press onClick={more}>Show more that are done or dropped</Press>}
+          </div>
+          {come?.map(({ name, plans }) => <OneProject key={name} project={{ name, plans, unreadable: [], isAll: true, none: undefined, no: undefined }} />)}
+        </Fragment>
+      ))}
     </>
   );
   const says =
@@ -211,10 +262,11 @@ function Projects() {
   const trouble = isOld && no && !away ? told(no) : isTold ? "Blueprint doesn’t answer everything right now." : undefined;
   const take = () => {
     hold();
-    setStill(now);
+    setShown(opened && { opened, ended });
     goOn();
   };
-  const show = now && !same(still, now) ? take : undefined;
+  // Before the first project there is nothing new to show.
+  const show = now && (still ? !same(still, now) : now.projects.length > 0) ? take : undefined;
   const since = still && isSlow && !isOld && new Date(began).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
   return (
     <>
@@ -230,16 +282,19 @@ function Projects() {
 }
 
 /**
- * The place in the list stays when something comes or goes above it. Gives what to call before that. What was on the screen moves by the
- * same way, but for a plan that takes another place in its project. So the middle one of them says how far.
+ * The place in the list stays when something comes or goes above it. Gives what to call before that. What holds it is the first row on the
+ * screen that is still there and in its turn, and not one that went to another place in its project.
  */
 function useStay(): () => void {
   const held = useRef<[Element, number][]>([]);
   useLayoutEffect(() => {
-    const ways = held.current.filter(([one]) => one.isConnected).map(([one, top]) => one.getBoundingClientRect().top - top).sort((a, b) => a - b);
+    const rows = held.current.filter(([one]) => one.isConnected).map(([one, was]) => ({ was, is: one.getBoundingClientRect().top }));
     held.current = [];
-    const way = ways[Math.floor(ways.length / 2)];
-    if (way) scrollBy({ top: way, behavior: "instant" });
+    /** With how many others it changed places. */
+    const swaps = ({ was, is }: { was: number; is: number }) => rows.filter((one) => one.was < was !== one.is < is).length;
+    const least = Math.min(...rows.map(swaps));
+    const stays = rows.find((one) => swaps(one) === least);
+    if (stays && stays.is !== stays.was) scrollBy({ top: stays.is - stays.was, behavior: "instant" });
   });
   return useCallback(() => {
     // Whoever is at the top sees what waits, and stays there.
@@ -249,12 +304,13 @@ function useStay(): () => void {
   }, []);
 }
 
-const STAGES: Record<Stage, string> = {
+const STAGES: Record<Stage | "left", string> = {
   writing: "The agent writes",
   "with the owner": "With the agent",
   approved: "Approved",
   done: "Done",
   dropped: "Dropped",
+  left: "Done or dropped",
 };
 
 /** What the owner does next, over all projects: the first plan that waits, why, and one press that goes there. */
@@ -264,7 +320,7 @@ function Now({ projects }: { projects: OfProject[] }) {
   const [first] = waiting;
   const isAll = projects.every((one) => one.isAll);
   if (!first) {
-    const open = plans.filter(({ stage }) => stage !== "done" && stage !== "dropped").length;
+    const open = plans.filter(({ stage }) => !["done", "dropped", "left"].includes(stage)).length;
     return (
       <section className="card start" id="now">
         <h2>{isAll ? "Nothing waits for you" : "This page can’t tell whether something waits for you"}</h2>
@@ -287,11 +343,12 @@ function Now({ projects }: { projects: OfProject[] }) {
   );
 }
 
-function OneProject({ project: { name, plans, unreadable, no } }: { project: OfProject }) {
+function OneProject({ project: { name, plans, unreadable, none, no } }: { project: OfProject }) {
   return (
     <section className="card project">
       <h2 dir="auto">{name}</h2>
-      {no ? <p className="hot">{no}.</p> : plans.length === 0 && unreadable.length === 0 && <p className="quiet">No plan yet. Ask your agent for something, and its plan stands here.</p>}
+      {no && <p className="hot">{no}.</p>}
+      {none && <p className="quiet">{none} Ask your agent for something, and its plan stands here.</p>}
       <ul className="plain">
         {plans.map(({ plan, title, stage, isOpen, waits }) => (
           <li key={plan}>

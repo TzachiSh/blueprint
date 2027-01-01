@@ -22,7 +22,7 @@ const MADE_FROM: &[&str] = &[
     blueprint_contract::ASKS,
 ];
 
-/// So much of the first words that wait.
+/// So much of the first words that wait, and then "…".
 const START: usize = 200;
 
 /// The facts, and not what follows from them for one connection: what it may do, and which parts are on, can change
@@ -77,7 +77,10 @@ impl Plan {
             accepted: 0,
             bugs: 0,
             asks: asks(SaidBy::Agent).count() as u64,
-            words: words.map(|words| words.chars().take(START).collect()),
+            words: words.map(|words| match words.char_indices().nth(START) {
+                Some((end, _)) => format!("{}…", &words[..end]),
+                None => words.clone(),
+            }),
             is_agents_turn: asks(SaidBy::Owner).next().is_some(),
             handled: self.handled().len() as u64,
             unready: self.unready(true).len() as u64,
