@@ -1,7 +1,7 @@
 // A window and its More are one: in each frame where the window goes on below, More is there, and in no other one.
 import { expect, type Page } from "@playwright/test";
 import { test } from "./still.ts";
-import { type Agent, approve, Trial } from "./trial.ts";
+import { type Agent, approve, Trial, SHORT } from "./trial.ts";
 
 const trial = new Trial();
 test.describe.configure({ mode: "parallel" });
@@ -11,6 +11,7 @@ const PLAN = {
   title: "Orders in a list", about: "One list of all orders", why: "The owner asked on Dec 28", today: "Orders stand in five places", build: "Small. One agent",
   "steps/list": { title: "The list" }, "things/orders": { name: "Orders", label: "feature", about: "What people bought", state: "changes", uses: [] },
   "contract/orders/list": { says: "All orders stand in one list", step: "list", no_check: "Only a trial" },
+  short: SHORT,
 };
 
 /** Runs in the page. `apart` gets what was wrong in a frame, and `frames` counts those with an open window. */

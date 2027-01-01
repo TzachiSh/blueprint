@@ -3,7 +3,7 @@
 
 use crate::{
     passes::Harness,
-    planning::{AGENT, OWNER, Plan, decision, full, line, step},
+    planning::{AGENT, OWNER, Plan, decision, full, line, step, way},
     way_in::{Lines, seal},
 };
 use blueprint_core::{VERSION, ports::Store};
@@ -522,9 +522,9 @@ async fn of_the_plan<S: Store>(plan: &Plan<S>, mark: &str) -> Vec<Value> {
         format!("contract/new-one/{mark}"): line("p", "gone"),
         format!("contract/{mark}/x"): line("p", mark),
         "decisions/d": { "about": "d", "decided": "a", "why": "w", "today": "t", "weight": "large",
-            "instead": [{ "says": format!("With {mark}"), "means": "-" }], "settles": [format!("new-one/{mark}")] },
+            "name": "n", "good": "g", "bad": "b", "instead": [way(json!(format!("With {mark}")))], "settles": [format!("new-one/{mark}")] },
         "decisions/e": { "about": "d", "decided": "a", "why": "w", "today": "t", "weight": "large",
-            "instead": [{ "says": "b", "means": "-" }], "settles": [format!("{mark}/zz")] },
+            "name": "n", "good": "g", "bad": "b", "instead": [way(json!("b"))], "settles": [format!("{mark}/zz")] },
     } }))
     .await;
     all.push(plan.ask(AGENT, "send", json!({ "rev": 2 })).await);

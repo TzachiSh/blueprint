@@ -62,6 +62,7 @@ const rules = [
   field("decisions", "Lines that say it", (one) => one.settles.join(", ")),
   ["decisions", /^Or: ([^]*)$/, ([, says], one) => ["way", one.instead.find((way) => way.says === says)]],
   field("way", "That means", (way) => way.means),
+  ...["decisions", "way"].flatMap((of) => ["name", "good", "bad"].map((name) => field(of, name, (one) => one[name]))),
   field("contract", "Detail", (one) => one.detail),
   field("contract", "Example", (one) => one.check.does),
   field("contract", "Gives", (one) => one.check.gives),
@@ -80,6 +81,7 @@ const rules = [
   ["steps", /^Check: ([^]*)$/, ([, does], one) => one.checks.some((check) => check.does === does)],
   ["steps", /^Gives: ([^]*)$/, ([, gives], one) => one.checks.some((check) => check.gives === gives)],
   head("steps", ["contract"]),
+  field("setup", "name", (one) => one.name),
   field("setup", "How", (one) => one.how),
   ["setup", /^The owner doesn't say yet that it is there$/, (_, one, { S }) => !S.ready[one.key]],
   ["setup", /^The owner said that it is there$/, (_, one, { S }) => sameAsNow(S.ready[one.key].saw, S, `setup/${one.key}`)],
@@ -108,7 +110,7 @@ const rules = [
   head("stray", ["contract"]),
   part("It assumes", "assumes"),
   ["assumes", /^- ([^]*)$/, ([, text], { S }) => S.plan.assumes.includes(text)],
-  ["top", /^Also in the plan$/, (_, __, { S }) => ["raw", { extensions: S.plan.extensions, odd: S.plan.odd }]],
+  ["top", /^Also in the plan$/, (_, __, { S }) => ["raw", { extensions: S.plan.extensions, odd: S.plan.odd, short: S.plan.short }]],
   part("What was said", "said"),
   ["said", /^(\d+)\. The (owner|agent) on (.+?)(, a way that they took|, their own sentence|, where the owner wrote a sentence)?: ([^]*)$/, ([, n, by, on, how, words], { S }) => {
     const one = S.lines[n - 1];
@@ -381,11 +383,12 @@ export async function game(outside, project, seed, turns) {
     ...(chance(0.3) && { detail: word() }), ...(chance(0.2) && { ends: true }), ...(chance(0.15) && { already: true }),
     ...(chance(0.2) && { setting: { name: `N${++n}`, type: "yes or no", default: `D${n}`, secret: false } }),
   });
+  const inShort = () => ({ name: word(), good: word(), bad: word() });
   const fresh = {
-    decisions: () => ({ about: word(), decided: word(), why: word(), weight: pick(["large", "small"]), settles: [pick(lines)], ...(chance(0.3) && { lasting: true, today: word() }), ...(chance(0.7) && { instead: [{ says: word(), means: word() }] }) }),
+    decisions: () => ({ about: word(), decided: word(), why: word(), ...inShort(), weight: pick(["large", "small"]), settles: [pick(lines)], ...(chance(0.3) && { lasting: true, today: word() }), ...(chance(0.7) && { instead: [{ says: word(), means: word(), ...inShort() }] }) }),
     contract: line,
     steps: () => ({ title: word(), ...(chance(0.3) && { inside: word() }), ...(chance(0.4) && { checks: [{ does: word(), gives: word() }] }), ...(chance(0.3) && { depends_on: ["first"], files: ["a.rs", "b.rs"] }) }),
-    setup: () => ({ what: word(), ...(chance(0.6) && { how: word() }) }),
+    setup: () => ({ what: word(), name: word(), ...(chance(0.6) && { how: word() }) }),
     things: () => ({ name: word(), label: "entity", state: pick(["there", "changes", "new"]), about: word(), uses: pick([[], ["mail", "user"]]) }),
     extensions: () => pick([{ mode: word() }, { mode: word(), deep: { list: [word(), word()], none: "" } }]),
   };
@@ -396,10 +399,10 @@ export async function game(outside, project, seed, turns) {
     return name === "assumes" ? pick([[], [word()], [word(), word()]]) : chance(0.2) ? "" : word();
   };
   const whole = () => ({
-    title: word().replace("\n", " "), about: word(), why: word(), today: word(), build: word(), assumes: pick([[], [word()]]), "things/thing": fresh.things(), "setup/account": fresh.setup(),
+    title: word().replace("\n", " "), about: word(), why: word(), today: word(), build: word(), short: { gets: word(), lost: [] }, assumes: pick([[], [word()]]), "things/thing": fresh.things(), "setup/account": fresh.setup(),
     "steps/first": { title: word(), checks: [{ does: word(), gives: word() }] }, "contract/thing/a": { says: word(), step: "first", no_check: word() },
     "contract/project/c": { says: word(), step: "first", no_check: word() },
-    "decisions/way": { ...fresh.decisions(), settles: ["thing/a"], instead: [{ says: word(), means: word() }] },
+    "decisions/way": { ...fresh.decisions(), settles: ["thing/a"], instead: [{ says: word(), means: word(), ...inShort() }] },
   });
   /** The same entry with a small difference, which is where what was said and what is there come apart. */
   const nearly = (S, place) => {

@@ -4,6 +4,7 @@ import os,random,sys,tempfile,copy
 sys.path.insert(0,os.path.dirname(os.path.abspath(__file__)))
 from owner import Core,Sql,VER
 from core import OUTSIDE
+from story import NAMED,GETS
 O={"name":"page","can":{"p":["read","search","answer","approve"]}}; A={x:{"name":"cli","can":{"p":["read","search","write"]},"session":x} for x in("w1","w2")}
 CANT=set()          # the asks that are left out, set by both.py. Nobody asks them
 def around(R,l):          # what an agent writes around a sentence: a setting, a secret one, or that it ends
@@ -170,11 +171,11 @@ def play(seed,turns=60,often=False):
             if any(t_step.get(k,("",0))[0]!="accepted" for k in("s1","s2")) or t_kept[0]!={x["key"]:"kept" for x in now["plan"]["contract"]}: bad("done without all accepted and then compared")
             if any(l["on"]=="contract/n/p1" and not l["closed"] or not l["closed"] for l in now["lines"]): bad("done with an open line")
         return r
-    dec=lambda x=None:{"about":"d","decided":x or R.choice("ab"),"why":str(R.randint(0,1)),"instead":[{"says":w,"means":"-"} for w in "abc"],"weight":R.choice(["large","small"]),"settles":["n/p1"]}
+    dec=lambda x=None:{"about":"d","decided":x or R.choice("ab"),"why":str(R.randint(0,1)),**NAMED,"instead":[{"says":w,"means":"-",**NAMED} for w in "abc"],"weight":R.choice(["large","small"]),"settles":["n/p1"]}
     step=lambda d:{"title":str(R.randint(0,2)),"depends_on":d}
     line=lambda t,k="s2":{"says":t,"step":k,"check":{"does":"d","gives":"g"}}
     shown=None
-    go(A["w1"],"write",rev=0,set={"title":"t","about":"a","why":"w","today":"t","build":"b","steps/s1":step([]),"steps/s2":step(["s1"]),"contract/n/p1":line("p"),"contract/n/s1":line("s","s1"),"decisions/d1":dec(),"decisions/d2":dec(),"contract/n/m":{**line("m"),**({"already":True} if seed%3==0 and "things" not in CANT else {})},**({"setup/s":{"what":"w"}} if seed%2 else {}),"things/n":{"name":"n","label":"feature","about":"a","state":"new","uses":[]}})
+    go(A["w1"],"write",rev=0,set={"title":"t","about":"a","why":"w","today":"t","build":"b","short":GETS,"steps/s1":step([]),"steps/s2":step(["s1"]),"contract/n/p1":line("p"),"contract/n/s1":line("s","s1"),"decisions/d1":dec(),"decisions/d2":dec(),"contract/n/m":{**line("m"),**({"already":True} if seed%3==0 and "things" not in CANT else {})},**({"setup/s":{"name":"n","what":"w"}} if seed%2 else {}),"things/n":{"name":"n","label":"feature","about":"a","state":"new","uses":[]}})
     look=lambda who=O: raw(who,"read")["result"]; shown=look()
     calm=R.random()<.5                                 # half of the games mostly follow todo, so that they reach the end.
     ready=lambda v,**m: go(O,"say",on="setup/s",ready=v,saw=shown["marks"].get("setup/s") or "old",**m)
@@ -237,7 +238,7 @@ def play(seed,turns=60,often=False):
         else:
             act=R.choice(["write","write","words","words","take","old","choose","drop","send","again","rewrite","rewrite","stop","unready"]+(["choose"]*12+["rewrite"]*4+["write"]*4+["refused"]*4+["any answer"]*5+["back"]*3)*often); r=look(); who=A[R.choice(["w1","w2"])]
             if act=="write":
-                k,v=R.choice([("decisions/d1",dec()),("decisions/d1",None),("decisions/d2",dec()),("steps/s1",step([])),("contract/n/m",line(str(R.random()))),("contract/n/m",None),("contract/n/m",{**line("m"),"detail":R.choice("xy")}),*[("contract/n/m",around(R,line(R.choice(["m","m2"]))))]*3,*[("contract/"+z,line(R.choice(texts[z]))) for z in("n/m","n/p1")],("short",{"was":[{"line":R.choice(["n/m","n/p1"]),"why":str(R.randint(0,3))}]}),("why",str(R.random())),("why","z")]); v={x:y for x,y in v.items() if x!="ends" or r["today"].get(k[9:]) or r["holds"].get(k[9:])} if isinstance(v,dict) else v; go(who,"write",rev=r["rev"],**({"remove":[k]} if v is None else {"set":{k:v}}))
+                k,v=R.choice([("decisions/d1",dec()),("decisions/d1",None),("decisions/d2",dec()),("steps/s1",step([])),("contract/n/m",line(str(R.random()))),("contract/n/m",None),("contract/n/m",{**line("m"),"detail":R.choice("xy")}),*[("contract/n/m",around(R,line(R.choice(["m","m2"]))))]*3,*[("contract/"+z,line(R.choice(texts[z]))) for z in("n/m","n/p1")],("short",{**GETS,"was":[{"line":R.choice(["n/m","n/p1"]),"why":str(R.randint(0,3))}]}),("why",str(R.random())),("why","z")]); v={x:y for x,y in v.items() if x!="ends" or r["today"].get(k[9:]) or r["holds"].get(k[9:])} if isinstance(v,dict) else v; go(who,"write",rev=r["rev"],**({"remove":[k]} if v is None else {"set":{k:v}}))
             elif act=="words": k=R.random()<.5; go(O,"say",must=r["stage"]!="dropped" and not k,on=R.choice(["plan","steps/s1","steps/gone","decisions/d2","decisions/d1","contract/n/m","contract/n/p1",*[f"line/{l['n']}" for l in r["lines"][-3:]]]),words="w%d"%t,**({"back":True} if k else {}))
             elif act=="back": go(O,"say",on=R.choice(["decisions/d1","decisions/d2"]),words="b%d"%t,back=True)
             elif act=="rewrite": k=R.choice(["n/p1","n/m"]); go(O,"say",on="contract/"+k,says="mine %d"%t,saw=shown["marks"].get("contract/"+k) or "old")
@@ -305,7 +306,7 @@ def life(seed,turns=120):
         return x
     there="things" not in CANT          # this core lets only a line end that is there already
     text=lambda t,**k: {"says":t,"step":"s1","check":{"does":"d","gives":"g"},**k}
-    go(W,"write",rev=0,set={"title":"t","about":"a","why":"w","today":"t","build":"b","steps/s1":{"title":"s","depends_on":[]},"steps/s2":{"title":"s","depends_on":[],"checks":[{"does":"d","gives":"g"}]},"contract/n/m":text("m"),P:{**text("p"),"step":"s2",**({"already":True} if there else {})},"decisions/d":{"about":"d","decided":"a","why":"w","instead":[],"weight":"small","settles":["n/m"]},"things/n":{"name":"n","label":"feature","about":"a","state":"new","uses":[]}}); go(W,"send",rev=1,handled=[])
+    go(W,"write",rev=0,set={"title":"t","about":"a","why":"w","today":"t","build":"b","short":GETS,"steps/s1":{"title":"s","depends_on":[]},"steps/s2":{"title":"s","depends_on":[],"checks":[{"does":"d","gives":"g"}]},"contract/n/m":text("m"),P:{**text("p"),"step":"s2",**({"already":True} if there else {})},"decisions/d":{"about":"d","decided":"a","why":"w",**NAMED,"instead":[],"weight":"small","settles":["n/m"]},"things/n":{"name":"n","label":"feature","about":"a","state":"new","uses":[]}}); go(W,"send",rev=1,handled=[])
     if there: go(O,"approve",saw=see()["view"]); times[0]+=1; approved=flat(here(see())); last={"line":approved,"own":False,"alone":False}; base[0]=last
     hidden=lambda x: any(z.get("setting/secret") is True for z in(last["line"] if last else {},flat(x)))
     def hears(l):          # they took it, or answered
@@ -326,7 +327,7 @@ def life(seed,turns=120):
             u=last["line"]; q={k[8:]:w for k,w in u.items() if k.startswith("setting/")}
             writes({**{k:w for k,w in u.items() if not k.startswith("setting/")},"step":"s2","check":{"does":"d","gives":"g"},**({"setting":q} if q else {})})
         elif act<.47:
-            why=[] if R.random()<.5 else [R.choice(["r1","r2","r3"," r1 ","r2\n"])]; go(W,"write",rev=v["rev"],set={"short":{"was":[{"line":"n/p","why":w} for w in why]}})
+            why=[] if R.random()<.5 else [R.choice(["r1","r2","r3"," r1 ","r2\n"])]; go(W,"write",rev=v["rev"],set={"short":{**GETS,"was":[{"line":"n/p","why":w} for w in why]}})
         elif agents and act<.75:
             l=R.choice(agents)
             if R.random()<.7: go(O,"say",on=f"line/{l['n']}",taken=True)
@@ -376,11 +377,11 @@ def took(seed,turns=90):
         if not r["ok"]: bad("refused")
         return r
     see=lambda: b.handle(O,{"v":VER,"id":"see","do":"read","project":"p","plan":"x","args":{}})["result"]
-    way=lambda x: {"about":"d","decided":x,"why":R.choice("wv"),"instead":[{"says":y,"means":"m","why_not":"n"} for y in "abc" if y!=x],"weight":"small","settles":["n/m"]}
+    way=lambda x: {"about":"d","decided":x,"why":R.choice("wv"),**NAMED,"instead":[{"says":y,"means":"m",**NAMED,"why_not":"n"} for y in "abc" if y!=x],"weight":"small","settles":["n/m"]}
     here=lambda v: next((x["decided"] for x in v["plan"]["decisions"]),None); text=lambda t: {"says":t,"step":"s1","check":{"does":"d","gives":"g"}}
     def writes(x,**more):
         cnt["n"]=cnt.get("n",0)+1; go(W,"write",rev=see()["rev"],**({"set":{D:way(x),"contract/n/m":text(f"for {x} {cnt['n']}"),**more}} if x else {"remove":[D],"set":more}))
-    go(W,"write",rev=0,set={"title":"t","about":"a","why":"w","today":"t","build":"b","steps/s1":{"title":"s","depends_on":[]},"contract/n/m":text("m"),D:way("a"),"things/n":{"name":"n","label":"feature","about":"a","state":"new","uses":[]}}); go(W,"send",rev=1)
+    go(W,"write",rev=0,set={"title":"t","about":"a","why":"w","today":"t","build":"b","short":GETS,"steps/s1":{"title":"s","depends_on":[]},"contract/n/m":text("m"),D:way("a"),"things/n":{"name":"n","label":"feature","about":"a","state":"new","uses":[]}}); go(W,"send",rev=1)
     ways=[]; approved=None; why=None; old=None; heard={}; want=None          # `want`: which line of theirs wants what back, and whether the agent said `done`. `ways`: those that the agent did, with whether it was after the last approval, and the reason that stood there then. `heard`: what stood there when they heard it
     def theirs(): return ways[-1][0] if ways and (ways[-1][1] or approved==ways[-1][0]) else None
     must=lambda: want[1] if want and want[2] else theirs()
@@ -393,7 +394,7 @@ def took(seed,turns=90):
             y=R.choice("abc"); n=go(O,"say",on=D,choose=y,saw=v["marks"][D]).get("n"); cnt["took"]+=1; want=None
             if not n: cnt["the agent's own"]+=1; ways.append([y,True,why and why.strip()]); heard.clear()          # it is theirs from now on, like any other
         elif act<.28 and not choice: writes(R.choice(["a","b","c",None]) if x else R.choice("abc"))
-        elif act<.4 and not choice: why=R.choice([None,"r1","r2"," r1 ","r3"]); go(W,"write",rev=v["rev"],set={"short":{"was":[{"decision":"d","why":why}] if why else []}})
+        elif act<.4 and not choice: why=R.choice([None,"r1","r2"," r1 ","r3"]); go(W,"write",rev=v["rev"],set={"short":{**GETS,"was":[{"decision":"d","why":why}] if why else []}})
         elif act<.43 and (theirs() or approved):
             y=theirs() or approved; want=[go(O,"say",on=R.choice([D,*(f"line/{l['n']}" for l in agents if l["on"]==D)]),words="Put it back",back=True)["n"],y,False]; cnt["wanted back"]+=1
         elif agents and act<.75: go(O,"say",on=f"line/{R.choice(agents)['n']}",taken=True)

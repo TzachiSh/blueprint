@@ -12,7 +12,12 @@ async fn a_line_says_what_read_and_todo_say() {
 
 #[tokio::test]
 async fn each_gets_what_it_may_do() {
-    list::each_gets_what_it_may_do(&new("a_line_says_what_todo_says")).await;
+    list::each_gets_what_it_may_do(&new("each_gets_what_it_may_do")).await;
+}
+
+#[tokio::test]
+async fn each_project_has_its_own_rights() {
+    list::each_project_has_its_own_rights(&new("each_project_has_its_own_rights")).await;
 }
 
 #[tokio::test]

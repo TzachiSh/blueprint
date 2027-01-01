@@ -172,7 +172,7 @@
    "why": {
     "code": "part_missing",
     "field": "plan",
-    "says": "why is missing; today is missing; things is missing; contract is missing; steps is missing; build is missing",
+    "says": "why is missing; today is missing; things is missing; contract is missing; steps is missing; build is missing; short/gets is missing; short/lost is missing",
     "instead": "the form in `guide`",
     "details": {
      "part": "why"
@@ -231,7 +231,10 @@
        },
        {
         "says": "A user who has orders can't be deleted",
-        "means": "No order changes. Somebody who asks to be deleted stays"
+        "means": "No order changes. Somebody who asks to be deleted stays",
+        "name": "A user who has orders can't be deleted",
+        "good": "No order changes",
+        "bad": "Somebody who asks to be deleted stays"
        }
       ],
       "weight": "large",
@@ -252,13 +255,19 @@
       "instead": [
        {
         "says": "The admin types the name",
-        "means": "Safer, and slower"
+        "means": "Safer, and slower",
+        "name": "The admin types the name of the user",
+        "good": "Safer",
+        "bad": "Slower"
        }
       ],
       "weight": "small",
       "settles": [
        "delete-user/ask"
-      ]
+      ],
+      "name": "It asks once before a user is deleted",
+      "good": "One press too many deletes nobody",
+      "bad": "One more press"
      },
      "contract/delete-user/gone": {
       "says": "A deleted user can't sign in",
@@ -350,7 +359,7 @@
    "id": "r8",
    "ok": true,
    "rev": 2,
-   "words": 400
+   "words": 445
   }
  },
  {
@@ -530,7 +539,10 @@
         },
         {
          "says": "A user who has orders can't be deleted",
-         "means": "No order changes. Somebody who asks to be deleted stays"
+         "means": "No order changes. Somebody who asks to be deleted stays",
+         "name": "A user who has orders can't be deleted",
+         "good": "No order changes",
+         "bad": "Somebody who asks to be deleted stays"
         }
        ],
        "weight": "large",
@@ -552,13 +564,19 @@
        "instead": [
         {
          "says": "The admin types the name",
-         "means": "Safer, and slower"
+         "means": "Safer, and slower",
+         "name": "The admin types the name of the user",
+         "good": "Safer",
+         "bad": "Slower"
         }
        ],
        "weight": "small",
        "settles": [
         "delete-user/ask"
        ],
+       "name": "It asks once before a user is deleted",
+       "good": "One press too many deletes nobody",
+       "bad": "One more press",
        "key": "ask"
       }
      ],
@@ -686,10 +704,10 @@
      "mail"
     ],
     "next": [],
-    "view": "925b9d5a80",
+    "view": "4e8a59f1ec",
     "marks": {
-     "decisions/orders": "6a13dcf1d1",
-     "decisions/ask": "d80c102402",
+     "decisions/orders": "3969279e56",
+     "decisions/ask": "858eb740e6",
      "contract/delete-user/gone": "31fcf51dc8",
      "contract/delete-user/admin": "6881879bac",
      "contract/delete-user/orders": "dc89970152",
@@ -723,7 +741,7 @@
    "args": {
     "on": "decisions/ask",
     "seen": true,
-    "saw": "d80c102402"
+    "saw": "858eb740e6"
    }
   },
   "answer": {
@@ -743,7 +761,7 @@
    "args": {
     "on": "decisions/orders",
     "choose": "They are deleted too",
-    "saw": "6a13dcf1d1"
+    "saw": "3969279e56"
    }
   },
   "answer": {
@@ -868,7 +886,10 @@
       "instead": [
        {
         "says": "They stay, without the name",
-        "means": "The sums stay right"
+        "means": "The sums stay right",
+        "name": "The orders of a deleted user stay, without the name",
+        "good": "Reports stay right",
+        "bad": "Nobody sees who bought"
        }
       ],
       "weight": "large",
@@ -918,7 +939,7 @@
    "id": "r18",
    "ok": true,
    "rev": 4,
-   "words": 360
+   "words": 404
   }
  },
  {
@@ -1011,7 +1032,7 @@
    "project": "shop",
    "plan": "delete-user",
    "args": {
-    "saw": "45abc32f64"
+    "saw": "51bd613c9a"
    }
   },
   "answer": {
@@ -1161,7 +1182,7 @@
    "project": "shop",
    "plan": "delete-user",
    "args": {
-    "saw": "5f6e30fe1a"
+    "saw": "02fc08622d"
    }
   },
   "answer": {

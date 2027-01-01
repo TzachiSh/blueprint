@@ -24,8 +24,18 @@ pub(crate) const ANOTHER: By = (CLI, "w2");
 pub(crate) const OWNER: By = (PAGE, "");
 
 pub(crate) fn decision(decided: Value, instead: Value) -> Value {
-    json!({ "about": "d", "decided": decided, "why": "w", "today": "t", "instead": [{ "says": instead, "means": "-" }],
-        "weight": "large", "settles": ["new-one/p"] })
+    json!({ "about": "d", "decided": decided, "why": "w", "today": "t", "instead": [way(instead)],
+        "weight": "large", "settles": ["new-one/p"], "name": "n", "good": "g", "bad": "b" })
+}
+
+/// Another way of a decision.
+pub(crate) fn way(says: Value) -> Value {
+    json!({ "says": says, "means": "-", "name": "n", "good": "g", "bad": "b" })
+}
+
+/// The short texts that `send` needs, with the reasons for what isn't as it was approved.
+pub(crate) fn short(was: Value) -> Value {
+    json!({ "gets": "g", "lost": [], "was": was })
 }
 
 pub(crate) fn step(on: &[&str]) -> Value {
@@ -39,7 +49,7 @@ pub(crate) fn line(says: &str, step: &str) -> Value {
 /// A plan with everything that `send` needs.
 pub(crate) fn full() -> Map<String, Value> {
     let plan = json!({
-        "title": "t", "about": "a", "why": "w", "today": "t", "build": "b",
+        "title": "t", "about": "a", "why": "w", "today": "t", "build": "b", "short": short(json!([])),
         "things/new-one": { "name": "n", "label": "feature", "about": "a", "state": "new", "uses": [] },
         "contract/new-one/p": line("p", "s2"),
         "contract/new-one/m": line("m", "s1"),
@@ -130,7 +140,11 @@ pub async fn guide<H: Harness>(h: &H) {
             "\"decisions/<key>\"",
             "\"contract/<thing>/<line>\"",
             "\"build\"",
-            "\"short\"?: {\"gets\"?: ",
+            // What `send` needs has no question mark, also inside of a part, and in an entry of a list that may be missing.
+            "\"short\": {\"gets\": ",
+            "\"limit\"?: \"...\", \"lost\": [",
+            "\"instead\"?: [{\"says\": \"...\", \"means\": \"...\", \"name\": \"...\", \"good\": \"...\", \"bad\": \"...\", \"lost\"?",
+            "\"setup/<key>\"?: {\"what\": \"...\", \"how\"?: \"...\", \"name\": ",
         ] {
             assert!(text.contains(place), "{place} isn't in {answer}");
         }
@@ -158,7 +172,7 @@ pub async fn guide<H: Harness>(h: &H) {
         .await;
     has_each(&why, &["title:", "steps/s1/title:", "decisions/d/weight:"]);
     let set = json!({ "rev": 0, "set": full() });
-    assert_eq!(plan.ok(AGENT, "write", set).await["words"], 21);
+    assert_eq!(plan.ok(AGENT, "write", set).await["words"], 28);
     let sent = plan.ok(AGENT, "send", json!({ "rev": 1 })).await;
     assert_eq!(sent["stage"], "with the owner");
 }
@@ -269,10 +283,9 @@ pub async fn a_line_has_an_example<H: Harness>(h: &H) {
     plan.ok(AGENT, "send", json!({ "rev": 2 })).await;
 }
 
-/// They may be missing, each of them alone too, and an empty `lost` says something else than none. What the owner reads
-/// is what the agent wrote, with the fields that nobody knows.
+/// `send` needs those by which the owner decides, and names all that are missing at once. An empty `lost` says that nothing
+/// is lost. What the owner reads is what the agent wrote, with the fields that nobody knows.
 pub async fn the_short_texts<H: Harness>(h: &H) {
-    // `sent` is a plan without any.
     let plan = Plan::sent(h).await;
     let mut asks = decision(json!("a"), json!("b"));
     for (field, text) in [("name", "n"), ("good", "g"), ("bad", "b"), ("lost", "l")] {
@@ -280,16 +293,16 @@ pub async fn the_short_texts<H: Harness>(h: &H) {
         asks["instead"][0][field] = json!(text);
     }
     asks["story"] = json!("s");
-    let short = json!({ "gets": "g", "shows": [{ "of": "o", "now": "n", "then": "t" }, { "now": "n", "then": "t" }],
+    let texts = json!({ "gets": "g", "shows": [{ "of": "o", "now": "n", "then": "t" }, { "now": "n", "then": "t" }],
         "limit": "l", "lost": [{ "what": "w", "when": "w", "more": "m", "later": true }, { "what": "w" }],
         "was": [{ "line": "new-one/p", "name": "n", "why": "w" }], "odd": "kept" });
     let setup = json!({ "what": "w", "name": "n" });
-    let set = json!({ "short": short, "decisions/d": asks, "setup/k": setup });
+    let set = json!({ "short": texts, "decisions/d": asks, "setup/k": setup });
     plan.ok(AGENT, "write", json!({ "rev": 1, "set": set }))
         .await;
     plan.ok(AGENT, "send", json!({ "rev": 2 })).await;
     let see = plan.see().await["plan"].clone();
-    assert_eq!(see["short"], short);
+    assert_eq!(see["short"], texts);
     let decision = &see["decisions"][0];
     assert_eq!(
         (&decision["story"], &decision["lost"]),
@@ -297,17 +310,63 @@ pub async fn the_short_texts<H: Harness>(h: &H) {
     );
     assert_eq!(decision["instead"][0]["bad"], "b");
     assert_eq!(see["setup"][0]["name"], "n");
-    let mut rev = 2;
-    for short in [json!({}), json!({ "lost": [] }), json!({ "gets": "g" })] {
-        let write = json!({ "rev": rev, "set": { "short": short } });
-        plan.ok(AGENT, "write", write).await;
-        rev += 1;
-        plan.ok(AGENT, "send", json!({ "rev": rev })).await;
-        assert_eq!(plan.see().await["plan"]["short"], short);
+    // What needn't be there.
+    let least = json!({ "gets": "g", "lost": [] });
+    plan.ok(
+        AGENT,
+        "write",
+        json!({ "rev": 2, "set": { "short": least } }),
+    )
+    .await;
+    plan.ok(AGENT, "send", json!({ "rev": 3 })).await;
+    assert_eq!(plan.see().await["plan"]["short"], least);
+    // What has to be: each one alone, and all of them together.
+    let mut rev = 3;
+    let mut all = Vec::new();
+    for (place, field, missing) in [
+        ("short", "gets", "short/gets"),
+        ("short", "lost", "short/lost"),
+        ("decisions/d", "name", "decisions/d/name"),
+        ("decisions/d", "good", "decisions/d/good"),
+        ("decisions/d", "bad", "decisions/d/bad"),
+        ("decisions/d", "instead/name", "decisions/d/instead/0/name"),
+        ("decisions/d", "instead/good", "decisions/d/instead/0/good"),
+        ("decisions/d", "instead/bad", "decisions/d/instead/0/bad"),
+        ("setup/k", "name", "setup/k/name"),
+    ] {
+        let whole = json!({ "short": least, "decisions/d": asks, "setup/k": setup });
+        let mut set = whole.clone();
+        let (of, name) = match field.strip_prefix("instead/") {
+            Some(name) => (&mut set[place]["instead"][0], name),
+            None => (&mut set[place], field),
+        };
+        of.as_object_mut().unwrap().remove(name);
+        plan.ok(AGENT, "write", json!({ "rev": rev, "set": set }))
+            .await;
+        let why = plan.no(AGENT, "send", json!({ "rev": rev + 1 })).await;
+        assert_eq!(why["code"], "part_missing", "{why}");
+        assert_eq!(why["details"]["part"], missing, "{why}");
+        let says = format!("{missing} is missing");
+        assert_eq!(why["says"], json!(says), "{why}");
+        plan.ok(AGENT, "write", json!({ "rev": rev + 1, "set": whole }))
+            .await;
+        plan.ok(AGENT, "send", json!({ "rev": rev + 2 })).await;
+        rev += 2;
+        all.push(says);
     }
-    let out = json!({ "rev": rev, "remove": ["short"] });
-    plan.ok(AGENT, "write", out).await;
-    plan.ok(AGENT, "send", json!({ "rev": rev + 1 })).await;
+    let bare = |mut one: Value| {
+        for field in ["name", "good", "bad"] {
+            one.as_object_mut().unwrap().remove(field);
+        }
+        one
+    };
+    let mut none = bare(asks);
+    none["instead"][0] = bare(none["instead"][0].clone());
+    let set = json!({ "decisions/d": none, "setup/k": bare(setup) });
+    let write = json!({ "rev": rev, "set": set, "remove": ["short"] });
+    plan.ok(AGENT, "write", write).await;
+    let why = plan.no(AGENT, "send", json!({ "rev": rev + 1 })).await;
+    assert_eq!(why["says"], all.join(". "), "{why}");
 }
 
 pub async fn too_much_or_no_text<H: Harness>(h: &H) {
