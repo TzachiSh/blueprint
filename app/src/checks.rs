@@ -202,30 +202,29 @@ plan "p" "a", version 1"#,
     assert_eq!(said(old), Some((1, Some(json!(SECRET)))));
 }
 
-/// Two start at once on a database that is new, and on one where a start was cut off. Both open, and have the same plans.
+/// Two start at once on plans in their old form. Both open, and only one of them moves the plans.
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "needs Docker: scripts/up.sh"]
-async fn two_starts_at_once() {
-    let new = database("from_nothing", "create database from_nothing").await;
-    let cut = database("cut_off", "create database cut_off").await;
-    let mut dolt = beside(&cut.0).await;
-    for file in [
-        include_str!("store/sql/tables/ignored.sql"),
-        include_str!("store/sql/tables/plans.sql"),
-    ] {
-        sqlx::raw_sql(file).execute(&mut dolt).await.expect(file);
+async fn two_starts_move_once() {
+    let on = database("two", "create database two").await;
+    let _plans = Plans::made(&on).await;
+    let mut dolt = beside(&on.0).await;
+    let mut old = records(&mut dolt).await;
+    for record in old.values_mut() {
+        let record = record.as_object_mut().expect("a record");
+        record.remove("wants");
+        record.remove("took");
     }
-    for on in [new, cut] {
-        let (one, other) = tokio::join!(on.open(), on.open());
-        let (one, other) = (one.expect("one opens"), other.expect("the other opens"));
-        let a = place("plan", "p", "a");
-        let first = one.add(ask("cli/w", "1", json!(0)), vec![(a.clone(), 0, json!(1))]);
-        first.await.expect("a save of the one");
-        let next = other.add(ask("cli/w", "2", json!(0)), vec![(a.clone(), 1, json!(2))]);
-        next.await.expect("a save of the other on top of it");
-        let newest = one.get(&a, None).await.expect("get");
-        assert_eq!(said(newest), Some((2, Some(json!(2)))));
+    put_all(&mut dolt, &old).await;
+    let (one, other) = tokio::join!(on.open(), on.open());
+    one.expect("one opens");
+    other.expect("the other opens");
+    for (name, record) in records(&mut dolt).await {
+        let both = record["wants"].is_object() && record["took"].is_object();
+        assert!(both, "{name}: {record}");
     }
+    let moves = "select message from dolt_log where message = 'the plans in their new form'";
+    assert_eq!(texts(&mut dolt, moves).await.len(), 1);
 }
 
 /// The plans as the Blueprint before the move saved them, beside its empty tables. All of them get their new form or
