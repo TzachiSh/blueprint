@@ -133,7 +133,7 @@ async fn goes<S: Store>(plan: &Plan<S>, step: usize) {
             plan.ok(AGENT, "write", write).await;
         }
         1 => {
-            let setup = json!({ "setup/mail": { "what": "two accounts" } });
+            let setup = json!({ "setup/mail": { "what": "two accounts", "name": "n" } });
             plan.write(setup).await;
             plan.send(&[]).await;
         }
