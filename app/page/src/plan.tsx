@@ -8,10 +8,9 @@ import { Whole } from "./contract.tsx";
 import { DecisionCard, decisionsOf } from "./decision.tsx";
 import { type Decision, type Here, Keeps, link, planOf, Stays, type Still, told, unsaved, useDraft, useHere, useOut, useSay, Where } from "./here.tsx";
 import { Head } from "./head.tsx";
-import { isText, kept as keptAt, names } from "./kept.ts";
 import { withoutMoves, withoutReasons } from "./facts.ts";
 import { arrive, hasChanged, look as looked, newsOf, see } from "./saw.ts";
-import { isBehind as isBehindIt, type Said, textOf, useSaid } from "./said.ts";
+import { isBehind as isBehindIt, type Said, unsentOn, useSaid } from "./said.ts";
 import { t } from "./texts.ts";
 import { Bar, NotLetIn, Press, Problem, State, Top, Waiting } from "./shell.tsx";
 
@@ -35,9 +34,7 @@ function typedElsewhere(at: string, { screen, parts, can }: Here["now"], said: S
     if (screen.gone.some((one) => name === ("decision" in one ? `decisions/${one.decision}` : `contract/${one.line}`))) return true;
     return screen.lines.some((line) => line.by === "agent" && !line.closed && name === `line/${line.n}`);
   };
-  // What is on its way goes out of its field by itself.
-  const goes = (name: string) => said.some((one) => one.field === name && !one.why && textOf(one) === keptAt(`draft/${at}/${name}`, isText)?.trim());
-  return names(`draft/${at}/`).filter((name) => !goes(name)).filter((name) => can.length === 0 || !hasField(name)).sort();
+  return unsentOn(at, said).filter((name) => can.length === 0 || !hasField(name)).sort();
 }
 
 export function PlanPage({ project, plan, view }: { project: string; plan: string; view: string[] }) {
@@ -225,8 +222,6 @@ function NextBar({ on, decision }: { on: string; decision: Decision | undefined 
   const say = useSay();
   const [draft] = useDraft(on);
   const words = decision ? draft.trim() : "";
-  const isGoing = useOut((one) => one.field === on && textOf(one) === words);
-  const isNew = !!words && !isGoing;
   // What is typed has no other place that says it. A way tells of its own press.
   const isOut = useOut((one) => one.field === on);
   const at = led.findIndex((d) => d === decision);
@@ -234,7 +229,7 @@ function NextBar({ on, decision }: { on: string; decision: Decision | undefined 
   const whole = link(project, plan, "plan");
   const go = () => {
     if (decision && can.length > 0 && now.screen.stage !== "dropped") {
-      if (isNew) say({ on, words }, on);
+      if (words) say({ on, words }, on);
       if (!looked(decision)) say({ on, seen: true, saw: screen.marks[on] ?? "" });
     }
     location.hash = next ? link(project, plan, "decide", next.key) : whole;
@@ -242,7 +237,7 @@ function NextBar({ on, decision }: { on: string; decision: Decision | undefined 
   return (
     <ActBar says={isOut ? t("outGoing") : undefined} isOld={hasChanged(screen, now.screen) || isBuilt(screen) !== isBuilt(now.screen)}>
       <a className="ghost to-end" href={whole}>To the end</a>
-      <Press className="main to-next" onClick={go}>{isNew ? "Send, and next" : "Next"}</Press>
+      <Press className="main to-next" onClick={go}>{words ? "Send, and next" : "Next"}</Press>
     </ActBar>
   );
 }

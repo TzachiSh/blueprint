@@ -4,8 +4,8 @@ import { createContext, type ReactNode, type Ref, useCallback, useContext, useId
 import { flushSync } from "react-dom";
 import type { Refusal } from "./blueprint.ts";
 import { fieldName, fields, type News, places } from "./compare.ts";
-import { isText, keep, kept, names, version, watch } from "./kept.ts";
-import { argsOf, isBefore, isInDoubt, isYes, leave as leaveUnsaved, passes, type Press as Pressed, type Said, say, textOf, undo } from "./said.ts";
+import { version, watch } from "./kept.ts";
+import { argsOf, isBefore, isInDoubt, isYes, passes, type Press as Pressed, type Said, say, textOf, type, unsentIn, unsentOn } from "./said.ts";
 import { isTheirs } from "./saw.ts";
 import { Press } from "./shell.tsx";
 import { t } from "./texts.ts";
@@ -108,7 +108,7 @@ export function unsaved(at: string, said: Said[], { screen, began }: Here["now"]
     else if (known.length === 1) says.push(t("outNotOf", { what: known[0] ?? "" }));
     says.push(!hasPlace(screen, last) ? t("outNoPlace") : unsure(last, began) ?? told(last.why));
     if (typeof last.why === "object" && last.why.field === "saw" && !argsOf(last).choose) says.push(t("outNoCount"));
-    if (names(`draft/${at}/`).some((name) => name.replace(/^says /, "") === argsOf(last).on)) says.push(t("outTyped"));
+    if (unsentOn(at, said).some((name) => name.replace(/^says /, "") === argsOf(last).on)) says.push(t("outTyped"));
   }
   const yes = said.findLast((one) => isYes(one) && one.why && !isInDoubt(one, began));
   const no = yes?.why;
@@ -204,19 +204,11 @@ export function Rest({ of, but }: { of: Record<string, unknown>; but: string[] }
   );
 }
 
-/** What somebody typed stays in the browser with each letter, until it is sent or they throw it away. */
-export function useDraft(name: string): [string, (text: string) => void] {
+/** What somebody typed stays in the browser with each letter, until it is sent or they throw it away. What isn't saved stands there again. */
+export function useDraft(name: string): [string, (text: string, isAnew?: boolean) => void] {
   useSyncExternalStore(watch, version);
-  const { at } = useHere();
-  const key = `draft/${at}/${name}`;
-  return [
-    kept(key, isText) ?? "",
-    (text) => {
-      // It is for the agent, so a yes that still has its Undo waits for it, as it does for everything that isn't sent.
-      if (text) undo(at);
-      keep(key, text || undefined);
-    },
-  ];
+  const { at, said } = useHere();
+  return [unsentIn(at, said, name) ?? "", (text, isAnew = false) => type(at, name, text, isAnew)];
 }
 
 type Left = { text: string; isSent: boolean };
@@ -253,12 +245,10 @@ export function useTyped(name: string) {
 /** The buttons under what somebody typed. All of them stay, whichever was pressed. */
 export function Sends({ name, send, args }: { name: string; send: string; args: (text: string) => SayArgs }) {
   const { draft, setDraft, left, leave } = useTyped(name);
-  const { at } = useHere();
   const say = useSay();
   const busy = useOut((one) => one.field === name);
   const throwAway = () => {
     leave();
-    leaveUnsaved(at, (one) => one.field === name);
     setDraft("");
   };
   return (
@@ -283,8 +273,13 @@ export type Writes = {
 /** Where the owner writes, and what becomes of it. */
 export function Field({ field, ...props }: Writes & { field?: Ref<HTMLTextAreaElement> }) {
   const { draft, setDraft, left } = useTyped(props.name);
-  /** What stands in the field when nobody wrote anything: only spaces, or what stood there at first. */
-  const [blank, setBlank] = useState<string>();
+  /** The last that they typed here. Spaces make no other words of it, so only the field itself has them. */
+  const [last, setLast] = useState<string>();
+  const isBlank = (text: string) => ["", props.first?.trim()].includes(text.trim());
+  const stands = draft || (left?.text ?? props.first ?? "");
+  // That they emptied it here is over once there are words again, also from another tab.
+  if (draft && last !== undefined && isBlank(last)) setLast(undefined);
+  const value = last !== undefined && (isBlank(last) || last.trim() === stands.trim()) ? last : stands;
   const id = useId();
   const told = useContext(Told);
   return (
@@ -295,12 +290,14 @@ export function Field({ field, ...props }: Writes & { field?: Ref<HTMLTextAreaEl
         id={id}
         ref={field}
         dir="auto"
-        value={draft || (left?.text ?? blank ?? props.first ?? "")}
+        value={value}
         onChange={(e) => {
-          const { value } = e.target;
-          const isBlank = ["", props.first?.trim()].includes(value.trim());
-          setBlank(isBlank ? value : undefined);
-          setDraft(isBlank ? "" : value);
+          const text = e.target.value;
+          setLast(text);
+          // The first letter of a new text took the place of all that stood there.
+          const isAnew = isBlank(value) || (text.length === 1 && (e.nativeEvent as InputEvent).data === text);
+          if (!isAnew && left?.isSent && text.trim() === left.text) return;
+          setDraft(isBlank(text) ? "" : text, isAnew);
         }}
       />
       {told && <p role="alert" className="trouble" tabIndex={0}>{told}</p>}

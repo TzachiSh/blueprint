@@ -111,3 +111,198 @@ test("that a press isn’t saved, and that they let it go, comes to a tab whose 
   }
   await other.unrouteAll({ behavior: "ignoreErrors" });
 });
+
+/** Where they write something about the whole plan, with its button. */
+const field = (page: Page) => page.locator(".pop").getByRole("textbox", { name: "Question or change" });
+const send = (page: Page) => page.locator(".pop .page").filter({ visible: true }).getByRole("button", { name: "Send", exact: true });
+async function writesIn(tab: Page): Promise<void> {
+  await trial.known(tab);
+  await tab.goto(`${trial.page}/#/${agent.project}/one/plan/ask`);
+  await expect(field(tab)).toBeVisible();
+}
+/** Whatever this tab asks of this kind waits until the check lets it go, one by one or all. `came` counts them. */
+async function holds(page: Page, what: "read" | "say") {
+  const waits: (() => void)[] = [];
+  let isOpen = false;
+  const is = { came: 0, letsFirst: () => waits.shift()?.(), lets: () => ((isOpen = true), waits.forEach((go) => go())) };
+  await page.route("**/ask", async (route) => {
+    if (route.request().postDataJSON().do !== what) return route.fallback();
+    is.came++;
+    if (!isOpen) await new Promise<void>((go) => waits.push(go));
+    await route.fallback();
+  });
+  return is;
+}
+/** The pressed tab has the turn to send. This one asks for it only when the check says so. */
+async function waitsForTurn(tab: Page): Promise<() => Promise<void>> {
+  await tab.addInitScript(() => {
+    const real = navigator.locks.request.bind(navigator.locks) as (...all: unknown[]) => Promise<unknown>;
+    const may = new Promise<void>((go) => Object.assign(window, { mayTurn: go }));
+    navigator.locks.request = (async (name: string, ...more: unknown[]) => {
+      if (name.startsWith("said/") && !sessionStorage.hadTurn) await may;
+      return real(name, ...more);
+    }) as typeof navigator.locks.request;
+  });
+  return () => tab.evaluate(() => {
+    sessionStorage.hadTurn = "yes";
+    (window as unknown as { mayTurn: () => void }).mayTurn();
+  });
+}
+/** The words are saved, and this tab knows it. */
+const hears = async (tab: Page) => {
+  await expect(tab.locator(".bar")).toContainText("Waiting for agent", { useInnerText: true, timeout: 20_000 });
+  await expect(tab.locator(".bar")).not.toContainText("Sending", { useInnerText: true });
+};
+const lines = async () => (await agent.read("one")).lines.map((line: { words: string }) => line.words);
+/** They type it anew, over all that stands there. */
+const typesAgain = async (tab: Page, words: string) => {
+  await field(tab).press("ControlOrMeta+a");
+  await field(tab).pressSequentially(words);
+};
+/** New words stand there in every tab, also after a reload, and go out as such. */
+async function staysNew(tabs: Page[], words: string): Promise<void> {
+  for (const isReloaded of [false, true]) {
+    for (const tab of tabs) {
+      if (isReloaded) await tab.reload();
+      await expect(field(tab)).toHaveValue(words);
+      await expect(send(tab)).toBeEnabled();
+    }
+  }
+  expect(await lines()).toEqual([words]);
+  await send(tabs[0]!).click();
+  await expect.poll(lines, { timeout: 20_000 }).toEqual([words, words]);
+  for (const tab of tabs) await expect(send(tab)).toBeDisabled({ timeout: 20_000 });
+}
+/** It says that they were sent, and nothing is left to send. After a reload the field is empty. */
+async function isSent(tabs: Page[], words: string): Promise<void> {
+  for (const tab of tabs) {
+    await hears(tab);
+    await expect(send(tab)).toBeDisabled();
+    await expect(send(tab)).toHaveAttribute("aria-pressed", "true");
+  }
+  for (const tab of tabs) {
+    await tab.reload();
+    await expect(field(tab)).toHaveValue("");
+    await expect(send(tab)).toBeDisabled();
+  }
+  expect(await lines()).toEqual([words]);
+}
+
+test("the same words typed again stay, also when other tabs hear only then that the first ones are saved", async ({ page, context }) => {
+  await agent.sends("one", example());
+  const [other, third] = [await context.newPage(), await context.newPage()];
+  for (const tab of [other, third]) await waitsForTurn(tab);
+  for (const tab of [page, other, third]) await writesIn(tab);
+  const late = [await holds(page, "read"), await holds(third, "read")];
+  await field(page).fill("Wait");
+  await send(page).click();
+  await hears(other);
+  await expect(page.locator(".bar")).toContainText("Sending", { useInnerText: true });
+  await typesAgain(other, "Wait");
+  for (const { lets } of late) lets();
+  for (const tab of [page, third]) await hears(tab);
+  await staysNew([page, other, third], "Wait");
+});
+
+test("the same words typed again stay in the tab that goes on for a closed one, and the first ones don't go out again", async ({ page, context }) => {
+  await agent.sends("one", example());
+  const other = await context.newPage();
+  const mayTurn = await waitsForTurn(other);
+  for (const tab of [page, other]) await writesIn(tab);
+  const saved = Promise.withResolvers<void>();
+  // It is saved, and its answer never comes.
+  await page.route("**/ask", async (route) => {
+    if (route.request().postDataJSON().do !== "say") return route.fallback();
+    await route.fetch();
+    saved.resolve();
+  });
+  // The pressed tab never looks again, so the words still wait when it closes.
+  const looks = await holds(page, "read");
+  const reads = await holds(other, "read");
+  const says = await holds(other, "say");
+  await field(page).fill("Wait");
+  await send(page).click();
+  await saved.promise;
+  // First the look that the bell brings, and then the one before it would send.
+  await expect.poll(() => reads.came, { timeout: 20_000 }).toBe(1);
+  await mayTurn();
+  await page.close();
+  looks.lets();
+  await expect.poll(() => reads.came, { timeout: 20_000 }).toBe(2);
+  reads.letsFirst();
+  await hears(other);
+  await typesAgain(other, "Wait");
+  reads.lets();
+  says.lets();
+  // Whatever waited had its turn, and one more look came after it.
+  await expect.poll(() => other.evaluate(async () => (await navigator.locks.query()).held?.some(({ name }) => name?.startsWith("said/")))).toBe(false);
+  await other.evaluate(() => dispatchEvent(new Event("online")));
+  await expect.poll(() => reads.came, { timeout: 20_000 }).toBeGreaterThan(2);
+  expect(says.came).toBe(0);
+  await staysNew([other], "Wait");
+});
+
+for (const first of ["another tab", "the pressed tab"]) {
+  for (const [name, key] of [["a space", " "], ["a letter", "x"]] as const) {
+    test(`words that are on their way stay the same after ${name} more and less, when ${first} hears first that they are saved`, async ({ page, context }) => {
+      await agent.sends("one", example());
+      const other = await context.newPage();
+      await waitsForTurn(other);
+      for (const tab of [page, other]) await writesIn(tab);
+      const isOther = first === "another tab";
+      const late = await holds(isOther ? page : other, "read");
+      const says = await holds(page, "say");
+      if (isOther) says.lets();
+      await field(page).fill("Wait");
+      await send(page).click();
+      if (isOther) await hears(other);
+      await expect(page.locator(".bar")).toContainText("Sending", { useInnerText: true });
+      await field(page).press("End");
+      await field(page).press(key);
+      await expect(field(page)).toHaveValue(`Wait${key}`);
+      await field(page).press("Backspace");
+      await expect(field(page)).toHaveValue("Wait");
+      says.lets();
+      if (!isOther) await hears(page);
+      late.lets();
+      await isSent([page, other], "Wait");
+    });
+  }
+}
+
+test("a letter that they take away again only after the words are saved makes no new words", async ({ page }) => {
+  await agent.sends("one", example());
+  await writesIn(page);
+  const says = await holds(page, "say");
+  await field(page).fill("Wait");
+  await send(page).click();
+  await field(page).press("End");
+  await field(page).press("x");
+  says.lets();
+  await hears(page);
+  await expect(field(page)).toHaveValue("Waitx");
+  await expect(send(page)).toBeEnabled();
+  await field(page).press("Backspace");
+  await isSent([page], "Wait");
+});
+
+test("the same words typed again while the first ones are on their way are new, in every tab", async ({ page, context }) => {
+  await agent.sends("one", example());
+  const other = await context.newPage();
+  await waitsForTurn(other);
+  for (const tab of [page, other]) await writesIn(tab);
+  const says = await holds(page, "say");
+  await field(page).fill("Wait");
+  await send(page).click();
+  await field(page).fill("");
+  await expect(field(page)).toHaveValue("");
+  await field(page).pressSequentially("Wait");
+  // Touched in the other tab, they stay what they are.
+  await expect(field(other)).toHaveValue("Wait");
+  await field(other).press("End");
+  await field(other).press("x");
+  await field(other).press("Backspace");
+  says.lets();
+  for (const tab of [page, other]) await hears(tab);
+  await staysNew([page, other], "Wait");
+});

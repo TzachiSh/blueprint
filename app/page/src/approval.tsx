@@ -11,8 +11,8 @@ import { afterColon, allChanges, placeOf as reasonOn, together, type Change, typ
 import { type Decision, Field, type Here, isAccepted, type Line, link, markOf, Pen, planOf, Rest, Swap, Text, unsaved, useCan, useDraft, useHere, useNews, useOut, useSay, type Writes } from "./here.tsx";
 import { aboutPages, Head } from "./head.tsx";
 import { IdRow } from "./id.tsx";
-import { isText, kept, names, version, watch } from "./kept.ts";
-import { argsOf, hurry, isBefore, isInDoubt, isLost, isWaiting as isWaitingNow, isYes, leave, type Said } from "./said.ts";
+import { version, watch } from "./kept.ts";
+import { argsOf, hurry, isBefore, isInDoubt, isLost, isWaiting as isWaitingNow, isYes, leave, type Said, unsentIn, unsentOn } from "./said.ts";
 import { Undo } from "./undo.tsx";
 import { hasChanged } from "./saw.ts";
 import { back, Comes, CROSS, Danger, type Does, Go, Icon, onceCalm, open, type Page, Pop, rest, Row, Unfold, WARNS } from "./pop.tsx";
@@ -186,7 +186,7 @@ function useTurn(wants: Is): [Is, () => void] {
 type Changes = { changes: Change[]; /** Those with a card on the screen, by card. */ cards: Change[][]; /** The places without one. */ others: string[]; all: Set<string> };
 function useChanges(): Changes {
   const here = useHere();
-  const { screen, news, at } = here;
+  const { screen, news, at, said } = here;
   const changes = allChanges(screen, news);
   // What became of a sentence of their own stands above with its own words, until they took or answered it.
   const theirs = wroteAt(screen.lines);
@@ -195,7 +195,7 @@ function useChanges(): Changes {
   const [seen] = useState(() => screen.gone.filter((one) => {
     const on = onOf(one);
     if (changes.some((change) => change.on === on) || hasStayed(here, on)) return false;
-    return news.some((other) => other.on === on) || screen.lines.some((line) => line.by === "owner" && line.on === on) || kept(`draft/${at}/${on}`, isText) !== undefined;
+    return news.some((other) => other.on === on) || screen.lines.some((line) => line.by === "owner" && line.on === on) || unsentIn(at, said, on) !== undefined;
   }));
   const cards = together([...shown, ...seen.map((one): Change => ({ key: onOf(one), on: onOf(one), isGone: true, isSeen: true, differs: [{ was: goneName(here, one) }] }))], news);
   const all = new Set([...changes, ...cards.flat(), ...news].map(({ on }) => on));
@@ -644,7 +644,7 @@ export function useNow(): Now & { mayApprove: boolean; mayUndo: boolean; label: 
   const isUnsaved = said.some(isLost);
   const yes = said.findLast((one) => isYes(one) && (!one.why || isInDoubt(one, now.began)));
   const open_ = lines.filter((line) => line.by === "agent" && !line.closed);
-  const [unsent] = names(`draft/${at}/`);
+  const [unsent] = unsentOn(at, said);
   const mayUndo = !!yes && !yes.isOut && yes.ended === undefined;
   const to = (id: string) => document.getElementById(id)?.scrollIntoView({ block: "center" });
   /** Where the words are: under what has no field on this screen, in the popup with their field, or at the line of the agent that they answer. */
@@ -945,14 +945,14 @@ function Typed({ name, children }: { name: string; children: string }) {
   const [draft] = useDraft(name);
   return <span className={draft ? "typed" : undefined}>{children}</span>;
 }
-const writes = (at: string) => (open: string, field: Writes): Does => ({ typed: kept(`draft/${at}/${field.name}`, isText), name: <Typed name={field.name}>{open}</Typed>, opens: <Field {...field} /> });
-const abouts = (at: string) => (on: string) => writes(at)(t("change"), { name: on, label: t("changeField"), send: t("send"), args: (words) => ({ on, words }) });
+const writes = ({ at, said }: Here) => (open: string, field: Writes): Does => ({ typed: unsentIn(at, said, field.name), name: <Typed name={field.name}>{open}</Typed>, opens: <Field {...field} /> });
+const abouts = (here: Here) => (on: string) => writes(here)(t("change"), { name: on, label: t("changeField"), send: t("send"), args: (words) => ({ on, words }) });
 
 function usePages(chose: Decision[], { changes, cards, others, all }: Changes, page: string | undefined): Page[] {
   const here = useHere();
   const { screen, can, now } = here;
   const say = useSay();
-  const [write, about] = [writes(here.at), abouts(here.at)];
+  const [write, about] = [writes(here), abouts(here)];
   const mayWrite = useCan();
   const { mayApprove, says, label } = useNow();
   const away = useAway();
