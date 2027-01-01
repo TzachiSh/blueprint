@@ -750,6 +750,21 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
       expect(page.url()).toBe(`${trial.page}/#/`);
     });
 
+    test("a plan that begins to wait between two pages of one answer is there, also when no other news comes", async ({ page }) => {
+      const world = new World();
+      for (const n of Array(40).keys()) world.add("b", `m${n + 100}`);
+      world.most = 15;
+      await opens(page, world);
+      world.after = 300;
+      await news(page, world);
+      // The first page is made, and on its way.
+      await expect.poll(() => world.isAsked).toBe(true);
+      world.add("b", "m130", { stage: "with the owner", waits: { for: "approve", count: 1 } });
+      await show(page).click();
+      await expect(now(page).getByRole("heading")).toHaveText("One plan waits for you");
+      await expect(page.locator("a[href='#/b/m130']")).toContainText("Waits for your yes");
+    });
+
     for (const seed of SEEDS) {
       test(`whatever changes, each row that can stay does: game ${seed}`, async ({ page }) => {
         test.setTimeout(120_000);
