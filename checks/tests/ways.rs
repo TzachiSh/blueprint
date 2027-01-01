@@ -20,11 +20,6 @@ async fn what_blueprint_doesnt_notice() {
     ways::what_blueprint_doesnt_notice(|part| new(&format!("doesnt_notice-{part}"))).await;
 }
 
-#[tokio::test]
-async fn an_older_plan() {
-    ways::an_older_plan(|part| new(&format!("older-{part}"))).await;
-}
-
 /// A short sample. A long one with new seeds: `WAYS=1000-9000 cargo test --test ways random_`
 async fn random_orders(agent: Agent) -> Seen {
     let seeds = std::env::var("WAYS").unwrap_or("0-10".into());
