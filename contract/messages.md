@@ -207,7 +207,7 @@ Each item is one act. A connection gets only the items that its capabilities all
 ## Errors
 [errors.json](errors.json) is the list of all that Blueprint refuses with. It says for each `code` when it comes, what it says, what to do, and what stands in its `details`. A change to an error is made there, and only there. In its texts `{name}` is a fact of the error, and `{open.line}` the `line` of each one in `open`.
 
-- **A program goes by `code`,** and never by a sentence. After the first release a code keeps its name and its meaning. Until then `report`, `things` and `search` have no codes of their own beside `cause_missing`: they come with those asks.
+- **A program goes by `code`,** and never by a sentence. `report`, `things` and `search` have no codes of their own yet beside `cause_missing`: they come with those asks.
 - **`field`** says which part of the ask was wrong, by its place. One that is missing or that nobody knows is named itself: `steps/s3/title`.
 - **`details`** are the facts, by their names, such as `{ newest: 7 }`. It isn't there when there are none. It never holds a secret, and never repeats what somebody wrote into the refused ask. One name has one kind of value: `line` is the number of a line, and `requirement` the key of a line of the contract.
 - **With several faults** `code`, `field` and `details` are those of the first, and `says` names up to 20.
