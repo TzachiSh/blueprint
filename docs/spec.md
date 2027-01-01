@@ -41,7 +41,7 @@ A small, clear fix needs no plan. [The guide](../contract/guide.md) says when th
 | 3 | **Agent:** know the project | `things`, `list`, `read`, `search` | What is there, what uses what, what is planned, the contract of each, what was decided and why, and the bugs | Nobody planned there yet: it is empty, and the agent reads the code |
 | 4 | **Agent:** write a plan | `guide`, `write`, `send` | The plan is with the owner | Something is missing: refused, with a list |
 | 5 | **Owner:** see what waits | Opens the page | What waits, and the plan: one decision on a screen, and the contract | A plan can't be read: it is named, and the others show |
-| 6 | **Owner:** go through it | On each decision: what the agent decided, why, and the other way. Next leaves it. Or they take the other way, write what is wrong, or write a line of the contract themselves | Only that comes back changed, and the rest stays | The decision was written anew meanwhile: the press is refused, and they see the new one |
+| 6 | **Owner:** go through it | On each decision: what the agent decided, why, and the other way. Next leaves it. Or they take the other way, write what is wrong, or write a line of the contract themselves | Only that comes back changed, and the rest stays | The decision was changed meanwhile: the press is refused, and they see the new one |
 | 7 | **Agent:** follow the owner | `todo` with `wait`, `write`, `send` | The plan is with the owner again | A line of the owner isn't handled: refused |
 | 8 | **Owner:** approve | Presses Approve, once, for the whole plan | What is on the screen is approved, with the time and the connection it came through. The agent that waits goes on | Something changed since they looked, or something is open: refused, with what it is |
 | 9 | **Agent:** build | `report` each step: built, then accepted after the review. They go by the contract. At the end, each line of the contract, and what nobody agreed on | The page shows which steps are accepted and what is next. The owner takes what nobody agreed on into the contract, or says what to do with it | Not as agreed: the step goes back, and it isn't taken as built again without its cause. Stuck: it waits for the owner |
@@ -57,7 +57,7 @@ A small, clear fix needs no plan. [The guide](../contract/guide.md) says when th
 1. Nobody builds from a plan that wasn't approved, and an approval holds for exactly what was on the screen.
 2. Only a connection that may answer answers, and only one that may approve approves. Neither may write in that project. When, and through which connection, is kept.
 3. What the owner said, and an approval, is never lost: not in a crash, and not in a closed window.
-4. What the owner pressed on a decision doesn't count for one that was written anew, and they see that. An approval keeps which decisions they didn't look at.
+4. What the owner pressed on a decision doesn't count when its text changed since they looked, and they see that. An approval keeps which decisions they didn't look at.
 5. Everything the owner says is handled, or they see that it wasn't. A sentence that they wrote into the contract is never changed in that plan without telling them. A later plan shows it beside the new one, like every line.
 6. The same ask twice, or the same event twice, changes nothing more.
 7. An approved plan never changes. When something has to change, the plan is opened again, and nobody builds until the new one is approved.
@@ -80,7 +80,7 @@ A small, clear fix needs no plan. [The guide](../contract/guide.md) says when th
 
 **The first version shows:**
 - **A plan,** fast to go through: one decision on a screen, with what the agent decided, why, and the other way. **Next** leaves it and goes on. After the last one the whole contract, and one **Approve**. The owner can also approve at once. How many decisions they are led through is a setting, and one that can't be undone is always among them. The others stand by name before Approve, and not only as a number.
-- **The contract,** with the old text beside a line that changes, and what else holds for these things. What a person notices comes first. API, events, stored data and how it is built inside open with a press. Words go on any place, and the owner can write a line anew. A setting is always shown, and so is what only the owner can set up, with a mark for each. Then the agent's words, and what nobody agreed on.
+- **The contract,** with the old text beside a line that changes, and what else holds for these things. What a person notices comes first. API, events, stored data and how it is built inside open with a press. Words go on any place, and the owner can rewrite a line. A setting is always shown, and so is what only the owner can set up, with a mark for each. Then the agent's words, and what nobody agreed on.
 - **Building:** where each step stands, with the link to its change, and what is next. For a step that came back, what was wrong and its cause. One press stops it.
 - **The project:** one card on top says where it stands and what waits for the owner. Under it Features, Entities and Infrastructure, each with its contract, what it uses, what uses it, whether it is there or planned, its open bugs and its plans. Then the contract of the whole project. A plan that can't be read stands there by its name.
 
