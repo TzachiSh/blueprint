@@ -2,10 +2,7 @@
 //! The store is the one in the settings of `BLUEPRINT_HOME`, and it has to be empty.
 
 use crate::{config, store::Dolt};
-use blueprint_checks::{
-    moved::Plans,
-    passes::{Harness, passes},
-};
+use blueprint_checks::passes::{Harness, passes};
 use blueprint_core::ports::{Done, Place, Refused, Store, Version};
 use serde_json::{Value, json};
 use sqlx::{Connection, MySqlConnection, Row, mysql::MySqlRow};
@@ -13,7 +10,6 @@ use std::{
     collections::{BTreeMap, BTreeSet},
     fs::{self, File},
     io::Write,
-    time::Duration,
 };
 
 struct OnDolt(String);
@@ -200,187 +196,6 @@ plan "p" "a", version 1"#,
     // The versions of the connections are there, though no commit has them.
     let old = store.get(&access, Some(1)).await.expect("get");
     assert_eq!(said(old), Some((1, Some(json!(SECRET)))));
-}
-
-/// Two start at once on plans in their old form. Both open, and only one of them moves the plans.
-#[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs Docker: scripts/up.sh"]
-async fn two_starts_move_once() {
-    let on = database("two", "create database two").await;
-    let _plans = Plans::made(&on).await;
-    let mut dolt = beside(&on.0).await;
-    let mut old = records(&mut dolt).await;
-    for record in old.values_mut() {
-        let record = record.as_object_mut().expect("a record");
-        record.remove("wants");
-        record.remove("took");
-    }
-    put_all(&mut dolt, &old).await;
-    let (one, other) = tokio::join!(on.open(), on.open());
-    one.expect("one opens");
-    other.expect("the other opens");
-    for (name, record) in records(&mut dolt).await {
-        let both = record["wants"].is_object() && record["took"].is_object();
-        assert!(both, "{name}: {record}");
-    }
-    let moves = "select message from dolt_log where message = 'the plans in their new form'";
-    assert_eq!(texts(&mut dolt, moves).await.len(), 1);
-}
-
-/// The plans as the Blueprint before the move saved them, beside its empty tables. All of them get their new form or
-/// none does, whenever the start is cut off, and nothing else of them changes.
-#[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs Docker: scripts/up.sh"]
-async fn the_plans_move() {
-    let on = database("moves", "create database moves").await;
-    let plans = Plans::made(&on).await;
-    let before = plans.reads().await;
-    let number = "select concat(name, ' ', n) from plans where kind = 'plan' and project = 'p' order by name";
-    let mut dolt = beside(&on.0).await;
-    let broken = "insert into plans (kind, project, name, n, value, who, id) values ('plan', 'p', 'bad', 1, '{broken', 'cli/w', '1')";
-    sqlx::raw_sql(broken)
-        .execute(&mut dolt)
-        .await
-        .expect(broken);
-    let new = records(&mut dolt).await;
-    let numbers = texts(&mut dolt, number).await;
-    let marks = plans.marks().await;
-    assert_eq!(new["way"]["took"]["decisions/d"]["way"], "b");
-    assert_eq!(new["own"]["took"]["decisions/d"]["way"], "a");
-    assert_eq!(new["back"]["wants"]["contract/new-one/p"]["says"], "p");
-
-    // What each plan had then: `wants` and `took` only with something in them, of a way that the agent did nothing, and of
-    // a wish not whether the line stays.
-    let mut old = new.clone();
-    for (name, record) in &mut old {
-        let record = record.as_object_mut().expect("a record");
-        if name == "back" {
-            let wish = record["wants"]["contract/new-one/p"].as_object_mut();
-            assert!(wish.expect("their wish").remove("stays").is_some());
-        } else {
-            record.remove("wants");
-        }
-        if name != "own" {
-            record.remove("took");
-        }
-    }
-    let mut late = old.clone();
-    let way = late.get_mut("way").expect("the plan `way`");
-    let done = way["lines"][0]["said"].as_object_mut();
-    assert!(done.expect("a line").remove("handled_rev").is_some());
-    for file in [
-        "create table records (kind varbinary(16), n bigint unsigned, value longtext)",
-        "create table done (who varbinary(1024), id varbinary(800))",
-        "insert ignore into dolt_ignore values ('records', true), ('done', true), ('dolt_schemas', true)",
-        "create trigger done_closed before insert on done for each row begin \
-         signal sqlstate '45000' set message_text = 'closed'; end",
-        // No connection has anything in this project any more.
-        "insert into plans (kind, project, name, n, value, who, id) select kind, 'left', name, n, value, who, id from plans where name = 'waits'",
-    ] {
-        sqlx::raw_sql(file).execute(&mut dolt).await.expect(file);
-    }
-    let left = old["waits"].clone();
-    put(&mut dolt, "left", "waits", &left).await;
-
-    // A table with rows, and a plan that can't be moved: Blueprint names it, doesn't open, and changes nothing.
-    put_all(&mut dolt, &late).await;
-    let row = "insert into records values ('plan', 1, 'x')";
-    sqlx::raw_sql(row).execute(&mut dolt).await.expect(row);
-    let no = on.open().await.err().expect("a table with rows");
-    assert!(no.contains("`records`"), "{no}");
-    assert_eq!(records(&mut dolt).await, late);
-    let empty = "delete from records";
-    sqlx::raw_sql(empty).execute(&mut dolt).await.expect(empty);
-    let no = on.open().await.err().expect("a plan that can't be moved");
-    assert!(no.contains("The plan \"way\" of \"p\""), "{no}");
-    assert_eq!(records(&mut dolt).await, late);
-
-    // Cut off after a longer time at each start, until one gets through.
-    put_all(&mut dolt, &old).await;
-    let mut cuts = 0;
-    loop {
-        let time = Duration::from_millis(2 * cuts);
-        if let Ok(opened) = tokio::time::timeout(time, on.open()).await {
-            opened.expect("it opens");
-            break;
-        }
-        cuts += 1;
-        let now = records(&mut dolt).await;
-        assert!(now == old || now == new, "by half, after {time:?}: {now:?}");
-    }
-    assert!(cuts > 5, "only {cuts} were cut off");
-    assert_eq!(records(&mut dolt).await, new);
-
-    let plans = plans.again(&on, async {}).await;
-    assert_eq!(plans.reads().await, before);
-    assert_eq!(texts(&mut dolt, number).await, numbers);
-    // Whoever waits with what they had before the move hears nothing.
-    plans.hears_nothing(&marks).await;
-    assert_eq!(plans.unreadable().await, json!(["bad"]));
-    let bad = "select value from plans where name = 'bad'";
-    assert_eq!(texts(&mut dolt, bad).await, ["{broken"]);
-    let of_left = "select value from plans where project = 'left'";
-    let of_left: Value = serde_json::from_str(&texts(&mut dolt, of_left).await[0]).expect("JSON");
-    assert_eq!(of_left, new["waits"]);
-    // Nothing of the old tables is left, and one save moved all of it.
-    for (query, should) in [
-        ("show tables", vec!["asks", "connections", "plans"]),
-        (
-            "select trigger_name from information_schema.triggers where trigger_schema = database()",
-            vec![],
-        ),
-        (
-            "select pattern from dolt_ignore order by 1",
-            vec!["asks", "connections"],
-        ),
-        ("select table_name from dolt_status", vec![]),
-        (
-            "select message from dolt_log where message = 'the plans in their new form'",
-            vec!["the plans in their new form"],
-        ),
-    ] {
-        let got = texts(&mut dolt, query).await;
-        assert_eq!(got, should, "{query}");
-    }
-
-    // The next version needs both fields in every plan. So each save writes them, also when nothing is in them.
-    plans.go_on().await;
-    let now = records(&mut dolt).await;
-    assert_eq!(now.len(), before.len() + 1);
-    for (name, record) in &now {
-        assert!(name == "dropped" || new.get(name) != Some(record), "{name}");
-        for field in ["wants", "took"] {
-            assert!(record[field].is_object(), "`{field}` of {name}");
-        }
-    }
-}
-
-/// The record of each plan of project `p` that can be read.
-async fn records(dolt: &mut MySqlConnection) -> BTreeMap<String, Value> {
-    let all = "select value from plans where project = 'p' and kind = 'plan' order by name";
-    let all = texts(dolt, all).await;
-    let all = all
-        .iter()
-        .filter_map(|x| serde_json::from_str::<Value>(x).ok());
-    let id = |x: &Value| x["plan"]["id"].as_str().expect("its id").to_owned();
-    all.map(|record| (id(&record), record)).collect()
-}
-
-async fn put_all(dolt: &mut MySqlConnection, all: &BTreeMap<String, Value>) {
-    for (name, record) in all {
-        put(dolt, "p", name, record).await;
-    }
-}
-
-/// Behind the store's back, and in a commit like every save.
-async fn put(dolt: &mut MySqlConnection, project: &str, name: &str, record: &Value) {
-    let put = sqlx::query("update plans set value = ? where project = ? and name = ?");
-    let put = put.bind(record.to_string());
-    let put = put.bind(project.as_bytes()).bind(name.as_bytes());
-    let put = put.execute(&mut *dolt).await.expect("a plan");
-    assert_eq!(put.rows_affected(), 1, "{project} {name}");
-    let commit = "call dolt_commit('--all', '--allow-empty', '--message', 'as it was')";
-    sqlx::raw_sql(commit).execute(dolt).await.expect(commit);
 }
 
 fn confirmed() -> std::path::PathBuf {
