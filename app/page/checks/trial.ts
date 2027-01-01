@@ -167,6 +167,9 @@ export class Agent {
 export function example(): Record<string, Got> {
   return examples.find((one) => one.ask.do === "write" && one.ask.args.set.build).ask.args.set;
 }
+/** The short texts that `send` needs, of a plan and of a way. */
+export const SHORT = { gets: "A list", lost: [] };
+export const inShort = (name: string) => ({ name, good: "Freer", bad: "Slower" });
 /** One more large decision, so that there is something that stays as it is. */
 export const plan = () => ({
   ...example(),
@@ -174,7 +177,8 @@ export const plan = () => ({
     about: "Who may delete",
     decided: "Only an admin",
     why: "A mistake here can't be taken back",
-    instead: [{ says: "Whoever works here", means: "Nobody waits for an admin" }],
+    instead: [{ says: "Whoever works here", means: "Nobody waits for an admin", ...inShort("Whoever works here may delete") }],
+    ...inShort("Only an admin may delete"),
     weight: "large",
     settles: ["delete-user/admin"],
   },

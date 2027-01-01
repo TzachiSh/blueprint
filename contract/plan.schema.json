@@ -1,7 +1,7 @@
 {
  "$schema": "https://json-schema.org/draft/2020-12/schema",
  "title": "Plan",
- "description": "Draft 0.9, only what the agent writes. What the owner said is kept apart. A field that a client doesn't know is kept, passed on, and shown as its title and text. Only `v` and `id` are needed to save it. What `send` needs is in `x-to-send`. The form in the guide is made from this file, in this order, without what has `x-form: false`",
+ "description": "Draft 0.9, only what the agent writes. What the owner said is kept apart. A field that a client doesn't know is kept, passed on, and shown as its title and text. Only `v` and `id` are needed to save it. What `send` needs is in `x-to-send`, by its place, and `*` is each entry of a list. The form in the guide is made from this file, in this order, without what has `x-form: false`",
  "type": "object",
  "required": [
   "v",
@@ -15,7 +15,16 @@
   "things",
   "contract",
   "steps",
-  "build"
+  "build",
+  "short/gets",
+  "short/lost",
+  "decisions/*/name",
+  "decisions/*/good",
+  "decisions/*/bad",
+  "decisions/*/instead/*/name",
+  "decisions/*/instead/*/good",
+  "decisions/*/instead/*/bad",
+  "setup/*/name"
  ],
  "properties": {
   "v": {
@@ -501,7 +510,7 @@
       },
       "additionalProperties": {}
      },
-     "description": "Each thing that can't be undone. Empty: nothing is lost for good. Left out: the agent didn't say"
+     "description": "Each thing that can't be undone. Empty: nothing is lost for good. Left out, which `send` refuses: the agent didn't say"
     },
     "was": {
      "type": "array",

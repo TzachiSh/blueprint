@@ -166,8 +166,7 @@ pub async fn each_gets_what_it_may_do<H: Harness>(h: &H) {
     plan.ok(AGENT, "write", json!({ "rev": 0, "set": full() }))
         .await;
     plan.gives(none, none, none).await;
-    let setup =
-        json!({ "setup/mail": { "what": "two accounts" }, "setup/key": { "what": "a key" } });
+    let setup = json!({ "setup/mail": { "what": "two accounts", "name": "n" }, "setup/key": { "what": "a key", "name": "n" } });
     plan.write(setup).await;
     plan.send(&[]).await;
     let approve = &json!({ "for": "approve", "count": 1 });
@@ -602,7 +601,7 @@ async fn goes<S: Store>(plan: &Plan<S>, step: usize) {
             plan.ok(AGENT, "write", write).await;
         }
         1 => {
-            let setup = json!({ "setup/mail": { "what": "two accounts" } });
+            let setup = json!({ "setup/mail": { "what": "two accounts", "name": "n" } });
             plan.write(setup).await;
             plan.send(&[]).await;
         }
