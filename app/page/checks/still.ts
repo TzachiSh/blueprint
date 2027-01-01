@@ -68,6 +68,9 @@ function look(CAN: string) {
   };
   const meet = (a: Place, b: Place) =>
     a.layer === b.layer && Math.min(a.x + a.width, b.x + b.width) - Math.max(a.x, b.x) > 1 && Math.min(a.y + a.height, b.y + b.height) - Math.max(a.y, b.y) > 1;
+  /** How many rows were there when they asked for more. */
+  let rows: number | undefined;
+  const rowsNow = () => document.querySelectorAll(".project .go").length;
   const forget = () => {
     places.clear();
     last = { top: 0, height: 0 };
@@ -86,6 +89,11 @@ function look(CAN: string) {
 
   const frame = () => {
     requestAnimationFrame(frame);
+    // They asked for more rows, and here they are, in each project. Until then nothing moves. What comes there only opens something.
+    if (rows !== undefined && rows !== rowsNow()) {
+      forget();
+      rows = undefined;
+    }
     const is_ = turnOf();
     if (turn && is_ && turn !== is_) {
       forget();
@@ -173,6 +181,7 @@ function look(CAN: string) {
     left = one && layerOf(one) ? { name: nameOf(one), box: one.getBoundingClientRect(), isGone: false, by: one } : undefined;
     // The owner goes on: they ask for another plan than the one that they see.
     if (by?.textContent === "Show the new one") return forget();
+    if (by?.textContent === "Show more that are done or dropped") rows = rowsNow();
     if (by?.matches("summary, [aria-expanded]")) {
       opens(by);
       last.height = 0;

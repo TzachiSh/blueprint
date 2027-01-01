@@ -236,7 +236,8 @@ function Projects() {
     setShown(opened && { opened, ended });
     goOn();
   };
-  const show = now && !same(still, now) ? take : undefined;
+  // Before the first project there is nothing new to show.
+  const show = now && (still ? !same(still, now) : now.projects.length > 0) ? take : undefined;
   const since = still && isSlow && !isOld && new Date(began).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
   return (
     <>

@@ -53,9 +53,10 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
       page.route("**/ask", async (route) => {
         const ask = route.request().postDataJSON();
         if (!isList(ask)) return route.continue();
+        // Those of now: an answer from before a project came isn't told as one from after.
+        const mine = agents.map((one) => one.project);
         const response = await route.fetch();
         const got = await response.json();
-        const mine = agents.map((one) => one.project);
         if (got.projects) got.projects = Object.fromEntries(Object.entries(got.projects).filter(([project]) => mine.includes(project)));
         got.result = got.result?.filter(({ project }: Line) => mine.includes(project));
         await route.fulfill({ response, json: got });
@@ -217,8 +218,10 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
       await page.goto(`${trial.page}/#/`);
       await expect(now(page).getByRole("heading")).toHaveText("Nothing waits for you");
       isAway = true;
-      seen.push(second);
+      // The project comes together with its plan, so there is one change and not two.
       await second.sends("one", plan());
+      seen.push(second);
+      await page.evaluate(() => dispatchEvent(new Event("online")));
       await expect(page.getByText("Blueprint doesn’t answer everything right now.")).toBeVisible({ timeout: 15_000 });
       await expect(before(page)).toBeVisible();
       await expect(page.locator(".bar")).not.toContainText("Press again");
@@ -536,7 +539,7 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
       const [a, b] = [await trial.project(`now-place-a-${testId}`), await trial.project(`now-place-b-${testId}`)];
       await a.sends("first", plan());
       await b.sends("mine", { ...plan(), title: "Where I am" });
-      await b.sends("ends", { ...plan(), title: "It ends" });
+      await b.sends("over", { ...plan(), title: "It ends" });
       await trial.known(page);
       const asks: Ask[] = [];
       page.on("request", (one) => void (one.url().endsWith("/ask") && asks.push(one.postDataJSON())));
@@ -564,7 +567,7 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
 
       // Plans come above it, and one below it ends. Until the press nothing moves.
       for (const id of ["a1", "a2", "a3"]) await a.sends(id, plan());
-      await trial.ask("page", { do: "drop", project: b.project, plan: "ends" });
+      await trial.ask("page", { do: "drop", project: b.project, plan: "over" });
       await expect(show(page)).toBeVisible({ timeout: 15_000 });
       expect(await top()).toBe(was);
       await expect(mine).toBeFocused();
@@ -573,7 +576,7 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
         // Without Playwright's scrolling before a press.
         if (await show(page).isVisible()) await show(page).evaluate((one: HTMLElement) => one.click());
         await expect(card(a, "a3")).toBeAttached({ timeout: 500 });
-        await expect(card(b, "ends")).toContainText("Done or dropped", { timeout: 500 });
+        await expect(card(b, "over")).toContainText("Done or dropped", { timeout: 500 });
       }).toPass({ timeout: 20_000 });
       expect(Math.abs((await top()) - was), "what they looked at is where it was").toBeLessThan(2);
       await expect(done).toHaveCount(200);
@@ -648,9 +651,11 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
       await expect(now(page).getByRole("heading")).toHaveText("Nothing waits for you");
       const told = await watches(page, false, "answer everything");
       fate.after = 5000;
+      // The project comes together with its plan, so there is one change and not two.
+      await b.sends("one", plan());
       seen.push(b);
       const begins = page.waitForRequest((one) => one.url().endsWith("/ask") && isList(one.postDataJSON()));
-      await b.sends("one", plan());
+      await page.evaluate(() => dispatchEvent(new Event("online")));
       await begins;
       await expect(before(page)).toHaveCount(0);
       await expect(show(page)).toBeVisible({ timeout: 30_000 });
