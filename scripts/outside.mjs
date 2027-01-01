@@ -949,7 +949,10 @@ const checks = {
         saved.catch(() => {});
         await pause(300);
         await good(`six lose ${what}`);
-        for (const got of await saved) assert.match(JSON.stringify(got.why), says, what);
+        for (const got of await saved) {
+          assert.match(JSON.stringify(got.why), says, what);
+          assert.equal(got.why.copy, undefined, "only the owner has a button for it");
+        }
         // Dolt goes on with a statement for a moment when its connection is gone.
         await pause(3000);
         for (const { plan } of saves) assert.equal((await stored(plan)).ok, isSaved, `${what}: ${plan}`);
