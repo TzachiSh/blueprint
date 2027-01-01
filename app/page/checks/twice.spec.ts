@@ -1,7 +1,7 @@
 // Fast fingers: a press that comes right after another, and what is left of a press.
 import { expect, type Page } from "@playwright/test";
 import { test } from "./still.ts";
-import { type Agent, approve, approved, card, comes, letters, next, plan, sure, Trial, undone } from "./trial.ts";
+import { type Agent, approve, approved, card, comes, letters, next, plan, sure, Trial, undone, inShort } from "./trial.ts";
 
 const trial = new Trial();
 
@@ -243,8 +243,8 @@ for (const [width, height, percent] of [[844, 390, 100], [1280, 460, 100], [1440
     test("Next again and again at the same place goes on, and chooses nothing", async ({ page }) => {
       const agent = await trial.project(`twice-low-${width}`);
       const names = ["one", "two", "three", "four"];
-      const ways = (name: string) => ["first", "second", "third"].map((way) => ({ says: `The ${way} way of ${name}`, means: "It is told in a sentence that needs more than one line on a narrow screen, as most of them do" }));
-      const questions = names.map((name) => [`decisions/${name}`, { about: `Question ${name}`, decided: `The own way of ${name}`, why: "It is short", weight: "large", settles: ["delete-user/ask"], instead: ways(name) }]);
+      const ways = (name: string) => ["first", "second", "third"].map((way) => ({ says: `The ${way} way of ${name}`, ...inShort(`The ${way} way of ${name}`), means: "It is told in a sentence that needs more than one line on a narrow screen, as most of them do" }));
+      const questions = names.map((name) => [`decisions/${name}`, { about: `Question ${name}`, decided: `The own way of ${name}`, ...inShort(`The own way of ${name}`), why: "It is short", weight: "large", settles: ["delete-user/ask"], instead: ways(name) }]);
       const { "decisions/orders": _, "decisions/who": __, ...others } = plan() as Record<string, object>;
       const at = await agent.sends("low", { ...others, ...Object.fromEntries(questions) });
       await trial.known(page);

@@ -1,7 +1,7 @@
 // A requirement that the plan ends is told so in every list of requirements that the page has: crossed out, with "Removed" beside it.
 import { expect, type Page } from "@playwright/test";
 import { test } from "./still.ts";
-import { type Agent, approve, Trial, undone } from "./trial.ts";
+import { type Agent, approve, Trial, undone, inShort } from "./trial.ts";
 
 const trial = new Trial();
 test.describe.configure({ mode: "parallel" });
@@ -9,7 +9,7 @@ test.describe.configure({ mode: "parallel" });
 const LIST = "All orders stand in one list";
 const ADMIN = "Only an admin sees the addresses";
 const line = (says: string, more: object = {}) => ({ says, step: "list", no_check: "Only a trial", ...more });
-const decision = { about: "How long the list is", decided: "Fifty rows", name: "Fifty rows", why: "The shortest", instead: [{ says: "All rows", name: "All rows", means: "Longer" }], weight: "large", settles: ["orders/list", "orders/admin"] };
+const decision = { about: "How long the list is", decided: "Fifty rows", ...inShort("Fifty rows"), why: "The shortest", instead: [{ says: "All rows", ...inShort("All rows"), means: "Longer" }], weight: "large", settles: ["orders/list", "orders/admin"] };
 const short = (why?: string, line = "orders/admin") => ({ gets: "A list", lost: [], ...(why && { was: [{ line, name: "A name", why }] }) });
 const plain = (more: object) => ({
   title: "Orders in a list", about: "One list of all orders", why: "The owner asked on Dec 28", today: "Orders stand in five places", build: "Small. One agent",

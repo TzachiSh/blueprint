@@ -102,7 +102,10 @@ pub async fn an_approval_while_it_waits<H: Harness>(h: &H) {
 /// does.
 pub async fn it_waits_through_what_isnt_for_it<H: Harness>(h: &H) {
     let mut set = full();
-    set.insert("setup/mail".into(), json!({ "what": "An account" }));
+    set.insert(
+        "setup/mail".into(),
+        json!({ "name": "n", "what": "An account" }),
+    );
     let plan = Plan::new(h).await;
     plan.ok(AGENT, "write", json!({ "rev": 0, "set": set }))
         .await;

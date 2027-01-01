@@ -166,8 +166,7 @@ pub async fn each_gets_what_it_may_do<H: Harness>(h: &H) {
     plan.ok(AGENT, "write", json!({ "rev": 0, "set": full() }))
         .await;
     plan.gives(none, none, none).await;
-    let setup =
-        json!({ "setup/mail": { "what": "two accounts" }, "setup/key": { "what": "a key" } });
+    let setup = json!({ "setup/mail": { "what": "two accounts", "name": "n" }, "setup/key": { "what": "a key", "name": "n" } });
     plan.write(setup).await;
     plan.send(&[]).await;
     let approve = &json!({ "for": "approve", "count": 1 });
@@ -208,16 +207,58 @@ pub async fn each_gets_what_it_may_do<H: Harness>(h: &H) {
         plan.ok(OWNER, "say", ready).await;
     }
     plan.gives(none, none, none).await;
-    plan.words("plan", "open it again").await;
+    let words = plan.words("plan", "open it again").await;
     plan.gives(none, none, none).await;
+    let not = json!([{ "n": words, "did": "not", "how": "no" }]);
+    plan.send(not.as_array().unwrap()).await;
+    let says = format!("Not done, your line {words}: no");
+    let answer = &json!({ "for": "answer", "count": 1, "words": says });
+    plan.gives(answer, answer, none).await;
     plan.ok(ANOTHER, "take", json!({})).await;
-    plan.gives(none, none, none).await;
+    plan.gives(answer, answer, none).await;
+    // Dropped with that still open: nothing waits any more.
     plan.ok(OWNER, "drop", json!({})).await;
     plan.gives(none, none, none).await;
     // Without a word of the ask it isn't there any more, and with it it is.
     assert_eq!(plan.pages(OWNER, json!({})).await, [""; 0]);
     let done = json!({ "done": true });
     assert_eq!(plan.pages(OWNER, done).await, ["p/x"]);
+}
+
+/// Each line goes by the rights in its own project. One where a key has none isn't in its list.
+pub async fn each_project_has_its_own_rights<H: Harness>(h: &H) {
+    let plan = Plan::sent(h).await;
+    also_in(&plan.world, "q").await;
+    also_in(&plan.world, "z").await;
+    plan.also("q", "x", true).await;
+    plan.also("z", "x", true).await;
+    for (to, in_p, in_q) in [
+        ("in-p", json!(["read", "approve"]), json!(["read"])),
+        ("in-q", json!(["read"]), json!(["read", "approve"])),
+    ] {
+        for (project, can) in [("p", in_p), ("q", in_q)] {
+            let key = seal(&format!("a key that approves {to}"));
+            let grant = json!({ "to": to, "can": can, "key": key });
+            plan.world.own("grant", Some(project), grant).await;
+        }
+    }
+    for (by, may) in [
+        ("a key that approves in-p", "p"),
+        ("a key that approves in-q", "q"),
+    ] {
+        let got = plan.list((by, ""), json!({})).await;
+        let mut is: BTreeMap<String, Value> = BTreeMap::new();
+        for line in got["result"].as_array().unwrap() {
+            is.insert(name(line), line["waits"].clone());
+        }
+        let waits = |project: &str| match project == may {
+            true => json!({ "for": "approve", "count": 1 }),
+            false => Value::Null,
+        };
+        let should = ["p", "q"].map(|project| (format!("{project}/x"), waits(project)));
+        assert_eq!(is, BTreeMap::from(should), "may approve only in {may}");
+        assert_eq!(got["waiting"], 1, "{got}");
+    }
 }
 
 /// What waits comes first, over all projects, and each plan once, however large a page is.
@@ -560,7 +601,7 @@ async fn goes<S: Store>(plan: &Plan<S>, step: usize) {
             plan.ok(AGENT, "write", write).await;
         }
         1 => {
-            let setup = json!({ "setup/mail": { "what": "two accounts" } });
+            let setup = json!({ "setup/mail": { "what": "two accounts", "name": "n" } });
             plan.write(setup).await;
             plan.send(&[]).await;
         }

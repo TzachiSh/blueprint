@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import AxeBuilder from "@axe-core/playwright";
 import { expect, type Page, test as free } from "@playwright/test";
 import { test } from "./still.ts";
-import { type Agent, example, letters, Trial } from "./trial.ts";
+import { type Agent, example, letters, Trial, inShort } from "./trial.ts";
 
 const trial = new Trial();
 /** The checks can run again on the same Blueprint. */
@@ -12,7 +12,7 @@ test.describe.configure({ mode: "parallel" });
 
 const LONG = "An admin can delete a user and all that the shop knows of them, also from the list of orders";
 /** So many small decisions that every window has something to scroll. */
-const many = Object.fromEntries(Array.from({ length: 30 }, (_, n) => [`decisions/small-${n}`, { about: `Small thing ${n}`, decided: `Way ${n}`, name: `Way ${n}`, why: "The shortest", instead: [{ says: `Other ${n}`, means: "Longer" }], weight: "small", settles: ["delete-user/admin"] }]));
+const many = Object.fromEntries(Array.from({ length: 30 }, (_, n) => [`decisions/small-${n}`, { about: `Small thing ${n}`, decided: `Way ${n}`, ...inShort(`Way ${n}`), why: "The shortest", instead: [{ says: `Other ${n}`, means: "Longer", ...inShort(`Other ${n}`) }], weight: "small", settles: ["delete-user/admin"] }]));
 const long = () => ({ ...example(), ...many, title: LONG, short: { ...example().short, gets: LONG } });
 const thin = (page: Page) => page.locator(".thin");
 const pop = (page: Page) => page.getByRole("dialog");

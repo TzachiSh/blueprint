@@ -2,7 +2,7 @@
 // waits in it is gone with the page. So whatever they pressed is saved, or told as not saved, and no yes goes ahead of the rest.
 import { expect, type Page } from "@playwright/test";
 import { test } from "./still.ts";
-import { type Agent, approves, comes, example, savedBox, Trial } from "./trial.ts";
+import { type Agent, approves, comes, example, savedBox, Trial, inShort } from "./trial.ts";
 
 const trial = new Trial();
 const LINES = [1, 2, 3, 4, 5];
@@ -192,7 +192,7 @@ test("no yes goes ahead of a press that is slow or fails, whether they leave the
 
 test("of two presses on one place the second waits for the first when they leave, and counts", async ({ page }) => {
   const ways = ["First", "Second", "Third"].map((name) => ({ says: `${name} way`, name: `${name} way`, means: "Longer", good: "Freer", bad: "Slower" }));
-  const decision = { about: "How it is sorted", decided: "By name", name: "By name", why: "The shortest", instead: ways, weight: "small", settles: ["orders/list"] };
+  const decision = { about: "How it is sorted", decided: "By name", ...inShort("By name"), why: "The shortest", instead: ways, weight: "small", settles: ["orders/list"] };
   await agent.sends("ways", { ...example(), ...things, "contract/orders/list": line("A list"), "decisions/d1": decision });
   const order: string[] = [];
   await page.route("**/ask", async (route) => {
