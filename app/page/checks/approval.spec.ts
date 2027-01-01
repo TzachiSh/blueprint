@@ -1816,7 +1816,7 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1440, height: 900
       const at = `${await agent.sends("seen", plain(wrote))}/plan`;
       const whole = async () => {
         await page.getByRole("button", { name: "Whole plan" }).click();
-        await expect(pop(page).getByRole("heading", { level: 2, name: "Orders in a list" })).toBeVisible();
+        await expect(pop(page).getByRole("heading", { level: 2, name: SHORT.gets, exact: true })).toBeVisible();
       };
       await page.goto(at);
       await whole();
