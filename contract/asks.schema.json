@@ -1480,7 +1480,7 @@
     },
     "words": {
      "type": "string",
-     "description": "The start of the first line that waits for an answer"
+     "description": "The first line that waits for an answer. Of a longer one the first 200 signs, and then \"…\""
     },
     "handled": {
      "type": "integer",
