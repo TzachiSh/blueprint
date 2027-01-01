@@ -170,7 +170,9 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
       page.route("**/ask", async (route) => {
         const ask: Ask = route.request().postDataJSON();
         if (!isList(ask)) return route.fallback();
-        const response = await route.fetch();
+        // The token of a later page is made up here, and Blueprint refuses one that it didn't give.
+        const { page_token, ...args } = ask.args ?? {};
+        const response = await route.fetch(page_token ? { postData: { ...ask, args } } : {});
         const got: List = await response.json();
         const mine = agents.map((one) => one.project);
         got.projects = Object.fromEntries(Object.entries(got.projects ?? {}).filter(([project]) => mine.includes(project)));

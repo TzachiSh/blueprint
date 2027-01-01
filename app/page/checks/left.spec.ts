@@ -56,12 +56,12 @@ for (const isRefused of [false, true]) test(`the plan doesn't wait behind the li
     const page = await browser.newPage();
     await trial.known(page);
     await page.goto(`${trial.page}/#/`);
-    // Of the open plans, and of those that are done or dropped.
-    await expect.poll(() => held.length).toBe(2);
+    // Of the open plans. Those that are done or dropped are asked for after them.
+    await expect.poll(() => held.length).toBe(1);
     if (isRefused) {
       for (const { refuses } of held.splice(0)) refuses();
       // It asks again by itself.
-      await expect.poll(() => held.length, { timeout: 15_000 }).toBe(2);
+      await expect.poll(() => held.length, { timeout: 15_000 }).toBe(1);
     }
     const before = came.length;
     // The list is still held.
