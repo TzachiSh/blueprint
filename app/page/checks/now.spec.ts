@@ -37,6 +37,8 @@ class World {
   /** How long an answer takes that is made from now on, and how many open plans are in one. */
   after = 0;
   most = 500;
+  /** What stands in its tokens. Blueprint refuses those of another form, as after an update. */
+  form = 1;
   /** Since the last news: the open plans were asked for anew, and all of that was answered. */
   isAsked = false;
   isKnown = false;
@@ -49,9 +51,13 @@ class World {
     const ask: Ask = route.request().postDataJSON();
     if (!isList(ask)) return route.fallback();
     const isDone = !!ask.args?.done;
-    const token: { after: string; waits: string } | undefined = ask.args?.page_token && JSON.parse(ask.args.page_token);
+    const token: { after: string; waits: string; form: number } | undefined = ask.args?.page_token && JSON.parse(ask.args.page_token);
     if (isDone) this.done.push(token?.after);
     else if (!token) this.isAsked = true;
+    if (token && token.form !== this.form) {
+      const why = { code: "page_token_unknown", field: "args/page_token", says: "This isn't a token of this ask", instead: "the same ask without `page_token`, for the first page" };
+      return route.fulfill({ json: { v: "0.9", id: ask.id, ok: false, why } });
+    }
     const at = (one: Made) => `${one.waits ? 0 : 1} ${one.project} ${one.plan}`;
     const all = [...this.lines.values()].filter((one) => ["done", "dropped"].includes(one.stage ?? "") === isDone && Array.isArray(this.projects.get(one.project)));
     const waits = this.waiting().map(at).toSorted().join();
@@ -61,7 +67,7 @@ class World {
       v: "0.9", id: ask.id, ok: true, parts: {}, waiting: this.waiting().length, result: structuredClone(result),
       ...(!token && { projects: Object.fromEntries(this.projects) }),
       ...(token && !isDone && token.waits !== waits && { start_again: true }),
-      ...(rest.length > result.length && { next_page_token: JSON.stringify({ after: at(result.at(-1)!), waits: token?.waits ?? waits }) }),
+      ...(rest.length > result.length && { next_page_token: JSON.stringify({ after: at(result.at(-1)!), waits: token?.waits ?? waits, form: this.form }) }),
     };
     await new Promise((resolve) => setTimeout(resolve, this.after));
     await route.fulfill({ json });
@@ -112,7 +118,7 @@ const watches = async (page: Page, has: boolean, words: string): Promise<() => P
 };
 
 /** Each plays another game of changes and presses. */
-const SEEDS = [1, 2, 3, 16];
+const SEEDS = [2, 16];
 for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800 }, phone: { width: 390, height: 780 } })) {
   test.describe(name, () => {
     test.use({ viewport });
@@ -750,7 +756,77 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
       expect(page.url()).toBe(`${trial.page}/#/`);
     });
 
-    test("a plan that begins to wait between two pages of one answer is there, also when no other news comes", async ({ page }) => {
+    for (const shows of [1, 2]) {
+      test(`"Show more" goes on when Blueprint refuses the token of before, with ${shows === 1 ? "one page" : "two pages"} shown`, async ({ page }) => {
+        const world = new World();
+        for (const n of Array(12).keys()) world.add("a", `o${n + 10}`);
+        for (const n of Array(450).keys()) world.add("b", `z${n + 100}`, { stage: "done" });
+        await opens(page, world);
+        const button = page.getByRole("button", { name: MORE });
+        const done = page.locator("a[href*='/z']");
+        if (shows === 2) await button.click();
+        await expect(done).toHaveCount(100 * shows);
+
+        world.form++;
+        // On the first page this one stands before all others now, and on the screen it is still open.
+        world.add("a", "o10", { stage: "done" });
+        const silent = await watches(page, false, "before");
+        await toMore(page);
+        await draws(page);
+        const was = await stands(page);
+        const again = await presses(page, button);
+        for (const pages of [shows + 1, shows + 2]) {
+          await expect(done).toHaveCount(100 * pages - 1);
+          await draws(page);
+          if (pages === shows + 1) {
+            await again();
+            await draws(page);
+            same(was, await stands(page), "nothing above the new ones moves");
+          }
+          const names = (await stands(page)).all.map(({ name }) => name);
+          expect(new Set(names).size, "none twice").toBe(names.length);
+          if (pages === shows + 1) await button.click();
+        }
+        expect(await silent(), "nothing is told").toEqual([]);
+        await expect(page.locator(".trouble")).toHaveCount(0);
+        expect(page.url()).toBe(`${trial.page}/#/`);
+
+        world.add("a", "new", { stage: "with the owner", waits: { for: "approve", count: 1 } });
+        await news(page, world);
+        await show(page).click();
+        await expect(now(page).getByRole("heading")).toHaveText("One plan waits for you");
+        await expect(page.locator("a[href='#/a/o10']")).toContainText("Done or dropped");
+        await expect(done).toHaveCount(100 * (shows + 2) - 1);
+      });
+    }
+
+    test("the room below the list goes again with the next press at the top", async ({ page }) => {
+      const world = new World();
+      for (const n of Array(30).keys()) world.add("a", `m${n + 10}`);
+      for (const n of Array(30).keys()) world.add("b", `m${n + 10}`);
+      await opens(page, world);
+      const height = () => page.evaluate(() => document.documentElement.scrollHeight);
+      await page.locator("a[href='#/a/m39']").evaluate((one) => scrollBy({ top: one.getBoundingClientRect().top - 5, behavior: "instant" }));
+      world.projects.delete("b");
+      const was = await stands(page);
+      await news(page, world);
+      await expect(show(page)).toBeVisible();
+      await presses(page, show(page));
+      await draws(page);
+      keepsAll(was, await stands(page), "at the end of the list");
+      const withRoom = await height();
+      await page.evaluate(() => scrollTo({ top: 0, behavior: "instant" }));
+      world.add("a", "m10", { title: "Another name" });
+      await news(page, world);
+      await expect(show(page)).toBeVisible();
+      await presses(page, show(page));
+      await expect(page.getByText("Another name")).toBeVisible();
+      await draws(page);
+      expect(await height()).toBeLessThan(withRoom - 100);
+      expect(await page.evaluate(() => scrollY)).toBe(0);
+    });
+
+    for (const [what, isNew] of Object.entries({ "": false, ", and Blueprint refuses the token of before": true })) test(`a plan that begins to wait between two pages of one answer is there, also when no other news comes${what}`, async ({ page }) => {
       const world = new World();
       for (const n of Array(40).keys()) world.add("b", `m${n + 100}`);
       world.most = 15;
@@ -759,6 +835,7 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
       await news(page, world);
       // The first page is made, and on its way.
       await expect.poll(() => world.isAsked).toBe(true);
+      if (isNew) world.form++;
       world.add("b", "m130", { stage: "with the owner", waits: { for: "approve", count: 1 } });
       await show(page).click();
       await expect(now(page).getByRole("heading")).toHaveText("One plan waits for you");

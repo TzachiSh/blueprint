@@ -77,11 +77,11 @@ const list = (args: object, page_token?: string): Asked => ({ do: "list", args: 
 const open = (page_token?: string) => list({ page_size: 500 }, page_token);
 const endedPage = (page_token?: string) => list({ done: true, page_size: ENDED }, page_token);
 
-/** When a page says so, the open plans begin again with the next one: a plan that waits since the first page may be on none of those before. */
-function pagesOf(got: Answer[]) {
-  const all = got as unknown as ProjectsGives[];
-  return all.slice(all.findLastIndex((one) => one.start_again) + 1);
-}
+/**
+ * The pages since the list began again. It does when a page says so, because a plan that waits since the first page may be on none of those
+ * before, and when the token of the next page is refused, as after an update of Blueprint.
+ */
+const pagesOf = (got: Answer[]) => got.slice(got.findLastIndex((one) => !one.ok || one["start_again"]) + 1) as unknown as ProjectsGives[];
 function nextOf(got: Answer[]): Asked[] {
   const pages = pagesOf(got);
   const last = pages.at(-1);
@@ -162,21 +162,30 @@ function Projects() {
   const { health } = useBlueprint();
   const look = useLook([open()], nextOf, fates);
   const { got, began, again, first: became } = look;
-  /** The pages of those that are done or dropped. Each is asked for once, and stays as it came. How many the owner wants is in `wants`. */
+  /**
+   * The pages of those that are done or dropped. Each is asked for once, and stays as it came. How many the owner wants is in `wants`. When
+   * they begin again, all that is in none of those before makes one page more.
+   */
   const [lastEnded, setEnded] = useState<{ got?: Answer[]; pages: ProjectsGives[] }>({ pages: [] });
   const wants = useRef(1);
   const has = useRef(lastEnded.pages);
   // Asked for after the open ones: a plan that isn't open by then is in here, and none can fall between the two.
   const rest = useLook([], (got) => {
     // As long as there are none at all, the first page is asked for again with any news.
-    const pages = isNone(has.current[0]) ? [] : has.current;
-    return got.length > 0 || pages.length >= wants.current ? [] : [endedPage(pages.at(-1)?.next_page_token)];
+    const before = isNone(has.current[0]) ? [] : has.current;
+    const came = pagesOf(got);
+    const pages = came.length < got.length ? came : [...before, ...came];
+    const last = pages.at(-1);
+    return pages.length >= wants.current || (last && !last.next_page_token) ? [] : [endedPage(last?.next_page_token)];
   }, undefined, { isReady: !!got });
   let ended = lastEnded;
   if (rest.got && rest.got !== ended.got) {
-    const came = rest.got as unknown as ProjectsGives[];
-    const { pages } = ended;
-    setEnded((ended = { got: rest.got, pages: came.length > 0 && isNone(pages[0]) ? came : [...pages, ...came] }));
+    const came = pagesOf(rest.got);
+    const last = came.at(-1);
+    const pages = last && isNone(ended.pages[0]) ? [] : ended.pages;
+    const had = new Set(pages.flatMap(({ result }) => result.map(atOf)));
+    const result = came.flatMap((one) => one.result).filter((one) => !had.has(atOf(one)));
+    setEnded((ended = { got: rest.got, pages: last ? [...pages, { ...last, result }] : pages }));
   }
   useLayoutEffect(() => void (has.current = ended.pages), [ended]);
   // Each is told, and none holds up the other.
@@ -267,7 +276,8 @@ function useStay(): () => void {
     const went = rows.filter(([one]) => one.isConnected).map(([one, was]) => Math.round(one.getBoundingClientRect().top + scrollY - was)).filter((by) => scrolled + by >= 0);
     const alike = (by: number) => went.filter((one) => one === by).length;
     const most = Math.max(...went.map(alike));
-    const top = scrolled + (went.find((by) => alike(by) === most) ?? 0);
+    // Whoever is at the top sees what waits, and stays there.
+    const top = scrolled && scrolled + (went.find((by) => alike(by) === most) ?? 0);
     const main = document.querySelector("main")!;
     main.style.minHeight = "";
     const lacks = top + innerHeight - document.documentElement.scrollHeight;
@@ -275,8 +285,6 @@ function useStay(): () => void {
     scrollTo({ top, behavior: "instant" });
   });
   return () => {
-    // Whoever is at the top sees what waits, and stays there.
-    if (scrollY === 0) return;
     const end = document.querySelector(".bar")!.getBoundingClientRect().top;
     const inSight = [...document.querySelectorAll(".project h2, .project .go, .more-rows")].map((one) => ({ one, at: one.getBoundingClientRect() })).filter(({ at }) => at.bottom > 0 && at.top < end);
     held.current = { scrolled: scrollY, rows: inSight.map(({ one, at }) => [one, at.top + scrollY]) };

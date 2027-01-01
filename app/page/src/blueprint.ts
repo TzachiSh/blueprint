@@ -141,14 +141,14 @@ class Refused extends Error {
     this.no = no;
   }
 }
-/** The answers to all of these, or the first thing that went wrong. */
+/** The answers to all of these, or the first thing that went wrong. A token that Blueprint doesn't know any more is an answer: whoever sent it begins again. */
 const answers = (asks: Asked[], ends: AbortController[]): Promise<Answer[]> =>
   Promise.all(asks.map(async (ask) => {
     const mine = new AbortController();
     ends.push(mine);
     const got = await (ask.do === "list" ? lists : client).ask(ask, { ends: mine.signal });
     const no = refusal(got);
-    if (no) throw new Refused(no);
+    if (no && no.code !== "page_token_unknown") throw new Refused(no);
     return got;
   }));
 
