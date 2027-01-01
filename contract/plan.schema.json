@@ -510,7 +510,7 @@
       },
       "additionalProperties": {}
      },
-     "description": "Each thing that can't be undone. Empty: nothing is lost for good. Left out: the agent didn't say"
+     "description": "Each thing that can't be undone. Empty: nothing is lost for good. Left out, which `send` refuses: the agent didn't say"
     },
     "was": {
      "type": "array",
