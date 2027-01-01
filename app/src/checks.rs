@@ -206,8 +206,8 @@ plan "p" "a", version 1"#,
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "needs Docker: scripts/up.sh"]
 async fn two_starts_at_once() {
-    let new = database("starts", "create database starts").await;
-    let cut = database("cut", "create database cut").await;
+    let new = database("from_nothing", "create database from_nothing").await;
+    let cut = database("cut_off", "create database cut_off").await;
     let mut dolt = beside(&cut.0).await;
     for file in [
         include_str!("store/sql/tables/ignored.sql"),
