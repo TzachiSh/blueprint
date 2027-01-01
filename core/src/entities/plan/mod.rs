@@ -19,7 +19,7 @@ use crate::{No, clock::By, fault::together, mark::mark, no};
 use blueprint_contract::{
     asks::{
         Agent, Approved, Capability, Gone, Item, ItemApprove, ItemBuild, ItemElsewhere, ItemLine,
-        ItemSetUp, ItemWrite, Listed, Look, Press, Said, SaidBy, Screen, Sentence, Stage,
+        ItemSetUp, ItemWrite, Listed, Look, Press, Said, SaidBy, Screen, Sentence, Stage, WaitsFor,
     },
     code,
     plan::{self, PlanThingsItemState as State},
@@ -313,30 +313,27 @@ impl Plan {
         if self.state == Stage::Dropped {
             return Vec::new();
         }
-        let unready = self.unready(waits);
         if can.contains(&Capability::Write) {
-            return self.for_agent(window, unready);
+            return self.for_agent(window, self.unready(waits));
         }
-        let mut open = self.open_lines(SaidBy::Agent);
-        if self.state == Stage::WithTheOwner && open.is_empty() {
-            let waits = self.lines.iter().any(|x| x.open_of(SaidBy::Owner));
-            if waits || !can.contains(&Capability::Approve) {
-                return Vec::new();
+        // `waits_for` alone decides what waits for the owner, for the list too. Here it gets its items.
+        let all = self.short().waits_for(can, waits).into_iter();
+        let items = all.flat_map(|one| match one.for_ {
+            WaitsFor::Answer => self.open_lines(SaidBy::Agent),
+            WaitsFor::Approve => {
+                let approve = ItemApprove {
+                    approve: self.rev,
+                    handled: self.handled(),
+                    not_looked_at: self.not_looked_at(),
+                };
+                vec![approve.into()]
             }
-            let approve = ItemApprove {
-                approve: self.rev,
-                handled: self.handled(),
-                not_looked_at: self.not_looked_at(),
-            };
-            return vec![approve.into()];
-        }
-        if !can.contains(&Capability::Answer) {
-            return Vec::new();
-        }
-        if self.state == Stage::Approved && !unready.is_empty() {
-            open.push(ItemSetUp { set_up: unready }.into());
-        }
-        open
+            WaitsFor::Setup => {
+                let set_up = self.unready(waits);
+                vec![ItemSetUp { set_up }.into()]
+            }
+        });
+        items.collect()
     }
 
     /// The same without what waits for somebody else, or is there only to know.
