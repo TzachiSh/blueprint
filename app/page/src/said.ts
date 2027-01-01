@@ -4,7 +4,7 @@
 // has no more way to go, and each tab goes on showing it until a look of its own tells what became of it.
 import type { Asked, Screen } from "blueprint-sdk";
 import { useEffect, useLayoutEffect, useMemo, useSyncExternalStore } from "react";
-import { ask as send, type Refusal, refusal } from "./blueprint.ts";
+import { ask as send, type Broke, brokeOf, type Refusal, refusal } from "./blueprint.ts";
 import { isObject, same } from "./compare.ts";
 import { isText, keep, kept, names, read, version, watch, whenTaken } from "./kept.ts";
 
@@ -44,6 +44,9 @@ export const textOf = (one: Said) => argsOf(one).words ?? argsOf(one).says;
 export const isYes = ({ ask }: Said) => ask.do === "approve";
 /** It went out and didn't come back with a yes. Only a look after that tells whether it is approved all the same. */
 export const isInDoubt = (one: Said, began: number) => !!one.why && one.why !== "past" && began < (one.ended ?? 0);
+
+/** When it isn't saved because something broke. */
+export const brokenOf = ({ why, ask, id, ended }: Said): Broke | undefined => (typeof why === "object" ? brokeOf(why, ask, id, ended ?? 0) : undefined);
 
 const PASSES = ["store_busy", "store_away", "too_many", "broke"];
 /** Whether that it isn't saved is only for now. `maybe`: it can be there all the same, and the next look tells. */
