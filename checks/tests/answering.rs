@@ -156,12 +156,6 @@ async fn read_gives_what_it_knows() {
 }
 
 #[tokio::test]
-async fn an_older_blueprint_opens_what_it_knows() {
-    let h = new("an_older_blueprint_opens_what_it_knows");
-    answering::an_older_blueprint_opens_what_it_knows(&h).await;
-}
-
-#[tokio::test]
 async fn times_go_on_after_a_restart() {
     answering::times_go_on_after_a_restart(&new("times_go_on_after_a_restart")).await;
 }
