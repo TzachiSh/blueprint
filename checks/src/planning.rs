@@ -138,7 +138,11 @@ pub async fn guide<H: Harness>(h: &H) {
             "\"decisions/<key>\"",
             "\"contract/<thing>/<line>\"",
             "\"build\"",
-            "\"short\"?: {\"gets\"?: ",
+            // What `send` needs has no question mark, also inside of a part, and in an entry of a list that may be missing.
+            "\"short\": {\"gets\": ",
+            "\"limit\"?: \"...\", \"lost\": [",
+            "\"instead\"?: [{\"says\": \"...\", \"means\": \"...\", \"name\": \"...\", \"good\": \"...\", \"bad\": \"...\", \"lost\"?",
+            "\"setup/<key>\"?: {\"what\": \"...\", \"how\"?: \"...\", \"name\": ",
         ] {
             assert!(text.contains(place), "{place} isn't in {answer}");
         }
@@ -166,7 +170,7 @@ pub async fn guide<H: Harness>(h: &H) {
         .await;
     has_each(&why, &["title:", "steps/s1/title:", "decisions/d/weight:"]);
     let set = json!({ "rev": 0, "set": full() });
-    assert_eq!(plan.ok(AGENT, "write", set).await["words"], 21);
+    assert_eq!(plan.ok(AGENT, "write", set).await["words"], 28);
     let sent = plan.ok(AGENT, "send", json!({ "rev": 1 })).await;
     assert_eq!(sent["stage"], "with the owner");
 }
@@ -360,8 +364,7 @@ pub async fn the_short_texts<H: Harness>(h: &H) {
     let write = json!({ "rev": rev, "set": set, "remove": ["short"] });
     plan.ok(AGENT, "write", write).await;
     let why = plan.no(AGENT, "send", json!({ "rev": rev + 1 })).await;
-    let all: Vec<&str> = all.iter().map(String::as_str).collect();
-    has_each(&why, &all);
+    assert_eq!(why["says"], all.join(". "), "{why}");
 }
 
 pub async fn too_much_or_no_text<H: Harness>(h: &H) {
