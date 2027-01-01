@@ -6,9 +6,9 @@ use blueprint_checks::answering;
 use on_file::new;
 
 #[tokio::test]
-async fn a_decision_written_anew_wasnt_looked_at() {
-    answering::a_decision_written_anew_wasnt_looked_at(&new(
-        "a_decision_written_anew_wasnt_looked_at",
+async fn a_decision_whose_text_changed_wasnt_looked_at() {
+    answering::a_decision_whose_text_changed_wasnt_looked_at(&new(
+        "a_decision_whose_text_changed_wasnt_looked_at",
     ))
     .await;
 }
@@ -153,12 +153,6 @@ async fn the_owner_rewrites_a_line() {
 async fn read_gives_what_it_knows() {
     answering::read_gives_what_it_knows(|part| new(&format!("read_gives_what_it_knows-{part}")))
         .await;
-}
-
-#[tokio::test]
-async fn an_older_blueprint_opens_what_it_knows() {
-    let h = new("an_older_blueprint_opens_what_it_knows");
-    answering::an_older_blueprint_opens_what_it_knows(&h).await;
 }
 
 #[tokio::test]

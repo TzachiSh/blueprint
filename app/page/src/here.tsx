@@ -65,7 +65,7 @@ export function told(no: Refusal | "away" | "old"): string {
   // An answer that got lost looks the same as an ask that never arrived.
   if (no === "away") return t("outAway");
   if (no === "old") return t("outOld");
-  if (no.field === "saw") return t("outAnew");
+  if (no.field === "saw") return t("outChanged");
   if (no.field === "connection") return t("outPage");
   return t("outRefused", { says: no.says });
 }

@@ -428,9 +428,8 @@ def differs_from_last(p,r,k):
 def their_way(r,on):          # the way that they took last, once it stands in the plan: the agent did it, or had it already. Once they approved another one there, that one counts
     t=r["took"].get(on) or next(({"way":l["words"],"rev":l["handled_rev"]} for l in reversed(r["lines"]) if l["on"]==on and "lines" in l and l.get("did")=="done"),None); a=r["approved"]
     return t["way"] if t and (not a or t["rev"]>=a["rev"] or (stands(a["plan"],on) or {}).get("says")==t["way"]) else None
-def takes(r,on,way):          # from now on this way is theirs, and what was there before it counts for nothing: the reasons, and what they heard. The record has it only where the lines don't say it
-    t={"way":way,"rev":r["rev"],"heard":max([l["n"] for l in r["lines"] if l["by"]=="agent" and l["on"]==on and "change" in l],default=0),"reasons":sorted(w for k,w in whys(r["plan"]) if k==on)}; r["took"].pop(on,None)
-    if t["heard"] or t["reasons"] or their_way(r,on)!=way: r["took"][on]=t
+def takes(r,on,way):          # from now on this way is theirs, and what was there before it counts for nothing: the reasons, and what they heard.
+    t={"way":way,"rev":r["rev"],"heard":max([l["n"] for l in r["lines"] if l["by"]=="agent" and l["on"]==on and "change" in l],default=0),"reasons":sorted(w for k,w in whys(r["plan"]) if k==on)}; r["took"][on]=t
 def whys(pl): return {("contract/"+x["line"] if "line" in x else "decisions/"+x["decision"]," ".join(x["why"].split())) for x in pl.get("short",{}).get("was",[]) if "step" not in x}
 def overruled(r,on): return r["took"].get(on,{"heard":0,"reasons":[]})
 def tell(p,r,who):          # what isn't as they said last. One line of the agent for each place, once for each other content. The line has the mark of that content as `change`, because the words don't repeat a password
@@ -493,7 +492,7 @@ def say(r,p,a,who):
     pl,new=r['plan'],{}
     on=a.get("on","plan"); its=next((l for l in lines(r,"agent") if on==f"line/{l['n']}"),None); opens=False
     if "saw" in a and on not in marks(r): no("not_in_plan","on")
-    if "saw" in a and a["saw"]!=marks(r).get(on): no("written_anew","saw")
+    if "saw" in a and a["saw"]!=marks(r).get(on): no("text_changed","saw")
     for part,k in(("rewrite","says"),("setup","ready"),("stop","stop")):
         if k in a and not PARTS[part]: no("turned_off",k)
     if "saw" in a and on.startswith("decisions/"):          # they looked at it. It says nothing about what they chose there

@@ -209,7 +209,7 @@
   "outAgain": { "text": "Press again in a moment.", "description": "After the sentence before, for a yes" },
   "outMaybe": { "text": "This may be saved. Blueprint looks whether it is.", "description": "In the bar and in a window, when nobody knows yet" },
   "outOld": { "text": "You approved the plan after that, so it doesn’t count any more. Press again if you still want it.", "description": "In the bar and in a window, about a press from before an approval" },
-  "outAnew": { "text": "The agent changed this since you looked.", "description": "In the bar and in a window, when a press was for a text that isn’t there any more" },
+  "outChanged": { "text": "The agent changed this since you looked.", "description": "In the bar and in a window, when a press was for a text that isn’t there any more" },
   "outPage": { "text": "Blueprint doesn’t know this page any more. Start it again: blueprint up.", "description": "In the bar and in a window, when Blueprint was started again" },
   "outRefused": { "text": "This was refused: {says}.", "description": "In the bar and in a window, with the reason of Blueprint" },
   "outNot": { "text": "Not saved.", "description": "In the bar and in a window, beside the place itself" },
