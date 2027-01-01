@@ -1022,8 +1022,7 @@ pub async fn the_later_ask_counts<H: Harness>(on: impl Fn(&str) -> H) {
 async fn the_later_counts<H: Harness>(h: &H, name: &str, step: i64) -> bool {
     let which = format!("{name}: the store stood still at step {step} of the first");
     let plan = Plan::sent(h).await;
-    let set =
-        json!({ "setup/mail": { "what": "an account" }, "decisions/d": decided("a", &["b", "c"]) });
+    let set = json!({ "setup/mail": { "name": "n", "what": "an account" }, "decisions/d": decided("a", &["b", "c"]) });
     plan.write(set).await;
     plan.send(&[]).await;
     let owner = plan.world.owner.clone();

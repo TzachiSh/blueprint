@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import AxeBuilder from "@axe-core/playwright";
 import { expect, type Page } from "@playwright/test";
 import { test } from "./still.ts";
-import { changesAtOnce, type Agent, approve, approves, approved, card, example, marked, next, plan, progress, savedBox, showSent, Trial, whole } from "./trial.ts";
+import { changesAtOnce, type Agent, approve, approves, approved, card, example, marked, next, plan, progress, savedBox, showSent, Trial, whole, inShort } from "./trial.ts";
 
 const trial = new Trial();
 /** Whatever opens with a press, by that press. */
@@ -384,7 +384,7 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
         else if (Array.isArray(value)) set[on] = [`Another ${steps.length}`];
         else set[on] = { ...value, [pick(["why", "about", "says", "what", "title", "detail", "how", "name"].filter((name) => name in value).concat("odd"))]: `Another ${steps.length}` };
         for (const key of Object.keys(set)) {
-          set[key] ??= key.startsWith("contract/") ? { says: `Line ${steps.length}`, step: "list", no_check: "Only a trial" } : key.startsWith("setup/") ? { what: `Setup ${steps.length}` } : `Field ${steps.length}`;
+          set[key] ??= key.startsWith("contract/") ? { says: `Line ${steps.length}`, step: "list", no_check: "Only a trial" } : key.startsWith("setup/") ? { what: `Setup ${steps.length}`, name: `Setup ${steps.length}` } : `Field ${steps.length}`;
         }
         kinds.add(kind);
       };
@@ -861,7 +861,7 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
       // Once the agent handled it, what it wrote stands, and that is their way.
       const { rev: last, lines } = await agent.read("way");
       const settled = { ...example()["contract/delete-user/orders"], says: "The orders go too" };
-      const own = { says: "They stay, without the name", means: "Every order stays" };
+      const own = { says: "They stay, without the name", means: "Every order stays", ...inShort("The orders stay, without the name") };
       const theirs = { ...example()["decisions/orders"], decided: "They are deleted too", instead: [own, other] };
       const { rev: now } = await agent.run({ do: "write", plan: "way", args: { rev: last, set: { "decisions/orders": theirs, "contract/delete-user/orders": settled } } });
       await agent.run({ do: "send", plan: "way", args: { rev: now, handled: lines.map(({ n }: { n: number }) => ({ n, did: "done", how: "They go too" })) } });
