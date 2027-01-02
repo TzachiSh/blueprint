@@ -45,13 +45,13 @@ LINE={"type":"string","pattern":"^line/[0-9]+$"}
 mark=lambda x: hashlib.sha256(json.dumps(x,sort_keys=True).encode()).hexdigest()[:10]
 GUIDE=lambda: open(os.path.dirname(os.path.abspath(__file__))+"/../guide.md").read()
 def form():          # the plan, as `write` takes it, made from the schema
-    need=[x if isinstance(x,str) else x[0] for x in S["x-to-send"]]
-    def show(v):
-        if "properties" in v: return "{"+", ".join(f'"{k}"{"" if k in v["required"] else "?"}: {show(x)}' for k,x in v["properties"].items() if k!="key")+"}"
-        if v.get("type")=="array": lo,hi=v.get("minItems",0),v.get("maxItems"); return "["+(f"{lo} to {hi} of " if hi else "")+show(v["items"])+"]"
+    def need(p): return any(x==p or x.startswith(p+"/") and not x.startswith(p+"/*") for x in S["x-to-send"])          # it, or something in it. The entries of a list aren't needed themselves
+    def show(v,p):
+        if "properties" in v: return "{"+", ".join(f'"{k}"{"" if k in v["required"] or need(p+"/"+k) else "?"}: {show(x,p+"/"+k)}' for k,x in v["properties"].items() if k!="key")+"}"
+        if v.get("type")=="array": lo,hi=v.get("minItems",0),v.get("maxItems"); return "["+(f"{lo} to {hi} of " if hi else "")+show(v["items"],p+"/*")+"]"
         if "enum" in v: return json.dumps(" or ".join(v["enum"]))
         return "true or false" if v.get("type")=="boolean" else '"..."'
-    return "{\n"+",\n".join(f' "{k}{"/<thing>/<line>" if k=="contract" else "/<key>" if "key" in v.get("items",{}).get("required",[]) else ""}"{"" if k in need else "?"}: {show(v["items"] if "key" in v.get("items",{}).get("required",[]) else v)}' for k,v in S["properties"].items() if v.get("x-form",True))+"\n}"
+    return "{\n"+",\n".join(f' "{k}{"/<thing>/<line>" if k=="contract" else "/<key>" if "key" in v.get("items",{}).get("required",[]) else ""}"{"" if need(k) else "?"}: {show(v["items"],k+"/*") if "key" in v.get("items",{}).get("required",[]) else show(v,k)}' for k,v in S["properties"].items() if v.get("x-form",True))+"\n}"
 PARTS={"review":True,"noticed":True,"setup":True,"stop":True,"rewrite":True,"cause":True,"small_decisions":False}      # how the parts to try are set. The trial does what `setup`, `stop`, `rewrite` and `cause` say, and has no settings
 CAN=["read","search","write","answer","approve"]
 def fits(x,left=32):          # what every store can hold and give back exactly
@@ -84,9 +84,15 @@ def unseen(r): return [d["key"] for d in r["plan"].get("decisions",[]) if r["see
 def settled(r): return {x["key"]:mark([x.get(k) for k in("says","detail","setting")]+[bool(x.get("ends"))]) for x in r["plan"].get("contract",[])}      # what each line says, without its example and its step
 def open_choice(r,on=None): return [l for l in lines(r,"owner") if "lines" in l and on in(None,l["on"])]
 def lines(r,by): return [l for l in r["lines"] if l["by"]==by and not l["closed"]]
+def gaps(x,place,at=""):      # what `send` needs and isn't there, by its place, and whether it is there and empty. In the short texts a list may be empty
+    first,_,rest=place.partition("/")
+    if first=="*": return [g for i,y in enumerate(x or []) for g in gaps(y,rest,f"{at}{y.get('key',i)}/")]
+    if rest: return gaps((x or {}).get(first),rest,f"{at}{first}/")
+    if first not in (x or {}): return [(at+first,False)]
+    return [(at+first,True)] if x[first]=="" or x[first]==[] and not at else []
 def missing(pl):      # (code, details) of each fault
     ks=[x["key"] for x in pl.get("steps",[])]; ls=pl.get("contract",[]); ts=[x["key"] for x in pl.get("things",[])]; thing=lambda x: x["key"].split("/")[0]
-    m=[("part_empty" if f in pl else "part_missing",{"part":f}) for f in S["x-to-send"] if not pl.get(f)]
+    m=[("part_empty" if empty else "part_missing",{"part":g}) for f in S["x-to-send"] for g,empty in gaps(pl,f)]
     m+=[("depends_on_nothing",{"step":x["key"],"on":d}) for x in pl.get("steps",[]) for d in x.get("depends_on",[]) if d not in ks]
     m+=[("step_keeps_nothing",{"step":k}) for k in ks if not any(x["step"]==k for x in ls) and not find(pl,"steps",k).get("checks")]
     m+=[("kept_by_nothing",{"requirement":x["key"],"step":x["step"]}) for x in ls if x["step"] not in ks]
@@ -273,9 +279,15 @@ def add(needs,on,asks,g):
 # read: list, read, todo, guide
 NEEDS_='read'
 LOADS={'guide': 'nothing', 'list': 'plans, project', 'read': 'plan, project', 'todo': 'plans, project, waits'}
-IN={"guide":shape([]),"list":shape([]),"read":shape([]),"todo":shape([],wait={"type":"integer","minimum":0,"maximum":3600},mark=T)}
+IN={"guide":shape([]),"list":shape([],done={"const":True},page_size={"type":"integer","minimum":1,"maximum":500},page_token=T),"read":shape([]),"todo":shape([],wait={"type":"integer","minimum":0,"maximum":3600},mark=T)}
 def guide(a,who): return {"text":GUIDE().split("<!--")[0].rstrip()+"\n\n## The form\n`write` takes `rev`, 0 for a new plan and else the newest, and `set`: one object with any of these places. A place that you name is written whole, and the others stay. `remove` is a list of places. The id of a new plan and every key are yours to choose, of a-z, 0-9 and `-`. With `?` only when it is needed. `step` and `depends_on` name the key of a step, and `uses` the keys of other things. `settles` names the lines of the contract that say what you decided.\n\n```\n"+form()+"\n```\n"}
-def list_(rs,a,who): return {"result":[{"plan":r["plan"]["id"],"title":r["plan"].get("title"),"stage":stage(r),"has":r["has"],"agent":who["agent"](r["has"]),"steps":len(r["plan"].get("steps",[])),"accepted":len(steps(r,"accepted")),"bugs":len(bugs(r))} for r in rs],"can":sorted(who["can"]),"parts":PARTS}
+def list_(*a): raise NotImplementedError("Core.lists")
+def listed(r,agent): return {"title":r["plan"].get("title"),"stage":stage(r),"has":r["has"],"agent":agent,"steps":len(r["plan"].get("steps",[])),"accepted":len(steps(r,"accepted")),"bugs":len(bugs(r))}
+def waits_for(r,who):          # what `todo` gives the owner, in one line
+    x=[] if "write" in who["can"] else todo(r,who); l=[y for y in x if "line" in y]
+    if l: return {"for":"answer","count":len(l),"words":(w:=l[0]["words"])[:200]+("…" if len(w)>200 else "")}
+    if x and "set up" in x[0]: return {"for":"setup","count":len(x[0]["set up"])}
+    if x: return {"for":"approve","count":1,**({"handled":len(x[0]["handled"])} if x[0]["handled"] else {})}
 def without(x,*ks): return {k:v for k,v in x.items() if k not in ks}
 def read(r,p,a,who): return {"agent":who["agent"](r["has"]),"result":{**without(r,"state","came_back","counted","done","outdated","last","wants","took"),"gone":gone(r),"lines":[{**without(l,"lines","settles","was"),**({"chosen":True} if "lines" in l else {})} for l in r["lines"]],"not_looked_at":unseen(r),"not_ready":unready(r),"next":nexts(r),"wrote":{k:without(x,"told") for k,x in r["wrote"].items()},"approved":r["approved"] and without(r["approved"],"today","known"),"view":view(r,[today(p,r),holds(p,r)]),"marks":marks(r),"stage":stage(r),"changed":changed(r),"bugs":bugs(r),"today":today(p,r),"holds":holds(p,r),**({"outdated":r["outdated"]} if stage(r)=="writing" and r["outdated"] else {})}}
 def bugs(r): t=[x for x in r["told"] if "bug" in x]; return [x["bug"] for i,x in enumerate(t) if "harm" in x["bug"] and not any(y["bug"].get("issue")==x["bug"]["issue"] and "fix" in y["bug"] for y in t[i:])]      # open ones
@@ -426,7 +438,7 @@ def content(ds): return mark([d[:3] for d in ds])
 def differs_from_last(p,r,k):
     z=r["last"][k]; ds=otherwise(z["line"],find(r["plan"],"contract",k),now(p,k)); return sentence(ds) if z.get("alone") else ds
 def their_way(r,on):          # the way that they took last, once it stands in the plan: the agent did it, or had it already. Once they approved another one there, that one counts
-    t=r["took"].get(on) or next(({"way":l["words"],"rev":l["handled_rev"]} for l in reversed(r["lines"]) if l["on"]==on and "lines" in l and l.get("did")=="done"),None); a=r["approved"]
+    t=r["took"].get(on); a=r["approved"]
     return t["way"] if t and (not a or t["rev"]>=a["rev"] or (stands(a["plan"],on) or {}).get("says")==t["way"]) else None
 def takes(r,on,way):          # from now on this way is theirs, and what was there before it counts for nothing: the reasons, and what they heard.
     t={"way":way,"rev":r["rev"],"heard":max([l["n"] for l in r["lines"] if l["by"]=="agent" and l["on"]==on and "change" in l],default=0),"reasons":sorted(w for k,w in whys(r["plan"]) if k==on)}; r["took"][on]=t
@@ -448,7 +460,7 @@ def tell(p,r,who):          # what isn't as they said last. One line of the agen
         if not ds or spared: continue
         x=z["line"] if own else find(old,"contract",k); q=f"\"{x['says']}\""; head=f"You wrote {q}" if own else f"You approved that {q} ends" if x.get("ends") else f"You approved {q}"
         news["contract/"+k]=(content(ds),head+", and now "+", and ".join(d[3] for d in ds)+("" if own else ". The agent gave no reason"),z["rev"] if own else approved,own)
-    for on in {*r["took"],*(l["on"] for l in r["lines"] if "lines" in l)}-{*r["wants"],*given}:
+    for on in {*r["took"]}-{*r["wants"],*given}:
         if (w:=their_way(r,on)) and (ds:=otherwise({"says":w},stands(r["plan"],on),None)): news[on]=(content(ds),f"You took \"{w}\", and now {ds[0][3]}. The agent gave no reason",approved,False)
     for x in r["plan"]["contract"]:          # they said nothing there, and the plan ends it
         k=x["key"]; on="contract/"+k
@@ -624,7 +636,7 @@ NAME={"type":"string","pattern":"^[a-z0-9][a-z0-9-]{0,40}$"}; SOME={"type":"arra
 IN={"grant":shape(["to","can"],to=NAME,can=SOME,key={"type":"string","pattern":"^sha256:[0-9a-f]{64}$"}),"revoke":shape(["from"],**{"from":NAME,"can":SOME}),"connections":shape([])}
 def grant(t,a,who): return {"can":give(t,who["project"],a["to"],a["can"],a.get("key"),{"by":who["name"],"at":who["at"]})}
 def revoke(t,a,who): return {"can":take_back(t,who["project"],a["from"],a.get("can"),{"by":who["name"],"at":who["at"]})}
-def connections(t,a,who): return {"result":[{"name":n,"can":{p:x for p,x in c["can"].items()},"changed":c["changed"]} for n,c in t["connections"].items()]}
+def connections(t,a,who): return {"result":[{"name":n,"can":{p:x for p,x in c["can"].items()},"changed":c["changed"]} for n,c in sorted(t["connections"].items())]}
 add(NEEDS_,LOADS,IN,globals())
 
 # In place of Dolt here.
@@ -687,12 +699,14 @@ class Core:
             if on==["nothing"]:
                 together(misfit(V(form).iter_errors(a),lambda p: ["args",*p]))
                 return done(f(a,who))
-            if not pj and do=="list": return done({"projects":lines_of(t,name)})
+            if not pj and do=="list":
+                together(misfit(V(form).iter_errors(a),lambda p: ["args",*p])); return done(s.lists(None,a,name,t,me))
             if not pj and on[0].strip("!")!="table": no("field_missing","project")
             can=may(t,name,pj,capability); can=[c for c in can if c in {x[0] for x in ASKS.values()}]; who={"name":name,"key":who["key"],"session":me,"can":can,"project":pj,"at":s.now(),"id":ask["id"],"agent":lambda w: s.agent(pj,w)}
             if "write" in can and me: s.hears(pj,me)
             if (capability=="write" or "waits" in on and "write" in can) and not me: no("window_missing","connection")
             together(misfit(V(form).iter_errors(a),lambda p: ["args",*p]))
+            if do=="list": return done(s.lists(pj,a,name,t,me))
             if on[0] in("plan","plan!") and not p: no("field_missing","plan")
             if not any("!" in x for x in on): return done(s.look(on,f,pj,p,a,who))
             sig=mark([do,pj,p,a]); same=lambda k: json.loads(k[1]) if k[0]==sig else no("id_used","id")
@@ -726,6 +740,21 @@ class Core:
         pr=next((r for k,_,r in at if k[0]=="project"),None)
         for k,_,r in at:
             if k[0]=="plan": r["outdated"]=outdated(pr,r) if pr else []
+    def lists(s,pj,a,name,t,me):          # it has no summaries: every plan is read whole here
+        can=lambda q: lines_of(t,name).get(q,[]); rows=[]
+        for q in [pj] if pj else [q for q in lines_of(t,name) if "read" in can(q)]:
+            pr=s.known(q)
+            for p,n,r in s.s.list("plan",q):
+                r=r and readable(r)
+                if r: r["outdated"]=outdated(pr,r)
+                w=waits_for(r,{"can":can(q),"session":me}) if r else None; rows.append(((not w,q,p),r,w,bool(r) and stage(r) in("done","dropped") and not w))
+        waiting=sum(bool(w) for _,_,w,_ in rows); of=mark([pj,"done" in a]); after=None; first=waits=mark(sorted([q,p] for (_,q,p),_,w,_ in rows if w))
+        if "page_token" in a:
+            try: its,first,after=json.loads(bytes.fromhex(a["page_token"])); after=tuple(after); assert its==of
+            except Exception: no("page_token_unknown","args/page_token")
+        rows=sorted((x for x in rows if x[3]==("done" in a)),key=lambda x: x[0]); rows=[x for x in rows if after is None or x[0]>after]; size=int(a.get("page_size",100)); page=rows[:size]
+        one=lambda at,r,w: {**({} if pj else {"project":at[1]}),"plan":at[2],**({"unreadable":True} if not r else {**listed(r,s.agent(at[1],r["has"])),**({"waits":w} if w else {})})}
+        return {"result":[one(at,r,w) for at,r,w,_ in page],"parts":PARTS,"waiting":waiting,**({"start_again":True} if first!=waits and "done" not in a else {}),**({"can":sorted(can(pj))} if pj else {"projects":lines_of(t,name)} if after is None else {}),**({"next_page_token":json.dumps([of,first,page[-1][0]]).encode().hex()} if len(rows)>size else {})}
     def look(s,on,f,pj,p,a,who):
         waits=[]
         try: return s.looks(on,f,pj,p,a,who,waits)

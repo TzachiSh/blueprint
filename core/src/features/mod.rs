@@ -4,6 +4,7 @@ mod answer;
 mod approve;
 mod grant;
 mod read;
+pub use read::Page;
 mod write;
 // report, search and things come with their tasks, #10 to #12: each adds its folder and its `mod` here,
 // a function for each of its asks, and its line in `ON`. Until then the gateway refuses their asks.
@@ -17,10 +18,12 @@ use crate::{
         plan::{Form, Plan},
     },
     no,
+    ports::Lined,
 };
 use blueprint_contract::{asks::Capability, code};
 use serde::Serialize;
 use serde_json::{Map, Value};
+use std::time::Duration;
 
 /// What an ask loads. The gateway reads this and knows no ask by name.
 #[expect(dead_code, reason = "the features that load a project name them")]
@@ -32,6 +35,8 @@ pub enum Load {
     ChangePlan { begins: bool },
     /// All plans of the project.
     Plans,
+    /// The lines of the list: of the project, or of all that this connection may read.
+    Lines,
     /// What is known about the project, to read.
     Project,
     /// What is known about the project, to change. It is saved together with the plan.
@@ -54,6 +59,15 @@ pub struct Loaded<'a> {
     pub plan: Option<Plan>,
     /// All plans of the project, when the ask loads them.
     pub plans: Plans,
+    /// The lines of the list, when the ask loads them.
+    pub lines: Lines,
+}
+
+#[derive(Default)]
+pub struct Lines {
+    pub open: Vec<Lined>,
+    /// Only for an ask for the done ones.
+    pub done: Vec<Lined>,
 }
 
 /// The plans of a project, by their id.
@@ -98,6 +112,8 @@ pub struct Ask {
     pub loads: &'static [Load],
     /// For an ask that waits.
     pub news: Option<News>,
+    /// So long it may take in all. Then it is refused. Only for one that changes nothing.
+    pub limit: Option<Duration>,
     pub run: Run,
 }
 

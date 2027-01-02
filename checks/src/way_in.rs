@@ -5,7 +5,7 @@
 use crate::{answering::decided, passes::Harness, planning::Plan};
 use blueprint_core::{
     Core, Parts, VERSION,
-    ports::{Done, Events, Place, Refused, Store, Version},
+    ports::{After, Done, Events, Line, Lined, Place, Record, Refused, Store, Version, Which},
 };
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -66,7 +66,10 @@ pub(crate) async fn open<H: Harness>(h: &H) -> H::Store {
 /// A start on the harness's data. The key is there only at the first one.
 async fn start<H: Harness>(h: &H) -> (Core<H::Store, Quiet>, Option<String>) {
     let start = Core::open(open(h).await, Quiet, Parts::default()).await;
-    start.unwrap_or_else(|said| panic!("it doesn't start: {said}"))
+    let start = start.unwrap_or_else(|said| panic!("it doesn't start: {said}"));
+    let lines = start.0.make_lines(|_| ()).await;
+    lines.unwrap_or_else(|said| panic!("it doesn't make the lines: {said}"));
+    start
 }
 
 impl<S: Store> World<S> {
@@ -801,7 +804,7 @@ pub async fn grants<H: Harness>(h: &H) -> Vec<String> {
 /// together one is done while another still waits for that answer.
 struct Slow<S>(S, AtomicU64);
 impl<S: Store> Store for Slow<S> {
-    async fn add(&self, done: Done, records: Vec<(Place, u64, Value)>) -> Result<(), Refused> {
+    async fn add(&self, done: Done, records: Vec<Record>) -> Result<(), Refused> {
         self.0.add(done, records).await
     }
     async fn get(&self, place: &Place, at: Option<u64>) -> Result<Option<Version>, Refused> {
@@ -820,6 +823,20 @@ impl<S: Store> Store for Slow<S> {
         project: &str,
     ) -> Result<Vec<(String, u64)>, Refused> {
         self.0.numbers(kind, project).await
+    }
+    async fn lines(&self, projects: &[String], which: Which) -> Result<Vec<Lined>, Refused> {
+        self.0.lines(projects, which).await
+    }
+    async fn unlined(
+        &self,
+        made_by: &str,
+        after: After,
+        most: usize,
+    ) -> Result<Vec<(Place, Version)>, Refused> {
+        self.0.unlined(made_by, after, most).await
+    }
+    async fn line(&self, lines: Vec<(Place, u64, Line)>) -> Result<(), Refused> {
+        self.0.line(lines).await
     }
     async fn find(&self, who: &str, id: &str) -> Result<Option<Done>, Refused> {
         let found = self.0.find(who, id).await;
@@ -884,7 +901,7 @@ pub async fn asks_at_once<H: Harness>(h: &H) {
 /// A store that is busy for every save.
 struct Busy<S>(S);
 impl<S: Store> Store for Busy<S> {
-    async fn add(&self, _: Done, _: Vec<(Place, u64, Value)>) -> Result<(), Refused> {
+    async fn add(&self, _: Done, _: Vec<Record>) -> Result<(), Refused> {
         Err(Refused::Busy("full".into()))
     }
     async fn get(&self, place: &Place, at: Option<u64>) -> Result<Option<Version>, Refused> {
@@ -904,6 +921,20 @@ impl<S: Store> Store for Busy<S> {
     ) -> Result<Vec<(String, u64)>, Refused> {
         self.0.numbers(kind, project).await
     }
+    async fn lines(&self, projects: &[String], which: Which) -> Result<Vec<Lined>, Refused> {
+        self.0.lines(projects, which).await
+    }
+    async fn unlined(
+        &self,
+        made_by: &str,
+        after: After,
+        most: usize,
+    ) -> Result<Vec<(Place, Version)>, Refused> {
+        self.0.unlined(made_by, after, most).await
+    }
+    async fn line(&self, lines: Vec<(Place, u64, Line)>) -> Result<(), Refused> {
+        self.0.line(lines).await
+    }
     async fn find(&self, who: &str, id: &str) -> Result<Option<Done>, Refused> {
         self.0.find(who, id).await
     }
@@ -912,7 +943,7 @@ impl<S: Store> Store for Busy<S> {
 /// A store that gives no plans, and says why.
 struct NoPlans<S>(S);
 impl<S: Store> Store for NoPlans<S> {
-    async fn add(&self, done: Done, records: Vec<(Place, u64, Value)>) -> Result<(), Refused> {
+    async fn add(&self, done: Done, records: Vec<Record>) -> Result<(), Refused> {
         self.0.add(done, records).await
     }
     async fn get(&self, place: &Place, at: Option<u64>) -> Result<Option<Version>, Refused> {
@@ -927,6 +958,20 @@ impl<S: Store> Store for NoPlans<S> {
         project: &str,
     ) -> Result<Vec<(String, u64)>, Refused> {
         self.0.numbers(kind, project).await
+    }
+    async fn lines(&self, projects: &[String], which: Which) -> Result<Vec<Lined>, Refused> {
+        self.0.lines(projects, which).await
+    }
+    async fn unlined(
+        &self,
+        made_by: &str,
+        after: After,
+        most: usize,
+    ) -> Result<Vec<(Place, Version)>, Refused> {
+        self.0.unlined(made_by, after, most).await
+    }
+    async fn line(&self, lines: Vec<(Place, u64, Line)>) -> Result<(), Refused> {
+        self.0.line(lines).await
     }
     async fn find(&self, who: &str, id: &str) -> Result<Option<Done>, Refused> {
         self.0.find(who, id).await
@@ -977,7 +1022,7 @@ impl<S> Still<S> {
     }
 }
 impl<S: Store> Store for Still<S> {
-    async fn add(&self, done: Done, records: Vec<(Place, u64, Value)>) -> Result<(), Refused> {
+    async fn add(&self, done: Done, records: Vec<Record>) -> Result<(), Refused> {
         self.step().await;
         self.store.add(done, records).await
     }
@@ -998,6 +1043,20 @@ impl<S: Store> Store for Still<S> {
         project: &str,
     ) -> Result<Vec<(String, u64)>, Refused> {
         self.store.numbers(kind, project).await
+    }
+    async fn lines(&self, projects: &[String], which: Which) -> Result<Vec<Lined>, Refused> {
+        self.store.lines(projects, which).await
+    }
+    async fn unlined(
+        &self,
+        made_by: &str,
+        after: After,
+        most: usize,
+    ) -> Result<Vec<(Place, Version)>, Refused> {
+        self.store.unlined(made_by, after, most).await
+    }
+    async fn line(&self, lines: Vec<(Place, u64, Line)>) -> Result<(), Refused> {
+        self.store.line(lines).await
     }
     async fn find(&self, who: &str, id: &str) -> Result<Option<Done>, Refused> {
         self.step().await;
@@ -1022,8 +1081,7 @@ pub async fn the_later_ask_counts<H: Harness>(on: impl Fn(&str) -> H) {
 async fn the_later_counts<H: Harness>(h: &H, name: &str, step: i64) -> bool {
     let which = format!("{name}: the store stood still at step {step} of the first");
     let plan = Plan::sent(h).await;
-    let set =
-        json!({ "setup/mail": { "what": "an account" }, "decisions/d": decided("a", &["b", "c"]) });
+    let set = json!({ "setup/mail": { "name": "n", "what": "an account" }, "decisions/d": decided("a", &["b", "c"]) });
     plan.write(set).await;
     plan.send(&[]).await;
     let owner = plan.world.owner.clone();
@@ -1091,6 +1149,10 @@ async fn the_later_counts<H: Harness>(h: &H, name: &str, step: i64) -> bool {
     let look = timeout(Duration::from_secs(10), look).await;
     let look = look.unwrap_or_else(|_| panic!("{which}, and a look waits too"));
     assert_eq!(look.expect("it ends")["ok"], true, "{which}");
+    let all = json!({ "v": VERSION, "id": "all plans", "do": "list" });
+    let all = timeout(Duration::from_secs(8), core.ask(PAGE, "", all)).await;
+    let all = all.unwrap_or_else(|_| panic!("{which}, and the list of all projects waits too"));
+    assert_eq!(all["ok"], true, "{which}: {all}");
     let other = match name {
         "grant" => say("other", json!({ "on": "plan", "words": "hi" })),
         _ => grant("other", "y", json!(["read"])),

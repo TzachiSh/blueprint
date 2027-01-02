@@ -1,19 +1,24 @@
 //! The checks that need Docker. scripts/up.sh runs them, on a Dolt of its own.
 //! The store is the one in the settings of `BLUEPRINT_HOME`, and it has to be empty.
 
-use crate::{config, store::Dolt};
-use blueprint_checks::{
-    moved::Plans,
-    passes::{Harness, passes},
+use crate::{
+    config,
+    store::{ANSWER, Dolt},
 };
-use blueprint_core::ports::{Done, Place, Refused, Store, Version};
+use blueprint_checks::passes::{Harness, passes};
+use blueprint_core::ports::{Done, Line, Lined, Place, Record, Refused, Store, Version, Which};
 use serde_json::{Value, json};
 use sqlx::{Connection, MySqlConnection, Row, mysql::MySqlRow};
 use std::{
     collections::{BTreeMap, BTreeSet},
     fs::{self, File},
     io::Write,
-    time::Duration,
+    time::{Duration, Instant},
+};
+use tokio::{
+    io::{AsyncReadExt, AsyncWriteExt},
+    net::{TcpListener, TcpStream},
+    time::sleep,
 };
 
 struct OnDolt(String);
@@ -75,13 +80,16 @@ fn kept() -> (Place, Done) {
 async fn before_a_restart_of_dolt() {
     let store = dolt().open().await.expect("Dolt opens");
     let (place, done) = kept();
-    let first = store.add(done.clone(), vec![(place.clone(), 0, json!("first"))]);
+    let first = store.add(
+        done.clone(),
+        vec![(place.clone(), 0, json!("first")).into()],
+    );
     first.await.expect("the first save gets in");
     let second = Done {
         id: "the second".into(),
         ..done
     };
-    let second = store.add(second, vec![(place, 1, json!("second"))]);
+    let second = store.add(second, vec![(place, 1, json!("second")).into()]);
     second.await.expect("the second save gets in");
 }
 
@@ -144,6 +152,215 @@ async fn database(name: &'static str, make: &'static str) -> OnDolt {
     OnDolt(format!("{server}/{name}"))
 }
 
+/// Nobody waits for what a start makes for the list. So a commit that takes Dolt longer than an ask may doesn't end it.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs Docker: scripts/up.sh"]
+async fn a_start_waits_for_a_slow_commit() {
+    let OnDolt(address) = database("waits", "create database waits").await;
+    let (server, name) = address.rsplit_once('/').expect("an address");
+    let (who, there) = server.rsplit_once('@').expect("an address");
+    let between = TcpListener::bind("127.0.0.1:0").await.expect("a port");
+    let here = between.local_addr().expect("its address");
+    let there = there.to_string();
+    tokio::spawn(async move {
+        while let Ok((from, _)) = between.accept().await {
+            let to = TcpStream::connect(&there).await.expect("Dolt");
+            let (mut asks, mut hears) = from.into_split();
+            let (mut answers, mut gets) = to.into_split();
+            tokio::spawn(async move { tokio::io::copy(&mut answers, &mut hears).await });
+            tokio::spawn(async move {
+                let mut sent = vec![0; 65536];
+                while let Ok(n @ 1..) = asks.read(&mut sent).await {
+                    if String::from_utf8_lossy(&sent[..n]).contains("the lines of the list") {
+                        sleep(ANSWER + Duration::from_secs(1)).await;
+                    }
+                    if gets.write_all(&sent[..n]).await.is_err() {
+                        return;
+                    }
+                }
+            });
+        }
+    });
+    let store = OnDolt(format!("{who}@{here}/{name}")).open().await;
+    let store = store.expect("Dolt opens");
+    let old = place("plan", "p", "old");
+    let save = vec![(old.clone(), 0, json!("old")).into()];
+    let saved = store.add(ask("w", "1", json!(1)), save).await;
+    saved.expect("add");
+    let line = Line {
+        is_open: true,
+        short: json!("made"),
+        made_by: "one".into(),
+    };
+    let began = Instant::now();
+    let made = store.line(vec![(old, 1, line)]).await;
+    made.expect("a slow commit is no end of the start");
+    assert!(began.elapsed() > ANSWER, "the commit wasn't slow");
+    let left = store.unlined("one", None, 10).await.expect("unlined");
+    assert!(left.is_empty(), "a line is missing");
+}
+
+/// It is given empty, as that of a plan that can't be read, and the others as they are. The next start makes it anew.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs Docker: scripts/up.sh"]
+async fn a_line_that_broke_hides_no_other() {
+    let on = database("broken_line", "create database broken_line").await;
+    let store = on.open().await.expect("Dolt opens");
+    let line = Line {
+        is_open: true,
+        short: json!({ "title": "t" }),
+        made_by: "one".into(),
+    };
+    // What is wrong with the line of each. That of `whole` is as it was saved.
+    let spoils = [
+        (
+            "no-json",
+            "update plans set line = '{broken' where name = 'no-json'",
+        ),
+        (
+            "no-line",
+            "update plans set line = null where name = 'no-line'",
+        ),
+        (
+            "no-maker",
+            "update plans set made_by = null where name = 'no-maker'",
+        ),
+        (
+            "nowhere",
+            "update plans set is_open = null where name = 'nowhere'",
+        ),
+    ];
+    let mut dolt = beside(&on.0).await;
+    let names = spoils.map(|(name, _)| name).into_iter().chain(["whole"]);
+    for (n, key) in names.enumerate() {
+        let record = Record {
+            place: place("plan", "p", key),
+            on: 0,
+            value: json!(key),
+            line: Some(line.clone()),
+        };
+        let saved = store.add(ask("w", &n.to_string(), json!(n)), vec![record]);
+        saved.await.expect("a save");
+    }
+    for (_, spoil) in spoils {
+        let spoiled = sqlx::raw_sql(spoil).execute(&mut dolt).await;
+        assert_eq!(spoiled.expect(spoil).rows_affected(), 1);
+    }
+    let lines = store.lines(&["p".into()], Which::Open).await;
+    let lines = lines.expect("the others are given");
+    let lines: BTreeMap<String, Value> = lines
+        .into_iter()
+        .map(|one| (one.key, one.line.short))
+        .collect();
+    let should = [
+        ("no-json", Value::Null),
+        ("no-line", Value::Null),
+        ("no-maker", line.short.clone()),
+        ("whole", line.short),
+    ];
+    assert_eq!(lines, should.map(|(name, is)| (name.into(), is)).into());
+    let broken = store.unlined("one", None, 9).await.expect("unlined");
+    let broken = broken
+        .into_iter()
+        .map(|(place, one)| (place, one.n, one.value));
+    let should = spoils.map(|(name, _)| (place("plan", "p", name), 1, Some(json!(name))));
+    assert_eq!(broken.collect::<Vec<_>>(), should);
+}
+
+/// The plans of a Blueprint before the lines. Of two starts at once, one adds the columns, and both open. Five times, because
+/// the two don't always meet.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs Docker: scripts/up.sh"]
+async fn two_starts_add_the_columns() {
+    for (name, make) in [
+        ("no_lines_1", "create database no_lines_1"),
+        ("no_lines_2", "create database no_lines_2"),
+        ("no_lines_3", "create database no_lines_3"),
+        ("no_lines_4", "create database no_lines_4"),
+        ("no_lines_5", "create database no_lines_5"),
+    ] {
+        add_the_columns(&database(name, make).await).await;
+    }
+}
+
+async fn add_the_columns(on: &OnDolt) {
+    let mut old = beside(&on.0).await;
+    let rows = (0..300).map(|n| format!("('plan', 'p', 'plan-{n:03}', 1, '\"old\"', 'w', 'old')"));
+    let rows = rows.collect::<Vec<_>>().join(", ");
+    for file in [
+        include_str!("store/sql/tables/ignored.sql").to_owned(),
+        include_str!("store/sql/tables/plans.sql").to_owned(),
+        format!("insert into plans (kind, project, name, n, value, who, id) values {rows}"),
+    ] {
+        let made = sqlx::raw_sql(sqlx::AssertSqlSafe(file)).execute(&mut old);
+        made.await.expect("a database from before");
+    }
+    let (one, two) = tokio::join!(on.open(), on.open());
+    let (one, two) = (one.expect("one opens"), two.expect("the other opens"));
+    for store in [one, two] {
+        let left = store.unlined("new", None, 500).await.expect("unlined");
+        assert_eq!(
+            left.len(),
+            300,
+            "each plan is there, and waits for its line"
+        );
+        let plan = store.get(&place("plan", "p", "plan-299"), None).await;
+        assert_eq!(said(plan.expect("get")), Some((1, Some(json!("old")))));
+    }
+}
+
+/// Two starts at once make the same lines, and both go on. When another Blueprint saves a plan while a start saves the lines,
+/// whoever commits second is refused, and nothing of theirs is there.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs Docker: scripts/up.sh"]
+async fn two_starts_make_the_lines() {
+    let on = database("two_starts", "create database two_starts").await;
+    let (one, two) = tokio::join!(on.open(), on.open());
+    let (one, two) = (one.expect("one opens"), two.expect("the other opens"));
+    let line = |says: &str| Line {
+        is_open: true,
+        short: json!(says),
+        made_by: "new".into(),
+    };
+    let places = (0..300).map(|n| place("plan", "p", &format!("plan-{n:03}")));
+    let places: Vec<Place> = places.collect();
+    let old = places.iter().map(|at| (at.clone(), 0, json!("old")).into());
+    let saved = one.add(ask("w", "old", json!(0)), old.collect()).await;
+    saved.expect("a save");
+    let made = |says: &str| {
+        let made = places.iter().map(|at| (at.clone(), 1, line(says)));
+        made.collect::<Vec<_>>()
+    };
+    let (first, second) = tokio::join!(one.line(made("made")), two.line(made("made")));
+    first.expect("one start goes on");
+    second.expect("the other start goes on");
+    let left = one.unlined("new", None, 9).await.expect("unlined");
+    assert!(left.is_empty(), "{left:?}");
+
+    let newer = Record {
+        place: places[299].clone(),
+        on: 1,
+        value: json!("newer"),
+        line: Some(line("newer")),
+    };
+    // It ends after the start began to save, and before that commits.
+    let during = async {
+        sleep(Duration::from_millis(20)).await;
+        one.add(ask("w", "during", json!(0)), vec![newer]).await
+    };
+    let (late, saved) = tokio::join!(two.line(made("late")), during);
+    assert!(matches!(late, Ok(()) | Err(Refused::First)), "{late:?}");
+    assert!(late.is_ok() || saved.is_ok(), "{late:?} {saved:?}");
+    let lines = one.lines(&["p".into()], Which::Open).await.expect("lines");
+    let says = |key: usize| {
+        let is = |one: &&Lined| one.key == places[key].key;
+        &lines.iter().find(is).expect("its line").line.short
+    };
+    let of_start = if late.is_ok() { "late" } else { "made" };
+    let of_save = if saved.is_ok() { "newer" } else { "late" };
+    assert_eq!([says(0), says(299)], [of_start, of_save]);
+}
+
 /// The connection and the id are in the commit. No text is, no key and no answer: only a plan and a project may be pushed.
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "needs Docker: scripts/up.sh"]
@@ -168,11 +385,15 @@ async fn each_save_is_one_commit() {
         ("owner/", "more", vec![(access.clone(), 1, json!([SECRET]))]),
     ];
     for (who, id, records) in saves {
+        let records = records.into_iter().map(Record::from).collect();
         let save = store.add(ask(who, id, json!(SECRET)), records);
         save.await.expect("a save");
     }
     // What is refused leaves no commit.
-    let late = store.add(ask("page/", "late", json!(0)), vec![(plan, 1, json!(0))]);
+    let late = store.add(
+        ask("page/", "late", json!(0)),
+        vec![(plan, 1, json!(0)).into()],
+    );
     assert!(matches!(late.await, Err(Refused::First)));
 
     let mut dolt = beside(&on.0).await;
@@ -202,187 +423,6 @@ plan "p" "a", version 1"#,
     assert_eq!(said(old), Some((1, Some(json!(SECRET)))));
 }
 
-/// Two start at once on plans in their old form. Both open, and only one of them moves the plans.
-#[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs Docker: scripts/up.sh"]
-async fn two_starts_move_once() {
-    let on = database("two", "create database two").await;
-    let _plans = Plans::made(&on).await;
-    let mut dolt = beside(&on.0).await;
-    let mut old = records(&mut dolt).await;
-    for record in old.values_mut() {
-        let record = record.as_object_mut().expect("a record");
-        record.remove("wants");
-        record.remove("took");
-    }
-    put_all(&mut dolt, &old).await;
-    let (one, other) = tokio::join!(on.open(), on.open());
-    one.expect("one opens");
-    other.expect("the other opens");
-    for (name, record) in records(&mut dolt).await {
-        let both = record["wants"].is_object() && record["took"].is_object();
-        assert!(both, "{name}: {record}");
-    }
-    let moves = "select message from dolt_log where message = 'the plans in their new form'";
-    assert_eq!(texts(&mut dolt, moves).await.len(), 1);
-}
-
-/// The plans as the Blueprint before the move saved them, beside its empty tables. All of them get their new form or
-/// none does, whenever the start is cut off, and nothing else of them changes.
-#[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs Docker: scripts/up.sh"]
-async fn the_plans_move() {
-    let on = database("moves", "create database moves").await;
-    let plans = Plans::made(&on).await;
-    let before = plans.reads().await;
-    let number = "select concat(name, ' ', n) from plans where kind = 'plan' and project = 'p' order by name";
-    let mut dolt = beside(&on.0).await;
-    let broken = "insert into plans (kind, project, name, n, value, who, id) values ('plan', 'p', 'bad', 1, '{broken', 'cli/w', '1')";
-    sqlx::raw_sql(broken)
-        .execute(&mut dolt)
-        .await
-        .expect(broken);
-    let new = records(&mut dolt).await;
-    let numbers = texts(&mut dolt, number).await;
-    let marks = plans.marks().await;
-    assert_eq!(new["way"]["took"]["decisions/d"]["way"], "b");
-    assert_eq!(new["own"]["took"]["decisions/d"]["way"], "a");
-    assert_eq!(new["back"]["wants"]["contract/new-one/p"]["says"], "p");
-
-    // What each plan had then: `wants` and `took` only with something in them, of a way that the agent did nothing, and of
-    // a wish not whether the line stays.
-    let mut old = new.clone();
-    for (name, record) in &mut old {
-        let record = record.as_object_mut().expect("a record");
-        if name == "back" {
-            let wish = record["wants"]["contract/new-one/p"].as_object_mut();
-            assert!(wish.expect("their wish").remove("stays").is_some());
-        } else {
-            record.remove("wants");
-        }
-        if name != "own" {
-            record.remove("took");
-        }
-    }
-    let mut late = old.clone();
-    let way = late.get_mut("way").expect("the plan `way`");
-    let done = way["lines"][0]["said"].as_object_mut();
-    assert!(done.expect("a line").remove("handled_rev").is_some());
-    for file in [
-        "create table records (kind varbinary(16), n bigint unsigned, value longtext)",
-        "create table done (who varbinary(1024), id varbinary(800))",
-        "insert ignore into dolt_ignore values ('records', true), ('done', true), ('dolt_schemas', true)",
-        "create trigger done_closed before insert on done for each row begin \
-         signal sqlstate '45000' set message_text = 'closed'; end",
-        // No connection has anything in this project any more.
-        "insert into plans (kind, project, name, n, value, who, id) select kind, 'left', name, n, value, who, id from plans where name = 'waits'",
-    ] {
-        sqlx::raw_sql(file).execute(&mut dolt).await.expect(file);
-    }
-    let left = old["waits"].clone();
-    put(&mut dolt, "left", "waits", &left).await;
-
-    // A table with rows, and a plan that can't be moved: Blueprint names it, doesn't open, and changes nothing.
-    put_all(&mut dolt, &late).await;
-    let row = "insert into records values ('plan', 1, 'x')";
-    sqlx::raw_sql(row).execute(&mut dolt).await.expect(row);
-    let no = on.open().await.err().expect("a table with rows");
-    assert!(no.contains("`records`"), "{no}");
-    assert_eq!(records(&mut dolt).await, late);
-    let empty = "delete from records";
-    sqlx::raw_sql(empty).execute(&mut dolt).await.expect(empty);
-    let no = on.open().await.err().expect("a plan that can't be moved");
-    assert!(no.contains("The plan \"way\" of \"p\""), "{no}");
-    assert_eq!(records(&mut dolt).await, late);
-
-    // Cut off after a longer time at each start, until one gets through.
-    put_all(&mut dolt, &old).await;
-    let mut cuts = 0;
-    loop {
-        let time = Duration::from_millis(2 * cuts);
-        if let Ok(opened) = tokio::time::timeout(time, on.open()).await {
-            opened.expect("it opens");
-            break;
-        }
-        cuts += 1;
-        let now = records(&mut dolt).await;
-        assert!(now == old || now == new, "by half, after {time:?}: {now:?}");
-    }
-    assert!(cuts > 5, "only {cuts} were cut off");
-    assert_eq!(records(&mut dolt).await, new);
-
-    let plans = plans.again(&on, async {}).await;
-    assert_eq!(plans.reads().await, before);
-    assert_eq!(texts(&mut dolt, number).await, numbers);
-    // Whoever waits with what they had before the move hears nothing.
-    plans.hears_nothing(&marks).await;
-    assert_eq!(plans.unreadable().await, json!(["bad"]));
-    let bad = "select value from plans where name = 'bad'";
-    assert_eq!(texts(&mut dolt, bad).await, ["{broken"]);
-    let of_left = "select value from plans where project = 'left'";
-    let of_left: Value = serde_json::from_str(&texts(&mut dolt, of_left).await[0]).expect("JSON");
-    assert_eq!(of_left, new["waits"]);
-    // Nothing of the old tables is left, and one save moved all of it.
-    for (query, should) in [
-        ("show tables", vec!["asks", "connections", "plans"]),
-        (
-            "select trigger_name from information_schema.triggers where trigger_schema = database()",
-            vec![],
-        ),
-        (
-            "select pattern from dolt_ignore order by 1",
-            vec!["asks", "connections"],
-        ),
-        ("select table_name from dolt_status", vec![]),
-        (
-            "select message from dolt_log where message = 'the plans in their new form'",
-            vec!["the plans in their new form"],
-        ),
-    ] {
-        let got = texts(&mut dolt, query).await;
-        assert_eq!(got, should, "{query}");
-    }
-
-    // The next version needs both fields in every plan. So each save writes them, also when nothing is in them.
-    plans.go_on().await;
-    let now = records(&mut dolt).await;
-    assert_eq!(now.len(), before.len() + 1);
-    for (name, record) in &now {
-        assert!(name == "dropped" || new.get(name) != Some(record), "{name}");
-        for field in ["wants", "took"] {
-            assert!(record[field].is_object(), "`{field}` of {name}");
-        }
-    }
-}
-
-/// The record of each plan of project `p` that can be read.
-async fn records(dolt: &mut MySqlConnection) -> BTreeMap<String, Value> {
-    let all = "select value from plans where project = 'p' and kind = 'plan' order by name";
-    let all = texts(dolt, all).await;
-    let all = all
-        .iter()
-        .filter_map(|x| serde_json::from_str::<Value>(x).ok());
-    let id = |x: &Value| x["plan"]["id"].as_str().expect("its id").to_owned();
-    all.map(|record| (id(&record), record)).collect()
-}
-
-async fn put_all(dolt: &mut MySqlConnection, all: &BTreeMap<String, Value>) {
-    for (name, record) in all {
-        put(dolt, "p", name, record).await;
-    }
-}
-
-/// Behind the store's back, and in a commit like every save.
-async fn put(dolt: &mut MySqlConnection, project: &str, name: &str, record: &Value) {
-    let put = sqlx::query("update plans set value = ? where project = ? and name = ?");
-    let put = put.bind(record.to_string());
-    let put = put.bind(project.as_bytes()).bind(name.as_bytes());
-    let put = put.execute(&mut *dolt).await.expect("a plan");
-    assert_eq!(put.rows_affected(), 1, "{project} {name}");
-    let commit = "call dolt_commit('--all', '--allow-empty', '--message', 'as it was')";
-    sqlx::raw_sql(commit).execute(dolt).await.expect(commit);
-}
-
 fn confirmed() -> std::path::PathBuf {
     let home = config::read().expect("the settings of the check").home;
     home.join("confirmed")
@@ -407,7 +447,10 @@ async fn saves_until_dolt_is_gone() {
             loop {
                 let id = format!("{writer}-{}", n + 1);
                 let value = json!([id, "long ".repeat(5000)]);
-                let both = vec![(a.clone(), n, value.clone()), (b.clone(), n, value)];
+                let both = vec![
+                    (a.clone(), n, value.clone()).into(),
+                    (b.clone(), n, value).into(),
+                ];
                 match store.add(ask("kill/w", &id, json!(id)), both).await {
                     // In one write: `writeln!` makes two, and another writer could come between them.
                     Ok(()) => file

@@ -10,5 +10,6 @@ pub const ASKS: Asks = &[Ask {
     name: "say",
     loads: &[Load::ChangePlan { begins: false }],
     news: None,
+    limit: None,
     run: run::say,
 }];

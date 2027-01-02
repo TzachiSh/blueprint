@@ -1,17 +1,17 @@
 // The screen where the owner approves: what stands on it, what opens, and what becomes of a yes.
-import { chromium, expect, type Locator, type Page } from "@playwright/test";
+import { chromium, expect, type Locator, type Page, type Response } from "@playwright/test";
 import { test } from "./still.ts";
-import { type Agent, approve, approved, approves, changesAtOnce, comes, example, letters, marked, plan, progress, sure, Trial, undone } from "./trial.ts";
+import { type Agent, approve, approved, approves, changesAtOnce, comes, example, letters, marked, plan, progress, sure, Trial, undone, inShort, SHORT } from "./trial.ts";
 
 const trial = new Trial();
 test.describe.configure({ mode: "parallel" });
 
 const line = (says: string) => ({ says, step: "list", no_check: "Only a trial" });
-const small = (n: number) => ({ about: `Small thing ${n}`, decided: `Way ${n}`, name: `Way ${n}`, why: "The shortest", instead: [{ says: `Other ${n}`, name: `Other ${n}`, means: "Longer", good: "Freer", bad: "Slower" }], weight: "small", settles: ["orders/list"] });
+const small = (n: number) => ({ about: `Small thing ${n}`, decided: `Way ${n}`, ...inShort(`Way ${n}`), why: "The shortest", instead: [{ says: `Other ${n}`, name: `Other ${n}`, means: "Longer", good: "Freer", bad: "Slower" }], weight: "small", settles: ["orders/list"] });
 /** A plan with only what one needs, and `short` and the rest on top of it. */
 const plain = (more: object) => ({
   title: "Orders in a list", about: "One list of all orders", why: "The owner asked on Dec 28", today: "Orders stand in five places", build: "Small. One agent",
-  "steps/list": { title: "The list" }, "things/orders": { name: "Orders", label: "feature", about: "What people bought", state: "changes", uses: [] }, "contract/orders/list": line("All orders stand in one list"), ...more,
+  "steps/list": { title: "The list" }, "things/orders": { name: "Orders", label: "feature", about: "What people bought", state: "changes", uses: [] }, "contract/orders/list": line("All orders stand in one list"), short: SHORT, ...more,
 });
 const EIGHT = Array.from({ length: 8 }, (_, n) => n + 1);
 const reasons = (all: number[]) => all.map((n) => ({ line: `orders/l${n}`, name: `Name ${n}`, why: `Reason ${n}` }));
@@ -53,6 +53,21 @@ const pressableAt = (page: Page, { x, y, width, height }: { x: number; y: number
     return [...met];
   }, [x, y, width, height, BUTTONS] as const);
 const ASKED = /^(Restore|Revert) requested$/;
+/** A plan in the list of all projects. */
+const row = (page: Page, project: string, plan: string) => page.locator(`a[href="#/${project}/${plan}"]`);
+const offer = (page: Page) => page.getByRole("button", { name: "Show the new one" });
+/** Playwright scrolls a long list before it presses there, though the bar is in view, and the rows pass where Plans stood. */
+const showsNew = async (page: Page) => {
+  await expect(offer(page)).toBeInViewport({ ratio: 1, timeout: 12_000 });
+  const { x, y, width, height } = (await offer(page).boundingBox())!;
+  await page.mouse.click(x + width / 2, y + height / 2);
+};
+/** Presses each time the page offers something new, until this is seen. What comes first may be news of another check. */
+const showsUntil = (page: Page, seen: () => Promise<void>, timeout: number) =>
+  expect(async () => {
+    if (await offer(page).isVisible()) await showsNew(page);
+    await seen();
+  }).toPass({ timeout });
 
 for (const [name, viewport] of Object.entries({ wide: { width: 1440, height: 900 }, phone: { width: 390, height: 844 } })) {
   test.describe(name, () => {
@@ -103,8 +118,20 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1440, height: 900
       await expect(pop(page).getByText("The same list", { exact: true }).filter({ visible: true })).toBeVisible();
     });
 
+    /** As a plan that was approved before `send` needed the short texts: nobody can send one any more, so they are taken out of the answer. */
+    const without = (page: Page, takes: (plan: any) => void) =>
+      page.route("**/ask", async (route) => {
+        if (route.request().postDataJSON().do !== "read") return route.continue();
+        const got = await (await route.fetch()).json();
+        if (got.ok) takes(got.result.plan);
+        await route.fulfill({ json: got });
+      });
     test("a plan without the short texts has its title, and what Blueprint counts", async ({ page }) => {
-      const at = await agent.sends("older", plain({ "decisions/d1": { ...small(1), name: undefined } }));
+      await without(page, (plan) => {
+        delete plan.short;
+        for (const one of plan.decisions) delete one.name;
+      });
+      const at = await agent.sends("older", plain({ "decisions/d1": small(1) }));
       await page.goto(`${at}/plan`);
       await expect(page.getByRole("heading", { level: 1, name: "Orders in a list" })).toBeVisible();
       await expect(page.getByRole("heading", { name: "Summary" })).toHaveCount(0);
@@ -321,7 +348,7 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1440, height: 900
     });
 
     test("the link in the bar leads to a sentence that they wrote anew and didn’t send, when its line is gone", async ({ page }) => {
-      const at = `${await agent.sends("anew", plain({ "contract/orders/export": line("The list can be exported"), "setup/key": { what: "Make a key", how: "In its settings" } }))}/plan`;
+      const at = `${await agent.sends("anew", plain({ "contract/orders/export": line("The list can be exported"), "setup/key": { what: "Make a key", how: "In its settings", name: "Make a key" } }))}/plan`;
       // Another one stands there too, so that not just any words do.
       for (const [on, opens, words] of [["setup/key", "Change", "About the key"], ["contract/orders/export", "Rewrite", "The list can be exported as a table"]] as const) {
         await page.goto("about:blank");
@@ -992,7 +1019,7 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1440, height: 900
       const at = await agent.sends("turned", plain({ "decisions/d1": one, "decisions/d2": two, short: { gets: "A list", lost: [] } }));
       const { marks } = await agent.read("turned");
       await trial.ask("page", { do: "say", project: agent.project, plan: "turned", args: { on: "decisions/d1", choose: "Other 1", saw: marks["decisions/d1"] } });
-      const other = { ...one, decided: "Other 1", name: "Other 1", instead: [{ says: "Way 1", means: "Shorter" }] };
+      const other = { ...one, decided: "Other 1", name: "Other 1", instead: [{ says: "Way 1", means: "Shorter", ...inShort("Way 1") }] };
       const [{ n }] = (await agent.read("turned")).lines;
       await again("turned", { "decisions/d1": other, "contract/orders/list": { ...line("All orders stand in one list"), detail: "In the other way" } }, { handled: [{ n, did: "done", how: "It is so now" }] });
       await yes("turned");
@@ -1027,7 +1054,7 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1440, height: 900
 
     test("a way that the agent turned from has its reason on the card, and without one it waits for them", async ({ page }) => {
       const one = small(1);
-      const other = { ...one, decided: "Other 1", name: "Other 1", instead: [{ says: "Way 1", means: "Shorter" }] };
+      const other = { ...one, decided: "Other 1", name: "Other 1", instead: [{ says: "Way 1", means: "Shorter", ...inShort("Way 1") }] };
       const list = { ...line("All orders stand in one list"), detail: "In the other way" };
       for (const why of ["It was too slow", undefined]) {
         const id = why ? "why" : "no-why";
@@ -1062,7 +1089,7 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1440, height: 900
 
     test("their own way answers what the agent said there, so “Accept” after it isn’t told as lost, and nobody says that they accepted", async ({ page }) => {
       const one = small(1);
-      const other = { ...one, decided: "Other 1", name: "Other 1", instead: [{ says: "Way 1", means: "Shorter" }] };
+      const other = { ...one, decided: "Other 1", name: "Other 1", instead: [{ says: "Way 1", means: "Shorter", ...inShort("Way 1") }] };
       const at = await agent.sends("way-then-accept", plain({ "decisions/d1": one, short: { gets: "A list", lost: [] } }));
       const read = () => agent.read("way-then-accept");
       await trial.ask("page", { do: "say", project: agent.project, plan: "way-then-accept", args: { on: "decisions/d1", choose: "Other 1", saw: (await read()).marks["decisions/d1"] } });
@@ -1174,10 +1201,10 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1440, height: 900
     });
 
     test("what the agent didn't state is said, also beside the loss of a decision", async ({ page }) => {
+      await without(page, (plan) => delete plan.short.lost);
       const lost = "The old orders are gone";
       for (const [id, more] of [["lost", { ...small(1), lost }], ["lasting", { ...small(1), lasting: true }]] as const) {
-        const { rev: _, ...set } = plain({ "decisions/d1": more, short: { gets: "A list" } }) as Record<string, unknown>;
-        await page.goto(`${await agent.sends(id, set)}/plan/approve`);
+        await page.goto(`${await agent.sends(id, plain({ "decisions/d1": more }))}/plan/approve`);
         await expect(pop(page).getByText("Danger: not stated by the agent"), id).toBeVisible();
         await expect(pop(page).locator(".losses > li"), id).toHaveCount(1);
       }
@@ -1743,7 +1770,7 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1440, height: 900
 
     for (const [how, state, set] of [
       ["wrote the question anew", "The agent changed this", { why: "Another reason" }],
-      ["took the way out", "Not in the plan any more", { instead: [{ says: "A third", name: "A third", means: "Longer" }] }],
+      ["took the way out", "Not in the plan any more", { instead: [{ says: "A third", ...inShort("A third"), means: "Longer" }] }],
       ["took the question out", "Not in the plan any more", undefined],
     ] as const) {
       test(`an answer that isn’t saved, after the agent ${how}, can only be discarded`, async ({ page }) => {
@@ -1804,7 +1831,7 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1440, height: 900
       const at = `${await agent.sends("seen", plain(wrote))}/plan`;
       const whole = async () => {
         await page.getByRole("button", { name: "Whole plan" }).click();
-        await expect(pop(page).getByRole("heading", { level: 2, name: "Orders in a list" })).toBeVisible();
+        await expect(pop(page).getByRole("heading", { level: 2, name: SHORT.gets, exact: true })).toBeVisible();
       };
       await page.goto(at);
       await whole();
@@ -1994,7 +2021,7 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1440, height: 900
         { set: { ...small(1), lost: text(1) } },
         { set: { ...small(2), weight: "large", lost: text(2) } },
         { set: { ...small(3), lasting: true, name: text(3) } },
-        { set: { ...small(4), instead: [{ says: "Other 4", name: "Other 4", means: "Longer", lost: text(4) }] }, picks: true },
+        { set: { ...small(4), instead: [{ says: "Other 4", ...inShort("Other 4"), means: "Longer", lost: text(4) }] }, picks: true },
         // The agent wrote the same words in both places.
         { set: { ...small(5), lasting: true, lost: text(5) }, lost: [{ what: text(5) }] },
       ];
@@ -2014,7 +2041,7 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1440, height: 900
 
     test("a way that loses something has the mark as soon as they took it, and no more once they went back", async ({ page }) => {
       const lost = "The bills of a deleted user are gone";
-      const at = await agent.sends("takes", plain({ "decisions/d1": { ...small(1), instead: [{ says: "Other 1", means: "Longer", lost }] }, short: { gets: "A list", lost: [] } }));
+      const at = await agent.sends("takes", plain({ "decisions/d1": { ...small(1), instead: [{ says: "Other 1", means: "Longer", ...inShort("Other 1"), lost }] }, short: { gets: "A list", lost: [] } }));
       const row = page.locator(".approval").getByRole("button", { name: /Small thing 1|Way 1|Other 1/ });
       const has = async (is: boolean) => {
         await page.goto(`${at}/plan`);
@@ -2061,18 +2088,330 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1440, height: 900
         if (what === "yes") await expect(page.locator("#now")).not.toContainText(`Hangs ${testId}`);
         // News of the others still comes.
         await other.sends("more", { ...example(), title: "One more" });
-        // Playwright scrolls a long list before it presses there, though the bar is in view, and the rows pass where Plans stood.
-        const showsNew = async () => {
-          const button = page.getByRole("button", { name: "Show the new one" });
-          await expect(button).toBeInViewport({ ratio: 1, timeout: 12_000 });
-          const { x, y, width, height } = (await button.boundingBox())!;
-          await page.mouse.click(x + width / 2, y + height / 2);
-        };
-        await showsNew();
-        await expect(card(other.project, "more")).toBeVisible();
+        // As long as one press and the look after it had: 12 seconds for the button, and 5 for the plan.
+        await showsUntil(page, () => expect(card(other.project, "more")).toBeVisible({ timeout: 200 }), 17_000);
         goOn();
-        if (what === "yes") await showsNew();
+        if (what === "yes") {
+          // The line says it by itself. What the plan needs now waits for a press, and the page may offer that more than once.
+          await expect(card(agent.project, "hangs")).toContainText("Approved");
+          await showsUntil(page, () => expect(card(agent.project, "hangs")).toContainText("Waits for your setup", { timeout: 200 }), 5000);
+        }
         await expect(card(agent.project, "hangs")).toContainText("Waits for your setup");
+      });
+    }
+
+    const isList = ({ do: does, project }: { do: string; project?: string }) => does === "list" && !project;
+    /** Only these projects are in the list, and `broken` has one more plan that can't be read. The other checks write plans at the same time. */
+    const only = (page: Page, agents: Agent[], broken?: Agent) =>
+      page.route("**/ask", async (route) => {
+        const ask = route.request().postDataJSON();
+        if (!isList(ask)) return route.fallback();
+        const response = await route.fetch();
+        const got = await response.json();
+        const mine = agents.map((one) => one.project);
+        if (got.projects) got.projects = Object.fromEntries(Object.entries(got.projects).filter(([name]) => mine.includes(name)));
+        got.result = got.result.filter(({ project }: { project: string }) => mine.includes(project));
+        if (broken && !ask.args?.done) got.result.push({ project: broken.project, plan: "broken", unreadable: true });
+        await route.fulfill({ response, json: got });
+      });
+    const busy = (id: string) => ({ json: { id, ok: false, why: { code: "store_busy", field: "store", says: "it is away", instead: "again" } } });
+    /** They approve this plan, and go to the list while the yes hangs. Gives what lets it go on. */
+    const hangs = async (page: Page, plan: string, isSaved = true, { project } = agent): Promise<() => void> => {
+      let goOn = () => {};
+      const held = new Promise<void>((done) => (goOn = done));
+      await page.route("**/ask", async (route) => {
+        const ask = route.request().postDataJSON();
+        if (ask.do !== "approve" || ask.project !== project || ask.plan !== plan) return route.fallback();
+        await held;
+        if (isSaved) return route.continue();
+        await route.fulfill(busy(ask.id));
+      });
+      // On a busy computer a check can take longer than half a minute, and the page would give up on the yes by then.
+      await page.addInitScript(() => {
+        const real = AbortSignal.timeout.bind(AbortSignal);
+        AbortSignal.timeout = (ms) => (ms === 30_000 ? new AbortController().signal : real(ms));
+      });
+      await page.goto(`${trial.page}/#/${project}/${plan}/plan`);
+      await approves(page);
+      await page.getByRole("link", { name: "Plans" }).click();
+      await expect(row(page, project, plan)).toContainText("Your yes is on its way", { timeout: 6000 });
+      return goOn;
+    };
+    /** Every line that the plan has from now on, one after the other. */
+    const linesOf = async (page: Page, plan: string): Promise<() => Promise<string[]>> => {
+      await page.evaluate((to) => {
+        const all: string[] = [];
+        (window as unknown as { lines: string[] }).lines = all;
+        const look = () => {
+          const says = document.querySelector(`a[href="${to}"] .tag`)?.textContent ?? "";
+          if (all.at(-1) !== says) all.push(says);
+          requestAnimationFrame(look);
+        };
+        look();
+      }, `#/${agent.project}/${plan}`);
+      return () => page.evaluate(() => (window as unknown as { lines: string[] }).lines);
+    };
+    /** The list looked anew, from the start to the end. */
+    const looks = async (page: Page) => {
+      const isOpen = (one: Response) => one.url().endsWith("/ask") && isList(one.request().postDataJSON()) && !one.request().postDataJSON().args.done;
+      // One may be under way already, so the second is whole.
+      for (let n = 0; n < 2; n++) {
+        const ends = page.waitForResponse(isOpen, { timeout: 12_000 });
+        await page.evaluate(() => dispatchEvent(new Event("online")));
+        await ends;
+        await page.waitForTimeout(300);
+      }
+    };
+    const WAY = "Your yes is on its way";
+
+    for (const [became, says] of [["saved", "Approved"], ["not saved", "Your yes didn’t go out"], ["for an older version", "Your yes didn’t count"]] as const) {
+      for (const isBeside of [false, true]) {
+        test(`the list says by itself that a yes was ${became}${isBeside ? ", also while another plan changed" : ""}, and the rest waits for a press`, async ({ page }, { testId }) => {
+          test.setTimeout(60_000);
+          const other = await trial.project(`z-${testId}`);
+          await only(page, [agent, other]);
+          await agent.sends("yes", plain({ title: "The one with the yes" }));
+          await agent.sends("beside", plain({ title: "The one beside" }));
+          await other.sends("other", plain({ title: "The other" }));
+          const goOn = await hangs(page, "yes", became !== "not saved");
+          if (isBeside) {
+            await other.run({ do: "write", plan: "other", args: { rev: (await other.read("other")).rev, set: { title: "The other, changed" } } });
+            await expect(offer(page)).toBeVisible({ timeout: 12_000 });
+          }
+          if (became === "for an older version") await again("yes", { about: "Another one" });
+          /** All but the line: the card on top, and the plans in their order. */
+          const rest = async () => [await page.locator("#now").innerText(), ...(await page.locator(".project .go b").allInnerTexts())];
+          const before = await rest();
+          goOn();
+          await expect(row(page, agent.project, "yes")).toContainText(says);
+          expect(await rest()).toEqual(before);
+          // The card on top says by now what isn't so any more, so the page offers the new one.
+          await expect(offer(page)).toBeVisible();
+          expect(await rest()).toEqual(before);
+          await expect(row(page, agent.project, "yes")).toContainText(says);
+          await showsUntil(page, async () => expect(await rest()).not.toEqual(before), 5000);
+          await expect(row(page, agent.project, "yes")).toContainText(says);
+          if (became !== "saved") await expect(page.locator("#now")).toContainText("The one with the yes");
+          expect(await stage("yes")).toBe(became === "saved" ? "approved" : "with the owner");
+          await page.unrouteAll({ behavior: "ignoreErrors" });
+        });
+      }
+    }
+
+    for (const isSent of [false, true]) {
+      test(`the line of a yes stays with it while the agent writes${isSent ? " and sends" : ""}, and then says that it didn’t count`, async ({ page }) => {
+        test.setTimeout(60_000);
+        await only(page, [agent]);
+        await agent.sends("yes", plain({ title: "The one with the yes" }));
+        await agent.sends("beside", plain({ title: "The one beside" }));
+        const goOn = await hangs(page, "yes");
+        const lines = await linesOf(page, "yes");
+        const wrote = await agent.run({ do: "write", plan: "yes", args: { rev: (await agent.read("yes")).rev, set: { about: "Another one" } } });
+        await looks(page);
+        expect(await lines()).toEqual([WAY]);
+        if (isSent) {
+          await agent.run({ do: "send", plan: "yes", args: { rev: wrote.rev } });
+          await looks(page);
+          expect(await lines()).toEqual([WAY]);
+        }
+        goOn();
+        await expect(row(page, agent.project, "yes")).toContainText("Your yes didn’t count");
+        if (!isSent) await agent.run({ do: "send", plan: "yes", args: { rev: wrote.rev } });
+        await looks(page);
+        expect(await lines()).toEqual([WAY, "Your yes didn’t count"]);
+        await page.unrouteAll({ behavior: "ignoreErrors" });
+      });
+    }
+
+    test("the line of a yes that isn’t saved stays with it while nobody can read the plan", async ({ page }) => {
+      test.setTimeout(60_000);
+      await only(page, [agent]);
+      await agent.sends("yes", plain({ title: "The one with the yes" }));
+      const goOn = await hangs(page, "yes", false);
+      const lines = await linesOf(page, "yes");
+      let fails = 3;
+      await page.route("**/ask", async (route) => {
+        const ask = route.request().postDataJSON();
+        if (ask.do !== "read" || fails === 0) return route.fallback();
+        fails--;
+        await route.fulfill(busy(ask.id));
+      });
+      goOn();
+      // Nothing else is new meanwhile, so the page has to ask once more by itself.
+      await expect(row(page, agent.project, "yes")).toContainText("Your yes didn’t go out", { timeout: 20_000 });
+      expect(fails).toBe(0);
+      expect(await lines()).toEqual([WAY, "Your yes didn’t go out"]);
+      await page.unrouteAll({ behavior: "ignoreErrors" });
+    });
+
+    for (const when of ["before the list is made", "after the list is made, and before it comes"]) {
+      test(`a yes that is saved while the list looks is told as approved: ${when}`, async ({ page }) => {
+        test.setTimeout(60_000);
+        await only(page, [agent]);
+        await agent.sends("yes", plain({ title: "The one with the yes" }));
+        await agent.sends("beside", plain({ title: "The one beside" }));
+        const goOn = await hangs(page, "yes");
+        const lines = await linesOf(page, "yes");
+        // The page asked what became of it, and nobody knew. Then it is approved, and the list knows that or doesn't.
+        let isBetween = false;
+        await page.route("**/ask", async (route) => {
+          const ask = route.request().postDataJSON();
+          if (isBetween || !isList(ask) || ask.args.done) return route.fallback();
+          isBetween = true;
+          const response = when.startsWith("after") ? await route.fetch() : undefined;
+          const json = await response?.json();
+          if (json) expect(json.result.find((one: { project: string; plan: string }) => one.project === agent.project && one.plan === "yes").stage).toBe("with the owner");
+          goOn();
+          await expect.poll(() => stage("yes")).toBe("approved");
+          if (!json) return route.fallback();
+          // As `only` does it.
+          await route.fulfill({ response: response!, json: { ...json, projects: { [agent.project]: json.projects[agent.project] }, result: json.result.filter((one: { project: string }) => one.project === agent.project) } });
+        });
+        await page.evaluate(() => dispatchEvent(new Event("online")));
+        await expect.poll(() => isBetween, { timeout: 12_000 }).toBe(true);
+        await looks(page);
+        expect(await lines()).toEqual([WAY, "Approved"]);
+        await page.unrouteAll({ behavior: "ignoreErrors" });
+      });
+
+    }
+
+    test("the line of a yes changes also while other plans begin to wait between any two pages of the list", async ({ page }) => {
+      test.setTimeout(60_000);
+      await only(page, [agent]);
+      await agent.sends("yes", plain({ title: "The one with the yes" }));
+      await agent.sends("beside", plain({ title: "The one beside" }));
+      let isRestless = false;
+      await page.route("**/ask", async (route) => {
+        const ask = route.request().postDataJSON();
+        if (!isRestless || !isList(ask) || ask.args.done) return route.fallback();
+        if (ask.args.page_token) return route.fulfill({ json: { v: "0.9", id: ask.id, ok: true, parts: {}, waiting: 1, result: [], start_again: true } });
+        const response = await route.fetch();
+        const got = await response.json();
+        const mine = (one: { project: string }) => one.project === agent.project;
+        await route.fulfill({ response, json: { ...got, projects: { [agent.project]: got.projects[agent.project] }, result: got.result.filter(mine), next_page_token: "next" } });
+      });
+      const goOn = await hangs(page, "yes");
+      const lines = await linesOf(page, "yes");
+      isRestless = true;
+      // The look that is under way by now ends as it began. The next one is restless from its start.
+      await looks(page);
+      goOn();
+      await expect.poll(async () => (await lines()).at(-1), { timeout: 8000 }).toBe("Approved");
+      expect(await lines()).toEqual([WAY, "Approved"]);
+      await page.unrouteAll({ behavior: "ignoreErrors" });
+    });
+
+    test("the line of a yes says by itself that its plan was dropped meanwhile", async ({ page }) => {
+      test.setTimeout(60_000);
+      await only(page, [agent]);
+      await agent.sends("yes", plain({ title: "The one with the yes" }));
+      await agent.sends("beside", plain({ title: "The one beside" }));
+      const goOn = await hangs(page, "yes");
+      const lines = await linesOf(page, "yes");
+      await trial.ask("page", { do: "drop", project: agent.project, plan: "yes", args: {} });
+      await looks(page);
+      // The list of the open ones doesn't have it any more, and doesn't say why.
+      expect(await lines()).toEqual([WAY, "Done or dropped"]);
+      goOn();
+      await looks(page);
+      expect(await lines()).toEqual([WAY, "Done or dropped"]);
+      await page.unrouteAll({ behavior: "ignoreErrors" });
+    });
+
+    test("more that are done or dropped come while a yes is on its way, and stay when its line says what became of it", async ({ page }) => {
+      test.setTimeout(60_000);
+      await only(page, [agent]);
+      await page.route("**/ask", async (route) => {
+        const ask = route.request().postDataJSON();
+        if (!isList(ask) || !ask.args.done) return route.fallback();
+        const at = Number(ask.args.page_token ?? 0);
+        const row = (n: number) => ({ project: agent.project, plan: `z${n}`, title: `Done ${n}`, stage: "done", has: "w1", agent: { is: "not heard", since: 1 }, steps: 0, accepted: 0, bugs: 0 });
+        const result = Array.from({ length: at ? 50 : 100 }, (_, n) => row(at + n));
+        await route.fulfill({ json: { v: "0.9", id: ask.id, ok: true, parts: {}, waiting: 0, result, ...(!at && { projects: { [agent.project]: ["read", "search", "answer", "approve"] }, next_page_token: "100" }) } });
+      });
+      await agent.sends("yes", plain({ title: "The one with the yes" }));
+      const goOn = await hangs(page, "yes");
+      const done = page.locator(".project a[href*='/z']");
+      await expect(done).toHaveCount(100);
+      await page.getByRole("button", { name: "Show more that are done or dropped" }).click();
+      await expect(done).toHaveCount(150);
+      await expect(row(page, agent.project, "yes")).toContainText(WAY);
+      const rows = () => page.locator(".project .go b").allInnerTexts();
+      const before = await rows();
+      goOn();
+      await expect(row(page, agent.project, "yes")).toContainText("Approved");
+      expect(await rows()).toEqual(before);
+      await page.unrouteAll({ behavior: "ignoreErrors" });
+    });
+
+    for (const what of ["a plan of it can’t be read", "a plan of another project can’t be read", "a yes of another project is still on its way"] as const) {
+      test(`when only the line of a yes is new and ${what}, the list offers nothing`, async ({ page }, { testId }) => {
+        test.setTimeout(60_000);
+        // So the card on top can't tell what waits, before the yes and after it.
+        const other = await trial.project(`z-${testId}`);
+        await only(page, [agent, other], what === "a plan of it can’t be read" ? agent : what === "a plan of another project can’t be read" ? other : undefined);
+        await agent.sends("yes", plain({ title: "The one with the yes" }));
+        let second = () => {};
+        if (what === "a yes of another project is still on its way") {
+          await other.sends("second", plain({ title: "The second yes" }));
+          second = await hangs(page, "second", true, other);
+        }
+        const goOn = await hangs(page, "yes");
+        await looks(page);
+        await page.evaluate(() => {
+          const look = () => {
+            if (document.querySelector(".bar .more:not([hidden])")) document.body.dataset.offered = "yes";
+            requestAnimationFrame(look);
+          };
+          look();
+        });
+        goOn();
+        await expect(row(page, agent.project, "yes")).toContainText("Approved");
+        // Another look comes to the same.
+        await looks(page);
+        await expect(page.locator("body[data-offered]")).toHaveCount(0);
+        second();
+        await agent.sends("more", plain({ title: "One more" }));
+        await expect(offer(page)).toBeVisible({ timeout: 12_000 });
+        await expect(page.locator("body[data-offered]")).toHaveCount(1);
+        await page.unrouteAll({ behavior: "ignoreErrors" });
+      });
+    }
+
+    for (const [became, says] of [["saved", "Approved"], ["not saved", "Your yes didn’t go out"], ["for an older version", "Your yes didn’t count"]] as const) {
+      test(`no row moves when the line says that a yes was ${became}, also with large letters`, async ({ page }, { testId }) => {
+        test.setTimeout(60_000);
+        const other = await trial.project(`z-${testId}`);
+        await only(page, [agent, other]);
+        await agent.sends("yes", plain({ title: "The one with the yes" }));
+        await other.sends("below", plain({ title: "The one below" }));
+        const goOn = await hangs(page, "yes", became !== "not saved");
+        if (became === "for an older version") await again("yes", { about: "Another one" });
+        /** The top and the height of each row and each card, in windows of these widths and with letters of these sizes. They change while the page is open. */
+        const places = async () => {
+          const all: Record<string, number[][]> = {};
+          for (const width of [320, 360, 390, 1440]) {
+            await page.setViewportSize({ width, height: 800 });
+            for (const percent of [100, 150, 200, 300]) {
+              all[`${width} px, ${percent} %`] = await page.evaluate((percent) => {
+                document.documentElement.style.fontSize = `${percent}%`;
+                // Whoever sets other letters knows that all of it moves.
+                dispatchEvent(new Event("resize"));
+                return [...document.querySelectorAll("#now, .project, .project li")].map((one) => {
+                  const { top, height } = one.getBoundingClientRect();
+                  return [Math.round(top + scrollY), Math.round(height)];
+                });
+              }, percent);
+            }
+          }
+          return all;
+        };
+        const before = await places();
+        goOn();
+        await expect(row(page, agent.project, "yes")).toContainText(says);
+        expect(await places()).toEqual(before);
+        await page.unrouteAll({ behavior: "ignoreErrors" });
       });
     }
 
@@ -2080,15 +2419,15 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1440, height: 900
       for (const n of [1, 2, 3, 4]) await agent.sends(`more${n}`, example());
       await page.goto(`${await agent.sends("first", example())}/plan`);
       await approves(page);
-      // Of the plan, a look may still be under way. Only the list asks for all projects, and for what waits.
+      // Of the plan, a look may still be under way. Only the list asks for all projects.
       const asks: string[] = [];
       page.on("request", (one) => {
         const ask = one.url().endsWith("/ask") ? one.postDataJSON() : undefined;
-        if (ask?.do === "approve" || ask?.do === "todo" || (ask?.do === "list" && !ask.project)) asks.push(ask.do);
+        if (ask?.do === "approve" || (ask?.do === "list" && !ask.project)) asks.push(ask.do);
       });
       await page.getByRole("link", { name: "Plans" }).click();
       await expect(page.locator("#now")).toBeVisible();
-      expect(asks).toContain("todo");
+      expect(asks).toContain("list");
       expect(asks[0]).toBe("approve");
     });
 

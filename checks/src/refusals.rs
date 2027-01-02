@@ -3,7 +3,7 @@
 
 use crate::{
     passes::Harness,
-    planning::{AGENT, OWNER, Plan, decision, full, line, step},
+    planning::{AGENT, OWNER, Plan, decision, full, line, step, way},
     way_in::{Lines, seal},
 };
 use blueprint_core::{VERSION, ports::Store};
@@ -522,9 +522,9 @@ async fn of_the_plan<S: Store>(plan: &Plan<S>, mark: &str) -> Vec<Value> {
         format!("contract/new-one/{mark}"): line("p", "gone"),
         format!("contract/{mark}/x"): line("p", mark),
         "decisions/d": { "about": "d", "decided": "a", "why": "w", "today": "t", "weight": "large",
-            "instead": [{ "says": format!("With {mark}"), "means": "-" }], "settles": [format!("new-one/{mark}")] },
+            "name": "n", "good": "g", "bad": "b", "instead": [way(json!(format!("With {mark}")))], "settles": [format!("new-one/{mark}")] },
         "decisions/e": { "about": "d", "decided": "a", "why": "w", "today": "t", "weight": "large",
-            "instead": [{ "says": "b", "means": "-" }], "settles": [format!("{mark}/zz")] },
+            "name": "n", "good": "g", "bad": "b", "instead": [way(json!("b"))], "settles": [format!("{mark}/zz")] },
     } }))
     .await;
     all.push(plan.ask(AGENT, "send", json!({ "rev": 2 })).await);
@@ -565,7 +565,12 @@ async fn of_the_plan<S: Store>(plan: &Plan<S>, mark: &str) -> Vec<Value> {
     let named = json!({ "to": mark, "can": ["read"], "key": seal("key of another") });
     plan.world.own("grant", Some("p"), named).await;
     let list = json!({ "v": VERSION, "id": "l", "do": "list" });
-    all.push(plan.world.core.ask("key of another", "", list).await);
+    let mut listed = plan.world.core.ask("key of another", "", list).await;
+    // The list names the window that has a plan, whatever it is called. Nothing else in it has the secret.
+    let line = listed["result"][0].as_object_mut();
+    let has = line.and_then(|line| line.remove("has"));
+    assert_eq!(has, Some(json!(mark)), "{listed}");
+    all.push(listed);
     came_up(
         &all,
         &[

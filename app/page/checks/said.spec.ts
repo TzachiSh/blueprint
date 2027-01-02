@@ -1,7 +1,7 @@
 // Whatever the owner said arrives, or they see that it didn't: when the tab closes, when Blueprint is slow, and when an answer gets lost.
 import { type BrowserContext, chromium, expect, type Page } from "@playwright/test";
 import { test } from "./still.ts";
-import { type Agent, approve, approves, approved, card, comes, comesLate, example, marked, next, plan, progress, savedBox, showSent, Trial, TURNS, whole } from "./trial.ts";
+import { type Agent, approve, approves, approved, card, comes, comesLate, example, marked, next, plan, progress, savedBox, showSent, Trial, TURNS, whole, inShort } from "./trial.ts";
 
 const trial = new Trial();
 type Ask = { id: string; do: string; args: Record<string, unknown> };
@@ -570,7 +570,7 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
         const { instead: _, ...orders } = example()[ORDERS];
         const line = "contract/delete-user/orders";
         const set = {
-          [ORDERS]: { ...orders, decided: OTHER, instead: [{ says: OWN, means: "Nothing gets lost" }] },
+          [ORDERS]: { ...orders, decided: OTHER, instead: [{ says: OWN, means: "Nothing gets lost", ...inShort(OWN) }] },
           [line]: { ...example()[line], says: "The orders of a deleted user are deleted too" },
         };
         await agent.run({ do: "write", plan: id, args: { rev, set } });

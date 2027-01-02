@@ -194,6 +194,14 @@
       "instead": "Go to all projects. If it isn't there, run `blueprint add` in its folder"
     }
   },
+  "project_not_read": {
+    "when": "In the answer of `list` for all projects: this one couldn't be given, and others could",
+    "says": "This project couldn't be read just now",
+    "instead": "the same ask again",
+    "owner": {
+      "instead": "The other projects are up to date. Look at this one again in a moment"
+    }
+  },
   "may_not": {
     "when": "The capability is missing",
     "says": "this connection may not {need}",
@@ -253,6 +261,14 @@
     "instead": "list",
     "owner": {
       "instead": "Start a newer Blueprint, if there is one. Until then nothing writes over this plan"
+    }
+  },
+  "page_token_unknown": {
+    "when": "A `page_token` that this Blueprint didn't give for this ask",
+    "says": "This isn't a token of this ask",
+    "instead": "the same ask without `page_token`, for the first page",
+    "owner": {
+      "instead": "Load the list again"
     }
   },
   "plan_dropped": {
@@ -379,7 +395,7 @@
     "says": "{part} is missing",
     "instead": "the form in `guide`",
     "details": {
-      "part": "its field"
+      "part": "its place, such as `why` or `decisions/<key>/name`"
     }
   },
   "part_empty": {
@@ -387,7 +403,7 @@
     "says": "{part} is empty",
     "instead": "the form in `guide`",
     "details": {
-      "part": "its field"
+      "part": "its place, such as `why` or `decisions/<key>/name`"
     }
   },
   "depends_on_nothing": {
@@ -588,7 +604,8 @@
     "says": "This may be saved, but something broke",
     "instead": "the same ask again, with the same id",
     "owner": {
-      "instead": "Look in the plan whether it is there. If it isn't, press again"
+      "instead": "Look in the plan whether it is there. If it isn't, press again",
+      "copy": true
     }
   },
   "broke": {
@@ -596,7 +613,8 @@
     "says": "Something broke in Blueprint",
     "instead": "the same ask again. If it stays so, tell whoever runs Blueprint",
     "owner": {
-      "instead": "Do the same again. If it breaks again, press Ctrl-C where Blueprint runs, and start it again: `blueprint up`"
+      "instead": "Do the same again. If it breaks again, press Ctrl-C where Blueprint runs, and start it again: `blueprint up`",
+      "copy": true
     }
   },
   "cause_missing": {

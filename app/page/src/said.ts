@@ -7,7 +7,7 @@
 // this list, and the field shows them from here. So nothing that becomes of a press ever touches a draft: only the owner does.
 import type { Asked, Screen } from "blueprint-sdk";
 import { useEffect, useLayoutEffect, useMemo, useSyncExternalStore } from "react";
-import { ask as send, type Refusal, refusal } from "./blueprint.ts";
+import { AGAIN, ask as send, type Broke, brokeOf, type Refusal, refusal } from "./blueprint.ts";
 import { isObject, same } from "./compare.ts";
 import { isText, keep, kept, names, read, version, watch, whenTaken } from "./kept.ts";
 
@@ -45,6 +45,9 @@ export const textOf = (one: Said) => argsOf(one).words ?? argsOf(one).says;
 export const isYes = ({ ask }: Said) => ask.do === "approve";
 /** It went out and didn't come back with a yes. Only a look after that tells whether it is approved all the same. */
 export const isInDoubt = (one: Said, began: number) => !!one.why && one.why !== "past" && began < (one.ended ?? 0);
+
+/** When it isn't saved because something broke. */
+export const brokenOf = ({ why, ask, id, ended }: Said): Broke | undefined => (typeof why === "object" ? brokeOf(why, ask, id, ended ?? 0) : undefined);
 
 const PASSES = ["store_busy", "store_away", "too_many", "broke"];
 /** Whether that it isn't saved is only for now. `maybe`: it can be there all the same, and the next look tells. */
@@ -372,22 +375,21 @@ async function fateOf(at: string): Promise<Fate | undefined> {
   const began = Date.now();
   const got = await send({ do: "read", project, plan }).catch(() => undefined);
   const no = got && refusal(got);
-  if (!got || no) {
-    // It is gone, and the yes with it.
-    if (no && (no.field === "plan" || no.field === "project")) for (const one of mine) forget(at, one);
-    return undefined;
-  }
+  // It is gone, and the yes with it.
+  if (no && (no.field === "plan" || no.field === "project")) return void mine.forEach((one) => forget(at, one));
+  // Only the plan tells it, and it couldn't be read.
+  if (!got || no) return "open";
   const now = { screen: got.result as Screen, began };
   for (const one of mine) if (isOver(one, now)) forget(at, one);
   const last = saidOn(at).findLast((one) => isYes(one) && one.why);
-  if (!last?.why || now.screen.stage !== "with the owner") return undefined;
+  if (!last?.why) return undefined;
   return isBefore(last, now.screen) ? "before" : last.why;
 }
 /** So long the list waits for a yes, so that it is right from the start. Longer than that, only the place of that plan is open. */
 const SOON = 2000;
 /** What is still being found out. Another look waits for the same answer, so none pile up. */
 const asked = new Map<string, Promise<Fate | undefined>>();
-/** What became of each yes from this browser that isn't known to be in its plan, and those that nobody knows yet. */
+/** What became of each yes from this browser that isn't known to be in its plan, and for those that nobody knows yet, when to look again. */
 export async function fates(): Promise<{ all: Record<string, Fate>; open: Promise<unknown>[] }> {
   const all: Record<string, Fate> = {};
   const open: Promise<unknown>[] = [];
@@ -397,7 +399,7 @@ export async function fates(): Promise<{ all: Record<string, Fate>; open: Promis
     asked.set(at, one);
     const fate = await Promise.race([one, soon]);
     if (fate) all[at] = fate;
-    if (fate === "open") open.push(one);
+    if (fate === "open") open.push(one.then((is) => (is === "open" ? new Promise((done) => setTimeout(done, AGAIN)) : is)));
   }));
   return { all, open };
 }

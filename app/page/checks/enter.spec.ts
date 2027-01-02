@@ -91,7 +91,8 @@ test("the first project comes together with its plan, and the steps stay until t
     if (ask.do !== "list" || ask.project) return route.continue();
     const response = await route.fetch();
     const got = await response.json();
-    got.projects = Object.fromEntries(Object.entries(got.projects).filter(([project]) => has.includes(project)));
+    if (got.projects) got.projects = Object.fromEntries(Object.entries(got.projects).filter(([project]) => has.includes(project)));
+    got.result = got.result?.filter(({ project }: { project: string }) => has.includes(project));
     await route.fulfill({ response, json: got });
   });
   let go = () => {};
@@ -110,9 +111,11 @@ test("the first project comes together with its plan, and the steps stay until t
   await page.getByRole("button", { name: "Copy: blueprint up", exact: true }).click();
   const pressed = page.getByRole("button", { name: /^(Copied|Marked): blueprint up$/ });
   await expect(pressed).toBeVisible();
+  // Nothing is there yet, so nothing has changed.
+  const shows = page.getByRole("button", { name: "Show the new one" });
+  await expect(shows).toBeHidden();
   has = [agent.project];
   await page.evaluate(() => dispatchEvent(new Event("online")));
-  const shows = page.getByRole("button", { name: "Show the new one" });
   await expect(shows).toBeVisible({ timeout: 15_000 });
   await expect(pressed).toBeVisible();
   await shows.click();

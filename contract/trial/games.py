@@ -2,7 +2,7 @@
 import os,random,sys,tempfile
 sys.path.insert(0,os.path.dirname(os.path.abspath(__file__)))
 from owner import Core,Sql,VER
-from story import World,O,A,L,thing
+from story import GETS,World,O,A,L,thing
 ASKS={"report","things"}          # without one of these it can't be played
 def game(seed,turns=40):
     R=random.Random(seed); w=World(); log=[]; real={"m":None,"s":None}; counted={}; st={}; mine={}; saw={}; dirty={}      # what is in the project. What of each plan's thing counted. Its stage. What it says. What the owner saw when they approved
@@ -19,7 +19,7 @@ def game(seed,turns=40):
             if R.random()<.8: new["m"]=old["m"] if old.get("m") and R.random()<.3 else thing(R.choice(["there","changes","new","goes"]),name=f"{pl}{t}")
             if R.random()<.7: new["s"]=old["s"] if old.get("s") and R.random()<.3 else L(f"{pl}{t}","s1",**({"ends":True} if real["s"] and R.random()<.3 else {"already":True} if R.random()<.2 else {}))
             now={**({"things/m":new["m"]} if "m" in new else {}),**({"contract/project/s":new["s"]} if "s" in new else {})}; out=[q for q,k in(("things/m","m"),("contract/project/s","s")) if k in old and k not in new]
-            w.sure(A,"write",pl,rev=w.of(pl)["rev"] if x else 0,set={**w.text(),**now,"short":{"was":[{"line":"project/s","why":f"{pl}{t}"}]}},**({"remove":out} if out else {})); r=w.ask(A,"send",pl,rev=w.of(pl)["rev"])
+            w.sure(A,"write",pl,rev=w.of(pl)["rev"] if x else 0,set={**w.text(),**now,"short":{**GETS,"was":[{"line":"project/s","why":f"{pl}{t}"}]}},**({"remove":out} if out else {})); r=w.ask(A,"send",pl,rev=w.of(pl)["rev"])
             if not r["ok"]:
                 if real["s"] or not new["s"].get("ends"): bad("send",r)
                 w.sure(A,"write",pl,rev=w.of(pl)["rev"],remove=["contract/project/s"]); del new["s"]; r=w.sure(A,"send",pl,rev=w.of(pl)["rev"])

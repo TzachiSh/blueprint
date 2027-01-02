@@ -2,9 +2,10 @@
 // press of theirs here, or on the place itself.
 import { useState } from "react";
 import { nameAt } from "./approval.tsx";
+import { CopyBroke } from "./broke.tsx";
 import { places } from "./compare.ts";
 import { hasPlace, type Here, link, pressed, Swap, useCan, useHere } from "./here.tsx";
-import { again, argsOf, discard, isIn, isLost, passes, type Said } from "./said.ts";
+import { again, argsOf, brokenOf, discard, isIn, isLost, passes, type Said } from "./said.ts";
 import { useCame } from "./pop.tsx";
 import { Press } from "./shell.tsx";
 import { type Label, t } from "./texts.ts";
@@ -76,7 +77,11 @@ export function Unsaved({ isAway }: { /** Nothing can be saved now. */ isAway: b
               {about && <p className="quiet" dir="auto">{about}</p>}
               <div className="state">
                 <small role="status" className={isFailed ? "trouble" : undefined}><Swap all={STATES.map((label) => t(label))} is={t(state)} /></small>
-                <Press className="link" isAway={!isFinal || !(placeOf(here, on) in places(now.screen.plan))} onClick={() => goTo(on)}>{t("goTo")}</Press>
+                {/* One place for the two, because what is final never broke. */}
+                <div className="ways">
+                  <Press className="link" isAway={!isFinal || !(placeOf(here, on) in places(now.screen.plan))} onClick={() => goTo(on)}>{t("goTo")}</Press>
+                  <CopyBroke broke={isFailed && !isFinal && one ? brokenOf(one) : undefined} />
+                </div>
               </div>
               <div className="row">
                 <Press className="ghost" isAway={!can || isFinal || (!isFailed && state !== "saving")} isOff={isNew || isAway || !isFailed || state === "maybeSaved"} onClick={() => one && tries(row, one)}>{t("tryAgain")}</Press>

@@ -8,18 +8,18 @@ mod answers;
 mod change;
 mod form;
 mod handled;
-mod moved;
 mod reasons;
+mod short;
 
 pub use form::Form;
 pub use handled::Handled;
-pub use moved::moved;
+pub use short::{Short, line, made_by};
 
 use crate::{No, clock::By, fault::together, mark::mark, no};
 use blueprint_contract::{
     asks::{
-        Agent, Approved, Capability, Gone, Item, ItemApprove, ItemBuild, ItemElsewhere, ItemLine,
-        ItemSetUp, ItemWrite, Listed, Look, Press, Said, SaidBy, Screen, Sentence, Stage,
+        Approved, Capability, Gone, Item, ItemApprove, ItemBuild, ItemElsewhere, ItemLine,
+        ItemSetUp, ItemWrite, Look, Press, Said, SaidBy, Screen, Sentence, Stage, WaitsFor,
     },
     code,
     plan::{self, PlanThingsItemState as State},
@@ -51,10 +51,8 @@ pub struct Plan {
     /// The lines of the contract that the owner wrote themselves, by key.
     wrote: BTreeMap<String, Wrote>,
     /// What they want back, by its place. It is over once they say something else there, or the agent said `not`.
-    #[serde(default)]
     wants: BTreeMap<String, Wish>,
     /// The way that they took last, by its decision.
-    #[serde(default)]
     took: BTreeMap<String, Took>,
     stopped: Option<Press>,
     dropped: Option<Press>,
@@ -91,7 +89,7 @@ struct Chose {
 }
 
 /// The way that they took last at a decision, and what was there before it. That counts for nothing since.
-#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Took {
     way: String,
@@ -117,7 +115,6 @@ struct Wish {
     /// The text that they want back, as it was when they said so.
     says: String,
     /// The plan ended it. So it is back also when the plan leaves it out: then it holds as before.
-    #[serde(default)]
     stays: bool,
 }
 
@@ -236,16 +233,19 @@ impl Plan {
 
     /// What the owner can't decide without, and what doesn't hang together.
     fn unfit(&self, form: &Form) -> Result<Vec<No>, No> {
-        let gap = |part: &String| {
-            let code = match self.plan.get(part) {
-                Some(Value::String(text)) if text.is_empty() => code!("part_empty"),
-                Some(Value::Array(all)) if all.is_empty() => code!("part_empty"),
-                None => code!("part_missing"),
-                _ => return None,
+        let gap = |(part, is_empty): (String, bool)| {
+            let code = if is_empty {
+                code!("part_empty")
+            } else {
+                code!("part_missing")
             };
-            Some(No::new(code, "plan", [("part", json!(part))]))
+            No::new(code, "plan", [("part", json!(part))])
         };
-        let mut out: Vec<No> = form.to_send.iter().filter_map(gap).collect();
+        let mut out: Vec<No> = form
+            .gaps(&Value::Object(self.plan.clone()))
+            .into_iter()
+            .map(gap)
+            .collect();
         let plan = self.typed()?;
         let steps: HashSet<&str> = plan.steps.iter().map(|x| x.key.as_str()).collect();
         let lines: HashSet<&str> = plan.contract.iter().map(|x| x.key.as_str()).collect();
@@ -316,30 +316,27 @@ impl Plan {
         if self.state == Stage::Dropped {
             return Vec::new();
         }
-        let unready = self.unready(waits);
         if can.contains(&Capability::Write) {
-            return self.for_agent(window, unready);
+            return self.for_agent(window, self.unready(waits));
         }
-        let mut open = self.open_lines(SaidBy::Agent);
-        if self.state == Stage::WithTheOwner && open.is_empty() {
-            let waits = self.lines.iter().any(|x| x.open_of(SaidBy::Owner));
-            if waits || !can.contains(&Capability::Approve) {
-                return Vec::new();
+        // `waits_for` alone decides what waits for the owner, for the list too. Here it gets its items.
+        let all = self.short().waits_for(can, waits).into_iter();
+        let items = all.flat_map(|one| match one.for_ {
+            WaitsFor::Answer => self.open_lines(SaidBy::Agent),
+            WaitsFor::Approve => {
+                let approve = ItemApprove {
+                    approve: self.rev,
+                    handled: self.handled(),
+                    not_looked_at: self.not_looked_at(),
+                };
+                vec![approve.into()]
             }
-            let approve = ItemApprove {
-                approve: self.rev,
-                handled: self.handled(),
-                not_looked_at: self.not_looked_at(),
-            };
-            return vec![approve.into()];
-        }
-        if !can.contains(&Capability::Answer) {
-            return Vec::new();
-        }
-        if self.state == Stage::Approved && !unready.is_empty() {
-            open.push(ItemSetUp { set_up: unready }.into());
-        }
-        open
+            WaitsFor::Setup => {
+                let set_up = self.unready(waits);
+                vec![ItemSetUp { set_up }.into()]
+            }
+        });
+        items.collect()
     }
 
     /// The same without what waits for somebody else, or is there only to know.
@@ -499,19 +496,6 @@ impl Plan {
     /// The window that has it.
     pub fn has(&self) -> &str {
         &self.has
-    }
-
-    pub fn listed(&self, agent: Agent) -> Listed {
-        Listed {
-            plan: self.id().into(),
-            title: self.text("title").map(str::to_string),
-            stage: self.stage(),
-            has: self.has.clone(),
-            agent,
-            steps: self.entries("steps").count() as u64,
-            accepted: 0,
-            bugs: 0,
-        }
     }
 
     /// All there is on it. What nobody can say yet is empty: the reports come with #10, and what is agreed already
