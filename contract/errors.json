@@ -13,7 +13,7 @@
     }
   },
   "ask_too_slow": {
-    "when": "It isn't all here after `most` seconds",
+    "when": "It isn't all here `most` seconds after its headers",
     "says": "This didn't arrive whole within {most} seconds",
     "instead": "Nothing was saved just now. Send the same again",
     "details": {

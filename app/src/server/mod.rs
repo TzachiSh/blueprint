@@ -58,8 +58,9 @@ const ASKED: Duration = Duration::from_secs(5);
 /// So many bytes an ask can have: the limit of the core, so that nobody is told two.
 const MOST: usize = LARGEST_MB * 1_000_000;
 
-/// So long somebody may take to send all of it. Less than the 30 seconds that the page and the CLI wait for what they save
-/// (`longest` in sdk/ts and `LONGEST` in sdk/rust): with as many they give up first, and never hear that nothing was saved.
+/// So long somebody may take to send all of it, from when its headers are here. Less than the 30 seconds that the page and the
+/// CLI wait for what they save (`longest` in sdk/ts and `LONGEST` in sdk/rust): with as many they give up first, and never hear
+/// that nothing was saved.
 const SENDS: Duration = Duration::from_secs(20);
 
 /// So many bytes over the limit are still read, so that whoever sends them gets the answer. None of them is kept.
@@ -222,7 +223,8 @@ async fn ours(State(address): State<Arc<str>>, request: Request, next: Next) -> 
             }
             Err(Ends::Slow) => {
                 is_read = false;
-                let (status, most) = (StatusCode::REQUEST_TIMEOUT, SENDS.as_secs());
+                // Not 408: a browser sends such an ask again by itself, and the page never hears of it.
+                let (status, most) = (StatusCode::BAD_REQUEST, SENDS.as_secs());
                 not_whole(status, code!("ask_too_slow"), most)
             }
             // Nobody hears this. By half it is no ask.

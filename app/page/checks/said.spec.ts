@@ -1,4 +1,5 @@
 // Whatever the owner said arrives, or they see that it didn't: when the tab closes, when Blueprint is slow, and when an answer gets lost.
+import { type AddressInfo, connect, createServer } from "node:net";
 import { type BrowserContext, chromium, expect, type Page } from "@playwright/test";
 import { test } from "./still.ts";
 import { type Agent, approve, approves, approved, card, comes, comesLate, example, marked, next, plan, progress, savedBox, showSent, Trial, TURNS, whole, inShort } from "./trial.ts";
@@ -906,5 +907,96 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
       await page.getByRole("link", { name: "To the end" }).click();
       await expect(page.getByText("You wrote this and didn’t send it")).toHaveCount(0);
     });
+  });
+}
+
+test("words that a slow line doesn't bring in time go out once, and the page says why they aren't saved", async () => {
+  test.setTimeout(90_000);
+  const agent = await trial.project("said-slow");
+  const at = await agent.sends("slow", plan());
+  const { host, port } = new URL(trial.page);
+  let isSlow = false;
+  /** All that the browser sent while the line was slow. */
+  let sent = "";
+  const line = createServer((from) => {
+    const to = connect(Number(port), "127.0.0.1");
+    let waits = Buffer.alloc(0);
+    from.on("data", (data) => {
+      if (!isSlow) return to.write(data);
+      sent += data;
+      waits = Buffer.concat([waits, data]);
+    });
+    // 1 KB a second.
+    const brings = setInterval(() => {
+      if (waits.length === 0) return;
+      to.write(waits.subarray(0, 100));
+      waits = waits.subarray(100);
+    }, 100);
+    to.on("data", (data) => from.write(data)).on("close", () => from.end()).on("error", () => {});
+    from.on("close", () => (clearInterval(brings), to.destroy())).on("error", () => {});
+  });
+  await new Promise<void>((done) => line.listen(0, "127.0.0.1", done));
+  // The page has the same address as always. A route of Playwright sends an ask by itself, so the browser wouldn't send it again.
+  const browser = await chromium.launch({ args: [`--host-resolver-rules=MAP ${host} 127.0.0.1:${(line.address() as AddressInfo).port}`] });
+  try {
+    const page = await browser.newPage();
+    await trial.known(page);
+    await page.goto(`${at}/plan`);
+    await asksAgent(page);
+    await pop(page).getByRole("textbox").fill("Shorter, please. ".repeat(3000));
+    isSlow = true;
+    await sendsIt(page).click();
+    await expect(page.getByText("This didn't arrive whole within 20 seconds").filter({ visible: true }).first()).toBeVisible({ timeout: 45_000 });
+    expect(sent.match(/"do":"say"/g)).toHaveLength(1);
+    expect((await agent.read("slow")).lines).toEqual([]);
+  } finally {
+    await browser.close();
+    line.close();
+  }
+});
+
+for (const [what, press, isSaved] of [
+  ["words", async (page: Page) => {
+    await asksAgent(page);
+    await pop(page).getByRole("textbox").fill("Shorter, please");
+    await sendsIt(page).click();
+  }, async (agent: Agent) => (await agent.read("words")).lines.length === 1],
+  ["yes", approves, async (agent: Agent) => (await agent.read("yes")).stage === "approved"],
+] as const) {
+  test(`what an earlier try saved isn't told as refused when the next one comes too slowly: ${what}`, async ({ page }) => {
+    const agent = await trial.project(`said-earlier-${what}`);
+    await trial.known(page);
+    const at = await agent.sends(what, plan());
+    const ids: string[] = [];
+    const looks = Promise.withResolvers<void>();
+    await page.route("**/ask", async (route) => {
+      const ask: Ask = route.request().postDataJSON();
+      if (!["say", "approve"].includes(ask.do) || "seen" in ask.args) {
+        // No look tells what became of it before the check lets it.
+        if (ids.length > 0) await looks.promise;
+        return route.continue();
+      }
+      ids.push(ask.id);
+      if (ids.length === 1) {
+        await route.fetch();
+        return route.abort();
+      }
+      const why = { code: "ask_too_slow", field: "ask", says: "This didn't arrive whole within 20 seconds", instead: "Nothing was saved just now. Send the same again", details: { most: 20 } };
+      await route.fulfill({ status: 400, json: { id: ask.id, ok: false, why } });
+    });
+    await page.goto(`${at}/plan`);
+    await press(page);
+    await expect.poll(() => ids.length, { timeout: 20_000 }).toBe(2);
+    expect(ids[1]).toBe(ids[0]);
+    expect(await isSaved(agent)).toBe(true);
+    const refused = page.getByText(/This was refused|Not approved/).filter({ visible: true });
+    if (what === "words") await expect(page.getByText("This may be saved. Blueprint looks whether it is.").filter({ visible: true }).first()).toBeVisible();
+    // Long enough for the page to show what it makes of the answer.
+    await page.waitForTimeout(1000);
+    await expect(refused).toHaveCount(0);
+    looks.resolve();
+    if (what === "yes") await expect(approved(page)).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByRole("alert")).toHaveCount(0, { timeout: 15_000 });
+    await expect(refused).toHaveCount(0);
   });
 }

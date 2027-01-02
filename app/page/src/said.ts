@@ -48,11 +48,12 @@ export const isInDoubt = (one: Said, began: number) => !!one.why && one.why !== 
 /** When it isn't saved because something broke. */
 export const brokenOf = ({ why, ask, id, ended }: Said): Broke | undefined => (typeof why === "object" ? brokeOf(why, ask, id, ended ?? 0) : undefined);
 
-const PASSES = ["ask_too_slow", "store_busy", "store_away", "too_many", "broke"];
+const PASSES = ["store_busy", "store_away", "too_many", "broke"];
 /** Whether that it isn't saved is only for now. `maybe`: it can be there all the same, and the next look tells. */
 export function passes({ why, ended }: Said, began: number): "cant" | "maybe" | undefined {
   if (typeof why !== "object") return undefined;
-  if (why.code === "maybe_saved") return began < (ended ?? 0) ? "maybe" : "cant";
+  // One that came too slowly saved nothing, but an earlier try of the same press may have.
+  if (why.code === "maybe_saved" || why.code === "ask_too_slow") return began < (ended ?? 0) ? "maybe" : "cant";
   return PASSES.includes(why.code) ? "cant" : undefined;
 }
 

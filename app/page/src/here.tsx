@@ -59,8 +59,10 @@ export const many = (n: number, one: string, more = `${one}s`) => `${n} ${n === 
 /** What isn't saved only for now. */
 function unsure(one: Said, began: number): string | undefined {
   const is = passes(one, began);
-  return is && t(is === "cant" ? "outCant" : "outMaybe");
+  return is && (is === "cant" ? cant(one) : t("outMaybe"));
 }
+/** Blueprint itself is well when the line was too slow. */
+const cant = ({ why }: Said): string => (typeof why === "object" && why.code === "ask_too_slow" ? told(why) : t("outCant"));
 export function told(no: Refusal | "away" | "old"): string {
   // An answer that got lost looks the same as an ask that never arrived.
   if (no === "away") return t("outAway");
@@ -120,7 +122,7 @@ export function unsaved(at: string, said: Said[], { screen, began }: Here["now"]
   if (yes && isBefore(yes, screen)) says.push(t("outNewer"));
   else if (no === "past") says.push(t("outPast"));
   else if (no === "away") says.push(t("outYes"));
-  else if (typeof no === "object") says.push(no.field === "saw" ? t("outNewer") : t("outYesNot", { why: yes && passes(yes, began) ? `${t("outCant")} ${t("outAgain")}` : told(no) }));
+  else if (typeof no === "object") says.push(no.field === "saw" ? t("outNewer") : t("outYesNot", { why: yes && passes(yes, began) ? `${cant(yes)} ${t("outAgain")}` : told(no) }));
   if (yes && !isBefore(yes, screen)) broke ??= brokenOf(yes);
   return says.length > 0 ? { says: says.join(" "), broke } : undefined;
 }
