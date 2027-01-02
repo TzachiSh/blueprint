@@ -267,48 +267,6 @@ async fn a_line_that_broke_hides_no_other() {
     assert_eq!(broken.collect::<Vec<_>>(), should);
 }
 
-/// The plans of a Blueprint before the lines. Of two starts at once, one adds the columns, and both open. Five times, because
-/// the two don't always meet.
-#[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs Docker: scripts/up.sh"]
-async fn two_starts_add_the_columns() {
-    for (name, make) in [
-        ("no_lines_1", "create database no_lines_1"),
-        ("no_lines_2", "create database no_lines_2"),
-        ("no_lines_3", "create database no_lines_3"),
-        ("no_lines_4", "create database no_lines_4"),
-        ("no_lines_5", "create database no_lines_5"),
-    ] {
-        add_the_columns(&database(name, make).await).await;
-    }
-}
-
-async fn add_the_columns(on: &OnDolt) {
-    let mut old = beside(&on.0).await;
-    let rows = (0..300).map(|n| format!("('plan', 'p', 'plan-{n:03}', 1, '\"old\"', 'w', 'old')"));
-    let rows = rows.collect::<Vec<_>>().join(", ");
-    for file in [
-        include_str!("store/sql/tables/ignored.sql").to_owned(),
-        include_str!("store/sql/tables/plans.sql").to_owned(),
-        format!("insert into plans (kind, project, name, n, value, who, id) values {rows}"),
-    ] {
-        let made = sqlx::raw_sql(sqlx::AssertSqlSafe(file)).execute(&mut old);
-        made.await.expect("a database from before");
-    }
-    let (one, two) = tokio::join!(on.open(), on.open());
-    let (one, two) = (one.expect("one opens"), two.expect("the other opens"));
-    for store in [one, two] {
-        let left = store.unlined("new", None, 500).await.expect("unlined");
-        assert_eq!(
-            left.len(),
-            300,
-            "each plan is there, and waits for its line"
-        );
-        let plan = store.get(&place("plan", "p", "plan-299"), None).await;
-        assert_eq!(said(plan.expect("get")), Some((1, Some(json!("old")))));
-    }
-}
-
 /// Two starts at once make the same lines, and both go on. When another Blueprint saves a plan while a start saves the lines,
 /// whoever commits second is refused, and nothing of theirs is there.
 #[tokio::test(flavor = "multi_thread")]

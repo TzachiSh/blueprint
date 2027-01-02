@@ -76,11 +76,6 @@ async fn tables(mut one: MySqlConnection) -> anyhow::Result<()> {
     ] {
         start(file, &mut one).await?;
     }
-    let asks = sql!("tables/has_lines");
-    let there = sqlx::query_scalar::<_, i64>(asks.text);
-    if step("starting", asks.file, there.fetch_one(&mut one)).await? == 0 {
-        start(sql!("tables/lines"), &mut one).await?;
-    }
     // Also what a start that was cut off here left without a commit.
     for file in [sql!("tables/add"), sql!("tables/commit")] {
         start(file, &mut one).await?;
