@@ -54,10 +54,12 @@ export function back(n: number): void {
  * What stays where it was takes each press.
  */
 const PRESSES = "button, a, label, input";
+/** How long a second press of a quick double one can take, in ms. */
+const MOMENT = 700;
 let rests = 0;
 let still = new Set<Element>();
 export const rest = () => {
-  rests = performance.now() + 700;
+  rests = performance.now() + MOMENT;
   const stood = [...document.querySelectorAll(`.approval :is(${PRESSES})`)].map((one) => [one, one.getBoundingClientRect()] as const);
   still = new Set();
   // Before the change is painted. When they scroll later, that moves nothing.
@@ -86,11 +88,24 @@ export function useCame(is: boolean, isFirst = false): boolean {
   }, [came]);
   return came;
 }
+/** The last press that counted, and the window that it was in. */
+let last: { dialog: HTMLDialogElement | null; x: number; y: number; at: number } | undefined;
+/**
+ * Whether it is the second press of a double one that closed a window: in the same moment and at the same place, whatever lies there
+ * now. It goes by when the two were pressed, so a busy computer changes nothing. Further away than the smallest button is wide, a press
+ * counts at once. The keyboard has no place, and its clicks have no `detail`.
+ */
+const isAfterClose = (e: globalThis.MouseEvent) =>
+  !!last?.dialog && !last.dialog.open && e.detail > 0 && e.timeStamp - last.at < MOMENT && Math.hypot(e.clientX - last.x, e.clientY - last.y) < 44;
+// Or a field that lies there would take the focus.
+addEventListener("mousedown", (e) => isAfterClose(e) && e.preventDefault(), true);
 addEventListener("click", (e) => {
   const one = e.target as Element;
-  if (performance.now() >= rests || !one.closest(".approval") || still.has(one.closest(PRESSES) ?? one)) return;
-  e.preventDefault();
-  e.stopPropagation();
+  const hasMoved = performance.now() < rests && !!one.closest(".approval") && !still.has(one.closest(PRESSES) ?? one);
+  if (hasMoved || isAfterClose(e)) {
+    e.preventDefault();
+    e.stopPropagation();
+  } else last = e.detail > 0 ? { dialog: one.closest("dialog"), x: e.clientX, y: e.clientY, at: e.timeStamp } : undefined;
 }, true);
 
 export const WARNS = "M12 3.4 21.6 20H2.4ZM12 9.6v4.6M12 17v.1";

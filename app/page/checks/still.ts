@@ -133,8 +133,8 @@ function look(CAN: string) {
         }
       }
     }
-    // Only the cross and Cancel: where Approve of the window was, nothing of the plan may lie. The two lie over whatever the page has there, wherever that was scrolled to. page.tsx ignores the second
-    // press of a double one, and approval.spec.ts presses twice with a button under it.
+    // Only the cross and Cancel: where Approve of the window was, nothing of the plan may lie. The two lie over whatever the page has there, wherever that was scrolled to. pop.tsx ignores a
+    // second press there for a moment, and a later one counts: approval.spec.ts presses twice with a button under it, quick and late.
     if (left?.isGone && left.by.matches(".x, .does > .cancel") && left.by.closest("dialog:not([open])")) left = undefined;
     if (left?.isGone) {
       for (const one of now.keys()) {
