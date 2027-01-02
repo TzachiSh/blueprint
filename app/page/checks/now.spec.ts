@@ -926,17 +926,23 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
           world.moves.add("#/b/only").add("#/a/m21");
           world.between = flips;
         };
+        // One after the other, and never two at once. Counted from before the page opens, so that none is under way uncounted.
+        const under = new Set<Request>();
+        let most = 0;
+        const isOpen = (one: Request) => one.url().endsWith("/ask") && isList(one.postDataJSON()) && !one.postDataJSON().args.done;
+        page.on("request", (one) => void (isOpen(one) && (most = Math.max(most, under.add(one).size))));
+        for (const end of ["requestfinished", "requestfailed"] as const) page.on(end, (one) => void under.delete(one));
         // A whole look came while this one couldn't be read. That says nothing of what is in it.
         if (isSeen) {
           world.projects.set("b", { why: { code: "broke", field: "store", says: "This project can't be given", instead: "-" } });
           await opens(page, world);
+          // A look from before is still under way when the plans begin to change.
+          world.after = 500;
+          await news(page, world);
+          await expect.poll(() => world.isAsked).toBe(true);
+          world.after = 0;
           world.projects.set("b", ["read", "search", "answer", "approve"]);
         } else await page.route("**/ask", world.answers);
-        // One after the other, and never two at once.
-        let [under, most] = [0, 0];
-        const isOpen = (one: Request) => one.url().endsWith("/ask") && isList(one.postDataJSON()) && !one.postDataJSON().args.done;
-        page.on("request", (one) => void (isOpen(one) && (most = Math.max(most, ++under))));
-        for (const end of ["requestfinished", "requestfailed"] as const) page.on(end, (one) => void (isOpen(one) && under--));
         restless();
         if (isSeen) await news(page, world);
         else {
