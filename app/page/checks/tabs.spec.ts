@@ -508,18 +508,21 @@ test("a tab whose look comes late shows the newest words that weren’t saved, a
   reads.lets();
 });
 
-/** Every read is refused until `ends`. `looks` begins one and waits for its end. */
+/** Every read is refused until `ends`, each time for another reason. `looks` begins one and waits until the page shows what it makes of it. */
 async function unreadable(page: Page) {
+  const codes = ["broke", "too_many", "ask_too_slow"];
   let isOver = false;
+  let n = 0;
   await page.route("**/ask", async (route) => {
     const ask = route.request().postDataJSON();
     if (ask.do !== "read" || isOver) return route.fallback();
-    await route.fulfill({ json: { id: ask.id, ok: false, why: { code: "broke", field: "plan", says: "it broke", instead: "again" } } });
+    await route.fulfill({ json: { id: ask.id, ok: false, why: { code: codes[n++ % codes.length], field: "plan", says: "it broke", instead: "again" } } });
   });
   const looks = async () => {
     const came = page.waitForResponse((got) => got.url().endsWith("/ask") && got.request().postDataJSON().do === "read");
     await page.evaluate(() => dispatchEvent(new Event("online")));
     await came;
+    await page.waitForTimeout(500);
   };
   return { looks, ends: () => void (isOver = true) };
 }
@@ -550,25 +553,56 @@ test("sent words stay told as sent while nobody can read the plan", async ({ pag
   expect(await lines()).toEqual(["Wait"]);
 });
 
-for (const isLost of [false, true]) {
-  test(`a yes that is saved${isLost ? " and whose answer got lost" : ""} is told neither as missing nor as not approved while nobody can read the plan`, async ({ page }) => {
+test("a yes that is saved is not asked for again while nobody can read the plan", async ({ page }) => {
+  await agent.sends("one", example());
+  await opens(page, "one");
+  const reads = await unreadable(page);
+  await approves(page);
+  await expect.poll(async () => (await agent.read("one")).stage, { timeout: 20_000 }).toBe("approved");
+  for (let n = 0; n < 3; n++) {
+    await reads.looks();
+    await expect(page.locator(".act .yes")).toBeDisabled();
+  }
+  reads.ends();
+  await page.evaluate(() => dispatchEvent(new Event("online")));
+  await expect(page.locator(".after-yes .stop")).toBeVisible({ timeout: 20_000 });
+});
+
+for (const what of ["a yes", "words"]) {
+  test(`${what}: saved, the answer lost, and the next try in doubt. Nobody knows what became of it until the plan was read`, async ({ page }) => {
     await agent.sends("one", example());
-    await opens(page, "one");
+    await (what === "words" ? writesIn(page) : opens(page, "one"));
+    const ids: string[] = [];
     await page.route("**/ask", async (route) => {
-      if (route.request().postDataJSON().do !== "approve" || !isLost) return route.fallback();
+      const ask = route.request().postDataJSON();
+      if (!["say", "approve"].includes(ask.do)) return route.fallback();
+      ids.push(ask.id);
+      if (ids.length > 1) return route.fulfill({ json: { id: ask.id, ok: false, why: { code: "maybe_saved", field: "store", says: "it may be saved", instead: "look" } } });
       await route.fetch();
       await route.abort();
     });
     const reads = await unreadable(page);
-    await approves(page);
-    await expect.poll(async () => (await agent.read("one")).stage, { timeout: 20_000 }).toBe("approved");
+    if (what === "words") {
+      await field(page).fill("Wait");
+      await send(page).click();
+    } else await approves(page);
+    await expect.poll(() => ids.length, { timeout: 20_000 }).toBe(2);
+    expect(ids[1]).toBe(ids[0]);
+    const one = await agent.read("one");
+    expect(what === "words" ? one.lines.length : one.stage).toBe(what === "words" ? 1 : "approved");
+    const bar = page.locator(".bar");
     for (let n = 0; n < 3; n++) {
       await reads.looks();
+      await expect(bar).toContainText(what === "words" ? "This may be saved" : "Approving", { useInnerText: true });
+      await expect(bar).not.toContainText("Not approved", { useInnerText: true });
       await expect(page.locator(".act .yes")).toBeDisabled();
-      await expect(page.locator(".bar")).not.toContainText("Not approved", { useInnerText: true });
     }
     reads.ends();
     await page.evaluate(() => dispatchEvent(new Event("online")));
-    await expect(page.locator(".after-yes .stop")).toBeVisible({ timeout: 20_000 });
+    if (what === "words") {
+      await isSent([page], "Wait", false);
+      expect(await lines()).toEqual(["Wait"]);
+    } else await expect(page.locator(".after-yes .stop")).toBeVisible({ timeout: 20_000 });
+    expect(ids).toHaveLength(2);
   });
 }
