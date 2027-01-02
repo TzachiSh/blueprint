@@ -444,10 +444,9 @@ pub fn plan(screen: &Value) -> String {
 }
 
 /// What `todo` says when something changed each time while it read the plans of this window.
-pub fn restless(name: &str) -> String {
-    format!(
-        "Something changed each time while this read, so it can't say how your plans stand. Ask `blueprint {name}` again.\n"
-    )
+pub fn restless() -> String {
+    "Something changed each time while this read, so it can't say how your plans stand. Ask `blueprint todo` again.\n"
+        .into()
 }
 
 fn is_empty(value: &Value) -> bool {
@@ -459,11 +458,10 @@ fn is_empty(value: &Value) -> bool {
     }
 }
 
-/// What `list` gives: a line for each plan. Without a project they are the open ones of all projects, each by its
-/// project and name, and under them all that it says of the projects.
-pub fn list(answer: &Value) -> String {
+/// What `list` gives: a line for each plan of this page, and at the end whether others follow. Without a project each has its
+/// project before its name, and under the first page stands all that the answer says of the projects.
+pub fn list(answer: &Value, args: &Value) -> String {
     let mut page = Page::default();
-    let is_one = answer["projects"].is_null();
     for one in answer["result"].as_array().into_iter().flatten() {
         let mut one = Fields::of(one);
         let id = match one.text("project") {
@@ -481,30 +479,39 @@ pub fn list(answer: &Value) -> String {
         one.take("agent");
         let title: Vec<&str> = title.split_whitespace().collect();
         let title = title.join(" ");
-        let mut more = format!("{stage}, with window {has}, {accepted} of {steps} steps accepted");
+        let mut about = format!("{stage}, with window {has}, {accepted} of {steps} steps accepted");
         if bugs != 0 {
-            more += &format!(", open bugs: {bugs}");
+            about += &format!(", open bugs: {bugs}");
         }
-        page.line(0, &format!("- {id} ({more}): {title}"));
+        page.line(0, &format!("- {id} ({about}): {title}"));
         one.rest(&mut page, 2);
     }
-    if page.0.is_empty() && is_empty(&answer["unreadable"]) {
-        page.line(
-            0,
-            if is_one {
-                "There is no plan yet."
-            } else {
-                "There is no open plan."
-            },
-        );
+    if page.0.is_empty() {
+        let says = if args["page_token"].is_string() {
+            // The plans that were to come ended meanwhile.
+            "Nothing more is here."
+        } else if args["done"] == true {
+            "There is no plan here that is done or dropped."
+        } else {
+            "There is no plan here. Those that are done or dropped come with `--done`, and only they."
+        };
+        page.line(0, says);
     }
-    page.any(0, "These can't be read", &answer["unreadable"]);
-    if !is_one {
+    if !answer["projects"].is_null() {
         let mut left = Fields::of(answer);
-        for name in ["ok", "id", "result"] {
+        for name in ["ok", "id", "result", "start_again", "next_page_token"] {
             left.take(name);
         }
         left.rest(&mut page, 0);
+    }
+    if answer["start_again"] == true {
+        page.line(0, "Other plans wait now than at the first page. Ask for that one again: the same without `--page_token`");
+    }
+    if let Some(token) = answer["next_page_token"].as_str() {
+        page.line(
+            0,
+            &format!("There are more. The next ones: the same with `--page_token {token}`"),
+        );
     }
     page.0
 }

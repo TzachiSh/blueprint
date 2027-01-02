@@ -252,7 +252,7 @@ impl<S: Store, E: Events> Core<S, E> {
                 let (mut got, _) = self.load(asked, feature, Some(&table)).await?;
                 let now = feature.news.map(|news| news(&got, &asks));
                 if feature.loads.contains(&Load::Lines) {
-                    // It is about many projects, and what may be read there can be another by now.
+                    // What may be read in the projects of these lines can be another by now.
                     let newest = self.table().await.map_err(refused)?.1;
                     if newest.as_ref() != Some(&table) {
                         who = who_is(newest.as_ref(), asked.key, &self.made)?;
@@ -457,26 +457,20 @@ impl<S: Store, E: Events> Core<S, E> {
         }
     }
 
-    /// The lines for one page of all projects where whoever asks may do what the ask needs. The list of one project has its
-    /// plans, and takes nothing.
+    /// The lines for one page, only of projects where whoever asks may do what the ask needs.
     async fn lines(&self, asked: &Asked<'_>, table: Option<&Table>) -> Result<Lines, No> {
-        if asked.project.is_some() {
-            let args = asked.args.as_object().into_iter().flatten();
-            let args = args.map(|(name, _)| format!("args/{name}"));
-            return match args.min() {
-                Some(field) => no(code!("field_unknown"), field, []),
-                None => Ok(Lines::default()),
-            };
-        }
-        let page = Page::read(&asked.args)?;
-        let who = who_is(table, asked.key, &self.made)?;
-        let all = table
-            .map(|table| table.projects(&who))
-            .into_iter()
-            .flatten();
-        let all =
-            all.filter(|(_, can)| asked.shape.needs.is_some_and(|needs| can.contains(&needs)));
-        let projects: Vec<String> = all.map(|(project, _)| project.to_string()).collect();
+        let page = Page::read(&asked.args, asked.project)?;
+        let projects = match (asked.project, table) {
+            (Some(project), _) => vec![project.to_string()],
+            (None, Some(table)) => {
+                let who = who_is(Some(table), asked.key, &self.made)?;
+                let all = table.projects(&who).into_iter();
+                let all = all
+                    .filter(|(_, can)| asked.shape.needs.is_some_and(|needs| can.contains(&needs)));
+                all.map(|(project, _)| project.to_string()).collect()
+            }
+            (None, None) => Vec::new(),
+        };
         if projects.is_empty() {
             return Ok(Lines::default());
         }

@@ -18,8 +18,8 @@ pub use short::{Short, line, made_by};
 use crate::{No, clock::By, fault::together, mark::mark, no};
 use blueprint_contract::{
     asks::{
-        Agent, Approved, Capability, Gone, Item, ItemApprove, ItemBuild, ItemElsewhere, ItemLine,
-        ItemSetUp, ItemWrite, Listed, Look, Press, Said, SaidBy, Screen, Sentence, Stage, WaitsFor,
+        Approved, Capability, Gone, Item, ItemApprove, ItemBuild, ItemElsewhere, ItemLine,
+        ItemSetUp, ItemWrite, Look, Press, Said, SaidBy, Screen, Sentence, Stage, WaitsFor,
     },
     code,
     plan::{self, PlanThingsItemState as State},
@@ -496,21 +496,6 @@ impl Plan {
     /// The window that has it.
     pub fn has(&self) -> &str {
         &self.has
-    }
-
-    pub fn listed(&self, agent: Agent) -> Listed {
-        Listed {
-            project: None,
-            plan: self.id().into(),
-            title: self.text("title").map(str::to_string),
-            stage: self.stage(),
-            has: self.has.clone(),
-            agent,
-            steps: self.entries("steps").count() as u64,
-            accepted: 0,
-            bugs: 0,
-            waits: None,
-        }
     }
 
     /// All there is on it. What nobody can say yet is empty: the reports come with #10, and what is agreed already

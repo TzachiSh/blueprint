@@ -27,29 +27,35 @@ const APPROVES: By = ("a key that approves", "");
 const READS: By = ("a key that reads", "");
 
 impl<S: Store> Plan<S> {
-    /// The list of all projects.
-    async fn list(&self, (key, window): By, args: Value) -> Value {
+    /// The list of all projects, or of one.
+    async fn list(&self, (key, window): By, project: Option<&str>, args: Value) -> Value {
         let id = format!("list-{}", self.n.fetch_add(1, Ordering::SeqCst));
-        let ask = json!({ "v": VERSION, "id": id, "do": "list", "args": args });
+        let mut ask = json!({ "v": VERSION, "id": id, "do": "list", "args": args });
+        if let Some(project) = project {
+            ask["project"] = json!(project);
+        }
         self.world.core.ask(key, window, ask).await
     }
 
     /// All lines, page after page, and `waiting` is the same on each.
-    async fn pages(&self, by: By, args: Value) -> Vec<String> {
+    async fn pages(&self, by: By, project: Option<&str>, args: Value) -> Vec<String> {
         let (mut all, mut args, mut waiting) = (Vec::new(), args, None);
         loop {
-            let got = self.list(by, args.clone()).await;
+            let got = self.list(by, project, args.clone()).await;
             assert_eq!(got["ok"], true, "{got}");
             assert_eq!(got.get("start_again"), None, "nothing changed: {got}");
             assert_eq!(
                 *waiting.get_or_insert(got["waiting"].clone()),
                 got["waiting"]
             );
-            assert_eq!(got.get("projects").is_some(), all.is_empty());
+            assert_eq!(
+                got.get("projects").is_some(),
+                project.is_none() && all.is_empty()
+            );
             let lines = got["result"].as_array().unwrap();
             let size = args["page_size"].as_u64().unwrap_or(100) as usize;
             assert!(lines.len() <= size, "{got}");
-            all.extend(lines.iter().map(name));
+            all.extend(lines.iter().map(|line| name(project, line)));
             match got.get("next_page_token") {
                 Some(token) => args["page_token"] = token.clone(),
                 None => return all,
@@ -88,7 +94,7 @@ impl<S: Store> Plan<S> {
             (READS, &Value::Null),
             (AGENT, &Value::Null),
         ] {
-            let got = self.list(by, args.clone()).await;
+            let got = self.list(by, Some("p"), args.clone()).await;
             let line = &got["result"][0];
             assert_eq!(line["title"], screen["plan"]["title"], "{got}");
             assert_eq!(line["stage"], screen["stage"]);
@@ -137,9 +143,9 @@ fn in_one(what: &Value) -> Value {
     waits
 }
 
-fn name(line: &Value) -> String {
-    let [project, plan] = ["project", "plan"].map(|of| line[of].as_str().unwrap());
-    format!("{project}/{plan}")
+fn name(project: Option<&str>, line: &Value) -> String {
+    let of = line["project"].as_str().or(project);
+    format!("{}/{}", of.unwrap(), line["plan"].as_str().unwrap())
 }
 
 /// The same, for the page and the agent, in one more project.
@@ -220,9 +226,9 @@ pub async fn each_gets_what_it_may_do<H: Harness>(h: &H) {
     plan.ok(OWNER, "drop", json!({})).await;
     plan.gives(none, none, none).await;
     // Without a word of the ask it isn't there any more, and with it it is.
-    assert_eq!(plan.pages(OWNER, json!({})).await, [""; 0]);
+    assert_eq!(plan.pages(OWNER, Some("p"), json!({})).await, [""; 0]);
     let done = json!({ "done": true });
-    assert_eq!(plan.pages(OWNER, done).await, ["p/x"]);
+    assert_eq!(plan.pages(OWNER, Some("p"), done).await, ["p/x"]);
 }
 
 /// Each line goes by the rights in its own project. One where a key has none isn't in its list.
@@ -246,10 +252,10 @@ pub async fn each_project_has_its_own_rights<H: Harness>(h: &H) {
         ("a key that approves in-p", "p"),
         ("a key that approves in-q", "q"),
     ] {
-        let got = plan.list((by, ""), json!({})).await;
+        let got = plan.list((by, ""), None, json!({})).await;
         let mut is: BTreeMap<String, Value> = BTreeMap::new();
         for line in got["result"].as_array().unwrap() {
-            is.insert(name(line), line["waits"].clone());
+            is.insert(name(None, line), line["waits"].clone());
         }
         let waits = |project: &str| match project == may {
             true => json!({ "for": "approve", "count": 1 }),
@@ -258,6 +264,10 @@ pub async fn each_project_has_its_own_rights<H: Harness>(h: &H) {
         let should = ["p", "q"].map(|project| (format!("{project}/x"), waits(project)));
         assert_eq!(is, BTreeMap::from(should), "may approve only in {may}");
         assert_eq!(got["waiting"], 1, "{got}");
+        for project in ["p", "q"] {
+            let got = plan.list((by, ""), Some(project), json!({})).await;
+            assert_eq!(got["result"][0]["waits"], waits(project), "{got}");
+        }
     }
 }
 
@@ -284,15 +294,20 @@ pub async fn what_waits_comes_first<H: Harness>(h: &H) {
     }
     let should = ["a/two", "p/x", "z/a", "a/one", "p/a", "z/b"];
     for size in [1, 2, 3, 5, 6, 7, 500] {
-        let got = plan.pages(OWNER, json!({ "page_size": size })).await;
+        let got = plan.pages(OWNER, None, json!({ "page_size": size })).await;
         assert_eq!(got, should, "{size} on a page");
     }
-    let first = plan.list(OWNER, json!({ "page_size": 1 })).await;
+    assert_eq!(
+        plan.pages(OWNER, Some("p"), json!({ "page_size": 1 }))
+            .await,
+        ["p/x", "p/a"]
+    );
+    let first = plan.list(OWNER, None, json!({ "page_size": 1 })).await;
     assert_eq!(first["waiting"], 3, "{first}");
     assert_eq!(first["projects"]["closed"], json!(["search"]));
     assert!(!first.to_string().contains("secret"), "{first}");
     // For the agent nothing waits here.
-    let agents = plan.list(AGENT, json!({})).await;
+    let agents = plan.list(AGENT, None, json!({})).await;
     assert_eq!(
         (
             &agents["waiting"],
@@ -310,17 +325,17 @@ pub async fn what_waits_comes_first<H: Harness>(h: &H) {
 
     // Between two pages: one begins to wait, and one waits no more. None that stayed is left out.
     let size = json!({ "page_size": 4 });
-    let one = plan.list(OWNER, size).await;
+    let one = plan.list(OWNER, None, size).await;
     plan.also("p", "b", true).await;
     plan.approve().await;
     let rest = json!({ "page_size": 4, "page_token": one["next_page_token"] });
-    let two = plan.list(OWNER, rest).await;
+    let two = plan.list(OWNER, None, rest).await;
     let names = |page: &Value| {
         page["result"]
             .as_array()
             .unwrap()
             .iter()
-            .map(name)
+            .map(|x| name(None, x))
             .collect::<Vec<_>>()
     };
     assert_eq!(names(&one), ["a/two", "p/x", "z/a", "a/one"]);
@@ -331,7 +346,7 @@ pub async fn what_waits_comes_first<H: Harness>(h: &H) {
         (one.get("start_again"), &two["start_again"]),
         (None, &json!(true))
     );
-    let again = plan.list(OWNER, json!({ "page_size": 4 })).await;
+    let again = plan.list(OWNER, None, json!({ "page_size": 4 })).await;
     assert_eq!(names(&again), ["a/two", "p/b", "z/a", "a/one"]);
     assert_eq!(again.get("start_again"), None);
 }
@@ -354,8 +369,8 @@ pub async fn a_later_page_says_start_again<H: Harness>(h: &H) {
         let drop = json!({ "v": VERSION, "id": format!("drop {name}"), "do": "drop", "project": "p", "plan": name });
         assert_eq!(plan.world.core.ask(PAGE, "", drop).await["ok"], true);
     }
-    let first = async |by: By, mut args: Value| {
-        let got = plan.list(by, args.clone()).await;
+    let first = async |by: By, project, mut args: Value| {
+        let got = plan.list(by, project, args.clone()).await;
         assert_eq!(got.get("start_again"), None, "{got}");
         args["page_token"] = got["next_page_token"].clone();
         (args, got)
@@ -364,69 +379,69 @@ pub async fn a_later_page_says_start_again<H: Harness>(h: &H) {
         assert_eq!(page["ok"], true, "{page}");
         page["start_again"] == true
     };
-    let (mut second, one) = first(OWNER, json!({ "page_size": 3 })).await;
-    let (agents, _) = first(AGENT, json!({ "page_size": 3 })).await;
-    let (done, _) = first(OWNER, json!({ "done": true, "page_size": 1 })).await;
-    assert_eq!(one["waiting"], 2);
-    // What isn't on a page yet has no name in the token.
-    let token = second["page_token"].as_str().unwrap().as_bytes();
-    let token = token.chunks(2).map(|two| std::str::from_utf8(two).unwrap());
-    let token: Vec<u8> = token.map(|x| u8::from_str_radix(x, 16).unwrap()).collect();
-    let token = String::from_utf8(token).unwrap();
-    assert!(
-        token.contains("\"b\"") && !token.contains("\"a\"") && !token.contains("\"x\""),
-        "{token}"
-    );
+    let size = json!({ "page_size": 3 });
+    let mut lists = Vec::new();
+    // All of them are in one project, so its list is the same.
+    for project in [None, Some("p")] {
+        let (second, one) = first(OWNER, project, size.clone()).await;
+        assert_eq!(one["waiting"], 2);
+        let (agents, _) = first(AGENT, project, size.clone()).await;
+        let done = json!({ "done": true, "page_size": 1 });
+        let (done, _) = first(OWNER, project, done).await;
+        // What isn't on a page yet has no name in the token.
+        let token = second["page_token"].as_str().unwrap().as_bytes();
+        let token = token.chunks(2).map(|two| std::str::from_utf8(two).unwrap());
+        let token = token.map(|x| u8::from_str_radix(x, 16).unwrap()).collect();
+        let token = String::from_utf8(token).unwrap();
+        let has = |name: &str| token.contains(&format!("\"{name}\""));
+        assert!(has("b") && !has("a") && !has("x"), "{token}");
+        lists.push((project, second, agents, done));
+    }
     // Something that nobody waits for changes nothing here.
     plan.also("p", "new", false).await;
-    assert!(!says(&plan.list(OWNER, second.clone()).await));
+    for (project, second, ..) in &lists {
+        assert!(!says(&plan.list(OWNER, *project, second.clone()).await));
+    }
 
     // One waits no more and another one begins to. It is on none of the pages, and as many wait.
     plan.approve().await;
     plan.also("p", "0", true).await;
-    for _ in 0..2 {
-        let page = plan.list(OWNER, second.clone()).await;
-        assert!(says(&page), "{page}");
-        assert_eq!(page["waiting"], 2);
-        assert!(
-            !page["result"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .any(|one| name(one) == "p/0")
-        );
-        second["page_token"] = page["next_page_token"].clone();
-        if second["page_token"].is_null() {
-            break;
+    for (project, mut later, agents, done) in lists {
+        while !later["page_token"].is_null() {
+            let page = plan.list(OWNER, project, later.clone()).await;
+            assert!(says(&page), "{page}");
+            assert_eq!(page["waiting"], 2);
+            let lines = page["result"].as_array().unwrap();
+            assert!(!lines.iter().any(|one| one["plan"] == "0"), "{page}");
+            later["page_token"] = page["next_page_token"].clone();
         }
+        // For the agent nothing waits here, and among the done ones neither.
+        assert!(!says(&plan.list(AGENT, project, agents).await));
+        assert!(!says(&plan.list(OWNER, project, done).await));
+        let (_, again) = first(OWNER, project, size.clone()).await;
+        let again = again["result"].as_array().unwrap().iter();
+        let again: Vec<&Value> = again.map(|one| &one["plan"]).collect();
+        assert_eq!(again, ["0", "a", "b"]);
     }
-    // For the agent nothing waits here, and among the done ones neither.
-    assert!(!says(&plan.list(AGENT, agents).await));
-    assert!(!says(&plan.list(OWNER, done).await));
-    let (_, again) = first(OWNER, json!({ "page_size": 3 })).await;
-    let again: Vec<String> = again["result"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(name)
-        .collect();
-    assert_eq!(again, ["p/0", "p/a", "p/b"]);
 
     // Other plans wait for them too when a right is taken or given between two pages.
-    let right = json!({ "can": ["approve"] });
     for (name, whom, waiting) in [("revoke", "from", 0), ("grant", "to", 2)] {
-        let (second, _) = first(OWNER, json!({ "page_size": 3 })).await;
-        let mut args = right.clone();
+        let mut lists = Vec::new();
+        for project in [None, Some("p")] {
+            lists.push((project, first(OWNER, project, size.clone()).await.0));
+        }
+        let mut args = json!({ "can": ["approve"] });
         args[whom] = json!("page");
         plan.world.own(name, Some("p"), args).await;
-        let page = plan.list(OWNER, second).await;
-        assert!(says(&page), "{name}: {page}");
-        assert_eq!(page["waiting"], waiting, "{name}: {page}");
+        for (project, second) in lists {
+            let page = plan.list(OWNER, project, second).await;
+            assert!(says(&page), "{name}: {page}");
+            assert_eq!(page["waiting"], waiting, "{name}: {page}");
+        }
     }
 }
 
-/// Those that are dropped come in pages of their own, and a token only fits its ask. The list of one project has all of its
-/// plans, and takes none of it.
+/// Those that are dropped come in pages of their own, and a token only fits its ask.
 pub async fn done_ones_and_tokens<H: Harness>(h: &H) {
     let plan = Plan::sent(h).await;
     also_in(&plan.world, "q").await;
@@ -437,23 +452,25 @@ pub async fn done_ones_and_tokens<H: Harness>(h: &H) {
     }
     for size in [1, 2, 4, 5, 6] {
         let done = json!({ "done": true, "page_size": size });
-        let got = plan.pages(OWNER, done).await;
+        let got = plan.pages(OWNER, None, done.clone()).await;
         assert_eq!(got, ["p/a", "p/b", "p/c", "q/a", "q/b"], "{size} on a page");
+        assert_eq!(plan.pages(OWNER, Some("q"), done).await, ["q/a", "q/b"]);
     }
-    assert_eq!(plan.pages(OWNER, json!({})).await, ["p/x"]);
+    assert_eq!(plan.pages(OWNER, None, json!({})).await, ["p/x"]);
     let done = json!({ "done": true, "page_size": 1 });
-    let page = plan.list(OWNER, done).await;
+    let page = plan.list(OWNER, None, done).await;
     assert_eq!(page["waiting"], 1, "also what isn't on it");
     let token = page["next_page_token"].as_str().unwrap();
     let half = &token[..token.len() - 2];
-    for args in [
-        json!({ "page_token": token }),
-        json!({ "done": true, "page_token": half }),
-        json!({ "done": true, "page_token": "x" }),
-        json!({ "done": true, "page_token": "é5" }),
-        json!({ "done": true, "page_token": "{}" }),
+    for (project, args) in [
+        (None, json!({ "page_token": token })),
+        (Some("p"), json!({ "done": true, "page_token": token })),
+        (None, json!({ "done": true, "page_token": half })),
+        (None, json!({ "done": true, "page_token": "x" })),
+        (None, json!({ "done": true, "page_token": "é5" })),
+        (None, json!({ "done": true, "page_token": "{}" })),
     ] {
-        let why = plan.list(OWNER, args.clone()).await["why"].clone();
+        let why = plan.list(OWNER, project, args.clone()).await["why"].clone();
         assert_eq!(why["code"], "page_token_unknown", "{args}: {why}");
         assert_eq!(why["field"], "args/page_token");
     }
@@ -467,35 +484,18 @@ pub async fn done_ones_and_tokens<H: Harness>(h: &H) {
         json!({ "done": false }),
         json!({ "more": 1 }),
     ] {
-        let got = plan.list(OWNER, args.clone()).await;
+        let got = plan.list(OWNER, None, args.clone()).await;
         assert_eq!(got["ok"], false, "{args}: {got}");
-    }
-    let one = json!({ "v": VERSION, "id": "one", "do": "list", "project": "q" });
-    let got = plan.world.core.ask(OWNER.0, "", one).await;
-    let stages = got["result"].as_array().unwrap().iter();
-    let stages: Vec<&Value> = stages.map(|one| &one["stage"]).collect();
-    assert_eq!(stages, ["dropped", "dropped"]);
-    for (n, args) in [
-        json!({ "done": true }),
-        json!({ "page_size": 1 }),
-        json!({ "page_token": token }),
-    ]
-    .iter()
-    .enumerate()
-    {
-        let ask = json!({ "v": VERSION, "id": format!("not {n}"), "do": "list", "project": "q", "args": args });
-        let why = plan.world.core.ask(OWNER.0, "", ask).await["why"].clone();
-        assert_eq!(why["code"], "field_unknown", "{args}: {why}");
     }
 }
 
-/// Each saved line with what `list` and `todo` work out today from the whole plan, for all plans of the project. It gives the
+/// Each saved line with what `read` and `todo` work out from the whole plan, for all plans of the project. It gives the
 /// lines, or says which one is wrong.
 async fn compared<S: Store>(
     store: &impl Store,
     plan: &Plan<S>,
 ) -> Result<BTreeMap<String, Line>, String> {
-    let list = plan.ok(OWNER, "list", json!({})).await;
+    let all = plan.ok(OWNER, "todo", json!({})).await;
     let what = async |by| {
         let todo = plan.ok(by, "todo", json!({})).await;
         let all = todo["result"].as_array().unwrap().clone();
@@ -515,13 +515,10 @@ async fn compared<S: Store>(
     lines.extend(store.lines(&p, done).await.unwrap());
     let count = lines.len();
     let lines: BTreeMap<String, Line> = lines.into_iter().map(|one| (one.key, one.line)).collect();
-    let plans = list["result"].as_array().unwrap();
-    let unreadable = list["unreadable"].as_array().into_iter().flatten();
+    let plans = all["stages"].as_object().unwrap();
+    let unreadable = all["unreadable"].as_array().into_iter().flatten();
     let unreadable: Vec<&str> = unreadable.map(|name| name.as_str().unwrap()).collect();
-    let mut names: Vec<&str> = plans
-        .iter()
-        .map(|one| one["plan"].as_str().unwrap())
-        .collect();
+    let mut names: Vec<&str> = plans.keys().map(String::as_str).collect();
     names.extend(&unreadable);
     names.sort();
     if count != lines.len() || !lines.keys().eq(&names) {
@@ -536,8 +533,10 @@ async fn compared<S: Store>(
             return Err(format!("{name} can't be read, and its line is {line:?}"));
         }
     }
-    for one in plans {
-        let name = one["plan"].as_str().unwrap();
+    for name in plans.keys() {
+        let ask =
+            json!({ "v": VERSION, "id": "whole", "do": "read", "project": "p", "plan": name });
+        let one = plan.world.core.ask(PAGE, "", ask).await["result"].clone();
         let (line, stage) = (&lines[name], &one["stage"]);
         let of = |todo: &BTreeMap<String, Value>| -> Vec<Value> {
             let what = todo.get(name).and_then(Value::as_array);
@@ -547,10 +546,16 @@ async fn compared<S: Store>(
             let asks = items.iter().filter(|one| one.get("line").is_some());
             asks.cloned().collect()
         };
-        let mut should: BTreeMap<&str, Value> =
-            ["title", "stage", "has", "steps", "accepted", "bugs"]
-                .map(|field| (field, one[field].clone()))
-                .into();
+        let many = |of: &Value| json!(of.as_array().map_or(0, Vec::len));
+        let mut should = BTreeMap::from([
+            ("title", one["plan"]["title"].clone()),
+            ("stage", stage.clone()),
+            ("has", one["has"].clone()),
+            ("steps", many(&one["plan"]["steps"])),
+            // No agent can say so yet: that comes with `report`.
+            ("accepted", json!(0)),
+            ("bugs", many(&one["bugs"])),
+        ]);
         let mut is_open = false;
         // Of a dropped one `todo` says nothing.
         if stage != "dropped" {
@@ -644,7 +649,7 @@ async fn goes<S: Store>(plan: &Plan<S>, step: usize) {
 }
 
 /// For all plans in the store, wherever they stand, and again after each change to one of them. The others keep their lines.
-pub async fn a_line_says_what_list_and_todo_say<H: Harness>(h: &H) {
+pub async fn a_line_says_what_read_and_todo_say<H: Harness>(h: &H) {
     let store = Arc::new(open(h).await);
     let mut plan = Plan::new(&Same(store.clone())).await;
     let mut before = BTreeMap::new();
@@ -834,7 +839,6 @@ impl<S: Store> Store for Watched<S> {
         project: &str,
     ) -> Result<Vec<(String, Version)>, Refused> {
         self.1.whole.fetch_add(1, Ordering::SeqCst);
-        self.1.hold().await;
         self.0.list(kind, project).await
     }
     async fn numbers(
@@ -911,7 +915,10 @@ pub async fn it_reads_no_whole_plan_and_ends<H: Harness>(h: &H) {
         json!({ "done": true }),
         json!({ "page_size": 1 }),
     ] {
-        assert_eq!(plan.list(OWNER, args).await["ok"], true);
+        for project in [None, Some("p")] {
+            let got = plan.list(OWNER, project, args.clone()).await;
+            assert_eq!(got["ok"], true, "{got}");
+        }
     }
     assert_eq!(watch.whole.load(Ordering::SeqCst), before);
 
@@ -924,7 +931,7 @@ pub async fn it_reads_no_whole_plan_and_ends<H: Harness>(h: &H) {
             .await;
         watch.ends.notify_one();
     };
-    let (got, ()) = tokio::join!(plan.list(OWNER, json!({})), taken);
+    let (got, ()) = tokio::join!(plan.list(OWNER, None, json!({})), taken);
     assert_eq!(
         (got["ok"].as_bool(), &got["waiting"]),
         (Some(true), &json!(1)),
@@ -934,19 +941,27 @@ pub async fn it_reads_no_whole_plan_and_ends<H: Harness>(h: &H) {
         !got.to_string().contains("secret") && got["projects"].get("q").is_none(),
         "{got}"
     );
+    // And all of its rights in the one project that it asks for.
+    watch.holds.store(1, Ordering::SeqCst);
+    let taken = async {
+        watch.begins.notified().await;
+        plan.world
+            .own("revoke", Some("p"), json!({ "from": "page" }))
+            .await;
+        watch.ends.notify_one();
+    };
+    let (got, ()) = tokio::join!(plan.list(OWNER, Some("p"), json!({})), taken);
+    assert_eq!(got["why"]["code"], "project_unknown", "{got}");
+
     for project in [None, Some("p")] {
         watch.holds.store(1, Ordering::SeqCst);
-        let mut ask = json!({ "v": VERSION, "id": format!("held {project:?}"), "do": "list" });
-        if let Some(project) = project {
-            ask["project"] = json!(project);
-        }
         let began = Instant::now();
-        let got = plan.world.core.ask(CLI, "w1", ask).await;
+        let got = plan.list((CLI, "w1"), project, json!({})).await;
         let took = began.elapsed();
         assert_eq!(got["why"]["code"], "store_busy", "{got}");
         assert!(took <= Duration::from_secs(10), "{project:?}: {took:?}");
     }
-    let next = plan.list((CLI, "w1"), json!({})).await;
+    let next = plan.list((CLI, "w1"), None, json!({})).await;
     assert_eq!(next["ok"], true, "the next one isn't held up: {next}");
 }
 
@@ -963,7 +978,7 @@ pub async fn a_broken_plan_touches_no_other_project<H: Harness>(h: &H) {
         for name in ["list", "todo", "read"] {
             got.push(plan.ok(OWNER, name, json!({})).await);
         }
-        let list = plan.list(OWNER, json!({})).await;
+        let list = plan.list(OWNER, None, json!({})).await;
         assert_eq!(list["ok"], true, "{list}");
         let mine = |line: &&Value| line["project"] == "p";
         got.push(
@@ -1020,7 +1035,7 @@ pub async fn a_broken_plan_touches_no_other_project<H: Harness>(h: &H) {
     made.expect("a plan that can't be read has a line too");
     assert_eq!(all(&plan).await, before);
 
-    let list = plan.list(OWNER, json!({})).await;
+    let list = plan.list(OWNER, None, json!({})).await;
     let theirs = list["result"].as_array().unwrap().iter();
     let theirs: BTreeMap<&str, bool> = theirs
         .filter(|line| line["project"] == "q")

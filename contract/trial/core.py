@@ -281,7 +281,7 @@ NEEDS_='read'
 LOADS={'guide': 'nothing', 'list': 'plans, project', 'read': 'plan, project', 'todo': 'plans, project, waits'}
 IN={"guide":shape([]),"list":shape([],done={"const":True},page_size={"type":"integer","minimum":1,"maximum":500},page_token=T),"read":shape([]),"todo":shape([],wait={"type":"integer","minimum":0,"maximum":3600},mark=T)}
 def guide(a,who): return {"text":GUIDE().split("<!--")[0].rstrip()+"\n\n## The form\n`write` takes `rev`, 0 for a new plan and else the newest, and `set`: one object with any of these places. A place that you name is written whole, and the others stay. `remove` is a list of places. The id of a new plan and every key are yours to choose, of a-z, 0-9 and `-`. With `?` only when it is needed. `step` and `depends_on` name the key of a step, and `uses` the keys of other things. `settles` names the lines of the contract that say what you decided.\n\n```\n"+form()+"\n```\n"}
-def list_(rs,a,who): return {"result":[{"plan":r["plan"]["id"],**listed(r,who["agent"](r["has"]))} for r in rs],"can":sorted(who["can"]),"parts":PARTS}
+def list_(*a): raise NotImplementedError("Core.lists")
 def listed(r,agent): return {"title":r["plan"].get("title"),"stage":stage(r),"has":r["has"],"agent":agent,"steps":len(r["plan"].get("steps",[])),"accepted":len(steps(r,"accepted")),"bugs":len(bugs(r))}
 def waits_for(r,who):          # what `todo` gives the owner, in one line
     x=[] if "write" in who["can"] else todo(r,who); l=[y for y in x if "line" in y]
@@ -700,13 +700,13 @@ class Core:
                 together(misfit(V(form).iter_errors(a),lambda p: ["args",*p]))
                 return done(f(a,who))
             if not pj and do=="list":
-                together(misfit(V(form).iter_errors(a),lambda p: ["args",*p])); return done(s.lists(a,name,t,me))
+                together(misfit(V(form).iter_errors(a),lambda p: ["args",*p])); return done(s.lists(None,a,name,t,me))
             if not pj and on[0].strip("!")!="table": no("field_missing","project")
             can=may(t,name,pj,capability); can=[c for c in can if c in {x[0] for x in ASKS.values()}]; who={"name":name,"key":who["key"],"session":me,"can":can,"project":pj,"at":s.now(),"id":ask["id"],"agent":lambda w: s.agent(pj,w)}
             if "write" in can and me: s.hears(pj,me)
             if (capability=="write" or "waits" in on and "write" in can) and not me: no("window_missing","connection")
             together(misfit(V(form).iter_errors(a),lambda p: ["args",*p]))
-            if do=="list" and a: no("field_unknown","args/"+min(a))
+            if do=="list": return done(s.lists(pj,a,name,t,me))
             if on[0] in("plan","plan!") and not p: no("field_missing","plan")
             if not any("!" in x for x in on): return done(s.look(on,f,pj,p,a,who))
             sig=mark([do,pj,p,a]); same=lambda k: json.loads(k[1]) if k[0]==sig else no("id_used","id")
@@ -740,21 +740,21 @@ class Core:
         pr=next((r for k,_,r in at if k[0]=="project"),None)
         for k,_,r in at:
             if k[0]=="plan": r["outdated"]=outdated(pr,r) if pr else []
-    def lists(s,a,name,t,me):          # of all projects. It has no summaries: every plan is read whole here
+    def lists(s,pj,a,name,t,me):          # it has no summaries: every plan is read whole here
         can=lambda q: lines_of(t,name).get(q,[]); rows=[]
-        for q in [q for q in lines_of(t,name) if "read" in can(q)]:
+        for q in [pj] if pj else [q for q in lines_of(t,name) if "read" in can(q)]:
             pr=s.known(q)
             for p,n,r in s.s.list("plan",q):
                 r=r and readable(r)
                 if r: r["outdated"]=outdated(pr,r)
                 w=waits_for(r,{"can":can(q),"session":me}) if r else None; rows.append(((not w,q,p),r,w,bool(r) and stage(r) in("done","dropped") and not w))
-        waiting=sum(bool(w) for _,_,w,_ in rows); of=mark("done" in a); after=None; first=waits=mark(sorted([q,p] for (_,q,p),_,w,_ in rows if w))
+        waiting=sum(bool(w) for _,_,w,_ in rows); of=mark([pj,"done" in a]); after=None; first=waits=mark(sorted([q,p] for (_,q,p),_,w,_ in rows if w))
         if "page_token" in a:
             try: its,first,after=json.loads(bytes.fromhex(a["page_token"])); after=tuple(after); assert its==of
             except Exception: no("page_token_unknown","args/page_token")
         rows=sorted((x for x in rows if x[3]==("done" in a)),key=lambda x: x[0]); rows=[x for x in rows if after is None or x[0]>after]; size=int(a.get("page_size",100)); page=rows[:size]
-        one=lambda at,r,w: {"project":at[1],"plan":at[2],**({"unreadable":True} if not r else {**listed(r,s.agent(at[1],r["has"])),**({"waits":w} if w else {})})}
-        return {"result":[one(at,r,w) for at,r,w,_ in page],"parts":PARTS,"waiting":waiting,**({"start_again":True} if first!=waits and "done" not in a else {}),**({"projects":lines_of(t,name)} if after is None else {}),**({"next_page_token":json.dumps([of,first,page[-1][0]]).encode().hex()} if len(rows)>size else {})}
+        one=lambda at,r,w: {**({} if pj else {"project":at[1]}),"plan":at[2],**({"unreadable":True} if not r else {**listed(r,s.agent(at[1],r["has"])),**({"waits":w} if w else {})})}
+        return {"result":[one(at,r,w) for at,r,w,_ in page],"parts":PARTS,"waiting":waiting,**({"start_again":True} if first!=waits and "done" not in a else {}),**({"can":sorted(can(pj))} if pj else {"projects":lines_of(t,name)} if after is None else {}),**({"next_page_token":json.dumps([of,first,page[-1][0]]).encode().hex()} if len(rows)>size else {})}
     def look(s,on,f,pj,p,a,who):
         waits=[]
         try: return s.looks(on,f,pj,p,a,who,waits)

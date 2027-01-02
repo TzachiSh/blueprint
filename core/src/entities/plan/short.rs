@@ -141,13 +141,13 @@ impl Short {
 
     pub fn listed(
         self,
-        project: String,
+        project: Option<String>,
         plan: String,
         agent: Agent,
         waits: Option<Waits>,
     ) -> Listed {
         Listed {
-            project: Some(project),
+            project,
             plan,
             title: self.title,
             stage: self.stage,

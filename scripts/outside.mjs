@@ -730,7 +730,7 @@ const checks = {
     await waiting({ cli, ask, key, address, home }, "waiting");
   },
 
-  async "in a folder of no project, the list has each open plan of all projects"() {
+  async "in a folder of no project, the list goes through the open plans of all projects"() {
     for (const name of ["everywhere", "without-a-plan"]) await add(name, join(home, name));
     await everywhere({ cli, ask, key, address, home }, "everywhere", "without-a-plan");
   },
@@ -749,8 +749,7 @@ const checks = {
     // In the folder of a project it gives the plans, and the help says so.
     const list = (await cli(["list", "--help"])).out;
     assert.match(list, /Examples:\n  # .*plan.*\n  blueprint list/);
-    // What a project refuses isn't offered.
-    assert.doesNotMatch(list, /page_|done"/);
+    for (const name of ["done", "page_size", "page_token"]) assert.match(list, new RegExp(`^ +--${name}`, "m"));
     // The examples are of one plan, with another write between these two. So it says where the `rev` is from.
     assert.match((await cli(["send", "--help"])).out, /Examples:\n  # .*`rev`.*`write`.*\n  blueprint send/);
     // What the core can't do yet is said there, and only there.
@@ -1017,7 +1016,7 @@ const checks = {
       const lines = slow().filter((line) => line.message === message);
       return lines.map((line) => line.steps).filter((steps) => steps.some((step) => step.id === id));
     };
-    const list = { do: "list", project: "held" };
+    const todo = { do: "todo", project: "held" };
     const save = (id, plan) =>
       fetch(`http://${here}/ask`, { method: "POST", headers: { ...json, authorization: `Bearer ${key("cli")}`, "blueprint-window": "w1" }, body: JSON.stringify({ v: "0.9", id, do: "write", project: "held", plan, args: { rev: 0, set: { title: sentence } } }) }).then((got) => got.json());
     // One statement is held back for three seconds. The log names it before it goes on, and what came of it.
@@ -1041,7 +1040,7 @@ const checks = {
       // As the two values stand in what is sent. The text of a statement goes to Dolt only once for each connection.
       const plans = "\u0004plan\u0004held";
       const [read, all, commit] = [randomUUID(), randomUUID(), randomUUID()];
-      await once(read, plans, () => send({ ...list, id: read }), "reading", "queries/plans");
+      await once(read, plans, () => send({ ...todo, id: read }), "reading", "queries/plans");
       // For all projects their names go to Dolt as a list.
       await once(all, '"held"', () => send({ do: "list", id: all }), "reading", "queries/lines_open");
       await once(commit, `ask "${commit}"`, () => save(commit, "one"), "committing", "queries/commit");
@@ -1061,10 +1060,10 @@ const checks = {
 
       // All five connections hang, so a sixth ask waits for one of them. One line has them all.
       holds = (sent) => (sent.includes(plans) ? 3000 : undefined);
-      const five = Array.from({ length: 5 }, () => send(list));
+      const five = Array.from({ length: 5 }, () => send(todo));
       await pause(300);
       const last = randomUUID();
-      const sixth = send({ ...list, id: last });
+      const sixth = send({ ...todo, id: last });
       await pause(2500);
       const [steps] = told("slow steps hang", last);
       assert.equal(steps.find((one) => one.id === last).step, "waiting for a connection");

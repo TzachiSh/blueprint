@@ -20,7 +20,7 @@ pub const ASKS: Asks = &[
     },
     Ask {
         name: "list",
-        loads: &[Load::Plans, Load::Lines],
+        loads: &[Load::Lines],
         news: None,
         // The contract says 10 seconds, and the refusal has to be out by then.
         limit: Some(Duration::from_secs(9)),

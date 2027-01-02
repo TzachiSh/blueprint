@@ -19,7 +19,7 @@ use blueprint_sdk::{
 use clap::{ArgMatches, FromArgMatches, Subcommand};
 use serde_json::{Map, Value, json};
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     io::{Read, Write},
 };
 use tokio::time::{Duration, Instant, sleep};
@@ -155,41 +155,25 @@ async fn in_text(
         }
         // Only a whole plan comes like this.
         _ if answer["result"]["plan"].is_object() => text::plan(&answer["result"]),
-        "list" if ask["project"].is_null() => list_in_text(client, answer).await?,
-        "list" => text::list(&answer),
+        "list" => text::list(&answer, &ask["args"]),
         "todo" => todo_in_text(client, window, &ask["project"], answer).await?,
         _ => text::other(&answer),
     })
 }
 
-/// The list of all projects, with all of its pages. When other plans wait than at the first page, it begins again.
-async fn list_in_text(client: &Client, first: Value) -> anyhow::Result<String> {
-    let mut all = first;
-    for _ in 0..ROUNDS {
-        let mut is_same = true;
-        while is_same && all["next_page_token"].is_string() {
-            let args = json!({ "page_size": 500, "page_token": all["next_page_token"].take() });
-            let mut page = client.ask(json!({ "do": "list", "args": args })).await?;
-            if page["ok"] != true {
-                return Ok(text::other(&page));
-            }
-            is_same = page["start_again"] != true;
-            all["next_page_token"] = page["next_page_token"].take();
-            if let (Some(all), Some(more)) =
-                (all["result"].as_array_mut(), page["result"].as_array_mut())
-            {
-                all.append(more);
-            }
-        }
-        if is_same {
-            return Ok(text::list(&all));
-        }
-        all = client.ask(json!({ "do": "list" })).await?;
-        if all["ok"] != true {
-            return Ok(text::other(&all));
-        }
+/// The pages of the list after this one, as long as there are any.
+async fn rest(client: &Client, ask: &Value, page: &Value) -> anyhow::Result<Vec<Value>> {
+    let mut ask = ask.clone();
+    ask["args"]["page_size"] = json!(500);
+    let mut token = page["next_page_token"].clone();
+    let mut all = Vec::new();
+    while token.is_string() {
+        ask["args"]["page_token"] = token;
+        let next = client.ask(ask.clone()).await?;
+        token = next["next_page_token"].clone();
+        all.push(next);
     }
-    Ok(text::restless("list"))
+    Ok(all)
 }
 
 /// `todo` with what its work takes, which `read` has, and with the plans of this window that are over, which `list`
@@ -209,10 +193,23 @@ async fn todo_in_text(
                 asked.push(client.ask(read).await?);
             }
         }
-        let mut stages = answer["stages"].as_object().into_iter().flatten();
-        if stages.any(|(_, stage)| is_over(stage)) {
-            let list = json!({ "do": "list", "project": project });
-            asked.push(client.ask(list).await?);
+        let stages = answer["stages"].as_object().into_iter().flatten();
+        let ended = stages.filter(|(_, stage)| is_over(stage));
+        let mut ended: BTreeSet<&str> = ended.map(|(plan, _)| plan.as_str()).collect();
+        // One that is done stands with the others as long as something waits on it.
+        for args in [json!({ "done": true }), json!({})] {
+            if ended.is_empty() {
+                break;
+            }
+            let list = json!({ "do": "list", "project": project, "args": args });
+            let first = client.ask(list.clone()).await?;
+            let more = rest(client, &list, &first).await?;
+            for page in [first].into_iter().chain(more) {
+                for one in page["result"].as_array().into_iter().flatten() {
+                    ended.remove(one["plan"].as_str().unwrap_or_default());
+                }
+                asked.push(page);
+            }
         }
         if !asked.is_empty() {
             let again = json!({ "do": "todo", "project": project });
@@ -239,7 +236,7 @@ async fn todo_in_text(
         }
         return Ok(text::todo(&answer, &screens, &over, is_work(&answer)));
     }
-    Ok(text::restless("todo"))
+    Ok(text::restless())
 }
 
 /// How often the text of `todo` begins again. Somebody who writes without a pause doesn't hold it for longer.
