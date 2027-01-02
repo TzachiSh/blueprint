@@ -534,6 +534,108 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1440, height: 900
       await context.close();
     });
 
+    for (const [closer, lies] of [["cross", "Revert"], ["Cancel", "Revert"], ["beside", "Revert"], ["cross", "a box under Setup"], ["beside", "Next"]] as const) {
+      test(`a second press where they closed a window does nothing at first, and counts later: ${closer}, over ${lies}`, async ({ browser }) => {
+        test.setTimeout(60_000);
+        const context = await browser.newContext({ viewport, hasTouch: name === "phone", isMobile: name === "phone" });
+        const page = await context.newPage();
+        await trial.known(page);
+        const sent: string[] = [];
+        page.on("request", (one) => {
+          const ask = one.url().endsWith("/ask") ? one.postDataJSON() : undefined;
+          if (ask && !["read", "list", "todo"].includes(ask.do)) sent.push(JSON.stringify(ask.args));
+        });
+        const input = await context.newCDPSession(page);
+        /** With the time of the finger, so that a slow computer makes no late press of a quick one. */
+        const press = async (x: number, y: number, timestamp: number, clickCount: number) => {
+          if (name === "phone") {
+            await input.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y }], timestamp });
+            await input.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [], timestamp });
+          } else for (const type of ["mousePressed", "mouseReleased"] as const) await input.send("Input.dispatchMouseEvent", { type, x, y, button: "left", clickCount, timestamp });
+        };
+        let what = page.locator(".to-next");
+        if (lies === "Next") await page.goto(`${await agent.sends("closes", plan())}/decide/orders`);
+        else {
+          const at = await changed("closes");
+          await again("closes", { "setup/key": { what: "Make a key", how: "In its settings", name: "your key" } });
+          await page.goto(at);
+          what = lies === "Revert" ? changes(page).nth(6).getByRole("button", { name: PUT_BACK }) : page.locator(".approval .part-of label");
+        }
+        await expect(what).toBeVisible();
+        const opens = async () => {
+          await page.evaluate((to) => void (location.hash += to), closer === "Cancel" ? "/approve" : lies === "Next" ? "/whole" : "/ask");
+          // Its size goes by its letters. It moves no more then.
+          await page.evaluate(() => document.fonts.ready);
+          await pop(page).getByRole("button", { name: "Close", exact: true }).click({ trial: true });
+        };
+        await opens();
+        const from = closer === "beside" ? (lies === "Next" ? what : undefined) : pop(page).getByRole("button", { name: closer === "cross" ? "Close" : "Cancel", exact: true });
+        const box = from ? (await from.boundingBox())! : { x: name === "phone" ? viewport.width / 2 : 200, y: name === "phone" ? 120 : viewport.height / 2, width: 0, height: 0 };
+        const [X, Y] = [box.x + box.width / 2, box.y + box.height / 2];
+        await page.keyboard.press("Escape");
+        await expect(pop(page)).toHaveCount(0);
+        // The page is scrolled so that it lies right there. Its place in a line is put right too.
+        if (lies !== "Next") {
+          await what.evaluate((one, [x, y]) => {
+            const to = () => one.getBoundingClientRect();
+            scrollBy(0, to().y + to().height / 2 - y!);
+            // Over whatever else of the page is there.
+            Object.assign((one as HTMLElement).style, { position: "relative", zIndex: "1" });
+            // Never over the edge, or the phone makes the whole page smaller.
+            const left = Math.max(0, Math.min(x! - to().width / 2, document.documentElement.clientWidth - to().width));
+            (one as HTMLElement).style.translate = `${left - to().x}px ${y! - to().y - to().height / 2}px`;
+          }, [X, Y]);
+        }
+        const isThere = () => what.evaluate((one, [x, y]) => one.contains(document.elementFromPoint(x!, y!)), [X, Y]);
+        const waits = () => waitingOf(page, agent.project, "closes");
+        /** Closes the window, and presses there again so long after that. */
+        const twice = async (gap: number) => {
+          expect(await isThere()).toBe(true);
+          // These two are a pair of their own, and not the third press of the last one.
+          await page.waitForTimeout(1000);
+          await opens();
+          const begun = Date.now() / 1000;
+          await press(X, Y, begun, 1);
+          await expect(pop(page)).toHaveCount(0);
+          expect(await isThere()).toBe(true);
+          await page.waitForTimeout(Math.max(0, gap - (Date.now() - begun * 1000)));
+          await press(X, Y, begun + gap / 1000, gap < 500 ? 2 : 1);
+          await page.evaluate(() => new Promise((drawn) => requestAnimationFrame(() => requestAnimationFrame(drawn))));
+        };
+        const address = page.url();
+        for (const gap of [1, 150, 300, 450, 650]) {
+          await twice(gap);
+          expect([await waits(), sent, page.url()], `${gap} ms`).toEqual([[], [], address]);
+        }
+        // Anywhere else a press counts at once.
+        await opens();
+        const other = page.locator(lies === "Next" ? ".bar .to-end" : ".bar .ask");
+        const its = (await other.boundingBox())!;
+        const begun = Date.now() / 1000;
+        await press(X, Y, begun, 1);
+        await expect(pop(page)).toHaveCount(0);
+        await press(its.x + 9, its.y + its.height / 2, begun + 0.1, 1);
+        if (lies === "Next") {
+          await expect(page).toHaveURL(/\/plan$/);
+          await page.goBack();
+          await expect(what).toBeVisible();
+          // The bar takes nothing at first after another screen.
+          await comes(page);
+        } else {
+          await expect(pop(page).getByRole("textbox")).toBeVisible();
+          await page.keyboard.press("Escape");
+          await expect(pop(page)).toHaveCount(0);
+        }
+        expect(sent).toEqual([]);
+        await twice(900);
+        if (lies === "Next") await expect.poll(async () => Object.keys((await agent.read("closes")).seen), { timeout: 15_000 }).toEqual(["orders"]);
+        else if (lies === "Revert") await expect.poll(async () => (await agent.read("closes")).lines.filter(({ by }: { by: string }) => by === "owner").length, { timeout: 15_000 }).toBe(1);
+        else await expect.poll(async () => Object.keys((await agent.read("closes")).ready), { timeout: 15_000 }).toEqual(["key"]);
+        expect(sent).toHaveLength(1);
+        await context.close();
+      });
+    }
+
     test("nothing shows below the bar, at any height and zoom", async ({ browser }) => {
       test.setTimeout(90_000);
       const at = await changed("edge", [4]);

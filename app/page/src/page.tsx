@@ -24,11 +24,13 @@ function useAddress(): string[] {
   const [address, setAddress] = useState(read);
   useEffect(() => {
     const look = () => setAddress(read());
-    // The second click of a double one is for the screen where the first one was. It does nothing on the one that it led to.
+    // The second click of a double one is for the screen where the first one was. It does nothing on the one that it led to, and in a
+    // window on the page that it turned to. Of one that closed a window, pop.tsx knows.
     let first = location.hash;
+    let dialog: HTMLDialogElement | null = null;
     const press = (e: MouseEvent) => {
-      if (e.detail < 2) first = location.hash;
-      else if (first !== location.hash) {
+      if (e.detail < 2) [first, dialog] = [location.hash, (e.target as Element).closest("dialog")];
+      else if (first !== location.hash && (!dialog || dialog.open)) {
         e.preventDefault();
         e.stopPropagation();
       }
