@@ -113,7 +113,7 @@ export function unsaved(at: string, said: Said[], { screen, began }: Here["now"]
     if (hasPlace(screen, last)) broke = brokenOf(last);
     says.push(!hasPlace(screen, last) ? t("outNoPlace") : unsure(last, began) ?? told(last.why));
     if (typeof last.why === "object" && last.why.field === "saw" && !argsOf(last).choose) says.push(t("outNoCount"));
-    if (unsentOn(at, said).some((name) => name.replace(/^says /, "") === argsOf(last).on)) says.push(t("outTyped"));
+    if (unsentOn(at, said, screen).some((name) => name.replace(/^says /, "") === argsOf(last).on)) says.push(t("outTyped"));
   }
   const yes = said.findLast((one) => isYes(one) && one.why && !isInDoubt(one, began));
   const no = yes?.why;
@@ -228,8 +228,8 @@ export function Rest({ of, but }: { of: Record<string, unknown>; but: string[] }
 /** What somebody typed stays in the browser with each letter, until it is sent or they throw it away. What isn't saved stands there again. */
 export function useDraft(name: string): [string, (text: string, isAnew: boolean) => void, /** All of it is sent already. */ boolean] {
   useSyncExternalStore(watch, version);
-  const { at, said } = useHere();
-  const { text = "", isSent = false } = wordsIn(at, said, name) ?? {};
+  const { at, said, now } = useHere();
+  const { text = "", isSent = false } = wordsIn(at, said, now.screen, name) ?? {};
   return [text, (text, isAnew) => type(at, name, text, isAnew), isSent];
 }
 

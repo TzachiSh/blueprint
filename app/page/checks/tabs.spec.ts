@@ -416,3 +416,159 @@ test("words that weren’t saved go out once, also when they typed a letter more
   await expect(field(page)).toHaveValue("");
   expect(await lines()).toEqual(["Wait"]);
 });
+
+for (const [size, viewport] of Object.entries({ wide: { width: 1440, height: 900 }, phone: { width: 390, height: 844 } })) {
+  test(`${size}: a sentence that isn’t saved is never told as sent, also after “Try again”, and Discard throws it away`, async ({ page }) => {
+    await page.setViewportSize(viewport);
+    const at = await agent.sends("one", example());
+    await trial.known(page);
+    await page.route("**/ask", (route) => (route.request().postDataJSON().do === "say" ? route.abort() : route.fallback()));
+    const pop = page.locator(".pop .page").filter({ visible: true });
+    const sentence = pop.getByRole("textbox", { name: "How it should be" });
+    const sends = pop.getByRole("button", { name: "This is how it should be" });
+    const rewrites = async () => {
+      await page.goto(`${at}/plan/whole/${encodeURIComponent("contract/delete-user/ask")}`);
+      if (!(await sentence.isVisible())) await pop.getByRole("button", { name: /^Rewrite/ }).click();
+    };
+    const inWindow = async (name: string) => {
+      await page.goto(`${at}/plan/unsaved`);
+      await pop.getByRole("button", { name, exact: true }).click();
+    };
+    await rewrites();
+    await sentence.fill("Mine");
+    await sends.click();
+    await expect(page.locator(".bar")).toContainText("Not saved", { useInnerText: true, timeout: 20_000 });
+    await sentence.press("End");
+    await sentence.press("x");
+    await sentence.press("Backspace");
+    await inWindow("Try again");
+    await expect(pop.locator(".not-saved")).toContainText("Still not saved", { useInnerText: true, timeout: 20_000 });
+    for (const isReloaded of [false, true]) {
+      if (isReloaded) await page.reload();
+      await rewrites();
+      await expect(sentence).toHaveValue("Mine");
+      await expect(sends).toBeEnabled();
+      await expect(sends).toHaveAttribute("aria-pressed", "false");
+    }
+    await inWindow("Discard");
+    await expect(page.locator(".act .to-lost")).not.toContainText("1", { useInnerText: true });
+    await page.reload();
+    await expect(page.locator(".act .yes")).toBeEnabled();
+    await rewrites();
+    await expect(sentence).not.toHaveValue("Mine");
+  });
+
+  test(`${size}: one Discard throws away words that weren’t saved, also when they typed a letter more and less meanwhile`, async ({ page }) => {
+    await page.setViewportSize(viewport);
+    await agent.sends("one", example());
+    await writesIn(page);
+    const gets = Promise.withResolvers<void>();
+    await page.route("**/ask", async (route) => {
+      if (route.request().postDataJSON().do !== "say") return route.fallback();
+      await gets.promise;
+      await route.abort();
+    });
+    await field(page).fill("Wait");
+    await send(page).click();
+    await field(page).press("End");
+    await field(page).press("x");
+    await field(page).press("Backspace");
+    gets.resolve();
+    await expect(page.locator(".bar")).toContainText("Not saved", { useInnerText: true, timeout: 20_000 });
+    await discard(page).click();
+    await expect(send(page)).toBeDisabled();
+    await page.reload();
+    await expect(field(page)).toHaveValue("");
+    await expect(page.locator(".bar")).not.toContainText("Not saved", { useInnerText: true });
+  });
+}
+
+test("a tab whose look comes late shows the newest words that weren’t saved, and none that another tab replaced", async ({ page, context }) => {
+  await agent.sends("one", example());
+  const other = await context.newPage();
+  // So that the other one sends, whose looks are in time.
+  await waitsForTurn(page);
+  for (const tab of [page, other]) {
+    await writesIn(tab);
+    await tab.route("**/ask", (route) => (route.request().postDataJSON().do === "say" ? route.abort() : route.fallback()));
+  }
+  await field(other).fill("Wait");
+  await send(other).click();
+  for (const tab of [page, other]) await expect(tab.locator(".bar")).toContainText("Not saved", { useInnerText: true, timeout: 20_000 });
+  await expect(field(page)).toHaveValue("Wait");
+  const reads = await holds(page, "read");
+  await typesAgain(other, "Ok");
+  await send(other).click();
+  await expect(discard(other)).toBeEnabled({ timeout: 20_000 });
+  await expect(field(page)).toHaveValue("Ok");
+  await expect(discard(page)).toBeEnabled();
+  await discard(other).click();
+  await expect(discard(page)).toBeDisabled();
+  await expect(send(page)).toBeDisabled();
+  reads.lets();
+});
+
+/** Every read is refused until `ends`. `looks` begins one and waits for its end. */
+async function unreadable(page: Page) {
+  let isOver = false;
+  await page.route("**/ask", async (route) => {
+    const ask = route.request().postDataJSON();
+    if (ask.do !== "read" || isOver) return route.fallback();
+    await route.fulfill({ json: { id: ask.id, ok: false, why: { code: "broke", field: "plan", says: "it broke", instead: "again" } } });
+  });
+  const looks = async () => {
+    const came = page.waitForResponse((got) => got.url().endsWith("/ask") && got.request().postDataJSON().do === "read");
+    await page.evaluate(() => dispatchEvent(new Event("online")));
+    await came;
+  };
+  return { looks, ends: () => void (isOver = true) };
+}
+
+test("sent words stay told as sent while nobody can read the plan", async ({ page }) => {
+  await agent.sends("one", example());
+  await writesIn(page);
+  const says = await holds(page, "say");
+  await field(page).fill("Wait");
+  await send(page).click();
+  await field(page).press("End");
+  await field(page).press("x");
+  await field(page).press("Backspace");
+  const reads = await unreadable(page);
+  says.lets();
+  await expect.poll(lines, { timeout: 20_000 }).toEqual(["Wait"]);
+  for (let n = 0; n < 3; n++) {
+    await reads.looks();
+    await expect(page.locator(".bar")).toContainText("it broke", { useInnerText: true });
+    await expect(field(page)).toHaveValue("Wait");
+    await expect(send(page)).toBeDisabled();
+  }
+  reads.ends();
+  await page.evaluate(() => dispatchEvent(new Event("online")));
+  await hears(page);
+  await expect(field(page)).toHaveValue("Wait");
+  await expect(send(page)).toBeDisabled();
+  expect(await lines()).toEqual(["Wait"]);
+});
+
+for (const isLost of [false, true]) {
+  test(`a yes that is saved${isLost ? " and whose answer got lost" : ""} is told neither as missing nor as not approved while nobody can read the plan`, async ({ page }) => {
+    await agent.sends("one", example());
+    await opens(page, "one");
+    await page.route("**/ask", async (route) => {
+      if (route.request().postDataJSON().do !== "approve" || !isLost) return route.fallback();
+      await route.fetch();
+      await route.abort();
+    });
+    const reads = await unreadable(page);
+    await approves(page);
+    await expect.poll(async () => (await agent.read("one")).stage, { timeout: 20_000 }).toBe("approved");
+    for (let n = 0; n < 3; n++) {
+      await reads.looks();
+      await expect(page.locator(".act .yes")).toBeDisabled();
+      await expect(page.locator(".bar")).not.toContainText("Not approved", { useInnerText: true });
+    }
+    reads.ends();
+    await page.evaluate(() => dispatchEvent(new Event("online")));
+    await expect(page.locator(".after-yes .stop")).toBeVisible({ timeout: 20_000 });
+  });
+}

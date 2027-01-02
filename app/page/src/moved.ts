@@ -23,7 +23,7 @@ export function move(): void {
     // One field has one text, and none is thrown away. So this one waits for a start at which the field is free.
     if (!text || at === undefined || field === undefined || draftOf(at, field)) continue;
     const one = saidOn(at).findLast((one) => one.field === field && textOf(one) === text.trim());
-    draft(at, field, { text, from: one && { id: one.id, words: textOf(one), isLost: !!one.why } });
+    draft(at, field, { text, from: one?.id, isLost: !!one?.why });
     if (isStored(`typed/${name}`)) keep(`draft/${name}`, undefined);
   }
 }

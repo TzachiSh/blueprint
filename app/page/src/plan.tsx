@@ -35,7 +35,7 @@ function typedElsewhere(at: string, { screen, parts, can }: Here["now"], said: S
     if (screen.gone.some((one) => name === ("decision" in one ? `decisions/${one.decision}` : `contract/${one.line}`))) return true;
     return screen.lines.some((line) => line.by === "agent" && !line.closed && name === `line/${line.n}`);
   };
-  return unsentOn(at, said).filter((name) => can.length === 0 || !hasField(name)).sort();
+  return unsentOn(at, said, screen).filter((name) => can.length === 0 || !hasField(name)).sort();
 }
 
 export function PlanPage({ project, plan, view }: { project: string; plan: string; view: string[] }) {

@@ -641,7 +641,7 @@ export function useNow(): Now & { mayApprove: boolean; mayUndo: boolean; label: 
   const isUnsaved = said.some(isLost);
   const yes = said.findLast((one) => isYes(one) && (!one.why || isInDoubt(one, now.began)));
   const open_ = lines.filter((line) => line.by === "agent" && !line.closed);
-  const [unsent] = unsentOn(at, said);
+  const [unsent] = unsentOn(at, said, now.screen);
   const mayUndo = !!yes && !yes.isOut && yes.ended === undefined;
   const to = (id: string) => document.getElementById(id)?.scrollIntoView({ block: "center" });
   /** Where the words are: under what has no field on this screen, in the popup with their field, or at the line of the agent that they answer. */
@@ -944,7 +944,7 @@ function Typed({ name, children }: { name: string; children: string }) {
   const [draft, , isSent] = useDraft(name);
   return <span className={draft && !isSent ? "typed" : undefined}>{children}</span>;
 }
-const writes = ({ at, said }: Here) => (open: string, field: Writes): Does => ({ typed: unsentIn(at, said, field.name), hasWords: hasWords(at, said, field.name), name: <Typed name={field.name}>{open}</Typed>, opens: <Field {...field} /> });
+const writes = ({ at, said, now }: Here) => (open: string, field: Writes): Does => ({ typed: unsentIn(at, said, now.screen, field.name), hasWords: hasWords(at, said, field.name), name: <Typed name={field.name}>{open}</Typed>, opens: <Field {...field} /> });
 const abouts = (here: Here) => (on: string) => writes(here)(t("change"), { name: on, label: t("changeField"), send: t("send"), args: (words) => ({ on, words }) });
 
 function usePages(chose: Decision[], { changes, cards, others, all }: Changes, page: string | undefined): Page[] {
