@@ -12,6 +12,14 @@
       "most": "so many MB are taken"
     }
   },
+  "ask_too_slow": {
+    "when": "It isn't all here `most` seconds after its headers",
+    "says": "This didn't arrive whole within {most} seconds",
+    "instead": "Nothing was saved just now. Send the same again",
+    "details": {
+      "most": "so many seconds it may take"
+    }
+  },
   "ask_too_deep": {
     "when": "More than 32 levels",
     "says": "more than {most} levels deep",
