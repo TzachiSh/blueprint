@@ -2244,26 +2244,60 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1440, height: 900
       await page.unrouteAll({ behavior: "ignoreErrors" });
     });
 
-    test("a yes that is saved while the list looks is told as approved", async ({ page }) => {
+    for (const when of ["before the list is made", "after the list is made, and before it comes"]) {
+      test(`a yes that is saved while the list looks is told as approved: ${when}`, async ({ page }) => {
+        test.setTimeout(60_000);
+        await only(page, [agent]);
+        await agent.sends("yes", plain({ title: "The one with the yes" }));
+        await agent.sends("beside", plain({ title: "The one beside" }));
+        const goOn = await hangs(page, "yes");
+        const lines = await linesOf(page, "yes");
+        // The page asked what became of it, and nobody knew. Then it is approved, and the list knows that or doesn't.
+        let isBetween = false;
+        await page.route("**/ask", async (route) => {
+          const ask = route.request().postDataJSON();
+          if (isBetween || !isList(ask) || ask.args.done) return route.fallback();
+          isBetween = true;
+          const response = when.startsWith("after") ? await route.fetch() : undefined;
+          const json = await response?.json();
+          if (json) expect(json.result.find((one: { project: string; plan: string }) => one.project === agent.project && one.plan === "yes").stage).toBe("with the owner");
+          goOn();
+          await expect.poll(() => stage("yes")).toBe("approved");
+          if (!json) return route.fallback();
+          // As `only` does it.
+          await route.fulfill({ response: response!, json: { ...json, projects: { [agent.project]: json.projects[agent.project] }, result: json.result.filter((one: { project: string }) => one.project === agent.project) } });
+        });
+        await page.evaluate(() => dispatchEvent(new Event("online")));
+        await expect.poll(() => isBetween, { timeout: 12_000 }).toBe(true);
+        await looks(page);
+        expect(await lines()).toEqual([WAY, "Approved"]);
+        await page.unrouteAll({ behavior: "ignoreErrors" });
+      });
+
+    }
+
+    test("the line of a yes changes also while other plans begin to wait between any two pages of the list", async ({ page }) => {
       test.setTimeout(60_000);
       await only(page, [agent]);
       await agent.sends("yes", plain({ title: "The one with the yes" }));
       await agent.sends("beside", plain({ title: "The one beside" }));
-      const goOn = await hangs(page, "yes");
-      const lines = await linesOf(page, "yes");
-      // The page asked what became of it, and nobody knew. By the time of the list it is approved.
-      let isBetween = false;
+      let isRestless = false;
       await page.route("**/ask", async (route) => {
         const ask = route.request().postDataJSON();
-        if (isBetween || !isList(ask) || ask.args.done) return route.fallback();
-        isBetween = true;
-        goOn();
-        await expect.poll(() => stage("yes")).toBe("approved");
-        await route.fallback();
+        if (!isRestless || !isList(ask) || ask.args.done) return route.fallback();
+        if (ask.args.page_token) return route.fulfill({ json: { v: "0.9", id: ask.id, ok: true, parts: {}, waiting: 1, result: [], start_again: true } });
+        const response = await route.fetch();
+        const got = await response.json();
+        const mine = (one: { project: string }) => one.project === agent.project;
+        await route.fulfill({ response, json: { ...got, projects: { [agent.project]: got.projects[agent.project] }, result: got.result.filter(mine), next_page_token: "next" } });
       });
-      await page.evaluate(() => dispatchEvent(new Event("online")));
-      await expect.poll(() => isBetween, { timeout: 12_000 }).toBe(true);
+      const goOn = await hangs(page, "yes");
+      const lines = await linesOf(page, "yes");
+      isRestless = true;
+      // The look that is under way by now ends as it began. The next one is restless from its start.
       await looks(page);
+      goOn();
+      await expect.poll(async () => (await lines()).at(-1), { timeout: 8000 }).toBe("Approved");
       expect(await lines()).toEqual([WAY, "Approved"]);
       await page.unrouteAll({ behavior: "ignoreErrors" });
     });

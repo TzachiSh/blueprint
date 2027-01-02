@@ -3,7 +3,7 @@
 // Check: app/page/checks/plan.spec.ts
 import type { Answer, Asked, Listed, ProjectsGives, Stage } from "blueprint-sdk";
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { useBlueprint, useLook, useSteps } from "./blueprint.ts";
+import { useBlueprint, useFirst, useLook, useSteps } from "./blueprint.ts";
 import { NotLooked } from "./broke.tsx";
 import { same } from "./compare.ts";
 import { link, many, told } from "./here.tsx";
@@ -83,15 +83,21 @@ const list = (args: object, page_token?: string): Asked => ({ do: "list", args: 
 const open = (page_token?: string) => list({ page_size: 500 }, page_token);
 const endedPage = (page_token?: string) => list({ done: true, page_size: ENDED }, page_token);
 
+/** The pages since the list began again, because the token of the next one was refused, as after an update of Blueprint. */
+const pagesOf = (got: Answer[]) => got.slice(got.findLastIndex((one) => !one.ok) + 1) as unknown as ProjectsGives[];
+/** The newest of the first pages: the one after all the others, or the only one. */
+const firstOf = (pages: ProjectsGives[]) => pages[pages.findIndex((one) => !one.next_page_token) + 1] ?? pages[0];
+/** Nobody began or stopped to wait while these were asked for, so each plan is in there. */
+const isWhole = (pages: ProjectsGives[]) => !pages.some((one) => one.start_again);
 /**
- * The pages since the list began again. It does when a page says so, because a plan that waits since the first page may be on none of those
- * before, and when the token of the next page is refused, as after an update of Blueprint.
+ * All pages once. When a later one says to start again, the first one once more: what began to wait meanwhile is at the front. That may
+ * happen all the time, so the look ends there, also when a plan may still be in none of them. The next look finds it.
  */
-const pagesOf = (got: Answer[]) => got.slice(got.findLastIndex((one) => !one.ok || one["start_again"]) + 1) as unknown as ProjectsGives[];
 function nextOf(got: Answer[]): Asked[] {
   const pages = pagesOf(got);
   const last = pages.at(-1);
-  return last && !last.next_page_token ? [] : [open(last?.next_page_token)];
+  const isAgain = firstOf(pages) !== pages[0];
+  return last?.next_page_token && !isAgain ? [open(last.next_page_token)] : last && (isAgain || isWhole(pages)) ? [] : [open()];
 }
 
 type Can = NonNullable<ProjectsGives["projects"]>[string];
@@ -123,24 +129,30 @@ function rowOf(one: Line, isOver: boolean, fate?: Fate): Row {
   return { ...row, title: one.title ?? one.plan, stage, unreadable: false, isOpen, wasOpen: isOpen, waits, line, ends, isOver, isAbove: !!waits };
 }
 
-/** What stands in the list, above the first “Show more”. `first`: the first page of those that are done or dropped. */
-type Shown = { projects: NonNullable<ProjectsGives["projects"]>; rows: Map<string, Row>; first: ProjectsGives | undefined };
+/**
+ * What stands in the list, above the first “Show more”. `first`: the first page of those that are done or dropped. `known`: the projects of
+ * which a whole look was seen. `hasAllThatWaits`: no plan that waits is missing here.
+ */
+type Shown = { projects: NonNullable<ProjectsGives["projects"]>; rows: Map<string, Row>; first: ProjectsGives | undefined; known: Set<string>; hasAllThatWaits: boolean };
 /**
  * What stands there after the next press on "Show the new one". It is made from what stands there now: no plan goes that the owner saw.
  * One that isn't among the open ones any more is done or dropped, and keeps its place. In a project that can't be read nobody knows that,
- * so its plans stay as they were, unseen, until it can.
+ * so its plans stay as they were, unseen, until it can. Nor does anybody know it when the look wasn't whole.
  */
 function nextShown(was: Shown | undefined, open: ProjectsGives[], became: Record<string, Fate>, first?: ProjectsGives): Shown {
-  const projects = open[0]?.projects ?? {};
+  const newest = firstOf(open);
+  const projects = newest?.projects ?? {};
+  const isAllThere = isWhole(open);
   const rows = new Map<string, Row>();
   for (const [at, row] of was?.rows ?? []) {
-    const isSame = row.isOver || !canRead(projects[row.project]);
+    const isSame = row.isOver || !isAllThere || !canRead(projects[row.project]);
     rows.set(at, isSame ? row : leftRow(row, became[at]));
   }
   for (const one of first?.result ?? []) if (!rows.has(atOf(one))) rows.set(atOf(one), rowOf(one, true));
   // One that changed while the page asked can come twice. The later one is newer.
   for (const one of open.flatMap(({ result }) => result)) rows.set(atOf(one), rowOf(one, false, became[atOf(one)]));
-  return { projects, rows, first };
+  const waiting = [...rows.values()].filter((row) => !row.isOver && row.waits && canRead(projects[row.project])).length;
+  return { projects, rows, first, known: isAllThere ? new Set(Object.keys(projects)) : (was?.known ?? new Set()), hasAllThatWaits: isAllThere || waiting === newest?.waiting };
 }
 /**
  * What stands there now, with what became of each yes that was on its way. Only the line of its plan says it. The rest waits for a press,
@@ -166,7 +178,7 @@ const byProject = (rows: Iterable<Row>) => {
 const isNone = (first?: ProjectsGives) => !!first && first.result.length === 0 && !first.next_page_token;
 
 /** The card of each project. The plans that wait for the owner come first. */
-function drawn({ projects, rows, first }: Shown) {
+function drawn({ projects, rows, first, known, hasAllThatWaits }: Shown) {
   const of = byProject(rows.values());
   return Object.entries(projects).sort(([a], [b]) => (a < b ? -1 : 1)).map(([name, can]) => {
     // What was known of one that can't be read now is old.
@@ -174,8 +186,8 @@ function drawn({ projects, rows, first }: Shown) {
     plans.sort((a, b) => Number(b.isAbove) - Number(a.isAbove) || (a.plan < b.plan ? -1 : 1));
     // Whoever may not approve isn't told what waits for a yes, and nobody knows what a plan waits for that can't be read.
     const may = Array.isArray(can) ? can : [];
-    const isAll = canRead(can) && may.includes("answer") && may.includes("approve") && !plans.some((one) => one.wasOpen || one.unreadable);
-    const none = !canRead(can) || plans.length > 0 ? undefined : isNone(first) ? "No plan yet." : "No open plan.";
+    const isAll = hasAllThatWaits && canRead(can) && may.includes("answer") && may.includes("approve") && !plans.some((one) => one.wasOpen || one.unreadable);
+    const none = !canRead(can) || plans.length > 0 || !known.has(name) ? undefined : isNone(first) ? "No plan yet." : "No open plan.";
     return { name, plans, isAll, none, no: Array.isArray(can) ? undefined : can.why.says };
   });
 }
@@ -222,7 +234,10 @@ function Projects() {
   // Each is told, and none holds up the other.
   const isOld = look.isOld || rest.isOld || (!!look.got && !rest.got && (rest.away || !!rest.no));
   const no = look.no ?? (look.got && rest.no);
-  const broke = look.no ? look.broke : look.got && rest.broke;
+  const broke = useFirst(look, rest);
+  // What one list got no answer to hides no error of the other. Its words are of the error that the button copies.
+  const refused = [look, rest].filter((one) => one.no && !one.away);
+  const wrong = refused.find((one) => one.broke?.code === broke?.code) ?? refused[0];
   const away = look.away || rest.away;
   const isSlow = look.isSlow || rest.isSlow;
   useEffect(() => {
@@ -230,6 +245,10 @@ function Projects() {
     for (const one of became?.open ?? []) void one.then(() => isHere && again());
     return () => void (isHere = false);
   }, [became, again]);
+  // As with news that comes during a look: the next one begins when it is over.
+  useEffect(() => {
+    if (got && !isWhole(pagesOf(got))) again();
+  }, [got, again]);
   // So that they don't come one after the other. The open ones wait no longer than for a slow answer.
   const hasBoth = rest.got !== undefined || rest.isSlow || rest.away || rest.no !== undefined;
   // As with a plan: what is on the screen stays until the owner wants the new one.
@@ -276,7 +295,7 @@ function Projects() {
     : <Waiting away={away || health === "away"} />;
   // While Blueprint is away the bar says it by itself.
   const isTold = isOld && health !== "away";
-  const trouble = isOld && no && !away ? { says: told(no), broke } : isTold ? { says: "Blueprint doesn’t answer everything right now." } : undefined;
+  const trouble = isOld && wrong?.no ? { says: told(wrong.no), broke: wrong.broke && broke } : isTold ? { says: "Blueprint doesn’t answer everything right now." } : undefined;
   const take = () => {
     hold();
     setShown(next);
