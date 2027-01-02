@@ -7,7 +7,7 @@ use crate::{
 };
 use blueprint_core::{
     VERSION,
-    ports::{Done, Place, Refused, Store, Version},
+    ports::{After, Done, Line, Lined, Place, Record, Refused, Store, Version, Which},
 };
 use serde_json::{Value, json};
 use std::{
@@ -207,7 +207,7 @@ struct Reads {
     is_refused: AtomicBool,
 }
 impl<S: Store> Store for Counts<S> {
-    async fn add(&self, done: Done, records: Vec<(Place, u64, Value)>) -> Result<(), Refused> {
+    async fn add(&self, done: Done, records: Vec<Record>) -> Result<(), Refused> {
         self.0.add(done, records).await
     }
     async fn get(&self, place: &Place, at: Option<u64>) -> Result<Option<Version>, Refused> {
@@ -235,6 +235,20 @@ impl<S: Store> Store for Counts<S> {
             true => Err(Refused::Busy("it is away".into())),
             false => numbers,
         }
+    }
+    async fn lines(&self, projects: &[String], which: Which) -> Result<Vec<Lined>, Refused> {
+        self.0.lines(projects, which).await
+    }
+    async fn unlined(
+        &self,
+        made_by: &str,
+        after: After,
+        most: usize,
+    ) -> Result<Vec<(Place, Version)>, Refused> {
+        self.0.unlined(made_by, after, most).await
+    }
+    async fn line(&self, lines: Vec<(Place, u64, Line)>) -> Result<(), Refused> {
+        self.0.line(lines).await
     }
     async fn find(&self, who: &str, id: &str) -> Result<Option<Done>, Refused> {
         self.0.find(who, id).await
@@ -418,9 +432,9 @@ pub async fn it_hears_that_it_can_no_longer_build<H: Harness>(on: impl Fn(&str) 
 /// After a new start: only its own window, in this project, and only when it may write.
 pub async fn nobody_else_counts<H: Harness>(h: &H) {
     let plan = Plan::sent(h).await;
-    let Plan { world, n } = plan;
+    let Plan { world, name, n } = plan;
     let world = world.again(h, async {}).await;
-    let plan = Plan { world, n };
+    let plan = Plan { world, name, n };
     let start = plan.agent().await;
     assert_eq!(start["is"], "not heard");
     // The owner, also with the name of its window, and also when they wait.

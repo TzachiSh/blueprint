@@ -7,13 +7,13 @@ use crate::{
     clock::By,
     entities::{
         access::{Need, Table, who_is},
-        plan::Plan,
+        plan::{Plan, line},
     },
     fault::says,
     features::{Ask, Load, Loaded, ON, Plans, Who, whole},
     mark::mark,
     no,
-    ports::{Done, Events, Place, Refused, Store},
+    ports::{Done, Events, Place, Record, Refused, Store},
     turns::Turn,
 };
 use blueprint_contract::{asks::Capability, code, errors::refusal};
@@ -313,11 +313,19 @@ impl<S: Store, E: Events> Core<S, E> {
                 answer: answer.clone(),
             };
             let records = on.into_iter().map(|(place, n)| {
-                let record = match place.kind {
-                    PLANS => json!(got.plan),
-                    _ => json!(got.access),
+                let (value, line) = match place.kind {
+                    PLANS => (
+                        json!(got.plan),
+                        Some(line(got.plan.as_ref(), &self.made_by)),
+                    ),
+                    _ => (json!(got.access), None),
                 };
-                (place, n, record)
+                Record {
+                    place,
+                    on: n,
+                    value,
+                    line,
+                }
             });
             match self.store.add(done, records.collect()).await {
                 Ok(()) => {

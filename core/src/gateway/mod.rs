@@ -12,9 +12,9 @@ use crate::{
     clock::Clock,
     entities::{
         access::{OWNER, Table},
-        plan::Form,
+        plan::{Form, Plan, line, made_by},
     },
-    ports::{Done, Events, Place, Refused, Store},
+    ports::{Done, Events, Line, Place, Refused, Store, Version},
     turns::Turns,
 };
 use blueprint_contract::{errors, errors::Reader, seal};
@@ -29,6 +29,8 @@ pub struct Core<S: Store, E: Events> {
     parts: Parts,
     shapes: shape::Shapes,
     form: Form,
+    /// By which code the lines of the list are made.
+    made_by: String,
     /// Wakes whoever waits: something was saved, or, with `true`, Blueprint stops.
     news: watch::Sender<bool>,
     clock: Clock,
@@ -51,6 +53,9 @@ fn plan_place(project: &str, plan: &str) -> Place {
 }
 
 const PLANS: &str = "plan";
+
+/// So many plans are read at once to make their lines.
+const AT_ONCE: usize = 500;
 
 /// Where the table of connections stands: one record for all projects.
 fn table_place() -> Place {
@@ -90,6 +95,7 @@ impl<S: Store, E: Events> Core<S, E> {
             parts,
             shapes: shape::Shapes::read()?,
             form: Form::read()?,
+            made_by: made_by(),
             news: watch::Sender::new(false),
             agents: Agents::new(clock.latest()),
             clock,
@@ -158,6 +164,40 @@ impl<S: Store, E: Events> Core<S, E> {
         Ok(newest)
     }
 
+    /// At a start, before anybody asks: the lines that are missing, or that other code made. So every plan has one that is right.
+    /// They are saved together, all or none. `told` hears how many before they are saved.
+    pub async fn make_lines(&self, told: impl Fn(usize)) -> Result<(), String> {
+        loop {
+            let lines = self.missing().await?;
+            if lines.is_empty() {
+                return Ok(());
+            }
+            told(lines.len());
+            match self.store.line(lines).await {
+                // Another Blueprint saved one of them meanwhile.
+                Err(Refused::First) => {}
+                saved => return saved.map_err(|refused| silent(&refused)),
+            }
+        }
+    }
+
+    async fn missing(&self) -> Result<Vec<(Place, u64, Line)>, String> {
+        let mut lines = Vec::new();
+        let mut after = None;
+        loop {
+            let next = self.store.unlined(&self.made_by, after, AT_ONCE).await;
+            let next = next.map_err(|refused| silent(&refused))?;
+            let Some((last, _)) = next.last() else {
+                return Ok(lines);
+            };
+            after = Some((last.project.clone(), last.key.clone()));
+            lines.extend(next.into_iter().map(|(place, Version { n, value })| {
+                let plan = value.and_then(|value| Plan::read(&value, &self.form));
+                (place, n, line(plan.as_ref(), &self.made_by))
+            }));
+        }
+    }
+
     /// Blueprint stops: whoever waits gets an answer now, and nobody waits any more.
     pub fn stop(&self) {
         self.news.send_replace(true);
@@ -206,7 +246,7 @@ impl<S: Store, E: Events> Core<S, E> {
             let n = version.map_or(0, |version| version.n);
             match self
                 .store
-                .add(done, vec![(place.clone(), n, json!(table))])
+                .add(done, vec![(place.clone(), n, json!(table)).into()])
                 .await
             {
                 Ok(()) => return Ok(Some(key)),

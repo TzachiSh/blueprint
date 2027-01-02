@@ -60,9 +60,10 @@ pub(crate) fn full() -> Map<String, Value> {
     plan.as_object().cloned().unwrap_or_default()
 }
 
-/// Plan `x` in project `p`, with the page and the CLI.
+/// A plan in project `p`, with the page and the CLI. It is `x`, until a check names another one.
 pub(crate) struct Plan<S: Store> {
     pub world: World<S>,
+    pub name: String,
     pub n: AtomicU64,
 }
 
@@ -70,6 +71,7 @@ impl<S: Store> Plan<S> {
     pub async fn new<H: Harness<Store = S>>(h: &H) -> Self {
         Self {
             world: World::with_both(h).await,
+            name: "x".into(),
             n: AtomicU64::new(0),
         }
     }
@@ -83,12 +85,12 @@ impl<S: Store> Plan<S> {
         plan
     }
 
-    /// One ask with a new id, about plan `x` where the ask is about a plan.
+    /// One ask with a new id, about this plan where the ask is about one.
     pub async fn ask(&self, (key, window): By, name: &str, args: Value) -> Value {
         let id = format!("plan-{}", self.n.fetch_add(1, Ordering::SeqCst));
         let mut ask = json!({ "v": VERSION, "id": id, "do": name, "project": "p", "args": args });
         if !["list", "todo"].contains(&name) {
-            ask["plan"] = json!("x");
+            ask["plan"] = json!(self.name);
         }
         self.world.core.ask(key, window, ask).await
     }
