@@ -206,7 +206,7 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
       await page.getByRole("button", { name: "Send, and next" }).click();
       await expect(page.getByRole("alert")).toHaveCount(0, { timeout: 15_000 });
       await expect.poll(() => lines("words")).toEqual(["Not on a Friday", "Ask me first"]);
-      await expect.poll(() => page.evaluate(() => Object.keys(localStorage).filter((one) => /^blueprint\/(said|draft)\/.*\/words\//.test(one))), { timeout: 15_000 }).toEqual([]);
+      await expect.poll(() => page.evaluate(() => Object.keys(localStorage).filter((one) => /^blueprint\/(press|typed)\/.*\/words\//.test(one))), { timeout: 15_000 }).toEqual([]);
       await page.goto(`${at}/plan`);
       await expect(page.getByText("You wrote this and didn’t send it")).toHaveCount(0);
     });
@@ -369,11 +369,11 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
     const neverSends = (page: Page) =>
       page.addInitScript(() => {
         const real = navigator.locks.request.bind(navigator.locks) as (...all: unknown[]) => Promise<unknown>;
-        navigator.locks.request = ((name: string, ...more: unknown[]) => (name.startsWith("said/") ? new Promise(() => {}) : real(name, ...more))) as typeof navigator.locks.request;
+        navigator.locks.request = ((name: string, ...more: unknown[]) => (name.startsWith("press/") ? new Promise(() => {}) : real(name, ...more))) as typeof navigator.locks.request;
       });
     /** What the browser still keeps of this plan: typed, or said and not in the plan yet. */
     const isKept = (page: Page, id: string) =>
-      page.evaluate((id) => Object.keys(localStorage).filter((one) => /^blueprint\/(said|draft)\//.test(one) && one.includes(`/${id}/`)), id);
+      page.evaluate((id) => Object.keys(localStorage).filter((one) => /^blueprint\/(press|typed)\//.test(one) && one.includes(`/${id}/`)), id);
     const notSaved = (page: Page) => alertIn(page).filter({ hasText: `Not saved: “${TWICE}”` });
 
     test("a sentence that didn't arrive is told, also when another tab still shows the same one from before", async ({ page, context }) => {

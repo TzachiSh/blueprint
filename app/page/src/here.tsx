@@ -5,8 +5,8 @@ import { flushSync } from "react-dom";
 import type { Broke, Refusal } from "./blueprint.ts";
 import { Trouble } from "./broke.tsx";
 import { fieldName, fields, type News, places } from "./compare.ts";
-import { isText, keep, kept, names, version, watch } from "./kept.ts";
-import { argsOf, brokenOf, isBefore, isInDoubt, isYes, leave as leaveUnsaved, passes, type Press as Pressed, type Said, say, textOf, undo } from "./said.ts";
+import { version, watch } from "./kept.ts";
+import { argsOf, brokenOf, hasWords, isBefore, isInDoubt, isYes, passes, type Press as Pressed, type Said, say, textOf, type, unsentOn, wordsIn } from "./said.ts";
 import { isTheirs } from "./saw.ts";
 import { Press } from "./shell.tsx";
 import { t } from "./texts.ts";
@@ -113,7 +113,7 @@ export function unsaved(at: string, said: Said[], { screen, began }: Here["now"]
     if (hasPlace(screen, last)) broke = brokenOf(last);
     says.push(!hasPlace(screen, last) ? t("outNoPlace") : unsure(last, began) ?? told(last.why));
     if (typeof last.why === "object" && last.why.field === "saw" && !argsOf(last).choose) says.push(t("outNoCount"));
-    if (names(`draft/${at}/`).some((name) => name.replace(/^says /, "") === argsOf(last).on)) says.push(t("outTyped"));
+    if (unsentOn(at, said, screen).some((name) => name.replace(/^says /, "") === argsOf(last).on)) says.push(t("outTyped"));
   }
   const yes = said.findLast((one) => isYes(one) && one.why && !isInDoubt(one, began));
   const no = yes?.why;
@@ -225,19 +225,12 @@ export function Rest({ of, but }: { of: Record<string, unknown>; but: string[] }
   );
 }
 
-/** What somebody typed stays in the browser with each letter, until it is sent or they throw it away. */
-export function useDraft(name: string): [string, (text: string) => void] {
+/** What somebody typed stays in the browser with each letter, until it is sent or they throw it away. What isn't saved stands there again. */
+export function useDraft(name: string): [string, (text: string, isAnew: boolean) => void, /** All of it is sent already. */ boolean] {
   useSyncExternalStore(watch, version);
-  const { at } = useHere();
-  const key = `draft/${at}/${name}`;
-  return [
-    kept(key, isText) ?? "",
-    (text) => {
-      // It is for the agent, so a yes that still has its Undo waits for it, as it does for everything that isn't sent.
-      if (text) undo(at);
-      keep(key, text || undefined);
-    },
-  ];
+  const { at, said, now } = useHere();
+  const { text = "", isSent = false } = wordsIn(at, said, now.screen, name) ?? {};
+  return [text, (text, isAnew) => type(at, name, text, isAnew), isSent];
 }
 
 type Left = { text: string; isSent: boolean };
@@ -265,28 +258,26 @@ export function Keeps({ children }: { children: ReactNode }) {
 }
 /** What stands typed at a place, and what became of it. */
 export function useTyped(name: string) {
-  const [draft, setDraft] = useDraft(name);
+  const [draft, setDraft, isSent] = useDraft(name);
   const [all, setAll] = useContext(Leaves);
   const leave = () => setAll((all) => ({ ...all, [name]: { text: draft, isSent: false } }));
-  return { draft, setDraft, left: draft ? undefined : all[name], leave };
+  return { draft, setDraft, isSent, left: draft ? undefined : all[name], leave };
 }
 
 /** The buttons under what somebody typed. All of them stay, whichever was pressed. */
 export function Sends({ name, send, args }: { name: string; send: string; args: (text: string) => SayArgs }) {
-  const { draft, setDraft, left, leave } = useTyped(name);
-  const { at } = useHere();
+  const { draft, setDraft, isSent, left, leave } = useTyped(name);
   const say = useSay();
   const busy = useOut((one) => one.field === name);
   const throwAway = () => {
     leave();
-    leaveUnsaved(at, (one) => one.field === name);
-    setDraft("");
+    setDraft("", false);
   };
   return (
     <div className="row">
-      <Press className="main" aria-pressed={!busy && !!left?.isSent} isOff={busy || !draft} onClick={() => say(args(draft.trim()), name)}>{send}</Press>
+      <Press className="main" aria-pressed={!busy && (isSent || !!left?.isSent)} isOff={busy || !draft || isSent} onClick={() => say(args(draft.trim()), name)}>{send}</Press>
       <Press className="ghost" aria-pressed={left ? !left.isSent : false} isAway={!draft && !left} isOff={busy || !draft} onClick={throwAway}>{t("discard")}</Press>
-      <Press className="link" isAway={!left || left.isSent} onClick={() => left && setDraft(left.text)}>{t("undoDiscard")}</Press>
+      <Press className="link" isAway={!left || left.isSent} onClick={() => left && setDraft(left.text, true)}>{t("undoDiscard")}</Press>
     </div>
   );
 }
@@ -303,25 +294,32 @@ export type Writes = {
 };
 /** Where the owner writes, and what becomes of it. */
 export function Field({ field, ...props }: Writes & { field?: Ref<HTMLTextAreaElement> }) {
-  const { draft, setDraft, left } = useTyped(props.name);
-  /** What stands in the field when nobody wrote anything: only spaces, or what stood there at first. */
-  const [blank, setBlank] = useState<string>();
+  const { draft, setDraft, isSent, left } = useTyped(props.name);
+  /** The last that they typed here. Spaces make no other words of it, so only the field itself has them. */
+  const [last, setLast] = useState<string>();
+  const isBlank = (text: string) => ["", props.first?.trim()].includes(text.trim());
+  const stands = draft || (left?.text ?? props.first ?? "");
+  // That they emptied it here is over once there are words again, also from another tab.
+  if (draft && last !== undefined && isBlank(last)) setLast(undefined);
+  const value = last !== undefined && (isBlank(last) || last.trim() === stands.trim()) ? last : stands;
   const id = useId();
   const told = useContext(Told);
   return (
-    <div className={draft ? "pen unsent" : "pen"}>
+    <div className={draft && !isSent ? "pen unsent" : "pen"}>
       <label htmlFor={id}>{props.label}</label>
       {props.hint && <p className="quiet">{props.hint}</p>}
       <textarea
         id={id}
         ref={field}
         dir="auto"
-        value={draft || (left?.text ?? blank ?? props.first ?? "")}
+        value={value}
         onChange={(e) => {
-          const { value } = e.target;
-          const isBlank = ["", props.first?.trim()].includes(value.trim());
-          setBlank(isBlank ? value : undefined);
-          setDraft(isBlank ? "" : value);
+          const text = e.target.value;
+          setLast(text);
+          // The first letter of a new text took the place of all that stood there.
+          const isAnew = isBlank(value) || (text.length === 1 && (e.nativeEvent as InputEvent).data === text);
+          if (!isAnew && left?.isSent && text.trim() === left.text) return;
+          setDraft(isBlank(text) ? "" : text, isAnew);
         }}
       />
       {told && <Trouble is={{ says: told.says }} scrolls />}
@@ -338,8 +336,8 @@ export const Told = createContext<Wrong | undefined>(undefined);
 export const Shares = ({ undo, children }: { undo: { is: ReactNode } | undefined; children: ReactNode }) => (undo ? <span className="shares">{children}{undo.is}</span> : children);
 /** It opens below its button, and is open when something stands in it already. */
 export function Pen({ open: opens, undo, ...props }: Writes & { open: string; /** The Undo of the button beside it, in the place of this one while it is there. */ undo?: { is: ReactNode; isThere: boolean } }) {
-  const { draft } = useTyped(props.name);
-  const [isOpen, setOpen] = useState(!!draft);
+  const { at, said } = useHere();
+  const [isOpen, setOpen] = useState(() => hasWords(at, said, props.name));
   const field = useRef<HTMLTextAreaElement>(null);
   const open = () => {
     flushSync(() => setOpen(true));

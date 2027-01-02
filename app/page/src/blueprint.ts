@@ -130,7 +130,7 @@ export type Look = {
   /** The ask that was refused, when something broke. What stands on the screen of it comes from `useFirst`. */
   broke?: Broke | undefined;
   away: boolean;
-  /** When this look began. */
+  /** When the look began that gave `got`. What the owner said after it isn't in there, however often a later one is refused. */
   began: number;
   again: () => void;
   /** Nobody knows whether `got` is still so: what was found out last was no good answer. */
@@ -236,7 +236,7 @@ export function useLook<First = undefined>(asks: Asked[], more?: (got: Answer[])
         if (now.current !== me) return;
         const { no, broke } = e instanceof Refused ? e : {};
         const busy = no?.field === "store";
-        setLook((old) => (!no ? { ...old, no, broke, away: true } : busy && old.got ? { ...old, away: true } : { ...old, no, broke, hadKey, away: busy, began }));
+        setLook((old) => (!no ? { ...old, no, broke, away: true } : busy && old.got ? { ...old, away: true } : { ...old, no, broke, hadKey, away: busy }));
         end(!no || busy);
       },
     );
