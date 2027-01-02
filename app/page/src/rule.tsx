@@ -21,10 +21,10 @@ export const Stand = ({ line }: { line: Line }) => standOf({ now: line }) === "e
 export const Says = ({ line }: { line: Line }): ReactNode => (standOf({ now: line }) === "ends" ? <s dir="auto" className="text">{line.says}</s> : <span dir="auto" className="text">{line.says}</span>);
 /** Of a requirement that is only out of this plan. */
 export const Out = ({ on }: { /** The place that isn't as they last saw it. */ on?: string | undefined }) => <span className="mark out" data-on={on}>{t("outOfPlan")}</span>;
-/** The words of a place that isn't in the plan any more: crossed out only when it is gone. */
+/** The words of a place that isn't in the plan any more: crossed out when it is gone, and quiet when it is only out of this plan. */
 export function Left({ on, counts, children }: { on: string; /** It isn't as they last saw it, and no other mark says so. */ counts?: boolean; children: string }) {
   const left = leftAs(useHere(), on);
   if (left === "gone") return <s dir="auto">{children}</s>;
-  return <><span dir="auto" className="text">{children}</span> {left === "out" ? <Out on={counts ? on : undefined} /> : <span className="quiet">{t("stays")}</span>}</>;
+  return <><span dir="auto" className={left === "out" ? "text left" : "text"}>{children}</span> {left === "out" ? <Out on={counts ? on : undefined} /> : <span className="quiet">{t("stays")}</span>}</>;
 }
 export const Rule = ({ line }: { line: Line }) => <><Stand line={line} /> <Says line={line} /></>;

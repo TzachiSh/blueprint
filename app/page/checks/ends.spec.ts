@@ -39,6 +39,17 @@ const toldOf = (page: Page, says: string) =>
     return [...new Set(all)];
   }, says);
 
+/** Whether each place in sight with this sentence has the colour of "Not in this plan any more" beside it. With a popup open, only what is in it. */
+const isQuiet = (page: Page, says: string) =>
+  page.evaluate((says) => {
+    const all = [...(document.querySelector("[role=dialog], dialog[open]") ?? document).querySelectorAll(".mark.out")].filter((one) => one.checkVisibility()).flatMap((mark) => {
+      const row = mark.closest("li, .to-page, .one, .gone, .page");
+      const names = [...(row?.querySelectorAll("*") ?? [])].filter((one) => one.children.length === 0 && one.textContent === says && one.checkVisibility());
+      return names.map((one) => getComputedStyle(one).color === getComputedStyle(mark).color);
+    });
+    return [...new Set(all)];
+  }, says);
+
 for (const [name, viewport] of Object.entries({ wide: { width: 1440, height: 900 }, phone: { width: 390, height: 844 } })) {
   test.describe(name, () => {
     test.use({ viewport });
@@ -182,28 +193,32 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1440, height: 900
         const { rev: from, lines } = await agent.read("out");
         const { rev } = await agent.run({ do: "write", plan: "out", args: { rev: from, set: { short: short() }, remove: both.map(([on]) => on) } });
         const OUT = "plain, no mark, not in this plan";
-        const told = async (to: string, all = [OUT]) => {
+        // What the agent answered has the line as its title, without a mark. It stands on the screen, also behind a popup.
+        const told = async (to: string, all = ["plain, no mark", OUT]) => {
           for (const [, says] of both) await expect.poll(() => toldOf(page, says), `${to}: ${says}`).toEqual(all);
           for (const word of ["Taken out", "Removed", "Removed by agent", "Removed by you", "Stays"]) await expect(page.getByText(word, { exact: true }).filter({ visible: true }), `${to}: ${word}`).toHaveCount(0);
         };
         await goes(page, `${at}/plan`);
         await expect(page.getByText("This is the contract")).toBeVisible();
-        await told("the draft");
+        await told("the draft", [OUT]);
+        for (const [, says] of both) expect(await isQuiet(page, says), `the draft: ${says}`).toEqual([true]);
         const handled = lines.filter((one: { by: string; closed: boolean }) => one.by === "owner" && !one.closed).map(({ n }: { n: number }) => ({ n, did: "done", how: "It is out" }));
         await agent.run({ do: "send", plan: "out", args: { rev, handled } });
         await goes(page, `${at}/plan`);
         const cards = page.getByRole("region", { name: "Changes" }).getByRole("article");
         for (const [, says] of both) await expect(cards.filter({ hasText: says }).getByRole("button", { name: "Restore", exact: true })).toBeEnabled();
-        // What the agent answered has the line as its title, without a mark.
-        await told("the screen", ["plain, no mark", OUT]);
+        await told("the screen");
+        for (const [, says] of both) expect(await isQuiet(page, says), `the card: ${says}`).toEqual([false]);
         await goes(page, `${at}/plan/whole`);
         await expect(pop(page)).toBeVisible();
         await unfolds(page);
         await told("the whole plan");
+        for (const [, says] of both) expect(await isQuiet(page, says), `the whole plan: ${says}`).toEqual([true]);
         for (const [on, says] of both) {
           await goes(page, `${at}/plan/whole/${encodeURIComponent(on)}`);
           await expect(pop(page).getByRole("button", { name: "Restore", exact: true }).filter({ visible: true })).toBeVisible();
-          await expect.poll(() => toldOf(page, says), on).toEqual([OUT]);
+          await expect.poll(() => toldOf(page, says), on).toEqual(["plain, no mark", OUT]);
+          expect(await isQuiet(page, says), on).toEqual([false]);
           for (const word of ["Taken out", "Removed", "Removed by agent", "Removed by you", "Stays"]) await expect(pop(page).getByText(word, { exact: true }).filter({ visible: true }), `${on}: ${word}`).toHaveCount(0);
         }
       });
