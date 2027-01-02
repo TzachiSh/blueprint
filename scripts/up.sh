@@ -84,6 +84,8 @@ work() {
     while [ "$(confirmed)" -lt "$enough" ] && kill -0 "$saves" 2>/dev/null; do sleep 0.02; done
     docker compose kill dolt
     wait "$saves"
+    # As long as Docker takes it for running, Compose doesn't start it again, and then waits for one that ends.
+    docker wait "$(docker compose ps --all --quiet dolt)"
     docker compose up --detach --wait
     checks checks::every_save_is_whole
   done
