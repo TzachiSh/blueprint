@@ -13,7 +13,7 @@ import { type Decision, Field, type Here, isAccepted, type Line, link, markOf, P
 import { aboutPages, Head } from "./head.tsx";
 import { IdRow } from "./id.tsx";
 import { version, watch } from "./kept.ts";
-import { argsOf, hurry, isBefore, isInDoubt, isLost, isWaiting as isWaitingNow, isYes, leave, type Said, unsentIn, unsentOn } from "./said.ts";
+import { argsOf, hasWords, hurry, isBefore, isInDoubt, isLost, isWaiting as isWaitingNow, isYes, leave, type Said, unsentIn, unsentOn } from "./said.ts";
 import { Undo } from "./undo.tsx";
 import { hasChanged } from "./saw.ts";
 import { back, Comes, CROSS, Danger, type Does, Go, Icon, onceCalm, open, type Page, Pop, rest, Row, Unfold, WARNS } from "./pop.tsx";
@@ -196,7 +196,7 @@ function useChanges(): Changes {
   const [seen] = useState(() => screen.gone.filter((one) => {
     const on = onOf(one);
     if (changes.some((change) => change.on === on) || hasStayed(here, on)) return false;
-    return news.some((other) => other.on === on) || screen.lines.some((line) => line.by === "owner" && line.on === on) || unsentIn(at, said, on) !== undefined;
+    return news.some((other) => other.on === on) || screen.lines.some((line) => line.by === "owner" && line.on === on) || hasWords(at, said, on);
   }));
   const cards = together([...shown, ...seen.map((one): Change => ({ key: onOf(one), on: onOf(one), isGone: true, isSeen: true, differs: [{ was: goneName(here, one) }] }))], news);
   const all = new Set([...changes, ...cards.flat(), ...news].map(({ on }) => on));
@@ -944,7 +944,7 @@ function Typed({ name, children }: { name: string; children: string }) {
   const [draft, , isSent] = useDraft(name);
   return <span className={draft && !isSent ? "typed" : undefined}>{children}</span>;
 }
-const writes = ({ at, said }: Here) => (open: string, field: Writes): Does => ({ typed: unsentIn(at, said, field.name), name: <Typed name={field.name}>{open}</Typed>, opens: <Field {...field} /> });
+const writes = ({ at, said }: Here) => (open: string, field: Writes): Does => ({ typed: unsentIn(at, said, field.name), hasWords: hasWords(at, said, field.name), name: <Typed name={field.name}>{open}</Typed>, opens: <Field {...field} /> });
 const abouts = (here: Here) => (on: string) => writes(here)(t("change"), { name: on, label: t("changeField"), send: t("send"), args: (words) => ({ on, words }) });
 
 function usePages(chose: Decision[], { changes, cards, others, all }: Changes, page: string | undefined): Page[] {
@@ -959,7 +959,7 @@ function usePages(chose: Decision[], { changes, cards, others, all }: Changes, p
   const { decisions = [], contract = [], things = [], setup = [], steps = [] } = plan;
   const { gets, shows = [] } = shortOf(screen);
   // Without a yes to give it is only to read. What they typed before that can still be sent.
-  const pen = (does: Does[]) => (!mayWrite ? [] : isWaiting ? does : does.filter((one) => one.typed));
+  const pen = (does: Does[]) => (!mayWrite ? [] : isWaiting ? does : does.filter((one) => one.hasWords));
   const isWaiting = useWaiting();
   const holdsHere = Object.entries(screen.holds);
   const answers = screen.lines.filter((line) => line.by === "owner" && line.how);

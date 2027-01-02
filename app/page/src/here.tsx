@@ -6,7 +6,7 @@ import type { Broke, Refusal } from "./blueprint.ts";
 import { Trouble } from "./broke.tsx";
 import { fieldName, fields, type News, places } from "./compare.ts";
 import { version, watch } from "./kept.ts";
-import { argsOf, brokenOf, isBefore, isInDoubt, isYes, passes, type Press as Pressed, type Said, say, textOf, type, unsentOn, wordsIn } from "./said.ts";
+import { argsOf, brokenOf, hasWords, isBefore, isInDoubt, isYes, passes, type Press as Pressed, type Said, say, textOf, type, unsentOn, wordsIn } from "./said.ts";
 import { isTheirs } from "./saw.ts";
 import { Press } from "./shell.tsx";
 import { t } from "./texts.ts";
@@ -336,8 +336,8 @@ export const Told = createContext<Wrong | undefined>(undefined);
 export const Shares = ({ undo, children }: { undo: { is: ReactNode } | undefined; children: ReactNode }) => (undo ? <span className="shares">{children}{undo.is}</span> : children);
 /** It opens below its button, and is open when something stands in it already. */
 export function Pen({ open: opens, undo, ...props }: Writes & { open: string; /** The Undo of the button beside it, in the place of this one while it is there. */ undo?: { is: ReactNode; isThere: boolean } }) {
-  const { draft } = useTyped(props.name);
-  const [isOpen, setOpen] = useState(!!draft);
+  const { at, said } = useHere();
+  const [isOpen, setOpen] = useState(() => hasWords(at, said, props.name));
   const field = useRef<HTMLTextAreaElement>(null);
   const open = () => {
     flushSync(() => setOpen(true));

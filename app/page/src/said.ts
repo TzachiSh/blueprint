@@ -161,7 +161,9 @@ export function unsentIn(at: string, said: Said[], field: string): string | unde
   const is = wordsIn(at, said, field);
   return is?.isSent ? undefined : is?.text;
 }
-/** The fields with something like that. */
+/** Whether something stands in a field: what they typed, or what they sent from it and the plan doesn't have yet. */
+export const hasWords = (at: string, said: Said[], field: string) => !!draftOf(at, field) || said.some((one) => one.field === field);
+/** The fields with something that isn't sent. */
 export const unsentOn = (at: string, said: Said[]): string[] =>
   [...new Set([...names(`typed/${at}/`), ...said.flatMap(({ field }) => field ?? [])])].filter((field) => unsentIn(at, said, field) !== undefined);
 /** They typed this. `isAnew`: nothing is left of what stood there. Words that aren't saved are thrown away with the last letter of them. */

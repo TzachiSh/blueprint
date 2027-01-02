@@ -8,7 +8,7 @@ import { Press } from "./shell.tsx";
 import { t } from "./texts.ts";
 
 /** What one can do on a page. With `opens` it opens in the page, at its end, until they leave the page. */
-export type Does = { name: ReactNode; is?: string; isOff?: boolean; isAway?: boolean; isPressed?: boolean; onClick?: () => void; opens?: ReactNode; /** What they typed there and didn't send. */ typed?: string | undefined; /** The Undo of what stands beside it, in the place of this one while it is there. It only `opens` something. */ undo?: { is: ReactNode; isThere: boolean } | undefined };
+export type Does = { name: ReactNode; is?: string; isOff?: boolean; isAway?: boolean; isPressed?: boolean; onClick?: () => void; opens?: ReactNode; /** What they typed there and didn't send. */ typed?: string | undefined; /** Something stands in its field, also while it is on its way. */ hasWords?: boolean; /** The Undo of what stands beside it, in the place of this one while it is there. It only `opens` something. */ undo?: { is: ReactNode; isThere: boolean } | undefined };
 export type Page = {
   id: string;
   /** The page with the row that leads here. */

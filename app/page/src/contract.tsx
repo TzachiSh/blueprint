@@ -3,9 +3,9 @@ import type { Agreed, Gone } from "blueprint-sdk";
 import { useState } from "react";
 import { fields, headField, headOf, kindOf, type News } from "./compare.ts";
 import { Shorts } from "./short.tsx";
-import { type Decision, Fold, type Line, link, many, NewsTag, OneLine, Pen, planOf, Rest, Sends, SetupBox, Talk, Text, type Thing, useCan, useDraft, markOf, useHere, useNews, useSay, Swap, useTyped, Was } from "./here.tsx";
+import { type Decision, Fold, type Line, link, many, NewsTag, OneLine, Pen, planOf, Rest, Sends, SetupBox, Talk, Text, type Thing, useCan, markOf, useHere, useNews, useSay, Swap, useTyped, Was } from "./here.tsx";
 import { CHANGED, decisionsOf, TOOK } from "./decision.tsx";
-import { argsOf } from "./said.ts";
+import { argsOf, hasWords } from "./said.ts";
 import { Danger } from "./pop.tsx";
 import { hasStayed, standOf } from "./facts.ts";
 import { Left, Rule, Says, Stand } from "./rule.tsx";
@@ -139,9 +139,9 @@ export function Unsent({ title = "You wrote this and didn’t send it" }: { titl
 }
 
 function OneUnsent({ name }: { name: string }) {
-  const { draft, left } = useTyped(name);
+  const { draft, isSent, left } = useTyped(name);
   return (
-    <div className={draft ? "talk unsent" : "talk"} data-name={name}>
+    <div className={draft && !isSent ? "talk unsent" : "talk"} data-name={name}>
       <Text>{draft || left?.text}</Text>
       {useCan() && <Sends name={name} send="Send it as words" args={(words) => ({ on: name.replace(/^says /, ""), words })} />}
     </div>
@@ -314,9 +314,7 @@ function OneOfContract({ line }: { line: Line }) {
   const today = screen.today[line.key];
   const mine = screen.wrote[line.key]?.says === line.says;
   const open = screen.lines.some((one) => one.on === on && !one.closed);
-  const [typed] = useDraft(`says ${on}`);
-  const [words] = useDraft(on);
-  const [isOpen] = useState(open || !!typed || !!words);
+  const [isOpen] = useState(() => open || [on, `says ${on}`].some((name) => hasWords(here.at, here.said, name)));
   const { setting } = line;
   const was = (news?.was as Line | undefined)?.says;
   return (
