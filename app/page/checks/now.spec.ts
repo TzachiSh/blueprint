@@ -592,7 +592,11 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
       await page.goto(`${trial.page}/#/`);
       await expect(now(page)).toContainText("From before");
       isWrong = true;
+      // It is written first and then sent, and the page may offer each.
+      const knows = lists(page, a, (mine) => mine.some((one) => one.waits));
       await a.sends("news", { ...plan(), title: "The news" });
+      await knows;
+      await draws(page);
       await expect(show(page)).toBeVisible({ timeout: 15_000 });
       await show(page).click();
       const card = (one: Agent) => page.locator(".project").filter({ has: page.getByRole("heading", { name: one.project, exact: true }) });
