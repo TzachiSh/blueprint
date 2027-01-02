@@ -12,8 +12,8 @@ pub struct Form {
     whole: Validator,
     /// Its fields, by their name in the schema.
     fields: Map<String, Value>,
-    /// What `send` needs.
-    pub to_send: Vec<String>,
+    /// What `send` needs, by its place. `*` is each entry of a list.
+    to_send: Vec<String>,
     /// A setting with this in it has to say whether it is a secret.
     pub sounds_like_a_secret: Regex,
 }
@@ -72,15 +72,78 @@ impl Form {
     pub fn text(&self) -> String {
         let shown = self.fields.iter().filter(|(_, of)| of["x-form"] != false);
         let lines = shown.map(|(name, of)| {
-            let need = if self.to_send.contains(name) { "" } else { "?" };
-            let (key, one) = match (has_keys(of), name.as_str()) {
-                (true, "contract") => ("/<thing>/<line>", &of["items"]),
-                (true, _) => ("/<key>", &of["items"]),
-                (false, _) => ("", of),
+            let need = if self.needs(name) { "" } else { "?" };
+            let (key, one, place) = match (has_keys(of), name.as_str()) {
+                (true, "contract") => ("/<thing>/<line>", &of["items"], format!("{name}/*")),
+                (true, _) => ("/<key>", &of["items"], format!("{name}/*")),
+                (false, _) => ("", of, name.clone()),
             };
-            format!(" \"{name}{key}\"{need}: {}", show(one))
+            format!(" \"{name}{key}\"{need}: {}", self.show(one, &place))
         });
         format!("{{\n{}\n}}", lines.collect::<Vec<_>>().join(",\n"))
+    }
+
+    /// Whether `send` needs what stands at this place, or something in it. The entries of a list aren't needed themselves.
+    fn needs(&self, place: &str) -> bool {
+        let mut rests = self.to_send.iter().filter_map(|x| x.strip_prefix(place));
+        rests.any(|rest| rest.is_empty() || rest.starts_with('/') && !rest.starts_with("/*"))
+    }
+
+    fn show(&self, of: &Value, place: &str) -> String {
+        if let Some(fields) = of["properties"].as_object() {
+            let required = names(&of["required"]);
+            let fields = fields.iter().filter(|(name, _)| *name != "key");
+            let fields = fields.map(|(name, of)| {
+                let place = format!("{place}/{name}");
+                let is_needed = required.contains(name) || self.needs(&place);
+                let need = if is_needed { "" } else { "?" };
+                format!("\"{name}\"{need}: {}", self.show(of, &place))
+            });
+            return format!("{{{}}}", fields.collect::<Vec<_>>().join(", "));
+        }
+        if of["type"] == "array" {
+            return format!("[{}]", self.show(&of["items"], &format!("{place}/*")));
+        }
+        if !of["enum"].is_null() {
+            return format!("\"{}\"", names(&of["enum"]).join(" or "));
+        }
+        if of["type"] == "boolean" {
+            return "true or false".into();
+        }
+        "\"...\"".into()
+    }
+
+    /// What `send` needs and isn't there, each with its place as `write` names it, and whether it is there and empty.
+    /// In the short texts a list may be empty: it says that there is nothing.
+    pub fn gaps(&self, plan: &Value) -> Vec<(String, bool)> {
+        let all = self.to_send.iter();
+        all.flat_map(|place| gaps(plan, place, "")).collect()
+    }
+}
+
+/// `at`: where `of` stands.
+fn gaps(of: &Value, place: &str, at: &str) -> Vec<(String, bool)> {
+    let (first, rest) = match place.split_once('/') {
+        Some((first, rest)) => (first, Some(rest)),
+        None => (place, None),
+    };
+    if first == "*" {
+        let all = of.as_array().into_iter().flatten().enumerate();
+        return all
+            .flat_map(|(i, one)| {
+                let key = one["key"].as_str().map_or(i.to_string(), str::to_string);
+                gaps(one, rest.unwrap_or_default(), &format!("{at}{key}/"))
+            })
+            .collect();
+    }
+    let here = format!("{at}{first}");
+    match (&of[first], rest) {
+        // A list whose entries need something may itself be missing.
+        (_, Some(rest)) => gaps(&of[first], rest, &format!("{here}/")),
+        (Value::Null, None) => vec![(here, false)],
+        (Value::String(text), None) if text.is_empty() => vec![(here, true)],
+        (Value::Array(all), None) if all.is_empty() && at.is_empty() => vec![(here, true)],
+        _ => Vec::new(),
     }
 }
 
@@ -91,26 +154,4 @@ fn names(list: &Value) -> Vec<String> {
 
 fn has_keys(of: &Value) -> bool {
     names(&of["items"]["required"]).iter().any(|k| k == "key")
-}
-
-fn show(of: &Value) -> String {
-    if let Some(fields) = of["properties"].as_object() {
-        let required = names(&of["required"]);
-        let fields = fields.iter().filter(|(name, _)| *name != "key");
-        let fields = fields.map(|(name, of)| {
-            let need = if required.contains(name) { "" } else { "?" };
-            format!("\"{name}\"{need}: {}", show(of))
-        });
-        return format!("{{{}}}", fields.collect::<Vec<_>>().join(", "));
-    }
-    if of["type"] == "array" {
-        return format!("[{}]", show(&of["items"]));
-    }
-    if !of["enum"].is_null() {
-        return format!("\"{}\"", names(&of["enum"]).join(" or "));
-    }
-    if of["type"] == "boolean" {
-        return "true or false".into();
-    }
-    "\"...\"".into()
 }

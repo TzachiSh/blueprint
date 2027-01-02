@@ -17,6 +17,7 @@ use axum::{
     middleware::{self, Next},
     response::{IntoResponse, Response},
     routing::{get, post},
+    serve::ListenerExt,
 };
 use blueprint_contract::{
     ASK_PATH, ENTER_PATH, HEALTH_PATH, VERSION, WINDOW, code,
@@ -27,6 +28,7 @@ use blueprint_core::{
     ports::{Events, Store},
 };
 use serde_json::{Value, json};
+use socket2::{SockRef, TcpKeepalive};
 use std::{
     future::poll_fn,
     path::Path,
@@ -48,6 +50,10 @@ pub const CODE: Duration = Duration::from_secs(60);
 
 /// So long what is still running may take to end when Blueprint stops.
 const END: Duration = Duration::from_secs(5);
+
+/// When a client was silent for so long, its computer is asked whether it is still there, three times with this pause.
+const SILENT: Duration = Duration::from_secs(15);
+const ASKED: Duration = Duration::from_secs(5);
 
 /// So many bytes an ask can have: the limit of the core, so that nobody is told two.
 const MOST: usize = LARGEST_MB * 1_000_000;
@@ -109,6 +115,16 @@ where
         let _ = stops.send(());
     };
     tracing::info!(%address, "up");
+    // A client whose computer sleeps or lost its network never hangs up, and an agent there would count as listening.
+    let alive = TcpKeepalive::new()
+        .with_time(SILENT)
+        .with_interval(ASKED)
+        .with_retries(3);
+    let listener = listener.tap_io(move |client| {
+        if let Err(e) = SockRef::from(&*client).set_tcp_keepalive(&alive) {
+            tracing::warn!(error = %e, "nobody notices when this client is gone");
+        }
+    });
     let served = axum::serve(listener, routes).with_graceful_shutdown(stop);
     tokio::select! {
         served = served.into_future() => served?,
@@ -130,7 +146,7 @@ fn refusal(
     let id = id.text.as_str();
     tracing::info!(id, ok = false, code = code.name(), field, "out");
     let says = errors::texts(code, &details, reader);
-    let answer = errors::refusal(id, code, field, says, &details);
+    let answer = errors::refusal(id, code, field, says, &details, reader);
     (status, Json(answer)).into_response()
 }
 
@@ -296,7 +312,10 @@ async fn ask<S: Store + 'static, E: Events + 'static>(
     let span = tracing::info_span!("ask", id = id.text);
     let id = Arc::new(id);
     let its = id.clone();
-    let run = async move { core.ask_as(&its, &key, &window, ask).await };
+    // Ends together with this function, also when the client hangs up in the middle of it.
+    let (_here, gone) = oneshot::channel::<()>();
+    let gone = async { _ = gone.await };
+    let run = async move { core.ask_as(&its, &key, &window, ask, gone).await };
     match tokio::spawn(run.instrument(span)).await {
         Ok(answer) => Json(answer).into_response(),
         Err(_) => {

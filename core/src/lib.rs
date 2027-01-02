@@ -1,6 +1,7 @@
 //! Decides. A library: it runs nothing by itself, and knows neither Dolt nor NATS.
 //! gateway -> features -> entities, and gateway -> ports. Never the other way.
 
+mod agents;
 mod clock;
 mod entities;
 mod fault;
@@ -9,6 +10,7 @@ mod gateway;
 mod mark;
 mod parts;
 pub mod ports;
+mod turns;
 
 use blueprint_contract::errors::{Code, Details};
 pub use blueprint_contract::{VERSION, errors::Reader};

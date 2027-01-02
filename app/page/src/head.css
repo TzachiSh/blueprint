@@ -1,0 +1,152 @@
+/* The row on top scrolls away with the page. When it gets narrow, the name of the project goes first, because the "i" says it too, and
+   then the word beside the arrow. Both go to a line that nobody sees, and screen readers still have them. So whatever is put
+   beside the "i" takes its room from there, and nothing here has to know how much. */
+.plan-head {
+  display: flex;
+  flex-wrap: wrap; /* only with very large letters */
+  align-items: center;
+  column-gap: var(--gap-2);
+  min-height: calc(var(--press) + var(--gap-2));
+  font-size: var(--small-font-size);
+}
+.plan-head .where {
+  flex: 1 1 var(--press);
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: var(--gap-3);
+  height: max(var(--press), 1lh);
+  overflow: hidden;
+}
+.plan-head .where > * {
+  height: 100%;
+  line-height: max(var(--press), 1lh);
+}
+.plan-head a {
+  display: flex;
+  flex-wrap: wrap;
+  min-width: var(--press);
+  overflow: hidden;
+  color: var(--act);
+  text-decoration: none;
+}
+.plan-head a:focus-visible {
+  outline-offset: -3px;
+}
+.plan-head a .i {
+  height: 100%;
+}
+.plan-head b {
+  flex: 1 1 4em; /* with less than this a long one says nothing */
+  flex-basis: calc-size(max-content, min(size, 4em)); /* and a short one needs less. Some browsers don't know this yet */
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tools {
+  flex: 0 1 auto;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  align-items: center;
+  margin-inline-start: auto;
+}
+.tools button {
+  display: flex;
+  align-items: center;
+  padding: 0;
+  color: var(--act);
+  font-size: var(--small-font-size);
+  white-space: nowrap;
+}
+.tools .info {
+  justify-content: center;
+  width: var(--press);
+}
+.tools .info .i {
+  width: 26px;
+  height: 26px;
+}
+.plan-title {
+  padding-bottom: var(--gap-3);
+}
+
+/* The thin row. No more than the 4rem that `html` keeps free above what a link or the focus goes to. */
+#page > div.thin {
+  position: fixed;
+  inset: 0 0 auto;
+  z-index: 3;
+  width: auto;
+  margin: 0;
+  container-type: inline-size;
+  font-size: var(--small-font-size);
+  background: var(--card);
+  border-bottom: 1px solid var(--line);
+  box-shadow: 0 2px 10px rgb(0 0 0 / 0.12);
+  visibility: hidden;
+  clip-path: inset(0 0 100% 0);
+}
+/* Below it there is room for its shadow, and for the whole title. */
+#page > div.thin.on {
+  visibility: visible;
+  clip-path: inset(0 0 -100vh 0);
+}
+.thin > div {
+  display: flex;
+  align-items: center;
+  gap: var(--gap-3);
+  width: min(var(--page-width), 100% - 2 * var(--gap-3));
+  min-height: calc(var(--press) + var(--gap-2)); /* large letters need no more, and it lies over what they read */
+  margin-inline: auto;
+}
+.thin .name {
+  flex: 1;
+  padding: 0;
+  color: var(--text);
+}
+.thin .name b {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.thin .full {
+  position: absolute;
+  inset: 100% 0 auto;
+  max-width: none;
+  max-height: 60vh;
+  overflow: auto;
+  padding: var(--gap-3);
+  padding-inline: max(var(--gap-3), (100% - var(--page-width)) / 2);
+  background: var(--card);
+  border-bottom: 1px solid var(--line);
+  box-shadow: 0 8px 10px rgb(0 0 0 / 0.12);
+  font-weight: 600;
+  line-height: var(--head-line);
+}
+/* Two letters of a title say nothing. The window of the whole plan has it. */
+@container (max-width: 17em) {
+  .thin .name {
+    visibility: hidden;
+  }
+}
+/* It is uncovered from its top. The buttons in it stand still from the first moment. */
+@media (prefers-reduced-motion: no-preference) {
+  #page > div.thin {
+    transition: clip-path var(--base) var(--ease), visibility var(--base);
+  }
+}
+.version small {
+  display: block;
+}
+.was-approved {
+  list-style: none;
+}
+.was-approved > li + li {
+  margin-top: var(--gap-2);
+}
+@media (hover: hover) {
+  .tools button:hover,
+  .plan-head a:hover {
+    text-decoration: underline;
+  }
+}

@@ -88,6 +88,12 @@ else
   done < <(find core/src app -type f -name '*.rs')
 fi
 
+# The lines of the list are made anew when what makes them is another one. So the hash is over every file of the plan.
+short=core/src/entities/plan/short.rs
+for file in core/src/entities/plan/*.rs; do
+  grep -qF "include_str!(\"$(basename "$file")\")" "$short" || say "$short leaves out $(basename "$file") in MADE_FROM"
+done
+
 # No part without a check: a line in it names a file that is there.
 while read -r folder; do
   file=

@@ -116,7 +116,7 @@
   margin: 0;
 }
 html {
-  scroll-padding: 1rem 0 calc(var(--bar-height) + var(--gap-3)); /* what gets the focus isn't under the bar */
+  scroll-padding: 4rem 0 calc(var(--bar-height) + var(--gap-3)); /* what gets the focus isn't under the bar */
 }
 body {
   color: var(--text);
@@ -294,35 +294,8 @@ button:is(:disabled, [aria-disabled]) {
   display: inline-block;
   padding-inline-end: var(--gap-2);
 }
-/* Above a question on a phone the way back takes one line, so that the first way is in view. The name of the plan may end in "…",
-   because the whole of it stands right below. It comes late, so the width of what stands before it doesn't depend on it.
-   With very large letters no name would be left, and it takes more lines as elsewhere. */
-@media (min-width: 20em) and (max-width: 51.24em) {
-  .top.short {
-    flex-wrap: nowrap;
-  }
-  .top.short > * {
-    flex: none;
-    max-width: calc(100% - 11em); /* leaves room for the first link and six letters of the last name */
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-  .top.short > :last-child {
-    flex: 0 1 auto;
-    max-width: none;
-  }
-}
 .head {
   padding: var(--gap-1) var(--gap-1) var(--gap-3);
-}
-.head h1 {
-  overflow-wrap: anywhere;
-}
-/* Above a question the name of the plan steps back. */
-.head:has(+ main .one) h1 {
-  font-size: var(--part-font-size);
-  letter-spacing: -0.01em;
 }
 /* On a phone the longest of these sentences needs two lines. */
 .head p {
@@ -340,6 +313,19 @@ button:is(:disabled, [aria-disabled]) {
 .start h2 {
   font-size: var(--head-font-size);
   margin-bottom: var(--gap-2);
+}
+/* page.tsx keeps the place in the list by itself. When the browser did it too, the list would move twice as far. */
+#now,
+.project,
+.more-rows {
+  overflow-anchor: none;
+}
+/* As high with the button as without it. */
+.more-rows {
+  display: flex;
+  align-items: center;
+  min-height: var(--press);
+  margin-bottom: var(--gap-4);
 }
 .project h2 {
   font-size: var(--part-font-size);
@@ -404,6 +390,31 @@ button:is(:disabled, [aria-disabled]) {
 .project .tag.hot {
   color: var(--act);
   background: var(--chosen);
+}
+/* What became of a yes takes the place of "on its way" by itself, and no row may get another height from it. So the two longest lie
+   behind it unseen, however many lines they take with these letters. A hot one has less room, so they always stand as in one. */
+.project .tag.has-room {
+  display: inline-grid;
+}
+.project .tag.has-room > span,
+.project .tag.has-room::before,
+.project .tag.has-room::after {
+  grid-area: 1 / 1;
+  align-self: center;
+}
+.project .tag.has-room::before,
+.project .tag.has-room::after {
+  visibility: hidden;
+}
+.project .tag.has-room::before {
+  content: attr(data-going);
+}
+.project .tag.has-room::after {
+  content: attr(data-not-out);
+}
+.project .tag.has-room:not(.hot)::before,
+.project .tag.has-room:not(.hot)::after {
+  padding-inline: var(--gap-2);
 }
 /* It waits for the owner, and nothing is wrong. */
 .whole h3.hot {
@@ -472,7 +483,8 @@ button:is(:disabled, [aria-disabled]) {
   letter-spacing: -0.012em;
 }
 /* How it is today: the owner decides on it. */
-.one > .text {
+.one > .text,
+.beside-undo > div > .text {
   margin-top: var(--para);
   font-size: var(--read-font-size);
   color: var(--text);
@@ -637,7 +649,6 @@ summary::after {
 .setting {
   font-size: var(--small-font-size);
 }
-.ends,
 .gone s {
   color: var(--beside);
   text-decoration: line-through;
@@ -707,6 +718,10 @@ summary::after {
   content: "✗ ";
 }
 
+/* So that the end comes out from under what the bar says. */
+#page:has(.to-next) > main {
+  padding-bottom: 4rem;
+}
 /* What is so now, and what the owner does, always under the thumb. It has one size, whatever it says. */
 .bar {
   position: sticky;
@@ -763,41 +778,16 @@ summary::after {
   color: var(--danger);
   font-weight: 500;
 }
-/* Each has a place of its own, also on another screen. So a late second press meets nothing.
-   However large the letters are, the longest word fits its place. */
-.do {
-  display: grid;
-  grid-template-areas: "decide end next yes";
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  grid-template-rows: var(--do-height);
-  gap: var(--gap-1);
+.trouble > p {
+  margin: 0;
 }
-.to-decide {
-  grid-area: decide;
-}
-.to-end {
-  grid-area: end;
-}
-.to-next {
-  grid-area: next;
-}
-.yes {
-  grid-area: yes;
-}
-.do > * {
-  border-radius: var(--round);
-  padding: 0;
-  overflow-wrap: normal;
-  font-size: var(--bar-font-size);
-  line-height: 1.25;
-  font-weight: 500;
-  display: grid;
-  place-items: center;
-  text-align: center;
-}
-.do .alt {
-  background: var(--second);
-  text-decoration: none;
+/* Only for screen readers. */
+.heard {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
 }
 @media (min-width: 51.25em) {
   .head p {
@@ -820,9 +810,6 @@ summary::after {
   }
   .now {
     flex: 1;
-  }
-  .do {
-    flex: 0 0 min(32rem, 54%);
   }
 }
 /* Getting in */
@@ -867,4 +854,1398 @@ summary::after {
   font-size: var(--small-font-size);
   font-weight: 500;
   color: var(--act);
+}
+
+/* A plan that waits for a yes: cards, and below them Change and Approve */
+.approval {
+  flex: 1;
+  display: grid;
+  gap: var(--gap-3);
+  align-content: start;
+  padding-bottom: 4rem; /* so that the end comes out from under what the bar says */
+}
+.i {
+  width: 1.25em;
+  height: 1.25em;
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.i.on {
+  color: var(--act);
+}
+.approval :is(.card, .change, .talk) {
+  margin: 0;
+  padding: var(--gap-4);
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: var(--round-card);
+}
+.approval .card,
+.approval .change,
+.over,
+.side {
+  display: grid;
+  gap: var(--gap-2);
+  align-content: start;
+  grid-template-columns: minmax(0, 1fr);
+}
+.over,
+.side {
+  gap: var(--gap-3);
+}
+.head-of {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--gap-1) var(--gap-2);
+}
+.head-of h2 {
+  font-size: var(--part-font-size);
+}
+.head-of small {
+  color: var(--beside);
+}
+.n {
+  min-width: 1.75rem;
+  padding: 0 var(--gap-2);
+  border-radius: var(--round-full);
+  background: var(--second);
+  font-size: var(--small-font-size);
+  font-weight: 600;
+  line-height: 1.75rem;
+  text-align: center;
+}
+/* A name, and beside it what it says. With large letters the name stands above. */
+.pairs {
+  display: grid;
+  gap: var(--gap-2);
+  margin: 0;
+}
+.pairs > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--gap-3);
+  align-items: baseline;
+}
+.pairs dt {
+  flex: 0 0 auto;
+  min-width: min(4.4rem, 100%);
+  max-width: 100%;
+  color: var(--beside);
+  font-size: var(--small-font-size);
+}
+.pairs dd {
+  flex: 1 1 9rem;
+  min-width: 0;
+  margin: 0;
+  line-height: 1.4;
+}
+.pairs .is {
+  font-weight: 600;
+}
+s {
+  color: var(--beside);
+  text-decoration-thickness: 1.5px;
+}
+.mark {
+  overflow-wrap: normal;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  width: fit-content;
+  color: var(--beside);
+  font-size: var(--small-font-size);
+  font-weight: 600;
+  line-height: 1.35;
+}
+.mark.new {
+  color: var(--done);
+}
+.mark:is(.replaced, .mine) {
+  color: var(--act);
+}
+.mark:is(.removed, .danger) {
+  color: var(--danger);
+}
+.mark.danger {
+  padding: 2px var(--gap-2);
+  border-radius: 6px;
+  background: var(--danger-soft);
+}
+.one-of {
+  display: grid;
+}
+.one-of > * {
+  grid-area: 1 / 1;
+  min-width: 0;
+  display: grid;
+  align-content: start;
+  gap: var(--gap-1);
+}
+/* The names that may come keep no room here: `.room` does that. */
+.one-of > :first-child b .swap {
+  position: relative;
+}
+.one-of > :first-child b .swap > [style*="hidden"] {
+  position: absolute;
+  inset: 0;
+  overflow: clip;
+}
+.one-of .room {
+  visibility: hidden;
+}
+[data-says]::before {
+  content: attr(data-says);
+}
+.marks {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 var(--gap-2);
+}
+/* What it says of today stands under the mark. */
+.removes {
+  display: inline-grid;
+  justify-items: start;
+}
+.blocks {
+  font-size: var(--small-font-size);
+  font-weight: 600;
+}
+.alone {
+  display: grid;
+  gap: var(--gap-2);
+  margin: 0;
+  padding: var(--gap-2) 0 0;
+  list-style: none;
+}
+.alone li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--gap-1) var(--gap-3);
+}
+/* What opens has a border and an arrow. */
+.approval .to-page {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: var(--gap-3);
+  align-items: center;
+  width: 100%;
+  min-height: var(--press);
+  padding: 10px var(--gap-3) 10px 14px;
+  border: 1.5px solid var(--edge);
+  border-radius: var(--round);
+  line-height: 1.35;
+}
+.to-page > span {
+  display: grid;
+  gap: var(--gap-1);
+}
+.to-page b {
+  font-weight: 500;
+}
+.to-page small {
+  color: var(--beside);
+}
+.part-of {
+  display: grid;
+  grid-template-columns: max(var(--press), 2.25rem) minmax(0, 1fr);
+  align-items: center;
+  margin-inline-start: -10px;
+}
+.part-of label {
+  display: grid;
+  place-items: center;
+  height: var(--press);
+}
+.part-of input {
+  width: 1.5rem;
+  height: 1.5rem;
+  margin: 0;
+  accent-color: var(--done);
+}
+.lk {
+  min-height: var(--press);
+  padding: 0;
+  color: var(--act);
+  font-size: var(--small-font-size);
+  font-weight: 500;
+}
+.changed,
+.waits,
+.answered {
+  display: grid;
+  gap: var(--gap-3);
+  grid-template-columns: minmax(0, 1fr);
+}
+:is(.changed, .waits, .answered) > .head-of {
+  padding-inline: var(--gap-1);
+}
+.change h3 {
+  font-size: var(--read-font-size);
+}
+/* All of a card opens its details, so its button reaches to the edges. The two others lie above it. */
+.change {
+  position: relative;
+}
+.cover {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 0;
+  padding: 0;
+}
+.cover::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: var(--round-card);
+}
+.change .row > :only-child {
+  grid-column: 1 / -1;
+}
+.change .row > * {
+  display: grid;
+  place-items: center;
+  padding-inline: var(--gap-1);
+  font-size: min(var(--read-font-size), 5.6vw);
+  position: relative;
+  z-index: 1;
+}
+.missed {
+  display: flex;
+  align-items: center;
+  gap: var(--gap-2);
+  margin: 0;
+  color: var(--danger);
+  font-weight: 600;
+}
+.change .row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: stretch;
+  gap: var(--gap-2);
+  margin: var(--gap-1) 0 0;
+}
+/* One card, and below it what goes with it. */
+.approval .changed > .change {
+  padding: 0;
+  gap: 0;
+}
+.one {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--gap-2);
+  align-content: start;
+  padding: var(--gap-4);
+}
+.one + .one {
+  border-top: 1px solid var(--line);
+}
+.approval :is(.waits > .change, .change:has(> .asks)) {
+  border: 2px solid var(--act);
+}
+/* Its text says already that it was pressed. */
+.change .row > [aria-pressed="true"]::before {
+  content: none;
+}
+.ghost {
+  color: var(--act);
+}
+.ghost.hot {
+  color: var(--danger);
+}
+.ghost[aria-disabled="true"] {
+  color: var(--beside);
+}
+:is(.change .ghost, .does .ghost, .use, .act .yes) .swap > * {
+  align-self: center;
+  justify-self: center;
+}
+
+/* After the yes: whose turn it is, and the way to the end. */
+.turn {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0 var(--gap-3);
+  align-items: center;
+}
+.turn h2 {
+  font-size: min(1.375rem, 5.9vw);
+  overflow-wrap: normal;
+}
+.turn p {
+  grid-column: 1 / -1;
+  margin: 0;
+  font-size: var(--small-font-size);
+  line-height: var(--read-line);
+}
+.undo-or-stop {
+  display: grid;
+}
+.undo-or-stop > button {
+  grid-area: 1 / 1;
+  min-height: 48px;
+  padding-inline: min(var(--gap-3), 2.4vw);
+  font-size: min(var(--read-font-size), 5.4vw);
+}
+.undo-or-stop small {
+  display: inline-block;
+  min-width: 5.4em; /* any of its numbers */
+  font-variant-numeric: tabular-nums;
+  font-size: min(var(--small-font-size), 4.4vw);
+  font-weight: 500;
+  white-space: nowrap;
+}
+.undo-or-stop small::before {
+  content: attr(data-left);
+}
+/* Approve of the window stands in the right half. In a low window the page has these two at the same height, so they go to the left. */
+@media (max-height: 30em) {
+  .turn {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+  .undo-or-stop {
+    order: -1;
+  }
+}
+/* With large letters on a phone they stand below the heading. */
+@media (max-width: 16em) {
+  .turn {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .turn h2 {
+    font-size: min(1.375rem, 10vw);
+  }
+  .undo-or-stop {
+    order: 0;
+    width: calc(50% - var(--gap-2));
+  }
+}
+/* The Undo of one press, beside its button. */
+.undo-one {
+  min-height: var(--press);
+  padding-inline: var(--gap-2);
+  background: var(--card);
+  font-size: min(var(--read-font-size), 5.4vw);
+}
+.undo-one small {
+  display: inline-block;
+  min-width: 1.6em;
+  font-variant-numeric: tabular-nums;
+  font-size: min(var(--small-font-size), 4.4vw);
+  font-weight: 500;
+}
+.undo-one small::before {
+  content: attr(data-left);
+}
+.beside-undo {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+.beside-undo > * {
+  grid-area: 1 / 1;
+}
+.beside-undo > div:first-child {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--gap-2);
+  align-content: start;
+}
+.rail {
+  z-index: 1;
+  justify-self: end;
+  margin: calc(-1 * var(--press)) -10px 0 0;
+  pointer-events: none;
+}
+.rail > .undo-one {
+  position: sticky;
+  top: 4rem;
+  pointer-events: auto;
+}
+.shares {
+  display: grid;
+}
+.shares > * {
+  grid-area: 1 / 1;
+}
+.pop .does > .shares {
+  flex: 1;
+}
+/* As wide as each other, and none narrower than its longest word. What doesn't fit goes to the next line. */
+.pop .does :is(button, .shares) {
+  min-width: min-content;
+  overflow-wrap: normal;
+}
+.uses {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--gap-2);
+  margin-top: var(--gap-3);
+}
+.its-mark:empty {
+  display: none;
+}
+.way-on {
+  margin: var(--gap-2) 0 0;
+  padding: 0;
+  list-style: none;
+}
+.way-on > li {
+  position: relative;
+  display: grid;
+  grid-template-columns: 1.5rem minmax(0, 1fr);
+  gap: var(--gap-3);
+  padding-bottom: var(--gap-3);
+}
+.way-on > li:last-child {
+  padding: 0;
+}
+/* From each to the next one. */
+.way-on > li:not(:last-child)::before {
+  content: "";
+  position: absolute;
+  inset: 2.2rem auto -0.6rem calc(0.75rem - 1px);
+  width: 2px;
+  background: var(--line);
+}
+.way-on small {
+  color: var(--beside);
+  font-size: var(--small-font-size);
+}
+.way-on small.trouble {
+  color: var(--danger);
+}
+.dot,
+.spot {
+  display: grid;
+  place-items: center;
+  box-sizing: border-box;
+  width: 1.5rem;
+  height: 1.5rem;
+  border: 2px solid var(--edge);
+  border-radius: 50%;
+  background: var(--card);
+}
+.dot {
+  margin-top: 0.6rem;
+}
+.dot.done {
+  border-color: var(--done);
+  background: var(--done);
+  color: var(--card);
+}
+.dot.now {
+  border: 0.45rem solid var(--act);
+}
+/*
+ * Where Approve of the window was, a late second press meets nothing: a page that it opened would hold the yes back. So the plan begins
+ * below the screen, and in a low window the way on does too.
+ */
+.after-yes {
+  min-height: calc(100svh - 4rem);
+}
+@media (max-height: 40em) {
+  .after-yes .turn {
+    min-height: calc(100svh - 5rem);
+    align-content: start;
+  }
+}
+.stage {
+  display: grid;
+  gap: var(--gap-2);
+  align-content: center;
+  min-width: 0;
+  min-height: 2.75rem;
+  margin: 0;
+}
+p.stage {
+  display: block;
+  padding-top: 0.7rem;
+}
+.stage > b {
+  padding-top: 0.6rem;
+}
+.stage p {
+  margin: 0;
+}
+.stage > .unfold {
+  padding: 6px var(--gap-3);
+  color: inherit;
+  font-weight: 400;
+  text-align: start;
+}
+.tasks {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border: 1.5px solid var(--edge);
+  border-radius: var(--round);
+}
+.tasks li + li {
+  border-top: 1px solid var(--line);
+}
+.approval .tasks .to-page {
+  border: 0;
+}
+.tasks .to-page > span {
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: var(--gap-3);
+  align-items: center;
+}
+.tasks small {
+  display: block;
+  color: var(--act);
+  font-weight: 600;
+}
+.spot {
+  width: 1.2rem;
+  height: 1.2rem;
+}
+.spot.accepted {
+  border: 0;
+  color: var(--done);
+}
+.spot:is(.built, .back) {
+  border-color: var(--act);
+}
+.spot.stuck {
+  border-color: var(--danger);
+  background: var(--danger);
+}
+/* The other way of a decision, with its own button. */
+.pop .way-of {
+  padding: var(--gap-3);
+  border: 1.5px solid var(--edge);
+  border-radius: var(--round);
+}
+.pop .use {
+  display: grid;
+  place-items: center;
+}
+
+
+/* Change and Approve, always side by side, and above them what keeps them from approving */
+.yes-bar {
+  background: var(--card);
+}
+/* Its lower edge can lie within a pixel, where the page would shine through. An outline lies across that edge, and unlike a box it
+   doesn't make the page longer: at the end of the page the bar would jump by that much. */
+.yes-bar::after {
+  content: "";
+  position: absolute;
+  inset: auto 0 0;
+  outline: 4px solid var(--card);
+}
+.yes-bar > .act {
+  position: relative;
+  display: grid;
+  grid-template: minmax(52px, auto) / repeat(2, minmax(0, 1fr));
+  gap: var(--gap-2);
+  align-items: center;
+  width: 100%;
+  padding: 8px var(--gap-3) calc(10px + env(safe-area-inset-bottom, 0px));
+}
+.act > :is(button, a) {
+  display: grid;
+  place-items: center;
+  align-self: stretch;
+  text-decoration: none;
+  min-height: 52px;
+  padding-inline: 6px;
+  font-size: min(var(--read-font-size), 6vw);
+  white-space: nowrap;
+}
+/* It is there only while it says something, and grows upwards. */
+.act .says {
+  position: absolute;
+  inset: auto 0 100%;
+  padding: 0 var(--gap-3);
+  border-top: 1px solid var(--line);
+  display: grid;
+  /* The last row is as high with a link or a line of text as with two lines. Else what stands above it would move. */
+  grid-template: "told told" "up up" "more side" minmax(max(var(--press), 2.6em + 8px), auto) / minmax(0, 1fr) auto;
+  column-gap: var(--gap-3);
+  align-items: center;
+  background: var(--card);
+  font-size: min(var(--bar-font-size), 4.4vw);
+  font-weight: 500;
+  line-height: 1.3;
+}
+.act [hidden] {
+  display: none;
+}
+.act .told {
+  grid-area: told;
+  /* A long message scrolls by itself, so the links below it keep their place. */
+  max-height: min(8rem, 30svh);
+  overflow: auto;
+}
+.act .told > .trouble {
+  padding-block: var(--gap-2) var(--gap-1);
+}
+.act .more-of {
+  grid-area: more;
+  display: grid;
+  align-items: center;
+}
+.act .more-of > * {
+  grid-area: 1 / 1;
+}
+.act .more-of > p {
+  padding-block: 4px;
+}
+.act :is(.to-new, .to-lost) {
+  grid-area: side;
+  justify-self: end;
+}
+.act :is(.to-new, .to-lost).up {
+  grid-area: up;
+}
+.act .to-lost {
+  display: flex;
+  white-space: nowrap;
+  gap: var(--gap-2);
+  align-items: center;
+}
+.act .says.none {
+  display: none;
+}
+.act .says .link {
+  min-height: var(--press);
+  text-align: start;
+  font-weight: 500;
+}
+.act .to-new .link {
+  white-space: nowrap;
+}
+.act :is(.ask, .to-end) {
+  grid-area: 1 / 1;
+}
+.act :is(.yes, .to-next) {
+  grid-area: 1 / 2;
+}
+
+.pop .does button {
+  flex: 1 1 auto;
+  display: grid;
+  place-items: center;
+  font-size: min(var(--read-font-size), 5.6vw);
+}
+/* The window of Approve. It lies above the button that opened it, so a late second press there meets nothing. */
+#page > .pop.sure {
+  inset: 0 0 var(--clear);
+  max-height: none;
+  /* One height, whatever opens in it, so Approve never moves. */
+  height: min(34.5rem, 100dvh - var(--clear) - 20px);
+}
+/* What changed is in sight before the last press, also below three losses of three lines. */
+#page > .pop.sure:has(.both > section) {
+  height: min(42rem, 100dvh - var(--clear) - 20px);
+}
+.before-yes h3 {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.before-yes section {
+  padding-block: var(--gap-1);
+  border-top: 1px solid var(--line);
+}
+.before-yes > section:first-child {
+  border: 0;
+}
+.pop .in > .before-yes {
+  display: block;
+}
+.warns {
+  display: flex;
+  align-items: center;
+  gap: var(--gap-2);
+  color: var(--danger);
+}
+.before-yes :is(h3, h4),
+.goes-on button {
+  font-size: min(var(--read-font-size), 6.4vw);
+}
+.before-yes h4 {
+  margin-top: var(--gap-2);
+}
+.before-yes ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.losses li + li {
+  border-top: 1px solid var(--line);
+}
+/* What opens in place: its words, and an arrow at the end of the line. */
+.unfold {
+  padding-inline: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--gap-3);
+  width: 100%;
+  min-height: var(--press);
+  padding-block: 6px;
+  line-height: 1.35;
+}
+.unfold > span {
+  min-width: 0;
+}
+.unfold .mark {
+  margin-inline-end: var(--gap-2);
+  font-size: min(var(--small-font-size), 5.6vw);
+  vertical-align: middle;
+}
+.unfold .n + .mark {
+  margin-inline: var(--gap-1) 0;
+}
+.unfold .n {
+  display: inline-block;
+  margin-inline-start: var(--gap-1);
+}
+.opened-in {
+  display: grid;
+  gap: var(--gap-1);
+  padding: 0 var(--gap-5, 24px) var(--gap-3) 0;
+  line-height: 1.4;
+}
+.link.all {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  text-decoration: none;
+}
+.sure header h2 {
+  font-size: min(1.375rem, 7.4vw);
+}
+/* In a low window More stands between the two buttons. */
+@media (max-height: 30em) and (orientation: landscape) {
+  .pop.sure header {
+    padding-block: 10px 6px;
+  }
+  .pop.sure header h2 {
+    font-size: min(1.375rem, 7.4vh);
+  }
+  .before-yes :is(h3, h4, .n, .quiet, .unfold) {
+    font-size: min(var(--read-font-size), 7.4vh);
+    line-height: 1.3;
+  }
+  .pop.sure footer {
+    min-height: 0;
+    padding-block: 8px;
+    border-top: 1px solid var(--line);
+  }
+  .pop.sure .does {
+    display: grid;
+    grid-template-columns: 1fr min(12rem, 26vw) 1fr;
+  }
+  .pop.sure .does button {
+    height: 48px;
+    min-height: 0;
+    padding-block: 0;
+    font-size: min(var(--read-font-size), 7.4vh);
+  }
+  .sure .does > :last-child {
+    grid-column: 3;
+  }
+  .sure .page > .over-end > * {
+    bottom: 0;
+  }
+  .sure .goes-on {
+    position: absolute;
+    z-index: 1;
+    inset: auto calc(50% - min(6rem, 13vw)) 8px;
+    height: 48px;
+  }
+  .sure .goes-on > p {
+    inset: auto auto calc(100% + 9px) 50%;
+    translate: -50%;
+    justify-content: center;
+    width: min(40rem, 100vw - 32px);
+    max-width: none;
+    height: 1.9rem;
+    padding: 0;
+    font-size: min(var(--small-font-size), 6vh);
+    background: var(--card);
+    border-top: 1px solid var(--line);
+  }
+  .sure .goes-on button {
+    justify-content: center;
+    border: 0;
+    height: 100%;
+    font-size: min(var(--read-font-size), 7.4vh);
+  }
+}
+.lost {
+  display: grid;
+  gap: var(--gap-1);
+  justify-items: start;
+}
+.lost p {
+  margin: 0;
+}
+.pop .part > * + :is(.pairs, .lost) {
+  margin-top: var(--gap-2);
+}
+.calm {
+  font-weight: 600;
+}
+.read li {
+  display: grid;
+  gap: 3px;
+  padding-block: var(--gap-2);
+  border-top: 1px solid var(--line);
+  line-height: 1.4;
+}
+.read li:first-child {
+  border: 0;
+}
+/* It lies over the end of the text, so at the end no room is empty. */
+.goes-on {
+  position: sticky;
+  z-index: 1;
+  height: 0;
+  bottom: var(--foot);
+  flex: none;
+}
+/* pop.tsx says when the window goes on `below`, and when what changed is `ahead` there. */
+.pop:not(.below) .goes-on > button,
+.pop:not(.ahead) .goes-on > p {
+  visibility: hidden;
+}
+/* What changed, in one line beside More, while it is further down. */
+.goes-on > p {
+  position: absolute;
+  z-index: 1;
+  inset: auto auto 0 0;
+  display: flex;
+  align-items: center;
+  height: var(--press);
+  max-width: calc(100% - min(5.5rem, 34vw));
+  margin: 0;
+  padding-inline-start: 20px;
+  font-size: min(var(--small-font-size), 4.7vw);
+  font-weight: 600;
+  line-height: 1.2;
+  pointer-events: none;
+}
+.goes-on > p + button {
+  justify-content: flex-end;
+  padding-inline: 20px;
+}
+/* What is so now, above More. */
+.over-end {
+  position: sticky;
+  z-index: 1;
+  height: 0;
+  bottom: var(--foot);
+  flex: none;
+}
+.over-end > * {
+  position: absolute;
+  inset: auto 0 0;
+  margin: 0;
+  max-height: 30svh;
+  overflow: auto;
+  padding: var(--gap-2) 20px;
+  background: var(--card);
+  border-top: 1px solid var(--line);
+}
+/* More comes when something opens, and never where the opened row stands. */
+@media not ((max-height: 30em) and (orientation: landscape)) {
+  .sure .in:has(.both > section)::after {
+    content: "";
+    display: block;
+    flex: none;
+    height: var(--press);
+  }
+}
+.below .over-end > * {
+  bottom: var(--press);
+}
+.sure .in.had-over.had-over::after {
+  content: "";
+  display: block;
+  flex: none;
+  height: min(6rem, 30svh);
+}
+.goes-on button {
+  position: absolute;
+  inset: auto 0 0;
+  background: var(--card);
+  border-top: 1px solid var(--line);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  justify-content: center;
+}
+
+/* What opens: one popup in the middle, on every screen. Its heading, its cross and what one can do are always in view. */
+.pop textarea {
+  field-sizing: fixed;
+  height: 8rem;
+  resize: none;
+}
+#page > .pop {
+  position: fixed;
+  inset: 0;
+  width: min(40rem, 100vw - 32px);
+  max-width: none;
+  max-height: calc(100dvh - clamp(32px, 14dvh, 128px));
+  margin: auto;
+  padding: 0;
+  border: 0;
+  border-radius: 20px;
+  overflow: hidden;
+  background: var(--card);
+  color: var(--text);
+  box-shadow: 0 12px 48px rgb(0 0 0 / 0.28);
+}
+.pop[open] {
+  display: flex;
+}
+.pop::backdrop {
+  background: rgb(10 12 16 / 0.55);
+}
+/* Where a bar for scrolling takes room, the page would jump without it. */
+@media (hover: none) {
+  html:has(.pop[open]) {
+    overflow: hidden;
+  }
+}
+.pop .x {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  display: grid;
+  place-items: center;
+  width: var(--press);
+  height: var(--press);
+  padding: 0;
+  border-radius: 50%;
+  background: var(--second);
+}
+.pop .page {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  min-height: 0;
+}
+.pop .page[hidden] {
+  display: none;
+}
+/* The way back has the line of the cross, on every page of the popup, so the heading stands at one place. */
+.pop header {
+  flex: none;
+  padding: 18px 68px 12px 20px;
+}
+.pop header.turned {
+  padding: 62px 20px 12px;
+}
+.pop header h2 {
+  line-height: 1.25;
+}
+.pop .up {
+  position: absolute;
+  top: 12px;
+  left: 14px;
+  display: flex;
+  align-items: center;
+  color: var(--act);
+  font-size: var(--small-font-size);
+  font-weight: 500;
+}
+.pop .in {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  overflow-anchor: none; /* pop.tsx puts it where it was. The browser would move it once more after the pages were measured. */
+  padding: 0 20px 28px;
+}
+.pop .in > * + * {
+  margin-top: var(--gap-3);
+}
+.pop .in > * + .part {
+  margin-top: 22px;
+}
+.pop .part > h3 {
+  font-size: var(--read-font-size);
+  margin-bottom: var(--gap-1);
+}
+.pop .part > h4 {
+  font-size: var(--small-font-size);
+  color: var(--beside);
+  margin-top: var(--gap-3);
+}
+.pop .to-page {
+  width: calc(100% + 40px);
+  margin-inline: -20px;
+  padding: 10px 16px 10px 20px;
+  border-top: 1px solid var(--line);
+  line-height: 1.35;
+}
+.pop .to-page {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: var(--gap-3);
+  align-items: center;
+}
+.pop .marks + * {
+  margin-top: var(--gap-2);
+}
+/* It covers what scrolls, so it is a layer of its own. */
+.pop footer {
+  position: sticky;
+  bottom: 0;
+  background: var(--card);
+  display: grid;
+  align-content: end;
+  flex: none;
+  min-height: var(--foot);
+  border-top: 1px solid var(--line);
+  padding: 12px 20px 14px;
+}
+/* It keeps the room of the buttons of the other pages: a late second press on a row down there would meet one of them. */
+.pop footer.none {
+  min-height: var(--room);
+  align-content: stretch;
+  border-color: transparent;
+  padding-block: 0;
+}
+.pop footer.none:has(.goes-on) {
+  border-color: var(--line);
+}
+.pop footer .goes-on {
+  position: static;
+  height: auto;
+  display: grid;
+}
+.pop footer .goes-on button {
+  position: static;
+  border: 0;
+}
+.pop .note {
+  font-size: var(--small-font-size);
+  line-height: 1.45;
+  color: var(--beside);
+}
+/* What went wrong lies over the end of the text and over the note, as the bar grows upwards. So nothing moves, and no room is empty. */
+.pop .note {
+  position: relative;
+}
+.pop .note .trouble {
+  position: absolute;
+  inset: auto 0 0;
+  margin-inline: -20px;
+  padding: var(--gap-2) 20px;
+  border-top: 1px solid var(--line);
+  max-height: 7em;
+  overflow: auto;
+  background: var(--card);
+}
+/* Where a field is open, what went wrong takes the lower part of its room. So it covers nothing that they typed, and nothing moves. */
+.pop textarea:has(+ .trouble) {
+  height: 4.5rem;
+  min-height: 0;
+  margin-bottom: 0;
+}
+.pop textarea + .trouble {
+  height: 3.5rem;
+  margin: 0;
+  overflow: auto;
+}
+.page:has(.pen > .trouble) .note {
+  > .trouble > p,
+  > .trouble:not(:has(.copies)) {
+    display: none;
+  }
+  &:not(:has(.copies)) > div {
+    visibility: visible !important;
+  }
+}
+.pop .note:has(> :not(.trouble)) + .does {
+  margin-top: var(--gap-2);
+}
+.pop .does {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.pop .does button {
+  flex: 1;
+  padding-inline: var(--gap-2);
+  min-height: 48px;
+}
+.pop .does .first {
+  display: contents;
+}
+.pop .does .only {
+  order: 1;
+  max-width: min(50% - 5px, 10rem); /* the link in the bar that leads here lies left of it */
+  margin-inline-start: auto;
+}
+/* It has no room of its own, so the words beside it stay on their line. */
+.pop .typed::after {
+  content: "•";
+  position: absolute;
+  margin-inline-start: 2px;
+}
+/* With very large letters all of it scrolls, and only the cross stays. */
+.tight .page {
+  display: block;
+  overflow: auto;
+  overflow-anchor: none;
+  scroll-padding-bottom: var(--foot);
+}
+.tight .in {
+  overflow: visible;
+}
+@media (hover: hover) {
+  :is(.to-page, .pop .x, .ghost):hover {
+    background: var(--chosen);
+  }
+  .lk:hover {
+    text-decoration: underline;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .pop[open] {
+    animation: appears var(--quick) var(--ease);
+  }
+  @keyframes appears {
+    from {
+      opacity: 0;
+    }
+  }
+}
+@media (min-width: 51.25em) {
+  .over {
+    grid-template-columns: 1fr 1.1fr;
+  }
+  .over:not(:has(> .side > *)),
+  .over:not(:has(> .side + *)) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .changed,
+  .waits,
+  .answered {
+    grid-template-columns: repeat(auto-fit, minmax(24rem, 1fr));
+  }
+  :is(.changed, .waits, .answered) > .head-of {
+    grid-column: 1 / -1;
+  }
+  .yes-bar > .act {
+    grid-template: 3.875rem / minmax(0, 1fr) 11rem 11rem;
+    width: min(var(--page-width), 100% - 2 * var(--gap-3));
+    margin-inline: auto;
+    padding: 5px var(--gap-4);
+  }
+  /* The links stand beside the buttons. Only a longer text lies above all of it. */
+  .act .says {
+    position: static;
+    grid-area: 1 / 1;
+    grid-template: "more lost new" 100% / minmax(0, 1fr) 7.5rem 10.5rem;
+    height: 100%;
+    padding: 0;
+    border: 0;
+    overflow: visible;
+    background: none;
+  }
+  .act .says:not(.lost-too) {
+    grid-template-columns: minmax(0, 1fr) 0 auto;
+  }
+  .act .told {
+    position: absolute;
+    inset: auto 0 100%;
+    max-height: 9rem;
+    overflow: auto;
+    padding: var(--gap-1) var(--gap-4);
+    border-top: 1px solid var(--line);
+    background: var(--card);
+  }
+  .act .told:empty {
+    display: none;
+  }
+  .act .to-new, .act .to-new.up {
+    grid-area: new;
+  }
+  .act .to-lost, .act .to-lost.up {
+    grid-area: lost;
+  }
+  .act :is(.ask, .to-end) {
+    grid-area: 1 / 2;
+  }
+  .act :is(.yes, .to-next) {
+    grid-area: 1 / 3;
+  }
+  .pop .x {
+    top: 20px;
+    right: 20px;
+  }
+  .pop .up {
+    top: 20px;
+    left: 26px;
+  }
+  .pop header {
+    padding: 26px 84px 14px 32px;
+  }
+  .pop header.turned {
+    padding: 72px 32px 14px;
+  }
+  .pop .in {
+    padding: 0 32px 36px;
+  }
+  .pop .to-page {
+    width: calc(100% + 64px);
+    margin-inline: -32px;
+    padding: 13px 28px 13px 32px;
+  }
+  .pop footer {
+    padding: 16px 32px 20px;
+  }
+  .over-end > * {
+    padding-inline: 32px;
+  }
+  .goes-on > p {
+    padding-inline-start: 32px;
+  }
+  .goes-on > p + button {
+    padding-inline: 32px;
+  }
+  .pop .note .trouble {
+    margin-inline: -32px;
+    padding-inline: 32px;
+  }
+}
+
+/* A low window needs its height for the plan. What the bar says stands beside its buttons there. */
+@media (max-height: 30em) and (min-width: 40em) {
+  .yes-bar > .act {
+    grid-template: 3rem / minmax(0, 1fr) repeat(2, minmax(7.25rem, auto));
+  }
+  .act > :is(button, a) {
+    min-height: 48px;
+  }
+  /* The links stand beside the buttons. Only a longer text lies above all of it. */
+  .act .says {
+    position: static;
+    grid-area: 1 / 1;
+    grid-template: "more lost new" 100% / minmax(0, 1fr) 7.5rem 10.5rem;
+    height: 100%;
+    padding: 0;
+    border: 0;
+    overflow: visible;
+    background: none;
+  }
+  .act .says:not(.lost-too) {
+    grid-template-columns: minmax(0, 1fr) 0 auto;
+  }
+  .act .told {
+    position: absolute;
+    inset: auto 0 100%;
+    max-height: 9rem;
+    overflow: auto;
+    padding: var(--gap-1) var(--gap-4);
+    border-top: 1px solid var(--line);
+    background: var(--card);
+  }
+  .act .told:empty {
+    display: none;
+  }
+  .act .to-new, .act .to-new.up {
+    grid-area: new;
+  }
+  .act .to-lost, .act .to-lost.up {
+    grid-area: lost;
+  }
+  .act :is(.ask, .to-end) {
+    grid-area: 1 / 2;
+  }
+  .act :is(.yes, .to-next) {
+    grid-area: 1 / 3;
+  }
+}
+.for > span {
+  display: block;
+  margin-top: var(--gap-1);
+}
+.for > .lost {
+  display: grid;
+}
+.not-saved {
+  display: grid;
+  gap: var(--gap-3);
+}
+.not-saved ul {
+  display: grid;
+  gap: var(--gap-4);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.not-saved li + li {
+  padding-top: var(--gap-4);
+  border-top: 1px solid var(--line);
+}
+.not-saved p {
+  margin: 0;
+}
+.not-saved .state {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: var(--gap-3);
+  align-items: center;
+}
+.not-saved .ways {
+  display: grid;
+  justify-items: end;
+}
+.not-saved .ways > .link {
+  grid-area: 1 / 1;
+  text-align: end;
+}
+.not-saved .state .link {
+  min-height: var(--press);
+}
+.not-saved .row {
+  margin-top: 0;
+}
+/* With large letters on a phone the words have the whole width. The box stands above them, and the arrow below. */
+@media (max-width: 16em) {
+  .approval .to-page,
+  .pop .to-page {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--gap-1);
+  }
+  .approval .to-page {
+    padding-inline: 10px;
+  }
+  .to-page > .i {
+    justify-self: end;
+  }
+  .part-of {
+    grid-template-columns: minmax(0, 1fr);
+    margin-inline-start: 0;
+  }
+  .part-of label {
+    justify-self: start;
+    width: max(var(--press), 2.25rem);
+    height: max(var(--press), 2.25rem);
+    margin-inline-start: -10px;
+  }
 }

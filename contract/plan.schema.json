@@ -1,7 +1,7 @@
 {
  "$schema": "https://json-schema.org/draft/2020-12/schema",
  "title": "Plan",
- "description": "Draft 0.9, only what the agent writes. What the owner said is kept apart. A field that a client doesn't know is kept, passed on, and shown as its title and text. Only `v` and `id` are needed to save it. What `send` needs is in `x-to-send`. The form in the guide is made from this file, in this order, without what has `x-form: false`",
+ "description": "Draft 0.9, only what the agent writes. What the owner said is kept apart. A field that a client doesn't know is kept, passed on, and shown as its title and text. Only `v` and `id` are needed to save it. What `send` needs is in `x-to-send`, by its place, and `*` is each entry of a list. The form in the guide is made from this file, in this order, without what has `x-form: false`",
  "type": "object",
  "required": [
   "v",
@@ -15,7 +15,16 @@
   "things",
   "contract",
   "steps",
-  "build"
+  "build",
+  "short/gets",
+  "short/lost",
+  "decisions/*/name",
+  "decisions/*/good",
+  "decisions/*/bad",
+  "decisions/*/instead/*/name",
+  "decisions/*/instead/*/good",
+  "decisions/*/instead/*/bad",
+  "setup/*/name"
  ],
  "properties": {
   "v": {
@@ -77,7 +86,7 @@
      },
      "today": {
       "type": "string",
-      "description": "The problem: what happens today and why it is bad, by a real case. In the first question of a subject, before it, how the agent got here"
+      "description": "The case: a real one, told in the order it happens, until the owner sees what goes wrong"
      },
      "instead": {
       "type": "array",
@@ -97,18 +106,38 @@
          "type": "string",
          "pattern": "\\S",
          "description": "What the owner gets with it, and what it costs"
+        },
+        "name": {
+         "type": "string",
+         "pattern": "\\S",
+         "description": "Short: the way, in a few words"
+        },
+        "good": {
+         "type": "string",
+         "pattern": "\\S",
+         "description": "Short: what the owner gets with it"
+        },
+        "bad": {
+         "type": "string",
+         "pattern": "\\S",
+         "description": "Short: what it costs"
+        },
+        "lost": {
+         "type": "string",
+         "pattern": "\\S",
+         "description": "Short: what can't be undone because of it. Left out when nothing is"
         }
        },
        "additionalProperties": {}
       },
-      "description": "The other ways: two for a question, or one when there is no third. The owner can take one with a press"
+      "description": "The other ways that the agent would really build. The owner can take one with a press"
      },
      "weight": {
       "enum": [
        "large",
        "small"
       ],
-      "description": "large: a question that the owner would have minded not being asked. Sensible owners would choose differently, others will rely on it, it is hard to undo, or it says who may see, change or do something. small: all else. The owner chooses how much they see"
+      "description": "large: a question that only the owner can answer. Always when the pick goes against something they asked for, or when it says who may see, change or do something. small: what the agent decided itself. The owner chooses how much they see"
      },
      "lasting": {
       "type": "boolean",
@@ -121,6 +150,31 @@
        "type": "string"
       },
       "description": "The lines of the contract that say what was decided, with the one that others rely on"
+     },
+     "name": {
+      "type": "string",
+      "pattern": "\\S",
+      "description": "Short: the agent's pick, in a few words"
+     },
+     "good": {
+      "type": "string",
+      "pattern": "\\S",
+      "description": "Short: what the owner gets with the pick"
+     },
+     "bad": {
+      "type": "string",
+      "pattern": "\\S",
+      "description": "Short: what the pick costs"
+     },
+     "lost": {
+      "type": "string",
+      "pattern": "\\S",
+      "description": "Short: what can't be undone because of the pick. Left out when nothing is"
+     },
+     "story": {
+      "type": "string",
+      "pattern": "\\S",
+      "description": "Short: what happened that brought the question up. Left out when nothing did"
      }
     },
     "additionalProperties": {}
@@ -361,6 +415,11 @@
       "type": "string",
       "pattern": "\\S",
       "description": "What to do for it, and where to put a password or a key. Never the password itself"
+     },
+     "name": {
+      "type": "string",
+      "pattern": "\\S",
+      "description": "Short: what it is, in a few words"
      }
     },
     "additionalProperties": {}
@@ -376,6 +435,140 @@
   "build": {
    "type": "string",
    "description": "Size, how many agents and why"
+  },
+  "short": {
+   "type": "object",
+   "required": [],
+   "description": "What the owner sees first, in a few words. It says nothing that the rest of the plan doesn't say",
+   "properties": {
+    "gets": {
+     "type": "string",
+     "pattern": "\\S",
+     "description": "What the owner gets, in one sentence"
+    },
+    "shows": {
+     "type": "array",
+     "items": {
+      "type": "object",
+      "required": [
+       "now",
+       "then"
+      ],
+      "properties": {
+       "of": {
+        "type": "string",
+        "pattern": "\\S",
+        "description": "When one sees it"
+       },
+       "now": {
+        "type": "string",
+        "pattern": "\\S",
+        "description": "How it is today"
+       },
+       "then": {
+        "type": "string",
+        "pattern": "\\S",
+        "description": "How it will be"
+       }
+      },
+      "additionalProperties": {}
+     },
+     "description": "What one can see of it, now and then, the clearest first. Only when there is something to see"
+    },
+    "limit": {
+     "type": "string",
+     "pattern": "\\S",
+     "description": "What won't work for a while, or what has to wait, and how long"
+    },
+    "lost": {
+     "type": "array",
+     "items": {
+      "type": "object",
+      "required": [
+       "what"
+      ],
+      "properties": {
+       "what": {
+        "type": "string",
+        "pattern": "\\S",
+        "description": "What is lost, or can't change any more"
+       },
+       "when": {
+        "type": "string",
+        "pattern": "\\S",
+        "description": "When that happens"
+       },
+       "more": {
+        "type": "string",
+        "pattern": "\\S",
+        "description": "What else the owner should know of it"
+       },
+       "later": {
+        "type": "boolean",
+        "description": "true: nothing is lost, but it can't be changed later"
+       }
+      },
+      "additionalProperties": {}
+     },
+     "description": "Each thing that can't be undone. Empty: nothing is lost for good. Left out, which `send` refuses: the agent didn't say"
+    },
+    "was": {
+     "type": "array",
+     "items": {
+      "type": "object",
+      "required": [
+       "why"
+      ],
+      "oneOf": [
+       {
+        "required": [
+         "line"
+        ]
+       },
+       {
+        "required": [
+         "decision"
+        ]
+       },
+       {
+        "required": [
+         "step"
+        ]
+       }
+      ],
+      "properties": {
+       "line": {
+        "type": "string",
+        "pattern": "\\S",
+        "description": "The key of the line, <thing>/<line>"
+       },
+       "decision": {
+        "type": "string",
+        "pattern": "\\S",
+        "description": "In place of `line`: the key of the decision"
+       },
+       "step": {
+        "type": "string",
+        "pattern": "\\S",
+        "description": "In place of `line`: the key of a step that they approved. Nothing waits for this one"
+       },
+       "name": {
+        "type": "string",
+        "pattern": "\\S",
+        "description": "What they had approved, in a few words that say first what it is about"
+       },
+       "why": {
+        "type": "string",
+        "pattern": "\\S",
+        "description": "Why it is gone or different, or ends"
+       }
+      },
+      "additionalProperties": {}
+     },
+     "description": "For each line of the contract that the owner approved, and each decision where they took a way, that is gone or different now: the reason. Also for each line with `ends` that they haven't approved so, in a first plan too. One without it asks the owner before they can approve. For a step that they approved and that is taken out, a reason too, and nothing waits for it"
+    }
+   },
+   "additionalProperties": {}
   },
   "extensions": {
    "type": "object",

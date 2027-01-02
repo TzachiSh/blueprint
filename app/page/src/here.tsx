@@ -1,20 +1,22 @@
 // The plan that is on the screen, what the owner presses on it, and the small pieces that every part of it is made of.
 import type { Capability, Parts, Plan, Say, Screen } from "blueprint-sdk";
-import { createContext, type ReactNode, useCallback, useContext, useId, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+import { createContext, type ReactNode, type Ref, useCallback, useContext, useId, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { flushSync } from "react-dom";
-import type { Refusal } from "./blueprint.ts";
-import { fields, type News } from "./compare.ts";
+import type { Broke, Refusal } from "./blueprint.ts";
+import { Trouble } from "./broke.tsx";
+import { fieldName, fields, type News, places } from "./compare.ts";
 import { isText, keep, kept, names, version, watch } from "./kept.ts";
-import { argsOf, isInDoubt, isYes, leave as leaveUnsaved, type Press as Pressed, type Said, say, textOf } from "./said.ts";
+import { argsOf, brokenOf, isBefore, isInDoubt, isYes, leave as leaveUnsaved, passes, type Press as Pressed, type Said, say, textOf, undo } from "./said.ts";
 import { isTheirs } from "./saw.ts";
 import { Press } from "./shell.tsx";
+import { t } from "./texts.ts";
 
 /** What is on the screen. It stays as it is until the owner goes on, so nothing in it moves by itself. */
 export type Still = {
   screen: Screen;
   parts: Parts;
   can: Capability[];
-  /** What the agent wrote anew since the owner saw it: every place that isn't as it was. */
+  /** What the agent changed since the owner saw it: every place that isn't as it was. */
   news: News[];
   /** They saw the whole plan before, so whatever isn't in `news` is as it was. */
   isAll: boolean;
@@ -33,9 +35,11 @@ export type Here = Still & {
   /** What they said and the plan doesn't have yet. */
   said: Said[];
   /** What went wrong. It stands in the bar, on whichever screen they are by then. */
-  trouble: string | undefined;
+  trouble: Wrong | undefined;
   show: () => void;
 };
+/** What went wrong, in one text. `broke` is the ask that it is about, when the owner can't mend that alone. */
+export type Wrong = { says: string; broke?: Broke | undefined };
 export const Where = createContext<Here | undefined>(undefined);
 export function useHere(): Here {
   const here = useContext(Where);
@@ -52,42 +56,73 @@ export const planOf = (screen: Screen) => screen.plan as unknown as Partial<Plan
 export const link = (...parts: string[]) => `#/${parts.map(encodeURIComponent).join("/")}`;
 export const many = (n: number, one: string, more = `${one}s`) => `${n} ${n === 1 ? one : more}`;
 
-// An answer that got lost looks the same as an ask that never arrived.
-export const AWAY = "Blueprint is away. If this isn’t sent yet, nothing is lost: press again when it is back, and it counts once.";
+/** What isn't saved only for now. */
+function unsure(one: Said, began: number): string | undefined {
+  const is = passes(one, began);
+  return is && t(is === "cant" ? "outCant" : "outMaybe");
+}
 export function told(no: Refusal | "away" | "old"): string {
-  if (no === "away") return AWAY;
-  if (no === "old") return "You approved the plan after that, so it doesn’t count any more. Press again if you still want it.";
-  if (no.field === "saw") return "The agent wrote this anew since you looked.";
-  if (no.field === "store") return "Blueprint can’t save right now. Press again in a moment.";
-  if (no.field === "connection") return "Blueprint doesn’t know this page any more. Start it again: blueprint up.";
-  return `This was refused: ${no.says}.`;
+  // An answer that got lost looks the same as an ask that never arrived.
+  if (no === "away") return t("outAway");
+  if (no === "old") return t("outOld");
+  if (no.field === "saw") return t("outChanged");
+  if (no.field === "connection") return t("outPage");
+  return t("outRefused", { says: no.says });
+}
+/** What they pressed or wrote, by itself. */
+export function pressed(one: Said): string {
+  const { choose, ready, taken, stop } = argsOf(one);
+  if (stop) return t("stop");
+  if (taken) return one.about ?? t("allRight");
+  if (ready !== undefined) return t(ready ? "markSet" : "markTaken");
+  const words = textOf(one);
+  if (words === t("restoreWords") || words === t("revertWords")) return t(words === t("restoreWords") ? "restore" : "revert");
+  return `“${choose ?? words ?? ""}”`;
 }
 function named(one: Said): string | undefined {
   const { choose, ready, taken, stop } = argsOf(one);
-  if (stop) return "your Stop";
-  if (taken) return "your “All right”";
-  if (one.ask.do === "drop") return "that you drop the plan";
-  if (choose !== undefined) return `“${choose}” for “${one.about}”`;
-  if (ready !== undefined) return `${ready ? "your mark" : "that you took your mark away"} on “${one.about}”`;
-  return textOf(one) && `“${textOf(one)}”`;
+  if (stop) return t("itsStop");
+  if (taken) return t("itsButton", { name: one.about ?? t("allRight") });
+  if (one.ask.do === "drop") return t("itsDrop");
+  if (choose !== undefined) return t("itsWay", { way: choose, about: one.about ?? "" });
+  if (ready !== undefined) return t(ready ? "itsMark" : "itsNoMark", { about: one.about ?? "" });
+  const words = textOf(one);
+  return words && t("itsWords", { words });
+}
+/** Whether what they said still has somewhere to go. Words can be said on what is gone, and Restore is about that. */
+export function hasPlace(screen: Screen, one: Said): boolean {
+  const { on = "", choose, words } = argsOf(one);
+  if (one.ask.do === "drop" || on === "plan") return true;
+  if (on.startsWith("line/")) return screen.lines.some(({ n }) => on === `line/${n}`);
+  if (words !== undefined && screen.approved && on in places(screen.approved.plan)) return true;
+  if (words !== undefined && screen.gone.some((gone) => on === ("decision" in gone ? `decisions/${gone.decision}` : `contract/${gone.line}`))) return true;
+  const place = places(screen.plan)[on] as unknown as Decision | undefined;
+  return !!place && (choose === undefined || place.decided === choose || !!place.instead?.some(({ says }) => says === choose));
 }
 /** What isn't saved, in one text. All of it is named, because it may be on another screen by then. */
-export function unsaved(at: string, said: Said[], began: number): string | undefined {
+export function unsaved(at: string, said: Said[], { screen, began }: Here["now"], /** Beside the place itself, so it has no name. */ isThere = false): Wrong | undefined {
   const says: string[] = [];
+  let broke: Broke | undefined;
   const all = said.filter((one) => one.why && !isYes(one));
   const last = all.findLast((one) => argsOf(one).choose) ?? all.at(-1);
   if (last?.why && last.why !== "past") {
     const known = all.flatMap((one) => named(one) ?? []);
-    if (known.length > 0) says.push(`Not saved: ${known.join(", ")}.`);
-    says.push(told(last.why));
-    if (typeof last.why === "object" && last.why.field === "saw" && !argsOf(last).choose) says.push("So this didn’t count.");
-    if (names(`draft/${at}/`).some((name) => name.replace(/^says /, "") === argsOf(last).on)) says.push("What you typed is still here.");
+    // More than one stands by name in the window that the link beside this opens. There each has "Try again".
+    if (isThere) says.push(t("outNot"));
+    else if (known.length === 1) says.push(t("outNotOf", { what: known[0] ?? "" }));
+    if (hasPlace(screen, last)) broke = brokenOf(last);
+    says.push(!hasPlace(screen, last) ? t("outNoPlace") : unsure(last, began) ?? told(last.why));
+    if (typeof last.why === "object" && last.why.field === "saw" && !argsOf(last).choose) says.push(t("outNoCount"));
+    if (names(`draft/${at}/`).some((name) => name.replace(/^says /, "") === argsOf(last).on)) says.push(t("outTyped"));
   }
-  const no = said.findLast((one) => isYes(one) && !isInDoubt(one, began))?.why;
-  if (no === "past") says.push("Something that you said isn’t saved, so nothing is approved.");
-  else if (no === "away") says.push("Your yes didn’t arrive: it isn’t approved. Press again.");
-  else if (typeof no === "object") says.push(no.field === "saw" ? "The plan changed since you looked, so nothing is approved. Look at the new one." : told(no));
-  return says.length > 0 ? says.join(" ") : undefined;
+  const yes = said.findLast((one) => isYes(one) && one.why && !isInDoubt(one, began));
+  const no = yes?.why;
+  if (yes && isBefore(yes, screen)) says.push(t("outNewer"));
+  else if (no === "past") says.push(t("outPast"));
+  else if (no === "away") says.push(t("outYes"));
+  else if (typeof no === "object") says.push(no.field === "saw" ? t("outNewer") : t("outYesNot", { why: yes && passes(yes, began) ? `${t("outCant")} ${t("outAgain")}` : told(no) }));
+  if (yes && !isBefore(yes, screen)) broke ??= brokenOf(yes);
+  return says.length > 0 ? { says: says.join(" "), broke } : undefined;
 }
 
 /** The mark of a line as the owner knows it: as it is on the screen, or as their own sentence left it since. */
@@ -96,18 +131,21 @@ export function markOf({ screen, now }: Pick<Here, "screen" | "now">, on: string
 }
 
 export type SayArgs = Say["args"];
-/** Says something to Blueprint. What becomes of it is in `said`. `field` is where its words stand. */
-export function useSay(): (args: SayArgs | "approve" | "drop", field?: string) => void {
+/**
+ * Says something to Blueprint. What becomes of it is in `said`. `field` is where its words stand, and `button` its name, where others do the same.
+ * `hasUndo`: it goes out after five seconds, and an Undo stands at it until then.
+ */
+export function useSay(hasUndo = false): (args: SayArgs | "approve" | "drop", field?: string, button?: string) => void {
   const { project, plan, at, screen, now } = useHere();
-  return (args, field) => {
+  return (args, field, button) => {
     const ask: Pressed =
       args === "drop" ? { do: args, project, plan }
       : args === "approve" ? { do: args, project, plan, args: { saw: now.screen.view } }
       : { do: "say", project, plan, args };
     const on = typeof args === "object" ? args.on : "";
     const { decisions, setup } = planOf(screen);
-    const about = decisions?.find((one) => on === `decisions/${one.key}`)?.about ?? setup?.find((one) => on === `setup/${one.key}`)?.what;
-    say(at, ask, { rev: now.screen.rev, about, field });
+    const about = button ?? decisions?.find((one) => on === `decisions/${one.key}`)?.about ?? setup?.find((one) => on === `setup/${one.key}`)?.what;
+    say(at, ask, { rev: now.screen.rev, ...(args === "approve" && { was: now.screen.approved?.at }), about, field, ...(hasUndo && { hasUndo }) });
   };
 }
 /** Whether something like this is on its way. */
@@ -135,7 +173,7 @@ export function Fold({ title, note, children, open }: { title: string; note?: st
   );
 }
 
-/** Whether the agent wrote this place anew. `was` is nothing when it is new. */
+/** Whether the agent changed this place. `was` is nothing when it is new. */
 export function useNews(on: string): News | undefined {
   return useHere().news.find((news) => news.on === on);
 }
@@ -153,7 +191,22 @@ export function Swap({ all, is, className }: { all: (string | undefined)[]; is: 
 /** The mark on a place that is new, or not as it was. */
 export function NewsTag({ on }: { on: string }) {
   const news = useNews(on);
-  return news && <span className="tag new">{news.was === undefined ? "New" : "Written anew"}</span>;
+  return news && <span className="tag new">{t(news.was === undefined ? "new" : "replaced")}</span>;
+}
+
+/**
+ * What only they can set up, as they left it: a press shows at once, and the next one takes it back. One that isn't saved shows no more,
+ * and the bar tells it. It is busy until Blueprint has it.
+ */
+export function SetupBox({ of, label }: { of: string; label?: string }) {
+  const { screen, now, said } = useHere();
+  const can = useCan();
+  const say = useSay();
+  const on = `setup/${of}`;
+  const saw = screen.marks[on] ?? "";
+  const last = said.findLast((one) => !one.why && argsOf(one).on === on && argsOf(one).saw === saw && argsOf(one).ready !== undefined);
+  const ready = last ? !!argsOf(last).ready : now.screen.ready[of]?.saw === saw;
+  return <input type="checkbox" aria-label={label} aria-busy={!!last} checked={ready} disabled={!can || !now.parts.setup} onChange={() => say({ on, ready: !ready, saw })} />;
 }
 
 /** The fields that this page doesn't know, by their name and as text. */
@@ -164,7 +217,7 @@ export function Rest({ of, but }: { of: Record<string, unknown>; but: string[] }
     <dl className="facts">
       {others.map(([name, value]) => (
         <div key={name}>
-          <dt>{name}</dt>
+          <dt>{fieldName(name)}</dt>
           <dd dir="auto" className="text">{typeof value === "string" ? value : JSON.stringify(value, null, 1)}</dd>
         </div>
       ))}
@@ -175,20 +228,31 @@ export function Rest({ of, but }: { of: Record<string, unknown>; but: string[] }
 /** What somebody typed stays in the browser with each letter, until it is sent or they throw it away. */
 export function useDraft(name: string): [string, (text: string) => void] {
   useSyncExternalStore(watch, version);
-  const key = `draft/${useHere().at}/${name}`;
-  return [kept(key, isText) ?? "", (text) => keep(key, text || undefined)];
+  const { at } = useHere();
+  const key = `draft/${at}/${name}`;
+  return [
+    kept(key, isText) ?? "",
+    (text) => {
+      // It is for the agent, so a yes that still has its Undo waits for it, as it does for everything that isn't sent.
+      if (text) undo(at);
+      keep(key, text || undefined);
+    },
+  ];
 }
 
 type Left = { text: string; isSent: boolean };
 const Leaves = createContext<[Record<string, Left>, (change: (all: Record<string, Left>) => Record<string, Left>) => void]>([{}, () => {}]);
-/** What the owner sent or threw away on this screen stays in its place until they go on. */
+/** What stands here gets no shorter: when a fold is closed at the end of the page, the browser would push all of it down. */
 export function Stays({ children }: { children: ReactNode }) {
-  // It gets no shorter either: when a fold is closed at the end of the page, the browser would push all of it down.
   const keeps = (box: HTMLDivElement) => {
     const grows = new ResizeObserver(() => void (box.style.minHeight = `${box.offsetHeight}px`));
     grows.observe(box);
     return () => grows.disconnect();
   };
+  return <Keeps><div className="stays" ref={useCallback(keeps, [])}>{children}</div></Keeps>;
+}
+/** What the owner sent or threw away on this screen stays in its place until they go on. */
+export function Keeps({ children }: { children: ReactNode }) {
   const [all, setAll] = useState<Record<string, Left>>({});
   // Whatever is on its way, also from another screen or tab, stays in its field once it is saved.
   const goes = useHere().said.filter((one) => one.field !== undefined && !one.why);
@@ -197,11 +261,7 @@ export function Stays({ children }: { children: ReactNode }) {
     if (ids) setAll((all) => ({ ...all, ...Object.fromEntries(goes.map((one) => [one.field, { text: textOf(one) ?? "", isSent: true }])) }));
     // oxlint-disable-next-line react/exhaustive-deps
   }, [ids]);
-  return (
-    <Leaves.Provider value={[all, setAll]}>
-      <div className="stays" ref={useCallback(keeps, [])}>{children}</div>
-    </Leaves.Provider>
-  );
+  return <Leaves.Provider value={[all, setAll]}>{children}</Leaves.Provider>;
 }
 /** What stands typed at a place, and what became of it. */
 export function useTyped(name: string) {
@@ -225,56 +285,70 @@ export function Sends({ name, send, args }: { name: string; send: string; args: 
   return (
     <div className="row">
       <Press className="main" aria-pressed={!busy && !!left?.isSent} isOff={busy || !draft} onClick={() => say(args(draft.trim()), name)}>{send}</Press>
-      <Press className="ghost" aria-pressed={left ? !left.isSent : false} isOff={busy || !draft} onClick={throwAway}>Throw it away</Press>
-      <Press className="link" isAway={!left || left.isSent} onClick={() => left && setDraft(left.text)}>Put it back</Press>
+      <Press className="ghost" aria-pressed={left ? !left.isSent : false} isAway={!draft && !left} isOff={busy || !draft} onClick={throwAway}>{t("discard")}</Press>
+      <Press className="link" isAway={!left || left.isSent} onClick={() => left && setDraft(left.text)}>{t("undoDiscard")}</Press>
     </div>
   );
 }
 
-/** Where the owner writes. It opens below its button, and is open when something stands in it already. */
-export function Pen(props: {
+export type Writes = {
   /** The name of what is kept. */
   name: string;
-  open: string;
   label: string;
   send: string;
   /** What stands there at first. */
   first?: string;
   hint?: string;
   args: (text: string) => SayArgs;
-}) {
+};
+/** Where the owner writes, and what becomes of it. */
+export function Field({ field, ...props }: Writes & { field?: Ref<HTMLTextAreaElement> }) {
   const { draft, setDraft, left } = useTyped(props.name);
-  const [isOpen, setOpen] = useState(!!draft);
   /** What stands in the field when nobody wrote anything: only spaces, or what stood there at first. */
   const [blank, setBlank] = useState<string>();
-  const field = useRef<HTMLTextAreaElement>(null);
   const id = useId();
+  const told = useContext(Told);
+  return (
+    <div className={draft ? "pen unsent" : "pen"}>
+      <label htmlFor={id}>{props.label}</label>
+      {props.hint && <p className="quiet">{props.hint}</p>}
+      <textarea
+        id={id}
+        ref={field}
+        dir="auto"
+        value={draft || (left?.text ?? blank ?? props.first ?? "")}
+        onChange={(e) => {
+          const { value } = e.target;
+          const isBlank = ["", props.first?.trim()].includes(value.trim());
+          setBlank(isBlank ? value : undefined);
+          setDraft(isBlank ? "" : value);
+        }}
+      />
+      {told && <Trouble is={{ says: told.says }} scrolls />}
+      <Sends name={props.name} send={props.send} args={props.args} />
+    </div>
+  );
+}
+/**
+ * What went wrong with a press in this window. A field gives the sentence a part of its own room, so that it covers nothing. Its button
+ * stands at the foot of the window, where nobody types.
+ */
+export const Told = createContext<Wrong | undefined>(undefined);
+/** One place for a button that only opens something, and for an Undo. */
+export const Shares = ({ undo, children }: { undo: { is: ReactNode } | undefined; children: ReactNode }) => (undo ? <span className="shares">{children}{undo.is}</span> : children);
+/** It opens below its button, and is open when something stands in it already. */
+export function Pen({ open: opens, undo, ...props }: Writes & { open: string; /** The Undo of the button beside it, in the place of this one while it is there. */ undo?: { is: ReactNode; isThere: boolean } }) {
+  const { draft } = useTyped(props.name);
+  const [isOpen, setOpen] = useState(!!draft);
+  const field = useRef<HTMLTextAreaElement>(null);
   const open = () => {
     flushSync(() => setOpen(true));
     field.current?.focus({ preventScroll: true });
   };
   return (
     <>
-      <Press className="link" aria-expanded={isOpen} isOff={isOpen} onClick={open}>{props.open}</Press>
-      {isOpen && (
-        <div className={draft ? "pen unsent" : "pen"}>
-          <label htmlFor={id}>{props.label}</label>
-          {props.hint && <p className="quiet">{props.hint}</p>}
-          <textarea
-            id={id}
-            ref={field}
-            dir="auto"
-            value={draft || (left?.text ?? blank ?? props.first ?? "")}
-            onChange={(e) => {
-              const { value } = e.target;
-              const isBlank = ["", props.first?.trim()].includes(value.trim());
-              setBlank(isBlank ? value : undefined);
-              setDraft(isBlank ? "" : value);
-            }}
-          />
-          <Sends name={props.name} send={props.send} args={props.args} />
-        </div>
-      )}
+      <Shares undo={undo}><Press className="link" aria-expanded={isOpen} isAway={!!undo?.isThere} isOff={isOpen} onClick={open}>{opens}</Press></Shares>
+      {isOpen && <Field {...props} field={field} />}
     </>
   );
 }
@@ -292,9 +366,16 @@ export function Talk({ on }: { on: string }) {
   return lines.map((line) => <OneLine key={line.n} n={line.n} />);
 }
 
+/** They took what the agent said there. Something else that they said there closes its line too, and that is no yes to it. */
+export const isAccepted = ({ now }: Here, n: number) => {
+  const line = now.screen.lines.find((one) => one.n === n);
+  return !!line?.closed && line.did !== "taken back" && !now.screen.lines.some((one) => one.on === `line/${n}`);
+};
+const [HAS_THIS, TOOK_BACK] = ["The agent has this now.", "You took this back. The agent does nothing with it."];
 /** One line of either side. One of the agent that is open has two answers. */
 export function OneLine({ n }: { n: number }) {
-  const { screen, now } = useHere();
+  const here = useHere();
+  const { screen, now } = here;
   const can = useCan();
   const say = useSay();
   const busy = useOut((one) => argsOf(one).on === `line/${n}`);
@@ -303,6 +384,8 @@ export function OneLine({ n }: { n: number }) {
   const mine = line.by === "owner";
   const open = !line.closed;
   const isClosed = !!now.screen.lines.find((x) => x.n === n)?.closed;
+  // They went back to what stood there, after this came on the screen.
+  const isBack = now.screen.lines.find((x) => x.n === n)?.did === "taken back";
   const isAnswered = now.screen.lines.some((x) => x.on === `line/${n}`);
   return (
     <div className={open && !mine ? "talk hot" : "talk"} id={`line-${n}`}>
@@ -316,10 +399,10 @@ export function OneLine({ n }: { n: number }) {
           {line.how}
         </p>
       )}
-      {mine && open && <p className="quiet">The agent has this now.</p>}
+      {mine && open && <p className="quiet"><Swap all={[HAS_THIS, TOOK_BACK]} is={isBack ? TOOK_BACK : HAS_THIS} /></p>}
       {!mine && open && can && (
         <div className="row">
-          <Press className="main" aria-pressed={isClosed && !isAnswered} isOff={busy || isClosed} onClick={() => say({ on: `line/${n}`, taken: true })}>All right</Press>
+          <Press className="main" aria-pressed={isAccepted(here, n)} isOff={busy || isClosed} onClick={() => say({ on: `line/${n}`, taken: true })}>All right</Press>
           <Pen name={`line/${n}`} open="Answer it" label="Your answer" send="Send it" args={(words) => ({ on: `line/${n}`, words })} />
         </div>
       )}

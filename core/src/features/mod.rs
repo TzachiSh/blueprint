@@ -4,22 +4,26 @@ mod answer;
 mod approve;
 mod grant;
 mod read;
+pub use read::Page;
 mod write;
 // report, search and things come with their tasks, #10 to #12: each adds its folder and its `mod` here,
 // a function for each of its asks, and its line in `ON`. Until then the gateway refuses their asks.
 
 use crate::{
     No, Parts,
+    agents::Agents,
     clock::By,
     entities::{
         access::Table,
         plan::{Form, Plan},
     },
     no,
+    ports::Lined,
 };
 use blueprint_contract::{asks::Capability, code};
 use serde::Serialize;
 use serde_json::{Map, Value};
+use std::time::Duration;
 
 /// What an ask loads. The gateway reads this and knows no ask by name.
 #[expect(dead_code, reason = "the features that load a project name them")]
@@ -29,8 +33,10 @@ pub enum Load {
     Plan,
     /// This plan, to change. `begins`: also one that isn't there yet.
     ChangePlan { begins: bool },
-    /// All plans of the project. `waits`: until one of them changes.
-    Plans { waits: bool },
+    /// All plans of the project.
+    Plans,
+    /// The lines of the list: of the project, or of all that this connection may read.
+    Lines,
     /// What is known about the project, to read.
     Project,
     /// What is known about the project, to change. It is saved together with the plan.
@@ -45,12 +51,23 @@ pub enum Load {
 pub struct Loaded<'a> {
     pub form: &'a Form,
     pub parts: &'a Parts,
+    /// Who of the agents is there.
+    pub agents: &'a Agents,
     /// The table of connections, when the ask loads it.
     pub access: Option<Table>,
     /// The plan that the ask names, when the ask loads it.
     pub plan: Option<Plan>,
     /// All plans of the project, when the ask loads them.
     pub plans: Plans,
+    /// The lines of the list, when the ask loads them.
+    pub lines: Lines,
+}
+
+#[derive(Default)]
+pub struct Lines {
+    pub open: Vec<Lined>,
+    /// Only for an ask for the done ones.
+    pub done: Vec<Lined>,
 }
 
 /// The plans of a project, by their id.
@@ -83,6 +100,9 @@ pub struct Who<'a> {
     pub project: Option<&'a str>,
 }
 
+/// What ends a wait, once it is another one than when the wait began.
+pub type News = fn(&Loaded, &Who) -> Value;
+
 /// Gets the records and the args, which fit the schema. Gives what stands beside `ok` in the answer.
 pub type Run = fn(&mut Loaded, &Value, &Who) -> Result<Map<String, Value>, No>;
 
@@ -90,6 +110,10 @@ pub type Run = fn(&mut Loaded, &Value, &Who) -> Result<Map<String, Value>, No>;
 pub struct Ask {
     pub name: &'static str,
     pub loads: &'static [Load],
+    /// For an ask that waits.
+    pub news: Option<News>,
+    /// So long it may take in all. Then it is refused. Only for one that changes nothing.
+    pub limit: Option<Duration>,
     pub run: Run,
 }
 

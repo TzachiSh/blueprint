@@ -1,4 +1,4 @@
-//! What a plan is, what is open on it and for whom, where it stands, its marks, and bringing an old one up.
+//! What a plan is, what is open on it and for whom, where it stands, and its marks.
 //! In: a plan. Out: an answer about it. One that can't be read is named, and hides no other.
 //! Check: checks/tests/planning.rs
 //!
@@ -8,15 +8,18 @@ mod answers;
 mod change;
 mod form;
 mod handled;
+mod reasons;
+mod short;
 
 pub use form::Form;
 pub use handled::Handled;
+pub use short::{Short, line, made_by};
 
 use crate::{No, clock::By, fault::together, mark::mark, no};
 use blueprint_contract::{
     asks::{
         Approved, Capability, Gone, Item, ItemApprove, ItemBuild, ItemElsewhere, ItemLine,
-        ItemSetUp, ItemWrite, Listed, Look, Press, Said, SaidBy, Screen, Sentence, Stage,
+        ItemSetUp, ItemWrite, Look, Press, Said, SaidBy, Screen, Sentence, Stage, WaitsFor,
     },
     code,
     plan::{self, PlanThingsItemState as State},
@@ -33,7 +36,6 @@ pub struct Plan {
     plan: Map<String, Value>,
     pub rev: u64,
     /// When it was last changed. The gateway sets it at each save.
-    #[serde(default)]
     pub at: u64,
     state: Stage,
     /// The window that has it.
@@ -41,22 +43,19 @@ pub struct Plan {
     /// Each time that the agent took something out since the last approval. What is out now, `taken_out` says.
     gone: Vec<Gone>,
     /// The words of both sides, by their number.
-    #[serde(default)]
     lines: Vec<Line>,
     /// Which decisions the owner looked at, by key.
-    #[serde(default)]
     seen: BTreeMap<String, Look>,
     /// What the owner said is set up, by key.
-    #[serde(default)]
     ready: BTreeMap<String, Look>,
     /// The lines of the contract that the owner wrote themselves, by key.
-    #[serde(default)]
     wrote: BTreeMap<String, Wrote>,
-    #[serde(default)]
+    /// What they want back, by its place. It is over once they say something else there, or the agent said `not`.
+    wants: BTreeMap<String, Wish>,
+    /// The way that they took last, by its decision.
+    took: BTreeMap<String, Took>,
     stopped: Option<Press>,
-    #[serde(default)]
     dropped: Option<Press>,
-    #[serde(default)]
     approved: Option<Approved>,
 }
 
@@ -89,12 +88,34 @@ struct Chose {
     contract: BTreeMap<String, String>,
 }
 
+/// The way that they took last at a decision, and what was there before it. That counts for nothing since.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Took {
+    way: String,
+    rev: u64,
+    /// The last line about a change that they had by then.
+    heard: u64,
+    reasons: Vec<String>,
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Wrote {
     sentence: Sentence,
-    /// What the owner heard last about what stands there now.
+    /// What stood in its place when the agent said `not`, and why.
     told: Option<String>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Wish {
+    /// Their line that says so.
+    n: u64,
+    /// The text that they want back, as it was when they said so.
+    says: String,
+    /// The plan ended it. So it is back also when the plan leaves it out: then it holds as before.
+    stays: bool,
 }
 
 impl Plan {
@@ -114,13 +135,15 @@ impl Plan {
             seen: BTreeMap::new(),
             ready: BTreeMap::new(),
             wrote: BTreeMap::new(),
+            wants: BTreeMap::new(),
+            took: BTreeMap::new(),
             stopped: None,
             dropped: None,
             approved: None,
         }
     }
 
-    /// Nothing when it isn't a plan that this version knows. There is no older version to bring up yet.
+    /// Nothing when it isn't a plan that this version knows.
     pub fn read(record: &Value, form: &Form) -> Option<Self> {
         let plan: Self = serde_json::from_value(record.clone()).ok()?;
         let approved = &record["approved"];
@@ -200,6 +223,7 @@ impl Plan {
             wrong.push(No::new(code!("no_change_to_send"), "plan", []));
         }
         together(wrong)?;
+        self.tell_what_differs(by);
         self.state = Stage::WithTheOwner;
         self.stopped = None;
         let lines = self.entries("contract");
@@ -209,16 +233,19 @@ impl Plan {
 
     /// What the owner can't decide without, and what doesn't hang together.
     fn unfit(&self, form: &Form) -> Result<Vec<No>, No> {
-        let gap = |part: &String| {
-            let code = match self.plan.get(part) {
-                Some(Value::String(text)) if text.is_empty() => code!("part_empty"),
-                Some(Value::Array(all)) if all.is_empty() => code!("part_empty"),
-                None => code!("part_missing"),
-                _ => return None,
+        let gap = |(part, is_empty): (String, bool)| {
+            let code = if is_empty {
+                code!("part_empty")
+            } else {
+                code!("part_missing")
             };
-            Some(No::new(code, "plan", [("part", json!(part))]))
+            No::new(code, "plan", [("part", json!(part))])
         };
-        let mut out: Vec<No> = form.to_send.iter().filter_map(gap).collect();
+        let mut out: Vec<No> = form
+            .gaps(&Value::Object(self.plan.clone()))
+            .into_iter()
+            .map(gap)
+            .collect();
         let plan = self.typed()?;
         let steps: HashSet<&str> = plan.steps.iter().map(|x| x.key.as_str()).collect();
         let lines: HashSet<&str> = plan.contract.iter().map(|x| x.key.as_str()).collect();
@@ -289,30 +316,43 @@ impl Plan {
         if self.state == Stage::Dropped {
             return Vec::new();
         }
-        let unready = self.unready(waits);
         if can.contains(&Capability::Write) {
-            return self.for_agent(window, unready);
+            return self.for_agent(window, self.unready(waits));
         }
-        let mut open = self.open_lines(SaidBy::Agent);
-        if self.state == Stage::WithTheOwner && open.is_empty() {
-            let waits = self.lines.iter().any(|x| x.open_of(SaidBy::Owner));
-            if waits || !can.contains(&Capability::Approve) {
-                return Vec::new();
+        // `waits_for` alone decides what waits for the owner, for the list too. Here it gets its items.
+        let all = self.short().waits_for(can, waits).into_iter();
+        let items = all.flat_map(|one| match one.for_ {
+            WaitsFor::Answer => self.open_lines(SaidBy::Agent),
+            WaitsFor::Approve => {
+                let approve = ItemApprove {
+                    approve: self.rev,
+                    handled: self.handled(),
+                    not_looked_at: self.not_looked_at(),
+                };
+                vec![approve.into()]
             }
-            let approve = ItemApprove {
-                approve: self.rev,
-                handled: self.handled(),
-                not_looked_at: self.not_looked_at(),
-            };
-            return vec![approve.into()];
-        }
-        if !can.contains(&Capability::Answer) {
-            return Vec::new();
-        }
-        if self.state == Stage::Approved && !unready.is_empty() {
-            open.push(ItemSetUp { set_up: unready }.into());
-        }
+            WaitsFor::Setup => {
+                let set_up = self.unready(waits);
+                vec![ItemSetUp { set_up }.into()]
+            }
+        });
+        items.collect()
+    }
+
+    /// The same without what waits for somebody else, or is there only to know.
+    pub fn work_for(&self, can: &[Capability], window: &str, waits: bool) -> Vec<Item> {
+        let mut open = self.open_for(can, window, waits);
+        open.retain(|item| match item {
+            Item::Build(now) => !now.build.is_empty() || !now.have_another_agent_review.is_empty(),
+            Item::Elsewhere(_) => false,
+            _ => true,
+        });
         open
+    }
+
+    /// Nothing more comes of it.
+    pub fn is_over(&self) -> bool {
+        matches!(self.stage(), Stage::Done | Stage::Dropped)
     }
 
     fn for_agent(&self, window: &str, unready: Vec<String>) -> Vec<Item> {
@@ -366,23 +406,35 @@ impl Plan {
     fn open_lines(&self, by: SaidBy) -> Vec<Item> {
         let open = self.lines.iter().filter(|line| line.open_of(by));
         let item = |line: &Line| {
-            let about = line.said.on.strip_prefix("line/");
-            let about = about.and_then(|n| n.parse().ok());
-            let about = about.filter(|n| by == SaidBy::Owner && *n < line.said.n);
-            let about = about.and_then(|n: u64| self.lines.iter().find(|x| x.said.n == n));
+            let about = self.place(&line.said.on);
+            let about = about.filter(|on| by == SaidBy::Owner && *on != line.said.on);
             // Only of the owner's: to the owner the words say it.
             let owners = |is: bool| (is && by == SaidBy::Owner).then_some(true);
             ItemLine {
                 line: line.said.n,
                 on: line.said.on.clone(),
                 words: line.said.words.clone(),
-                about: about.map(|about| about.said.on.clone()),
+                about: about.map(str::to_string),
                 chosen: owners(line.chose.is_some()),
                 rewritten: owners(line.said.rewritten.is_some()),
+                back: owners(line.said.back.is_some()),
             }
             .into()
         };
         open.map(item).collect()
+    }
+
+    /// What words are about. An answer is about the same place as the line that it answers, however many answers there are
+    /// between. Nothing when there is no such line.
+    fn place<'a>(&'a self, mut on: &'a str) -> Option<&'a str> {
+        let mut before = self.lines.len() as u64 + 1;
+        while let Some(n) = on.strip_prefix("line/") {
+            // It answers an earlier one, so this comes to an end.
+            let n: u64 = n.parse().ok().filter(|n| (1..before).contains(n))?;
+            on = &self.lines[n as usize - 1].said.on;
+            before = n;
+        }
+        Some(on)
     }
 
     /// The lines of the owner that the agent handled since the last approval.
@@ -441,16 +493,9 @@ impl Plan {
         changed.cloned().collect()
     }
 
-    pub fn listed(&self) -> Listed {
-        Listed {
-            plan: self.id().into(),
-            title: self.text("title").map(str::to_string),
-            stage: self.stage(),
-            has: self.has.clone(),
-            steps: self.entries("steps").count() as u64,
-            accepted: 0,
-            bugs: 0,
-        }
+    /// The window that has it.
+    pub fn has(&self) -> &str {
+        &self.has
     }
 
     /// All there is on it. What nobody can say yet is empty: the reports come with #10, and what is agreed already

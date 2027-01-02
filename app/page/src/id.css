@@ -1,0 +1,22 @@
+/* Quiet, at the end of the details. */
+.id-row {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: var(--gap-3);
+  align-items: start;
+  border-top: 1px solid var(--line);
+  padding-top: var(--gap-1);
+}
+.id-row p {
+  padding-block: calc((var(--press) - 1.5em) / 2);
+  font-size: var(--small-font-size);
+}
+.id-row code {
+  color: var(--beside);
+  user-select: all;
+}
+.id-row .link {
+  font-size: var(--small-font-size);
+  text-align: end;
+}

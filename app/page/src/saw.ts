@@ -20,12 +20,12 @@ type Saw = {
 /** What the plan on the screen is compared with. */
 export type Base = Pick<Saw, "base" | "baseAll">;
 
-/** How it is kept: `seen` once, and of the others only what differs. Another number for another shape. */
+/** How it is kept: `seen` once, and of the others only what differs. */
 type Differs = Record<string, [] | [unknown]>;
-type Stored = { v: 2; rev: number; seen: Places; all: boolean; content: Differs; base: Differs; baseAll: boolean };
+type Stored = { rev: number; seen: Places; all: boolean; content: Differs; base: Differs; baseAll: boolean };
 const isDiffers = (x: unknown): x is Differs => isObject(x) && Object.values(x).every((one) => Array.isArray(one) && one.length < 2);
 const isStored = (x: unknown): x is Stored =>
-  isObject(x) && x.v === 2 && typeof x.rev === "number" && typeof x.all === "boolean" && typeof x.baseAll === "boolean" &&
+  isObject(x) && typeof x.rev === "number" && typeof x.all === "boolean" && typeof x.baseAll === "boolean" &&
   isObject(x.seen) && isDiffers(x.content) && isDiffers(x.base);
 
 const differs = (from: Places, to: Places): Differs =>
@@ -44,7 +44,7 @@ function load(at: string): Saw | undefined {
   return is && { ...is, content: apply(is.seen, is.content), base: apply(is.seen, is.base) };
 }
 function save(at: string, { rev, seen, all, content, base, baseAll }: Saw): void {
-  const is: Stored = { v: 2, rev, seen, all, content: differs(seen, content), base: differs(seen, base), baseAll };
+  const is: Stored = { rev, seen, all, content: differs(seen, content), base: differs(seen, base), baseAll };
   if (!same(is, kept(`saw/${at}`, isStored))) keep(`saw/${at}`, is);
 }
 
@@ -71,7 +71,7 @@ export function arrive(at: string, screen: Screen): Saw {
   if (isOver(screen)) return { rev: screen.rev, seen: now, all: true, content: now, base: now, baseAll: true };
   let saw: Saw = load(at) ?? { rev: 0, seen: {}, all: false, content: now, base: {}, baseAll: false };
   const { approved } = screen;
-  if (approved && approved.rev > saw.rev) {
+  if (approved && approved.rev >= saw.rev) {
     const seen = places(approved.plan);
     saw = { rev: approved.rev, seen, all: true, content: seen, base: seen, baseAll: true };
   }
@@ -90,10 +90,15 @@ export function see(at: string, screen: Screen, only?: string[]): void {
 }
 
 /** What the page is drawn from. What the owner presses on it shows where they pressed, and isn't in here. */
-const drawn = ({ plan, gone, today, holds, lines }: Screen) =>
-  [plan, gone, today, holds, lines.filter((line) => line.by === "agent" || line.how).map((line) => [line.n, line.how])];
+const drawn = ({ plan, today, holds, lines }: Screen) =>
+  [plan, today, holds, lines.filter((line) => line.by === "agent" || line.how).map((line) => [line.n, line.how])];
 export const hasChanged = (old: Screen, now: Screen): boolean => old !== now && !same(drawn(old), drawn(now));
 
-/** Every place that isn't as the owner last saw it. What they never saw can't be compared. */
+/**
+ * Every place that isn't as they approved it, whatever they looked at since. Of a plan that they never approved, or that is over: every
+ * place that isn't as they last saw it. What they never saw can't be compared.
+ */
 export const newsOf = (screen: Screen, { base, baseAll }: Base): News[] =>
-  compare(base, places(screen.plan)).filter(({ on }) => baseAll || on in base);
+  screen.approved && !isOver(screen)
+    ? compare(places(screen.approved.plan), places(screen.plan))
+    : compare(base, places(screen.plan)).filter(({ on }) => baseAll || on in base);

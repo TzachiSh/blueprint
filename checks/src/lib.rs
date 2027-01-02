@@ -6,7 +6,10 @@
 //!
 //! The app runs `passes`, what every store has to pass, again on Dolt: app/src/checks.rs.
 
+pub mod agents;
 pub mod answering;
+pub mod last_word;
+pub mod list;
 pub mod passes;
 pub mod planning;
 pub mod refusals;

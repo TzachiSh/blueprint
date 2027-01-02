@@ -8,12 +8,14 @@ mod shape;
 
 use crate::{
     Parts,
+    agents::Agents,
     clock::Clock,
     entities::{
         access::{OWNER, Table},
-        plan::Form,
+        plan::{Form, Plan, line, made_by},
     },
-    ports::{Done, Events, Place, Refused, Store},
+    ports::{Done, Events, Line, Place, Refused, Store, Version},
+    turns::Turns,
 };
 use blueprint_contract::{errors, errors::Reader, seal};
 use serde_json::{Value, json};
@@ -27,14 +29,18 @@ pub struct Core<S: Store, E: Events> {
     parts: Parts,
     shapes: shape::Shapes,
     form: Form,
+    /// By which code the lines of the list are made.
+    made_by: String,
     /// Wakes whoever waits: something was saved, or, with `true`, Blueprint stops.
     news: watch::Sender<bool>,
     clock: Clock,
+    turns: Turns,
     /// The hashes of the keys that whoever runs Blueprint made for the page and the CLI.
     made: Vec<String>,
-    /// And of those by which the owner asks: the page's key and their own.
-    owners: Vec<String>,
+    /// And that of the page's key by itself: only there the owner reads the answer.
+    page: String,
     secrets: secrets::Secrets,
+    agents: Agents,
 }
 
 /// Where a plan stands: one record each.
@@ -47,6 +53,9 @@ fn plan_place(project: &str, plan: &str) -> Place {
 }
 
 const PLANS: &str = "plan";
+
+/// So many plans are read at once to make their lines.
+const AT_ONCE: usize = 500;
 
 /// Where the table of connections stands: one record for all projects.
 fn table_place() -> Place {
@@ -79,16 +88,20 @@ impl<S: Store, E: Events> Core<S, E> {
     /// It refuses to start when the table of connections is there and can't be read.
     pub async fn open(store: S, events: E, parts: Parts) -> Result<(Self, Option<String>), String> {
         errors::read()?;
+        let clock = Clock::default();
         let core = Self {
             store,
             events,
             parts,
             shapes: shape::Shapes::read()?,
             form: Form::read()?,
+            made_by: made_by(),
             news: watch::Sender::new(false),
-            clock: Clock::default(),
+            agents: Agents::new(clock.latest()),
+            clock,
+            turns: Turns::default(),
             made: Vec::new(),
-            owners: Vec::new(),
+            page: String::new(),
             secrets: secrets::Secrets::default(),
         };
         // Before the key: it is given only once, so nothing may fail after it.
@@ -99,11 +112,11 @@ impl<S: Store, E: Events> Core<S, E> {
         Ok((core, key))
     }
 
-    /// The keys that whoever runs Blueprint has. By them it knows, also without the store, that the owner reads the
-    /// answer. And only whoever has the right key of the page or the CLI hears that nobody let it in yet.
+    /// The keys that whoever runs Blueprint has. By the page's it knows, also without the store, that the owner reads
+    /// the answer there. And only whoever has the right key of the page or the CLI hears that nobody let it in yet.
     pub fn knows(&mut self, page: &str, cli: &str, owner: &str) {
         self.made = vec![seal(page), seal(cli)];
-        self.owners = vec![seal(page), seal(owner)];
+        self.page = seal(page);
         self.hides([page, cli, owner].map(String::from));
     }
 
@@ -131,7 +144,7 @@ impl<S: Store, E: Events> Core<S, E> {
 
     /// Who reads the answer to an ask with this key.
     pub fn reader(&self, key: &str) -> Reader {
-        match !key.is_empty() && self.owners.contains(&seal(key)) {
+        match !key.is_empty() && self.page == seal(key) {
             true => Reader::Owner,
             false => Reader::Program,
         }
@@ -149,6 +162,40 @@ impl<S: Store, E: Events> Core<S, E> {
             newest = plans.iter().map(|plan| plan.at).fold(newest, u64::max);
         }
         Ok(newest)
+    }
+
+    /// At a start, before anybody asks: the lines that are missing, or that other code made. So every plan has one that is right,
+    /// and the list reads no whole plan. They are saved together, all or none. `told` hears how many before they are saved.
+    pub async fn make_lines(&self, told: impl Fn(usize)) -> Result<(), String> {
+        loop {
+            let lines = self.missing().await?;
+            if lines.is_empty() {
+                return Ok(());
+            }
+            told(lines.len());
+            match self.store.line(lines).await {
+                // Another Blueprint saved one of them meanwhile.
+                Err(Refused::First) => {}
+                saved => return saved.map_err(|refused| silent(&refused)),
+            }
+        }
+    }
+
+    async fn missing(&self) -> Result<Vec<(Place, u64, Line)>, String> {
+        let mut lines = Vec::new();
+        let mut after = None;
+        loop {
+            let next = self.store.unlined(&self.made_by, after, AT_ONCE).await;
+            let next = next.map_err(|refused| silent(&refused))?;
+            let Some((last, _)) = next.last() else {
+                return Ok(lines);
+            };
+            after = Some((last.project.clone(), last.key.clone()));
+            lines.extend(next.into_iter().map(|(place, Version { n, value })| {
+                let plan = value.and_then(|value| Plan::read(&value, &self.form));
+                (place, n, line(plan.as_ref(), &self.made_by))
+            }));
+        }
     }
 
     /// Blueprint stops: whoever waits gets an answer now, and nobody waits any more.
@@ -199,7 +246,7 @@ impl<S: Store, E: Events> Core<S, E> {
             let n = version.map_or(0, |version| version.n);
             match self
                 .store
-                .add(done, vec![(place.clone(), n, json!(table))])
+                .add(done, vec![(place.clone(), n, json!(table)).into()])
                 .await
             {
                 Ok(()) => return Ok(Some(key)),

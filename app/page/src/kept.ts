@@ -14,11 +14,26 @@ function tellAll() {
   changes++;
   for (const tell of watching) tell();
 }
-// Another tab kept something.
-addEventListener("storage", tellAll);
 const name = (key: string) => `blueprint/${key}`;
+const taking = new Set<(key: string, was: string) => void>();
+/** For whoever needs what another tab took out, before anybody else hears that something changed. */
+export const whenTaken = (tell: (key: string, was: string) => void) => void taking.add(tell);
+// Another tab kept something.
+addEventListener("storage", ({ key, oldValue, newValue }) => {
+  if (key?.startsWith(name("")) && oldValue !== null && newValue === null) for (const tell of taking) tell(key.slice(name("").length), oldValue);
+  tellAll();
+});
 
-/** What is there and `fits`. Something else, such as what an older page kept, is thrown away. */
+/** What a kept text says, when it `fits`. */
+export function read<T>(text: string, fits: (value: unknown) => value is T): T | undefined {
+  try {
+    const value: unknown = JSON.parse(text);
+    return fits(value) ? value : undefined;
+  } catch {
+    return undefined;
+  }
+}
+/** What is there and `fits`. Something else is thrown away. */
 export function kept<T>(key: string, fits: (value: unknown) => value is T): T | undefined {
   let text: string | null | undefined = memory.get(key);
   try {
@@ -27,12 +42,8 @@ export function kept<T>(key: string, fits: (value: unknown) => value is T): T | 
     // Only the memory.
   }
   if (!text) return undefined;
-  try {
-    const value: unknown = JSON.parse(text);
-    if (fits(value)) return value;
-  } catch {
-    // No JSON.
-  }
+  const value = read(text, fits);
+  if (value !== undefined) return value;
   memory.delete(key);
   try {
     localStorage.removeItem(name(key));

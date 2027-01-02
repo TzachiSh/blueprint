@@ -30,7 +30,18 @@ const extend = {
     about: "How often a loan can be made longer",
     decided: "Once",
     why: "Others wait for the book. Bad: a long book may need more",
-    instead: [{ says: "As often as somebody asks", means: "A book may never come back" }],
+    name: "A book can be kept longer once",
+    good: "Others get the book",
+    bad: "A long book may need more time",
+    instead: [
+      {
+        says: "As often as somebody asks",
+        means: "A book may never come back",
+        name: "A book can be kept longer again and again",
+        good: "Enough time for a long book",
+        bad: "Others may never get it",
+      },
+    ],
     weight: "large",
     settles: ["loan/once"],
   },
@@ -54,6 +65,7 @@ const extend = {
     check: { does: "Extend Dune, which nobody has", gives: "This book isn't out" },
   },
   "steps/extend": { title: "Make a loan longer", depends_on: [], files: ["src/loans.js"], inside: "A mark on the loan that it was made longer" },
+  short: { gets: "Members can keep a book 10 days longer, once", lost: [] },
 };
 const tried = `
   import { Loans } from "./src/loans.js";

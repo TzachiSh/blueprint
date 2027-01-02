@@ -19,6 +19,7 @@ getrandom.workspace = true
 percent-encoding = "2"
 serde.workspace = true
 serde_json.workspace = true
+socket2.workspace = true
 sqlx.workspace = true
 tokio.workspace = true
 toml.workspace = true
@@ -32,3 +33,7 @@ blueprint-checks.workspace = true
 [[bin]]
 name = "blueprint"
 path = "src/main.rs"
+
+[[test]]
+name = "words"
+path = "checks/words.rs"

@@ -8,7 +8,7 @@ use anyhow::Context;
 use percent_encoding::percent_decode_str;
 use serde::{
     Deserialize, Deserializer,
-    de::{self, DeserializeSeed, IgnoredAny, MapAccess, Visitor},
+    de::{self, DeserializeSeed, MapAccess, Visitor},
 };
 use serde_json::json;
 use std::{
@@ -37,8 +37,6 @@ pub struct Config {
     pub project: Vec<Project>,
     /// What is tried with and without.
     pub parts: Parts,
-    /// The key stood here once. Now the keys are in files.
-    key: Option<IgnoredAny>,
     /// The folder of all this. The keys are in `keys` under it.
     #[serde(skip)]
     pub home: PathBuf,
@@ -137,7 +135,6 @@ impl Default for Config {
             telemetry: PathBuf::new(),
             project: Vec::new(),
             parts: Parts::default(),
-            key: None,
             home: PathBuf::new(),
             window: String::new(),
             claude_code: false,
@@ -283,12 +280,6 @@ pub fn read() -> anyhow::Result<Config> {
     let text = fs::read_to_string(&path)
         .with_context(|| format!("{} isn't there. Run scripts/setup.sh", path.display()))?;
     let mut config = parse(&path, &text)?;
-    anyhow::ensure!(
-        config.key.is_none(),
-        "{}: take the line `key` out. The keys are in {} now, and `blueprint up` makes them",
-        path.display(),
-        home.join("keys").display()
-    );
     anyhow::ensure!(
         config.address.ip().is_loopback(),
         "address: only this computer"

@@ -2,7 +2,10 @@
 import { useEffect, useRef, useState } from "react";
 import { type Decision, Fold, type Here, link, many, NewsTag, Pen, planOf, Rest, Swap, Talk, Text, useCan, useHere, useNews, useSay, Was } from "./here.tsx";
 import { argsOf, type Said, wayOn } from "./said.ts";
+import { Danger } from "./pop.tsx";
+import { Rule } from "./rule.tsx";
 import { Press } from "./shell.tsx";
+import { ForAndAgainst, SHORT } from "./short.tsx";
 
 type Known = Pick<Here, "screen" | "parts" | "now" | "said">;
 /** What is said of a way that isn't on this screen. Only the agent writes what was decided, so without a choice of theirs it is its change. */
@@ -16,8 +19,10 @@ export function decisionsOf({ screen, parts, now, said }: Known) {
   const ways = (all: Said[]) => all.flatMap((one) => argsOf(one).choose ?? []);
   /** They looked at it as it is written here, or are saying so. */
   const looked = (d: Decision) => goes(d).length > 0 || now.screen.seen[d.key]?.saw === mark(d);
-  /** They looked at it, and then the agent wrote it anew. What they pressed doesn't count for this text. */
-  const anew = (d: Decision) => !!now.screen.seen[d.key] && !looked(d);
+  /** Blueprint knows that they looked at it, so their yes says the same. */
+  const reviewed = (d: Decision) => goes(d).some((one) => one.ended !== undefined) || now.screen.seen[d.key]?.saw === mark(d);
+  /** They looked at it, and then the agent changed it. What they pressed doesn't count for this text. */
+  const changed = (d: Decision) => !!now.screen.seen[d.key] && !looked(d);
   /**
    * Which way stands, and nothing else says it. Room is kept for the ways of this screen only, so one that isn't among them
    * has no name here. `took`: it is theirs, and the agent didn't write it yet. `isTheirs`: they had one open here, or took one since.
@@ -40,14 +45,14 @@ export function decisionsOf({ screen, parts, now, said }: Known) {
   /** The way that couldn't be saved. */
   const fails = (d: Decision) => ways(pressed(d).filter((one) => one.why)).at(-1);
   const led = all.filter((d) => d.weight === "large" || d.lasting || parts.small_decisions);
-  return { all, led, small: all.filter((d) => !led.includes(d)), looked, standing, chosen, sends, fails, anew, first: led.find((d) => !looked(d)) };
+  return { all, led, small: all.filter((d) => !led.includes(d)), looked, reviewed, standing, chosen, sends, fails, changed, first: led.find((d) => !looked(d)) };
 }
 
 export function DecisionCard({ decision }: { decision: Decision }) {
   const here = useHere();
   const { screen, news: all, project, plan } = here;
   const { standing, sends, fails } = decisionsOf(here);
-  const [isAnew] = useState(() => decisionsOf(here).anew(decision));
+  const [isChanged] = useState(() => decisionsOf(here).changed(decision));
   const say = useSay();
   const can = useCan();
   const on = `decisions/${decision.key}`;
@@ -87,9 +92,8 @@ export function DecisionCard({ decision }: { decision: Decision }) {
       )}
       <p className="about" dir="auto">
         {decision.about}
-        <span className="tag">{decision.weight === "small" ? "Small" : "Large"}</span>
-        {decision.lasting && <span className="tag hot">Can’t be undone</span>}
-        {isAnew ? <span className="tag new">Written anew since you looked</span> : <NewsTag on={on} />}
+        {decision.lasting && <Danger />}
+        {isChanged ? <span className="tag new">Changed since you looked</span> : <NewsTag on={on} />}
       </p>
       {decision.today && <Text className="quiet">{decision.today}</Text>}
       {screen.stage === "approved" && can && ways.length > 0 && (
@@ -115,7 +119,8 @@ export function DecisionCard({ decision }: { decision: Decision }) {
               >
                 <b dir="auto">{way.says}</b>
                 <span dir="auto" className="text">{way.means}</span>
-                <Rest of={way} but={["says", "means"]} />
+                <ForAndAgainst of={way} />
+                <Rest of={way} but={["says", "means", ...SHORT]} />
               </Press>
             ))}
             {/* What stands, and what became of the last press. Neither knows of the other, and each has its room from the start. */}
@@ -138,11 +143,11 @@ export function DecisionCard({ decision }: { decision: Decision }) {
         />
       )}
       {(decision.settles?.length ?? 0) > 0 && (
-        <Fold title="In the contract" note="What follows from it">
+        <Fold title="In the contract" note={many(decision.settles?.length ?? 0, "requirement")}>
           <ul className="plain">
             {settles.map((line) => (
               <li key={line.key}>
-                <Text>{line.says}</Text>
+                <Rule line={line} />
                 {line.detail && <Text className="quiet">{line.detail}</Text>}
               </li>
             ))}
@@ -150,7 +155,10 @@ export function DecisionCard({ decision }: { decision: Decision }) {
           </ul>
         </Fold>
       )}
-      <Rest of={decision} but={["key", "about", "decided", "why", "today", "instead", "weight", "lasting", "settles"]} />
+      {/* Below the ways, so that these stay in view. */}
+      {decision.story && <Text className="quiet">{decision.story}</Text>}
+      <ForAndAgainst of={decision} />
+      <Rest of={decision} but={["key", "about", "decided", "why", "today", "instead", "weight", "lasting", "settles", ...SHORT]} />
     </article>
   );
 }

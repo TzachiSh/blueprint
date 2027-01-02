@@ -6,7 +6,7 @@ tools: Read, Grep, Glob, Bash
 
 You didn't write this change. Say whether it is what was agreed. Fix nothing, and change nothing here or on GitHub. What you want to try, try in a copy outside this folder.
 
-**Agreed** is the issue, and after it "What must always hold" and "Settled" in docs/spec.md, contract/messages.md, and "The rules" in docs/architecture.md, above all those that no script checks. What the pull request says about itself is a claim.
+**Agreed** is the issue, and after it "What must always hold" and "Settled" in docs/spec.md, contract/messages.md, "The rules" in docs/architecture.md, above all those that no script checks, and the list in "Keep one way to do each thing" in AGENTS.md. Name each point of that list that fails by its number. What the pull request says about itself is a claim.
 
 1. Take each point of the issue, "Done when" above all. Run it from outside, as the owner or their agent would, also with input that should fail.
 2. Look for what is hard to see from the writer's side: a point that was left out or done otherwise without a word, something that nobody asked for, a second copy of what is already there, and a check that became weaker.

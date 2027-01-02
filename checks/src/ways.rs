@@ -4,7 +4,7 @@
 //! doesn't know that. So the checks can look at the result, and not at how the core decides.
 
 use crate::{
-    answering::{D, M, P, behind, decided, done, not, settling},
+    answering::{D, M, P, decided, done, not, settling},
     passes::Harness,
     planning::{AGENT, OWNER, Plan, line},
 };
@@ -83,30 +83,24 @@ impl Now {
     }
 }
 
-struct Game<'a, H: Harness> {
-    h: &'a H,
-    plan: Option<Plan<H::Store>>,
+struct Game<H: Harness> {
+    plan: Plan<H::Store>,
     /// A `write` that the agent began, with the `rev` that it read. It arrives later.
     begun: Option<Value>,
 }
 
-impl<'a, H: Harness> Game<'a, H> {
+impl<H: Harness> Game<H> {
     /// Sent, with `a` in the decision and in the contract.
-    async fn new(h: &'a H) -> Self {
+    async fn new(h: &H) -> Self {
         let plan = Plan::sent(h).await;
         plan.write(json!({ D: decision("a"), P: text("a") })).await;
         plan.send(&[]).await;
-        let plan = Some(plan);
         let begun = None;
-        Self { h, plan, begun }
-    }
-
-    fn plan(&self) -> &Plan<H::Store> {
-        self.plan.as_ref().unwrap()
+        Self { plan, begun }
     }
 
     async fn now(&self) -> Now {
-        let see = self.plan().see().await;
+        let see = self.plan.see().await;
         let find = |list: &str, key: &str, field: &str| {
             let all = see["plan"][list].as_array().unwrap();
             let one = all.iter().find(|one| one["key"] == key);
@@ -122,34 +116,14 @@ impl<'a, H: Harness> Game<'a, H> {
         }
     }
 
-    /// As an older Blueprint left it: `done` was true with the decision still at `decides`, going back gave no line, and
-    /// a choice had the `rev` of its press.
-    async fn becomes_old(&mut self, decides: &str) {
-        let old = behind(self.h, "plan", |record| {
-            if !decides.is_empty() {
-                let mut old = decision(decides);
-                old["key"] = json!("d");
-                record["plan"]["decisions"][0] = old;
-            }
-            let rev = record["rev"].clone();
-            for line in record["lines"].as_array_mut().unwrap() {
-                if line["said"]["closed"] == false && !line["chose"].is_null() {
-                    line["said"]["rev"] = rev.clone();
-                }
-            }
-        });
-        let plan = self.plan.take().unwrap();
-        self.plan = Some(plan.again(self.h, old).await);
-    }
-
     async fn approve(&self) {
         let now = self.now().await;
         for line in now.lines() {
             if line["by"] == "agent" && line["closed"] == false {
-                self.plan().take(&line["n"]).await;
+                self.plan.take(&line["n"]).await;
             }
         }
-        self.plan().approve().await;
+        self.plan.approve().await;
     }
 
     /// Of the owner's own sentence it always says what is true.
@@ -174,7 +148,7 @@ impl<'a, H: Harness> Game<'a, H> {
 
     async fn sends(&self, did: &str) -> bool {
         let send = self.handled(did).await;
-        self.plan().ask(AGENT, "send", send).await["ok"] == true
+        self.plan.ask(AGENT, "send", send).await["ok"] == true
     }
 
     async fn press(&self, of: &str) -> Is {
@@ -182,7 +156,7 @@ impl<'a, H: Harness> Game<'a, H> {
         let before = self.now().await;
         let saw = before.see["marks"][place].clone();
         let say = json!({ "on": place, "choose": of, "saw": saw });
-        let n = self.plan().ok(OWNER, "say", say).await["n"].clone();
+        let n = self.plan.ok(OWNER, "say", say).await["n"].clone();
         let now = self.now().await;
         let count = now.lines().len() - before.lines().len();
         let stage = |now: &Now| now.see["stage"].clone();
@@ -223,7 +197,7 @@ impl<'a, H: Harness> Game<'a, H> {
 
     /// One step of a story. A press gives what became of it.
     async fn step(&mut self, step: &str) -> Option<Is> {
-        let plan = self.plan();
+        let plan = &self.plan;
         let (what, of) = step.split_once(' ').unwrap_or((step, ""));
         let (at, its, says) = on(of);
         let contract = |says: &str| match at {
@@ -273,11 +247,11 @@ impl<'a, H: Harness> Game<'a, H> {
             }
             "arrives" => {
                 let write = self.begun.take().unwrap();
-                _ = self.plan().ok(AGENT, "write", write).await;
+                _ = self.plan.ok(AGENT, "write", write).await;
             }
             "arrives-late" => {
                 let write = self.begun.take().unwrap();
-                let why = self.plan().no(AGENT, "write", write).await;
+                let why = self.plan.no(AGENT, "write", write).await;
                 assert_eq!(why["field"], "rev", "{why}");
             }
             "send" => assert!(self.sends(of).await, "{step} is refused"),
@@ -288,7 +262,6 @@ impl<'a, H: Harness> Game<'a, H> {
                 assert_eq!(plan.no(OWNER, "say", say).await["field"], "choose");
             }
             "approve" => self.approve().await,
-            "older" => self.becomes_old(of).await,
             // Where the story has to be before it goes on.
             "is" => assert_eq!(plan.see().await["stage"], of),
             _ => panic!("no such step: {step}"),
@@ -299,9 +272,9 @@ impl<'a, H: Harness> Game<'a, H> {
 
     /// The stage, the approval, the next step and what both sides have to do say the same.
     async fn turns(&self) {
-        let see = self.plan().see().await;
+        let see = self.plan.see().await;
         let todo = async |who| {
-            let answer = self.plan().ok(who, "todo", json!({})).await;
+            let answer = self.plan.ok(who, "todo", json!({})).await;
             let what = answer["result"][0]["what"].as_array().cloned();
             what.unwrap_or_default()
         };
@@ -355,7 +328,7 @@ async fn orders<H: Harness>(on: impl Fn(&str) -> H, orders: &[(&str, &str, Is)])
         // Whatever is open: nobody approves before the agent answered, and `done` is only for the way that they chose.
         if let Some(line) = now.open().filter(|_| *is == Is::Line) {
             let saw = json!({ "saw": now.see["view"] });
-            game.plan().no(OWNER, "approve", saw).await;
+            game.plan.no(OWNER, "approve", saw).await;
             let chosen = line["words"].as_str().unwrap().to_string();
             if now.decided != chosen {
                 game.step("no-done").await;
@@ -898,64 +871,18 @@ pub async fn what_blueprint_doesnt_notice<H: Harness>(on: impl Fn(&str) -> H) {
     }
 }
 
-/// A plan that an older Blueprint saved opens, and goes on by the rule. Where the decision and the contract had parted
-/// there already, nothing tells. Left out on purpose.
-pub async fn an_older_plan<H: Harness>(on: impl Fn(&str) -> H) {
-    use Is::{Line, None, Same};
-    let all = [
-        ("open", "press b; contract b; press c; older; press a", None),
-        (
-            "6",
-            "press b; both b; send done; older a; press c; press a",
-            None,
-        ),
-        ("7", "press b; both b; send done; older a; press a", None),
-        (
-            "7 approved",
-            "press b; both b; send done; older a; approve; press a",
-            None,
-        ),
-        ("36", "press b; both b; send not; older a; press a", None),
-        (
-            "35",
-            "press b; both b; send done; older a; decision a, 2; send; press a, 2",
-            None,
-        ),
-        (
-            "both-anew",
-            "press b; both b; send done; both a2; send; approve; older; press a2",
-            None,
-        ),
-        ("nothing-written", "press b; older; press a", None),
-        (
-            "29",
-            "press b; press a; older; approve; press a; is approved",
-            None,
-        ),
-        ("never", "older; approve; press a; is approved", None),
-        ("since", "press b; older; contract b; press a", Line),
-        // The contract is right already, so no line changes: the agent has to say `not`, or put a line in other words.
-        (
-            "45",
-            "press b; both b; send done; older a; press b; decision b; no-done; press b; send not",
-            Same,
-        ),
-    ];
-    orders(on, &all).await;
-}
-
 /// The same numbers for the same seed.
-struct Dice(u64);
+pub(crate) struct Dice(pub u64);
 
 impl Dice {
-    fn below(&mut self, n: u64) -> u64 {
+    pub fn below(&mut self, n: u64) -> u64 {
         self.0 = self.0.wrapping_add(0x9e37_79b9_7f4a_7c15);
         let x = (self.0 ^ (self.0 >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
         let x = (x ^ (x >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
         (x ^ (x >> 31)) % n
     }
 
-    fn one<T: Copy>(&mut self, of: &[T]) -> T {
+    pub fn one<T: Copy>(&mut self, of: &[T]) -> T {
         of[self.below(of.len() as u64) as usize]
     }
 }
@@ -1036,7 +963,7 @@ pub async fn random_orders<H: Harness>(h: &H, seed: u64, agent: Agent) -> Seen {
                 let own = of == now.decided;
                 if !own && !OFFERED.iter().any(|x| *x == of && *x != way(&now.decided)) {
                     // `a` isn't offered beside `a, 3`.
-                    game.plan().no(OWNER, "say", say).await;
+                    game.plan.no(OWNER, "say", say).await;
                     continue;
                 }
                 log.push(format!("press {of}"));
@@ -1113,12 +1040,12 @@ pub async fn random_orders<H: Harness>(h: &H, seed: u64, agent: Agent) -> Seen {
                     continue;
                 }
                 log.push(format!("write {}", write["set"]));
-                game.plan().ok(AGENT, "write", write).await;
+                game.plan.ok(AGENT, "write", write).await;
                 (wrote, agents) = (true, true);
             }
             7 if late.is_some() => {
                 let (what, args) = late.take().unwrap();
-                let is_in = game.plan().ask(AGENT, what, args.clone()).await["ok"] == true;
+                let is_in = game.plan.ask(AGENT, what, args.clone()).await["ok"] == true;
                 log.push(format!("{what} arrives, {is_in}: {args}"));
                 assert!(
                     !(is_in && is_stale && what == "write"),
@@ -1133,7 +1060,7 @@ pub async fn random_orders<H: Harness>(h: &H, seed: u64, agent: Agent) -> Seen {
             10 => {
                 let sentence = format!("for {}, mine {turn}", dice.one(&OFFERED));
                 log.push(format!("sentence {sentence}"));
-                game.plan().rewrite(&sentence).await;
+                game.plan.rewrite(&sentence).await;
                 wrote = true;
                 last = None;
             }
@@ -1155,7 +1082,7 @@ pub async fn random_orders<H: Harness>(h: &H, seed: u64, agent: Agent) -> Seen {
                     late = Some(("send", send));
                     continue;
                 }
-                let mut is_in = game.plan().ask(AGENT, "send", send).await["ok"] == true;
+                let mut is_in = game.plan.ask(AGENT, "send", send).await["ok"] == true;
                 log.push(format!("send {did}, {is_in}"));
                 if !is_in && dice.below(2) == 0 {
                     is_in = game.sends("not").await;

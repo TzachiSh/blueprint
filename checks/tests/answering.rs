@@ -6,9 +6,9 @@ use blueprint_checks::answering;
 use on_file::new;
 
 #[tokio::test]
-async fn a_decision_written_anew_wasnt_looked_at() {
-    answering::a_decision_written_anew_wasnt_looked_at(&new(
-        "a_decision_written_anew_wasnt_looked_at",
+async fn a_decision_whose_text_changed_wasnt_looked_at() {
+    answering::a_decision_whose_text_changed_wasnt_looked_at(&new(
+        "a_decision_whose_text_changed_wasnt_looked_at",
     ))
     .await;
 }
@@ -80,6 +80,28 @@ async fn taken_out_line_shows() {
 }
 
 #[tokio::test]
+async fn what_was_approved_doesnt_go_without_a_reason() {
+    answering::what_was_approved_doesnt_go_without_a_reason(new).await;
+}
+
+#[tokio::test]
+async fn a_second_change_is_heard_too() {
+    let part = |part: &str| new(&format!("a_second_change-{part}"));
+    answering::a_second_change_is_heard_too(part).await;
+}
+
+#[tokio::test]
+async fn what_was_heard_doesnt_count_for_ever() {
+    let part = |part: &str| new(&format!("heard-{part}"));
+    answering::what_was_heard_doesnt_count_for_ever(part).await;
+}
+
+#[tokio::test]
+async fn each_part_of_a_line_needs_a_reason() {
+    answering::each_part_of_a_line_needs_a_reason(new).await;
+}
+
+#[tokio::test]
 async fn what_was_put_back_isnt_taken_out() {
     answering::what_was_put_back_isnt_taken_out(&new("what_was_put_back_isnt_taken_out")).await;
 }
@@ -134,18 +156,8 @@ async fn read_gives_what_it_knows() {
 }
 
 #[tokio::test]
-async fn a_sentence_without_its_mark() {
-    answering::a_sentence_without_its_mark(&new("a_sentence_without_its_mark")).await;
-}
-
-#[tokio::test]
 async fn times_go_on_after_a_restart() {
     answering::times_go_on_after_a_restart(&new("times_go_on_after_a_restart")).await;
-}
-
-#[tokio::test]
-async fn records_without_their_time() {
-    answering::records_without_their_time(&new("records_without_their_time")).await;
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
