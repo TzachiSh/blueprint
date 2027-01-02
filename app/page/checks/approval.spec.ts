@@ -2137,7 +2137,7 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1440, height: 900
       await expect(row(page, project, plan)).toContainText("Your yes is on its way", { timeout: 6000 });
       return goOn;
     };
-    /** Every line that the plan has from now on, one after the other. */
+    /** Every line that the plan has from now on, one after the other. It takes them down with each frame, so whoever reads them waits for one more. */
     const linesOf = async (page: Page, plan: string): Promise<() => Promise<string[]>> => {
       await page.evaluate((to) => {
         const all: string[] = [];
@@ -2149,7 +2149,7 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1440, height: 900
         };
         look();
       }, `#/${agent.project}/${plan}`);
-      return () => page.evaluate(() => (window as unknown as { lines: string[] }).lines);
+      return () => page.evaluate(() => new Promise<string[]>((drawn) => requestAnimationFrame(() => drawn((window as unknown as { lines: string[] }).lines))));
     };
     /** The list looked anew, from the start to the end. */
     const looks = async (page: Page) => {

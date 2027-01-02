@@ -142,8 +142,7 @@ pub trait Store: Send + Sync + 'static {
         most: usize,
     ) -> impl Future<Output = Result<Vec<(Place, Version)>, Refused>> + Send;
     /// Lines for plans that are there, each made from the version that it names: all of these or none. It makes no new
-    /// version of a plan. One that has another version by now keeps its line, because that was saved with it. That holds
-    /// among Blueprints with this code: one of before the lines saves a plan and leaves its line as it was.
+    /// version of a plan. One that has another version by now keeps its line, because that was saved with it.
     fn line(
         &self,
         lines: Vec<(Place, u64, Line)>,
