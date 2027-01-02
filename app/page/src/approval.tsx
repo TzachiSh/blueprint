@@ -1044,7 +1044,7 @@ function usePages(chose: Decision[], { changes, cards, others, all }: Changes, p
     id,
     ...(up && { up }),
     title: d.about,
-    body: <OneDecision decision={d} at={id} change={changes.find((one) => one.on === `decisions/${d.key}`)} />,
+    body: <OneDecision decision={d} isOpen={page === id} change={changes.find((one) => one.on === `decisions/${d.key}`)} />,
     note: backOf(`decisions/${d.key}`) && t("backNote"),
     first: backOf(`decisions/${d.key}`)?.does,
     does: pen([{ ...about(`decisions/${d.key}`), undo: backOf(`decisions/${d.key}`)?.undo }]),
@@ -1390,8 +1390,8 @@ function Use({ decision, way }: { decision: Decision; way: string }) {
     </div>
   );
 }
-/** `at`: the page that it stands on. */
-function OneDecision({ decision, at, change }: { decision: Decision; at: string; /** It goes another way than they approved. */ change: Change | undefined }) {
+/** `isOpen`: its page is the one on the screen. */
+function OneDecision({ decision, isOpen, change }: { decision: Decision; isOpen: boolean; /** It goes another way than they approved. */ change: Change | undefined }) {
   const here = useHere();
   const { screen, now } = here;
   const on = `decisions/${decision.key}`;
@@ -1401,8 +1401,6 @@ function OneDecision({ decision, at, change }: { decision: Decision; at: string;
   const { looked, standing, sends } = decisionsOf(here);
   const stands = sends(decision).at(-1) ?? standing(decision).stands ?? decision.decided;
   const isElse = stands !== decision.decided;
-  // They looked at it once they go on from it. To open it isn't enough: a late second press on the row before can do that.
-  const isOpen = location.hash.split("/").at(-1) === encodeURIComponent(at);
   // Their own way comes first when the window opens. It doesn't go there under their finger.
   const first = isElse ? stands : undefined;
   const [turn, setTurn] = useState({ isOpen, first });
@@ -1413,6 +1411,7 @@ function OneDecision({ decision, at, change }: { decision: Decision; at: string;
       if (can && now.screen.stage === "with the owner" && !looked(decision)) say({ on, seen: true, saw: screen.marks[on] ?? "" });
     };
   });
+  // They looked at it once they go on from it. To open it isn't enough: a late second press on the row before can do that.
   useEffect(() => {
     if (!isOpen) return;
     return () => tells.current();
