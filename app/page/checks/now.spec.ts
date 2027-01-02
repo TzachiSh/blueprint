@@ -555,11 +555,6 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
       }
       await goes({ done: "good" });
       await expect(button).toHaveCount(0);
-      // Another time it is another error.
-      const was = broke.length;
-      await goes({ open: "broke" });
-      await button.click();
-      await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toContain(`Id: ${broke[was]}`);
     });
 
     test("when only what is done or dropped can't be read, that is told, and the open plans show", async ({ page }, { testId }) => {

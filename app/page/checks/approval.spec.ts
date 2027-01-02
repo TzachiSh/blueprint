@@ -2281,9 +2281,10 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1440, height: 900
       await only(page, [agent]);
       await agent.sends("yes", plain({ title: "The one with the yes" }));
       await agent.sends("beside", plain({ title: "The one beside" }));
+      let isRestless = false;
       await page.route("**/ask", async (route) => {
         const ask = route.request().postDataJSON();
-        if (!isList(ask) || ask.args.done) return route.fallback();
+        if (!isRestless || !isList(ask) || ask.args.done) return route.fallback();
         if (ask.args.page_token) return route.fulfill({ json: { v: "0.9", id: ask.id, ok: true, parts: {}, waiting: 1, result: [], start_again: true } });
         const response = await route.fetch();
         const got = await response.json();
@@ -2292,6 +2293,9 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1440, height: 900
       });
       const goOn = await hangs(page, "yes");
       const lines = await linesOf(page, "yes");
+      isRestless = true;
+      // The look that is under way by now ends as it began. The next one is restless from its start.
+      await looks(page);
       goOn();
       await expect.poll(async () => (await lines()).at(-1), { timeout: 8000 }).toBe("Approved");
       expect(await lines()).toEqual([WAY, "Approved"]);
