@@ -34,6 +34,8 @@ class World {
   readonly lines = new Map<string, Made>();
   /** What happens between two pages of the open ones, and the plans that are in none of them, because they moved meanwhile. */
   between: (() => void) | undefined;
+  /** What happens right before the next first page is made. */
+  once: (() => void) | undefined;
   readonly moves = new Set<string>();
   /** The pages of the done ones that were asked for. */
   done: (string | undefined)[] = [];
@@ -62,6 +64,10 @@ class World {
       return route.fulfill({ json: { v: "0.9", id: ask.id, ok: false, why } });
     }
     if (token && !isDone) this.between?.();
+    if (!token && !isDone) {
+      this.once?.();
+      this.once = undefined;
+    }
     const at = (one: Made) => `${one.waits ? 0 : 1} ${one.project} ${one.plan}`;
     const all = [...this.lines.values()].filter((one) => !this.moves.has(`#/${one.project}/${one.plan}`) && ["done", "dropped"].includes(one.stage ?? "") === isDone && Array.isArray(this.projects.get(one.project)));
     const waits = this.waiting().map(at).toSorted().join();
@@ -920,8 +926,12 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
           world.moves.add("#/b/only").add("#/a/m21");
           world.between = flips;
         };
-        if (isSeen) await opens(page, world);
-        else await page.route("**/ask", world.answers);
+        // A whole look came while this one couldn't be read. That says nothing of what is in it.
+        if (isSeen) {
+          world.projects.set("b", { why: { code: "broke", field: "store", says: "This project can't be given", instead: "-" } });
+          await opens(page, world);
+          world.projects.set("b", ["read", "search", "answer", "approve"]);
+        } else await page.route("**/ask", world.answers);
         // One after the other, and never two at once.
         let [under, most] = [0, 0];
         const isOpen = (one: Request) => one.url().endsWith("/ask") && isList(one.postDataJSON()) && !one.postDataJSON().args.done;
@@ -949,9 +959,11 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
         expect(most, "asks for the open plans at once").toBe(1);
 
         // And as soon as nothing changes any more, all is there, also without other news.
-        world.between = undefined;
-        world.moves.clear();
-        world.add("a", "m10");
+        world.once = () => {
+          world.between = undefined;
+          world.moves.clear();
+          world.add("a", "m10");
+        };
         await expect(async () => {
           if (await show(page).isVisible()) await show(page).click({ timeout: 500 });
           await expect(now(page).getByRole("heading")).toHaveText("One plan waits for you", { timeout: 500 });

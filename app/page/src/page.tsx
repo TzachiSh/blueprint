@@ -130,10 +130,10 @@ function rowOf(one: Line, isOver: boolean, fate?: Fate): Row {
 }
 
 /**
- * What stands in the list, above the first “Show more”. `first`: the first page of those that are done or dropped. `known`: the projects of
- * which a whole look was seen. `hasAllThatWaits`: no plan that waits is missing here.
+ * What stands in the list, above the first “Show more”. `first`: the first page of those that are done or dropped. `isWhole`: the
+ * last look was, so no open plan is missing here. `hasAllThatWaits`: at least none that waits is.
  */
-type Shown = { projects: NonNullable<ProjectsGives["projects"]>; rows: Map<string, Row>; first: ProjectsGives | undefined; known: Set<string>; hasAllThatWaits: boolean };
+type Shown = { projects: NonNullable<ProjectsGives["projects"]>; rows: Map<string, Row>; first: ProjectsGives | undefined; isWhole: boolean; hasAllThatWaits: boolean };
 /**
  * What stands there after the next press on "Show the new one". It is made from what stands there now: no plan goes that the owner saw.
  * One that isn't among the open ones any more is done or dropped, and keeps its place. In a project that can't be read nobody knows that,
@@ -152,7 +152,7 @@ function nextShown(was: Shown | undefined, open: ProjectsGives[], became: Record
   // One that changed while the page asked can come twice. The later one is newer.
   for (const one of open.flatMap(({ result }) => result)) rows.set(atOf(one), rowOf(one, false, became[atOf(one)]));
   const waiting = [...rows.values()].filter((row) => !row.isOver && row.waits && canRead(projects[row.project])).length;
-  return { projects, rows, first, known: isAllThere ? new Set(Object.keys(projects)) : (was?.known ?? new Set()), hasAllThatWaits: isAllThere || waiting === newest?.waiting };
+  return { projects, rows, first, isWhole: isAllThere, hasAllThatWaits: isAllThere || waiting === newest?.waiting };
 }
 /**
  * What stands there now, with what became of each yes that was on its way. Only the line of its plan says it. The rest waits for a press,
@@ -178,7 +178,7 @@ const byProject = (rows: Iterable<Row>) => {
 const isNone = (first?: ProjectsGives) => !!first && first.result.length === 0 && !first.next_page_token;
 
 /** The card of each project. The plans that wait for the owner come first. */
-function drawn({ projects, rows, first, known, hasAllThatWaits }: Shown) {
+function drawn({ projects, rows, first, isWhole, hasAllThatWaits }: Shown) {
   const of = byProject(rows.values());
   return Object.entries(projects).sort(([a], [b]) => (a < b ? -1 : 1)).map(([name, can]) => {
     // What was known of one that can't be read now is old.
@@ -187,7 +187,7 @@ function drawn({ projects, rows, first, known, hasAllThatWaits }: Shown) {
     // Whoever may not approve isn't told what waits for a yes, and nobody knows what a plan waits for that can't be read.
     const may = Array.isArray(can) ? can : [];
     const isAll = hasAllThatWaits && canRead(can) && may.includes("answer") && may.includes("approve") && !plans.some((one) => one.wasOpen || one.unreadable);
-    const none = !canRead(can) || plans.length > 0 || !known.has(name) ? undefined : isNone(first) ? "No plan yet." : "No open plan.";
+    const none = !canRead(can) || plans.length > 0 || !isWhole ? undefined : isNone(first) ? "No plan yet." : "No open plan.";
     return { name, plans, isAll, none, no: Array.isArray(can) ? undefined : can.why.says };
   });
 }
@@ -302,7 +302,7 @@ function Projects() {
     goOn();
   };
   // Before the first project there is nothing new to show.
-  const show = now && (still ? !same(seen(still), seen(now)) : now.length > 0) ? take : undefined;
+  const show = now && next && (still ? !same(seen(still, next.isWhole), seen(now, next.isWhole)) : now.length > 0) ? take : undefined;
   const since = still && isSlow && !isOld && new Date(began).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
   return (
     <>
@@ -354,10 +354,10 @@ const STAGES: Record<Stage | "left", string> = {
   left: "Done or dropped",
 };
 
-/** All that the screen says of these projects. Nothing else is worth a press. */
-const seen = (projects: OfProject[]) => ({
+/** All that the screen says of these projects. Nothing else is worth a press. That a look can’t tell which project is empty is no news. */
+const seen = (projects: OfProject[], isWhole: boolean) => ({
   card: cardOf(projects),
-  projects: projects.map(({ name, plans, none, no }) => ({ name, none, no, plans: plans.map(({ plan, title, line, unreadable }) => (unreadable ? { plan } : { plan, title, line })) })),
+  projects: projects.map(({ name, plans, none, no }) => ({ name, none: isWhole && none, no, plans: plans.map(({ plan, title, line, unreadable }) => (unreadable ? { plan } : { plan, title, line })) })),
 });
 /** What the card on top says. */
 function cardOf(projects: OfProject[]) {
