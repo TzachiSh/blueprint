@@ -6,7 +6,7 @@ import type { Broke, Refusal } from "./blueprint.ts";
 import { Trouble } from "./broke.tsx";
 import { fieldName, fields, type News, places } from "./compare.ts";
 import { version, watch } from "./kept.ts";
-import { argsOf, brokenOf, isBefore, isInDoubt, isYes, passes, type Press as Pressed, type Said, say, textOf, type, unsentIn, unsentOn } from "./said.ts";
+import { argsOf, brokenOf, isBefore, isInDoubt, isYes, passes, type Press as Pressed, type Said, say, textOf, type, unsentOn, wordsIn } from "./said.ts";
 import { isTheirs } from "./saw.ts";
 import { Press } from "./shell.tsx";
 import { t } from "./texts.ts";
@@ -226,10 +226,11 @@ export function Rest({ of, but }: { of: Record<string, unknown>; but: string[] }
 }
 
 /** What somebody typed stays in the browser with each letter, until it is sent or they throw it away. What isn't saved stands there again. */
-export function useDraft(name: string): [string, (text: string, isAnew?: boolean) => void] {
+export function useDraft(name: string): [string, (text: string, isAnew: boolean) => void, /** All of it is sent already. */ boolean] {
   useSyncExternalStore(watch, version);
   const { at, said } = useHere();
-  return [unsentIn(at, said, name) ?? "", (text, isAnew = false) => type(at, name, text, isAnew)];
+  const { text = "", isSent = false } = wordsIn(at, said, name) ?? {};
+  return [text, (text, isAnew) => type(at, name, text, isAnew), isSent];
 }
 
 type Left = { text: string; isSent: boolean };
@@ -257,26 +258,26 @@ export function Keeps({ children }: { children: ReactNode }) {
 }
 /** What stands typed at a place, and what became of it. */
 export function useTyped(name: string) {
-  const [draft, setDraft] = useDraft(name);
+  const [draft, setDraft, isSent] = useDraft(name);
   const [all, setAll] = useContext(Leaves);
   const leave = () => setAll((all) => ({ ...all, [name]: { text: draft, isSent: false } }));
-  return { draft, setDraft, left: draft ? undefined : all[name], leave };
+  return { draft, setDraft, isSent, left: draft ? undefined : all[name], leave };
 }
 
 /** The buttons under what somebody typed. All of them stay, whichever was pressed. */
 export function Sends({ name, send, args }: { name: string; send: string; args: (text: string) => SayArgs }) {
-  const { draft, setDraft, left, leave } = useTyped(name);
+  const { draft, setDraft, isSent, left, leave } = useTyped(name);
   const say = useSay();
   const busy = useOut((one) => one.field === name);
   const throwAway = () => {
     leave();
-    setDraft("");
+    setDraft("", false);
   };
   return (
     <div className="row">
-      <Press className="main" aria-pressed={!busy && !!left?.isSent} isOff={busy || !draft} onClick={() => say(args(draft.trim()), name)}>{send}</Press>
+      <Press className="main" aria-pressed={!busy && (isSent || !!left?.isSent)} isOff={busy || !draft || isSent} onClick={() => say(args(draft.trim()), name)}>{send}</Press>
       <Press className="ghost" aria-pressed={left ? !left.isSent : false} isAway={!draft && !left} isOff={busy || !draft} onClick={throwAway}>{t("discard")}</Press>
-      <Press className="link" isAway={!left || left.isSent} onClick={() => left && setDraft(left.text)}>{t("undoDiscard")}</Press>
+      <Press className="link" isAway={!left || left.isSent} onClick={() => left && setDraft(left.text, true)}>{t("undoDiscard")}</Press>
     </div>
   );
 }
@@ -293,7 +294,7 @@ export type Writes = {
 };
 /** Where the owner writes, and what becomes of it. */
 export function Field({ field, ...props }: Writes & { field?: Ref<HTMLTextAreaElement> }) {
-  const { draft, setDraft, left } = useTyped(props.name);
+  const { draft, setDraft, isSent, left } = useTyped(props.name);
   /** The last that they typed here. Spaces make no other words of it, so only the field itself has them. */
   const [last, setLast] = useState<string>();
   const isBlank = (text: string) => ["", props.first?.trim()].includes(text.trim());
@@ -304,7 +305,7 @@ export function Field({ field, ...props }: Writes & { field?: Ref<HTMLTextAreaEl
   const id = useId();
   const told = useContext(Told);
   return (
-    <div className={draft ? "pen unsent" : "pen"}>
+    <div className={draft && !isSent ? "pen unsent" : "pen"}>
       <label htmlFor={id}>{props.label}</label>
       {props.hint && <p className="quiet">{props.hint}</p>}
       <textarea

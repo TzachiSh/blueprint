@@ -78,6 +78,15 @@ export function keep(key: string, value: unknown): void {
   tellAll();
 }
 
+/** Whether the browser has something there, which also the next page finds. */
+export function isStored(key: string): boolean {
+  try {
+    return localStorage.getItem(name(key)) !== null;
+  } catch {
+    return false;
+  }
+}
+
 /** What is kept under this, without it. */
 export function names(under: string): string[] {
   const start = name(under);

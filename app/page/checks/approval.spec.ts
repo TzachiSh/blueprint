@@ -39,7 +39,7 @@ const changesAt = (page: Page, { x, y, width, height }: { x: number; y: number; 
   }, [x, y, width, height, BUTTONS] as const);
 /** The ids of what they pressed and that the plan doesn't have yet. The page keeps each until then, and it goes out with that id. */
 const waitingOf = (page: Page, project: string, plan: string) =>
-  page.evaluate((start) => Object.keys(localStorage).filter((one) => one.startsWith(start)).map((one) => one.slice(start.length)), `blueprint/said/${project}/${plan}/`);
+  page.evaluate((start) => Object.keys(localStorage).filter((one) => one.startsWith(start)).map((one) => one.slice(start.length)), `blueprint/press/${project}/${plan}/`);
 /** No longer than the whole check has. How long the store takes to save something says nothing about the page. */
 const SAVED = { timeout: 0 };
 /** Whatever takes a press there, also a row that only opens something. */
@@ -1949,7 +1949,7 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1440, height: 900
       await again("closed", { about: "Another one" });
       await page.goto(`${trial.page}/#/`);
       await expect(card(page, "closed")).toContainText("Waits for your yes");
-      const marks = () => page.evaluate((start) => Object.keys(localStorage).filter((one) => one.startsWith(start)), `blueprint/said/${agent.project}/closed/`);
+      const marks = () => page.evaluate((start) => Object.keys(localStorage).filter((one) => one.startsWith(start)), `blueprint/press/${agent.project}/closed/`);
       await expect.poll(marks).toEqual([]);
       await page.reload();
       await expect(card(page, "closed")).toContainText("Waits for your yes");
@@ -2007,7 +2007,7 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1440, height: 900
         if (plan === "given") await again(plan, { about: "Another one" });
         await page.reload();
         await expect(card(plan)).toContainText(plan === "given" ? "Waits for your yes" : "Dropped");
-        const kept = () => page.evaluate((start) => Object.keys(localStorage).filter((one) => one.startsWith(start)), `blueprint/said/${agent.project}/${plan}/`);
+        const kept = () => page.evaluate((start) => Object.keys(localStorage).filter((one) => one.startsWith(start)), `blueprint/press/${agent.project}/${plan}/`);
         await expect.poll(kept).toEqual([]);
       }
       await context.close();

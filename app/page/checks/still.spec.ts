@@ -48,8 +48,8 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
       await page.addInitScript((start) => {
         if (sessionStorage.typed) return;
         sessionStorage.typed = "yes";
-        for (const one of ["setup/more", "decisions/orders"]) localStorage.setItem(`${start}${one}`, JSON.stringify(`Typed at ${one}`));
-      }, `blueprint/draft/${agent.project}/${id}/`);
+        for (const one of ["setup/more", "decisions/orders"]) localStorage.setItem(`${start}${one}`, JSON.stringify({ text: `Typed at ${one}` }));
+      }, `blueprint/typed/${agent.project}/${id}/`);
       return at;
     };
 
@@ -149,7 +149,7 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
         const left = all.filter((one) => !one.why);
         const hasUndo = left.some((one) => one.ask.do === "approve" && !one.isOut && one.turn > Date.now());
         return { hasUndo, isGoing: left.length > (hasUndo ? 1 : 0) || !!document.querySelector(".asking") };
-      }, `blueprint/said/${at.split("#/")[1]}/`);
+      }, `blueprint/press/${at.split("#/")[1]}/`);
       // Looks don't count: they go on for as long as anybody saves something.
       const settles = async () => {
         await draws(page);
@@ -247,7 +247,7 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
           answers.push({ ask, ok: (await response.json()).ok });
           await route.fulfill({ response });
         });
-        const kept = () => page.evaluate((start) => Object.keys(localStorage).filter((one) => one.startsWith(start)).length, `blueprint/said/${agent.project}/${id}/`);
+        const kept = () => page.evaluate((start) => Object.keys(localStorage).filter((one) => one.startsWith(start)).length, `blueprint/press/${agent.project}/${id}/`);
 
         await go(page, at, screen);
         await page.locator(first).first().click();

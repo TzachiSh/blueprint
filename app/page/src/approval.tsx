@@ -941,8 +941,8 @@ const Told = ({ line }: { line: Lines[number] }) => (
   ]} />
 );
 function Typed({ name, children }: { name: string; children: string }) {
-  const [draft] = useDraft(name);
-  return <span className={draft ? "typed" : undefined}>{children}</span>;
+  const [draft, , isSent] = useDraft(name);
+  return <span className={draft && !isSent ? "typed" : undefined}>{children}</span>;
 }
 const writes = ({ at, said }: Here) => (open: string, field: Writes): Does => ({ typed: unsentIn(at, said, field.name), name: <Typed name={field.name}>{open}</Typed>, opens: <Field {...field} /> });
 const abouts = (here: Here) => (on: string) => writes(here)(t("change"), { name: on, label: t("changeField"), send: t("send"), args: (words) => ({ on, words }) });

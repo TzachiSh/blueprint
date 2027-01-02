@@ -118,7 +118,7 @@ export const comesLate = (page: Page) =>
   page.addInitScript(() => {
     const real = navigator.locks.request.bind(navigator.locks) as (...all: unknown[]) => Promise<unknown>;
     navigator.locks.request = (async (name: string, ...more: unknown[]) => {
-      if (name.startsWith("said/")) await new Promise((resolve) => setTimeout(resolve, 1000));
+      if (name.startsWith("press/")) await new Promise((resolve) => setTimeout(resolve, 1000));
       return real(name, ...more);
     }) as typeof navigator.locks.request;
   });

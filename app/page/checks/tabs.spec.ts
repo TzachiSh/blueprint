@@ -82,6 +82,30 @@ for (const [name, { before, press, has }] of Object.entries(PRESSES)) {
   });
 }
 
+test("what they type again in another tab stays, when the first tab hears late that the same words were saved", async ({ page, context }) => {
+  await agent.sends("typed", example());
+  const other = await context.newPage();
+  for (const tab of [page, other]) await opens(tab, "typed");
+  const field = (tab: Page) => tab.getByRole("dialog").getByRole("textbox", { name: "Question or change" });
+  await looksLate(page);
+  await button(page, "Change").click();
+  await field(page).fill("Wait");
+  await page.getByRole("dialog").getByRole("button", { name: "Send", exact: true }).click();
+  // The other one has looked, so it took the press out. The first still waits for its look.
+  await expect(other.locator(".bar")).toContainText("Waiting for agent", { useInnerText: true, timeout: 15_000 });
+  await button(other, "Change").click();
+  // What was sent still stands in the field, and typed once more it is new.
+  await field(other).fill("Wait for me");
+  await field(other).fill("Wait");
+  await expect(page.locator(".bar")).toContainText("Waiting for agent", { useInnerText: true, timeout: 20_000 });
+  // Not after a reload: there the browser fills in by itself what stood in the field.
+  const third = await context.newPage();
+  await opens(third, "typed");
+  await button(third, "Change").click();
+  for (const tab of [other, third]) await expect(field(tab)).toHaveValue("Wait");
+  await page.unrouteAll({ behavior: "ignoreErrors" });
+});
+
 test("a tab whose looks fail goes by the plan as soon as one comes back, also for what others took out", async ({ page, context }) => {
   await changed("one", true);
   const other = await context.newPage();
@@ -115,6 +139,7 @@ test("that a press isn’t saved, and that they let it go, comes to a tab whose 
 /** Where they write something about the whole plan, with its button. */
 const field = (page: Page) => page.locator(".pop").getByRole("textbox", { name: "Question or change" });
 const send = (page: Page) => page.locator(".pop .page").filter({ visible: true }).getByRole("button", { name: "Send", exact: true });
+const discard = (page: Page) => page.locator(".pop .page").filter({ visible: true }).getByRole("button", { name: "Discard", exact: true });
 async function writesIn(tab: Page): Promise<void> {
   await trial.known(tab);
   await tab.goto(`${trial.page}/#/${agent.project}/one/plan/ask`);
@@ -139,7 +164,7 @@ async function waitsForTurn(tab: Page): Promise<() => Promise<void>> {
     const real = navigator.locks.request.bind(navigator.locks) as (...all: unknown[]) => Promise<unknown>;
     const may = new Promise<void>((go) => Object.assign(window, { mayTurn: go }));
     navigator.locks.request = (async (name: string, ...more: unknown[]) => {
-      if (name.startsWith("said/") && !sessionStorage.hadTurn) await may;
+      if (name.startsWith("press/") && !sessionStorage.hadTurn) await may;
       return real(name, ...more);
     }) as typeof navigator.locks.request;
   });
@@ -173,17 +198,29 @@ async function staysNew(tabs: Page[], words: string): Promise<void> {
   await expect.poll(lines, { timeout: 20_000 }).toEqual([words, words]);
   for (const tab of tabs) await expect(send(tab)).toBeDisabled({ timeout: 20_000 });
 }
-/** It says that they were sent, and nothing is left to send. After a reload the field is empty. */
-async function isSent(tabs: Page[], words: string): Promise<void> {
-  for (const tab of tabs) {
-    await hears(tab);
-    await expect(send(tab)).toBeDisabled();
-    await expect(send(tab)).toHaveAttribute("aria-pressed", "true");
+/**
+ * It says that they were sent, and nothing is left to send. After a reload the field is empty. But where they typed a word more and took
+ * it away again, the words stay until they discard them: only the owner takes out what they typed.
+ */
+async function isSent(tabs: Page[], words: string, isTyped: boolean): Promise<void> {
+  for (const tab of tabs) await hears(tab);
+  for (const isReloaded of [false, true]) {
+    for (const tab of tabs) {
+      if (isReloaded) await tab.reload();
+      if (isReloaded && !isTyped) await expect(field(tab)).toHaveValue("");
+      else {
+        await expect(field(tab)).toHaveValue(words);
+        await expect(send(tab)).toHaveAttribute("aria-pressed", "true");
+      }
+      await expect(send(tab)).toBeDisabled();
+    }
   }
-  for (const tab of tabs) {
-    await tab.reload();
-    await expect(field(tab)).toHaveValue("");
-    await expect(send(tab)).toBeDisabled();
+  if (isTyped) {
+    await discard(tabs[0]!).click();
+    for (const tab of tabs) {
+      await tab.reload();
+      await expect(field(tab)).toHaveValue("");
+    }
   }
   expect(await lines()).toEqual([words]);
 }
@@ -235,7 +272,7 @@ test("the same words typed again stay in the tab that goes on for a closed one, 
   reads.lets();
   says.lets();
   // Whatever waited had its turn, and one more look came after it.
-  await expect.poll(() => other.evaluate(async () => (await navigator.locks.query()).held?.some(({ name }) => name?.startsWith("said/")))).toBe(false);
+  await expect.poll(() => other.evaluate(async () => (await navigator.locks.query()).held?.some(({ name }) => name?.startsWith("press/")))).toBe(false);
   await other.evaluate(() => dispatchEvent(new Event("online")));
   await expect.poll(() => reads.came, { timeout: 20_000 }).toBeGreaterThan(2);
   expect(says.came).toBe(0);
@@ -265,7 +302,7 @@ for (const first of ["another tab", "the pressed tab"]) {
       says.lets();
       if (!isOther) await hears(page);
       late.lets();
-      await isSent([page, other], "Wait");
+      await isSent([page, other], "Wait", name === "a letter");
     });
   }
 }
@@ -283,7 +320,7 @@ test("a letter that they take away again only after the words are saved makes no
   await expect(field(page)).toHaveValue("Waitx");
   await expect(send(page)).toBeEnabled();
   await field(page).press("Backspace");
-  await isSent([page], "Wait");
+  await isSent([page], "Wait", true);
 });
 
 test("the same words typed again while the first ones are on their way are new, in every tab", async ({ page, context }) => {
@@ -305,4 +342,77 @@ test("the same words typed again while the first ones are on their way are new, 
   says.lets();
   for (const tab of [page, other]) await hears(tab);
   await staysNew([page, other], "Wait");
+});
+
+test("words that they typed on from sent ones stay, also when what is left are the sent ones again", async ({ page }) => {
+  await agent.sends("one", example());
+  await writesIn(page);
+  const says = await holds(page, "say");
+  await field(page).fill("Use the blue one");
+  await send(page).click();
+  await field(page).press("End");
+  await field(page).pressSequentially(" and");
+  says.lets();
+  await hears(page);
+  await page.reload();
+  await expect(field(page)).toHaveValue("Use the blue one and");
+  await field(page).press("End");
+  for (let n = 0; n < " and".length; n++) await field(page).press("Backspace");
+  for (const isReloaded of [false, true]) {
+    if (isReloaded) await page.reload();
+    await expect(field(page)).toHaveValue("Use the blue one");
+  }
+  expect(await lines()).toEqual(["Use the blue one"]);
+});
+
+test("words that they send while the browser has no more room stay until they are saved", async ({ page }) => {
+  await agent.sends("one", example());
+  await writesIn(page);
+  await field(page).fill("Wait");
+  await page.evaluate(() => {
+    // What somebody saw makes room for what they type, so that goes first.
+    for (const key of Object.keys(localStorage)) if (key.startsWith("blueprint/saw/")) localStorage.removeItem(key);
+    let all = "";
+    for (let more = 2 ** 23; more >= 1; more /= 2) {
+      try {
+        localStorage.setItem("full", all + "x".repeat(more));
+        all += "x".repeat(more);
+      } catch {
+        // Less than that.
+      }
+    }
+  });
+  await page.route("**/ask", (route) => (route.request().postDataJSON().do === "say" ? route.abort() : route.fallback()));
+  await send(page).click();
+  await page.reload();
+  await expect(field(page)).toHaveValue("Wait");
+  await expect(send(page)).toBeEnabled();
+});
+
+test("words that weren’t saved go out once, also when they typed a letter more and less meanwhile", async ({ page }) => {
+  await agent.sends("one", example());
+  await writesIn(page);
+  const gets = Promise.withResolvers<void>();
+  await page.route("**/ask", async (route) => {
+    if (route.request().postDataJSON().do !== "say") return route.fallback();
+    await gets.promise;
+    await route.abort();
+  });
+  await field(page).fill("Wait");
+  await send(page).click();
+  await field(page).press("End");
+  await field(page).press("x");
+  await field(page).press("Backspace");
+  await expect(send(page)).toBeDisabled();
+  gets.resolve();
+  await expect(page.locator(".bar")).toContainText("Not saved", { useInnerText: true, timeout: 20_000 });
+  await page.reload();
+  await expect(field(page)).toHaveValue("Wait");
+  await page.unrouteAll({ behavior: "ignoreErrors" });
+  await send(page).click();
+  await hears(page);
+  await expect(page.locator(".bar")).not.toContainText("Not saved", { useInnerText: true });
+  await page.reload();
+  await expect(field(page)).toHaveValue("");
+  expect(await lines()).toEqual(["Wait"]);
 });

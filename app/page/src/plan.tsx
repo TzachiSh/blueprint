@@ -224,8 +224,8 @@ function NextBar({ on, decision }: { on: string; decision: Decision | undefined 
   const { project, plan, screen, can, now } = here;
   const { led, looked } = decisionsOf(here);
   const say = useSay();
-  const [draft] = useDraft(on);
-  const words = decision ? draft.trim() : "";
+  const [draft, , isSent] = useDraft(on);
+  const words = decision && !isSent ? draft.trim() : "";
   // What is typed has no other place that says it. A way tells of its own press.
   const isOut = useOut((one) => one.field === on);
   const at = led.findIndex((d) => d === decision);

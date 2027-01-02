@@ -5,9 +5,11 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { begin } from "./blueprint.ts";
 import { Catches } from "./broke.tsx";
+import { move } from "./moved.ts";
 import { Page } from "./page.tsx";
 import "./style.css";
 
+move();
 begin();
 createRoot(document.getElementById("page")!).render(
   <StrictMode>

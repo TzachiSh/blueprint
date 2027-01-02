@@ -108,7 +108,7 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
         const id = `twice-${n}-${how.toLowerCase()}-${gap}`;
         const page = await context.newPage();
         // The presses that the page keeps as not over yet. Those of an answer that got lost are among them.
-        const waits = () => page.evaluate((start) => Object.keys(localStorage).filter((one) => one.startsWith(start) && JSON.parse(localStorage.getItem(one)!).ended === undefined), `blueprint/said/${agent.project}/${id}/`);
+        const waits = () => page.evaluate((start) => Object.keys(localStorage).filter((one) => one.startsWith(start) && JSON.parse(localStorage.getItem(one)!).ended === undefined), `blueprint/press/${agent.project}/${id}/`);
         await trial.known(page);
         await page.goto(`${await agent.sends(id, plan())}${at}`);
         await first?.(page);
@@ -165,7 +165,7 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
       await page.goto(place);
       await line.getByRole("button", { name: /^Change/ }).click();
       await field.fill("First");
-      const typed = () => page.evaluate((start) => Object.keys(localStorage).filter((one) => one.startsWith(start)).length, `blueprint/draft/${agent.project}/stays/`);
+      const typed = () => page.evaluate((start) => Object.keys(localStorage).filter((one) => one.startsWith(start)).length, `blueprint/typed/${agent.project}/stays/`);
       await line.getByRole("button", { name: "Discard" }).click();
       expect(await typed()).toBe(0);
       await line.getByRole("button", { name: "Undo discard" }).click();
@@ -262,7 +262,7 @@ for (const [width, height, percent] of [[844, 390, 100], [1280, 460, 100], [1440
       }
       await expect(question).toHaveText("The own way of four");
       // What a slow computer still saves counts too, also a line that nobody wanted.
-      const waits = () => page.evaluate((start) => Object.keys(localStorage).filter((one) => one.startsWith(start) && JSON.parse(localStorage.getItem(one)!).ended === undefined), `blueprint/said/${agent.project}/low/`);
+      const waits = () => page.evaluate((start) => Object.keys(localStorage).filter((one) => one.startsWith(start) && JSON.parse(localStorage.getItem(one)!).ended === undefined), `blueprint/press/${agent.project}/low/`);
       await expect.poll(waits, { timeout: 20_000 }).toEqual([]);
       const { seen, lines } = await agent.read("low");
       expect(lines).toEqual([]);
