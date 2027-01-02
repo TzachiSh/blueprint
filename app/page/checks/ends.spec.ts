@@ -1,5 +1,5 @@
 // A requirement that the plan ends is told so in every list of requirements that the page has: crossed out, with "Removed" beside it.
-import { expect, type Page } from "@playwright/test";
+import { expect, type Locator, type Page } from "@playwright/test";
 import { test } from "./still.ts";
 import { type Agent, approve, Trial, undone, inShort } from "./trial.ts";
 
@@ -33,8 +33,20 @@ const toldOf = (page: Page, says: string) =>
       const row = one.closest("li, .to-page, .one, .gone, .part, .page");
       const isRemoved = [...(row?.querySelectorAll(".mark, .tag") ?? [])].some((mark) => ["Removed", "Taken out"].includes(mark.textContent));
       const isStays = [...(row?.querySelectorAll("*") ?? [])].some((it) => it.textContent === "Stays");
-      all.push(`${one.closest("s") ? "crossed out" : "plain"}, ${isRemoved ? "Removed" : "no mark"}${isStays ? ", Stays" : ""}`);
+      const isOut = [...(row?.querySelectorAll("*") ?? [])].some((it) => it.textContent === "Not in this plan any more");
+      all.push(`${one.closest("s") ? "crossed out" : "plain"}, ${isRemoved ? "Removed" : "no mark"}${isStays ? ", Stays" : ""}${isOut ? ", not in this plan" : ""}`);
     }
+    return [...new Set(all)];
+  }, says);
+
+/** Whether each place in sight with this sentence has the colour of "Not in this plan any more" beside it. With a popup open, only what is in it. */
+const isQuiet = (page: Page, says: string) =>
+  page.evaluate((says) => {
+    const all = [...(document.querySelector("[role=dialog], dialog[open]") ?? document).querySelectorAll(".mark.out")].filter((one) => one.checkVisibility()).flatMap((mark) => {
+      const row = mark.closest("li, .to-page, .one, .gone, .page");
+      const names = [...(row?.querySelectorAll("*") ?? [])].filter((one) => one.children.length === 0 && one.textContent === says && one.checkVisibility());
+      return names.map((one) => getComputedStyle(one).color === getComputedStyle(mark).color);
+    });
     return [...new Set(all)];
   }, says);
 
@@ -128,43 +140,112 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1440, height: 900
       await tells(page, "Only two admins see the addresses");
     });
 
-    for (const [how, isApproved] of [["that they approved so", true], ["in a plan that they never approved", false]] as const) {
-      test(`one that would have ended, ${how}, and is left out, stays in every place that tells what changed`, async ({ page }) => {
-        test.setTimeout(60_000);
-        const on = "contract/orders/admin";
-        const at = await agent.sends("left", plain({ [on]: line(ADMIN, { ends: true }), short: short("Nobody needs it") }));
-        if (isApproved) await yes("left");
-        // They see that it ends.
+    test("one that would have ended, that they approved so, and is left out, stays in every place that tells what changed", async ({ page }) => {
+      test.setTimeout(60_000);
+      const on = "contract/orders/admin";
+      const at = await agent.sends("left", plain({ [on]: line(ADMIN, { ends: true }), short: short("Nobody needs it") }));
+      await yes("left");
+      // They see that it ends.
+      await page.goto(`${at}/plan/whole`);
+      await tells(page);
+      const writes = async (args: object) => agent.run({ do: "write", plan: "left", args: { rev: (await agent.read("left")).rev, ...args } });
+      const stays = (to: string) => expect.poll(() => toldOf(page, ADMIN), to).toEqual(["plain, no mark, Stays"]);
+      const draft = async () => {
+        await goes(page, `${at}/plan`);
+        await expect(page.getByText("This is the contract")).toBeVisible();
+      };
+      // In the draft it is there and doesn't end, and then it isn't there.
+      await writes({ set: { [on]: line(ADMIN), short: short() } });
+      await draft();
+      await expect(page.locator(".changes li").filter({ hasText: ADMIN })).toHaveText(`${ADMIN} Stays`);
+      const { rev } = await writes({ set: { why: "Another reason" }, remove: [on] });
+      await draft();
+      await stays("the draft");
+      await expect(page.getByText("Taken out")).toHaveCount(0);
+      await agent.run({ do: "send", plan: "left", args: { rev } });
+      await goes(page, `${at}/plan`);
+      await stays("the screen");
+      for (const to of ["whole", "approve"]) {
+        await goes(page, `${at}/plan/${to}`);
+        await expect(pop(page)).toBeVisible();
+        await unfolds(page);
+        await stays(to);
+      }
+      // Its own page has the old one too, with its mark.
+      await goes(page, `${at}/plan/whole/${encodeURIComponent(on)}`);
+      await expect.poll(() => toldOf(page, ADMIN)).toContain("plain, Removed, Stays");
+      await expect(pop(page).getByRole("button", { name: "Revert" }).filter({ visible: true })).toBeVisible();
+    });
+
+    for (const [where, isSeen] of [["in a browser that saw it", true], ["in a new browser", false]] as const) {
+      test(`one that left a plan that they never approved isn't told as gone, nor as one that stays, ${where}`, async ({ page }) => {
+        test.setTimeout(90_000);
+        // A rule that the plan was to end, and a requirement that was only proposed.
+        const [rule, proposed] = [["contract/orders/admin", ADMIN], ["contract/orders/export", "The list can be exported"]] as const;
+        const both = [rule, proposed];
+        const at = await agent.sends("out", plain({ [rule[0]]: line(ADMIN, { ends: true }), [proposed[0]]: line(proposed[1]), short: short("Nobody needs it") }));
+        if (isSeen) {
+          await page.goto(`${at}/plan/whole`);
+          await tells(page);
+        }
+        // With words of theirs there, it has a card in each browser.
+        for (const [on] of both) await trial.ask("page", { do: "say", project: agent.project, plan: "out", args: { on, words: "Better not" } });
+        const { rev: from, lines } = await agent.read("out");
+        const { rev } = await agent.run({ do: "write", plan: "out", args: { rev: from, set: { short: short() }, remove: both.map(([on]) => on) } });
+        const OUT = "plain, no mark, not in this plan";
+        // What the agent answered has the line as its title, without a mark. It stands on the screen, also behind a popup.
+        const told = async (to: string, all = ["plain, no mark", OUT]) => {
+          for (const [, says] of both) await expect.poll(() => toldOf(page, says), `${to}: ${says}`).toEqual(all);
+          for (const word of ["Taken out", "Removed", "Removed by agent", "Removed by you", "Stays"]) await expect(page.getByText(word, { exact: true }).filter({ visible: true }), `${to}: ${word}`).toHaveCount(0);
+        };
+        await goes(page, `${at}/plan`);
+        await expect(page.getByText("This is the contract")).toBeVisible();
+        await told("the draft", [OUT]);
+        for (const [, says] of both) expect(await isQuiet(page, says), `the draft: ${says}`).toEqual([true]);
+        const handled = lines.filter((one: { by: string; closed: boolean }) => one.by === "owner" && !one.closed).map(({ n }: { n: number }) => ({ n, did: "done", how: "It is out" }));
+        await agent.run({ do: "send", plan: "out", args: { rev, handled } });
+        await goes(page, `${at}/plan`);
+        const cards = page.getByRole("region", { name: "Changes" }).getByRole("article");
+        for (const [, says] of both) await expect(cards.filter({ hasText: says }).getByRole("button", { name: "Restore", exact: true })).toBeEnabled();
+        await told("the screen");
+        for (const [, says] of both) expect(await isQuiet(page, says), `the card: ${says}`).toEqual([false]);
+        await goes(page, `${at}/plan/whole`);
+        await expect(pop(page)).toBeVisible();
+        await unfolds(page);
+        await told("the whole plan");
+        for (const [, says] of both) expect(await isQuiet(page, says), `the whole plan: ${says}`).toEqual([true]);
+        for (const [on, says] of both) {
+          await goes(page, `${at}/plan/whole/${encodeURIComponent(on)}`);
+          await expect(pop(page).getByRole("button", { name: "Restore", exact: true }).filter({ visible: true })).toBeVisible();
+          await expect.poll(() => toldOf(page, says), on).toEqual(["plain, no mark", OUT]);
+          expect(await isQuiet(page, says), on).toEqual([false]);
+          for (const word of ["Taken out", "Removed", "Removed by agent", "Removed by you", "Stays"]) await expect(pop(page).getByText(word, { exact: true }).filter({ visible: true }), `${on}: ${word}`).toHaveCount(0);
+        }
+      });
+    }
+
+    for (const [what, says] of [["", ADMIN], [" with other words", "Only two admins see the addresses"]] as const) {
+      test(`one that was to end in a plan that they never approved, and that is in it again${what}, is told without a guess`, async ({ page }) => {
+        const [on, plan] = ["contract/orders/admin", says === ADMIN ? "again" : "again-anew"];
+        const at = await agent.sends(plan, plain({ [on]: line(ADMIN, { ends: true }), short: short("Nobody needs it") }));
         await page.goto(`${at}/plan/whole`);
         await tells(page);
-        const writes = async (args: object) => agent.run({ do: "write", plan: "left", args: { rev: (await agent.read("left")).rev, ...args } });
-        const stays = (to: string) => expect.poll(() => toldOf(page, ADMIN), to).toEqual(["plain, no mark, Stays"]);
-        const draft = async () => {
-          await goes(page, `${at}/plan`);
-          await expect(page.getByText("This is the contract")).toBeVisible();
-        };
-        // In the draft it is there and doesn't end, and then it isn't there.
-        await writes({ set: { [on]: line(ADMIN), short: short() } });
-        await draft();
-        await expect(page.locator(".changes li").filter({ hasText: ADMIN })).toHaveText(`${ADMIN} Stays`);
-        const { rev } = await writes({ set: { why: "Another reason" }, remove: [on] });
-        await draft();
-        await stays("the draft");
-        await expect(page.getByText("Taken out")).toHaveCount(0);
-        await agent.run({ do: "send", plan: "left", args: { rev } });
+        const { rev } = await agent.run({ do: "write", plan, args: { rev: (await agent.read(plan)).rev, set: { [on]: line(says), short: short() } } });
         await goes(page, `${at}/plan`);
-        await stays("the screen");
-        // The window of Approve has what changed only when they approved it before.
-        for (const to of isApproved ? ["whole", "approve"] : ["whole"]) {
-          await goes(page, `${at}/plan/${to}`);
-          await expect(pop(page)).toBeVisible();
-          await unfolds(page);
-          await stays(to);
-        }
-        // Its own page has the old one too, with its mark.
+        await expect(page.locator(".changes li").filter({ hasText: says })).toHaveText(says);
+        await agent.run({ do: "send", plan, args: { rev } });
+        // Each text beside the one that it took the place of: a sentence that changed too is told like any other.
+        const pairs = [...(says === ADMIN ? [] : [["Before", ADMIN, "After", says]]), ["Before", "Removed", "After", says]];
+        const isTold = async (where: Locator) => {
+          await expect(where.locator("dl").filter({ hasText: "Before" })).toHaveText(pairs.map((pair) => pair.join("")));
+          await expect(page.getByText("Stays", { exact: true })).toHaveCount(0);
+        };
+        await goes(page, `${at}/plan`);
+        const card = page.getByRole("region", { name: "Changes" }).getByRole("article").filter({ hasText: says });
+        await isTold(card);
+        expect(await toldOf(page, says)).toEqual(["plain, no mark"]);
         await goes(page, `${at}/plan/whole/${encodeURIComponent(on)}`);
-        await expect.poll(() => toldOf(page, ADMIN)).toContain("plain, Removed, Stays");
-        await expect(pop(page).getByRole("button", { name: "Revert" }).filter({ visible: true })).toBeVisible();
+        await isTold(page.getByRole("dialog"));
       });
     }
   });

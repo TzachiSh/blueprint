@@ -965,6 +965,13 @@ s {
 .mark.new {
   color: var(--done);
 }
+.mark.out {
+  font-weight: 400;
+}
+/* As quiet as the words beside it: among the others it isn't one that the plan asks for. */
+.text.left {
+  color: var(--beside);
+}
 .mark:is(.replaced, .mine) {
   color: var(--act);
 }

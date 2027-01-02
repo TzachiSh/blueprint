@@ -1511,7 +1511,7 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1440, height: 900
         await page.goto("about:blank");
         await page.goto(`${at}/plan`);
         // It is back. They saw it as removed, or never approved it at all.
-        for (const text of isFirst ? ["Before", "Removed", "After", "Stays"] : ["New"]) await expect(card(says).getByText(text, { exact: true })).toBeVisible();
+        for (const text of isFirst ? ["Before", "Removed", "After"] : ["New"]) await expect(card(says).getByText(text, { exact: true })).toBeVisible();
         await expect(card(says).locator("s").filter({ hasText: says })).toHaveCount(0);
         await expect(card(says).getByRole("button", { name: "Accept" })).toHaveCount(0);
       });
@@ -1876,15 +1876,18 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1440, height: 900
       // They never opened the second version, and the third says nothing about what became weaker in it.
       await again("seen", { build: "Middle. One agent" }, { remove: ["contract/orders/export", "decisions/sort"] });
       await page.goto(at);
-      for (const text of ["The list can be exported", "The newest first"]) await expect(changes(page).filter({ hasText: text })).toContainText("Removed");
+      // They never approved this plan, so a requirement that left it isn't told as gone. A decision is.
+      const LEFT: Record<string, string> = { "The list can be exported": "Not in this plan any more", "The newest first": "Removed" };
+      for (const text of Object.keys(LEFT)) await expect(changes(page).filter({ hasText: text })).toContainText(LEFT[text]!);
       // Those two stand on the screen. Only the third one doesn't.
       await expect(page.getByText("since your last view").filter({ visible: true })).toBeVisible();
       await expect(changes(page).filter({ hasText: "Most orders are there" })).toContainText("Every order is there");
       await whole();
       await expect(pop(page).getByRole("button", { name: "Most orders are there" })).toContainText("Every order is there");
-      for (const text of [/The list can be exported/i, /The newest first/i]) {
-        await pop(page).locator(".to-page").filter({ hasText: text }).filter({ hasText: "Removed" }).click();
-        await expect(pop(page).locator(".page > header h2").filter({ visible: true })).toContainText(text);
+      for (const [text, left] of Object.entries(LEFT)) {
+        const name = new RegExp(text, "i");
+        await pop(page).locator(".to-page").filter({ hasText: name }).filter({ hasText: left }).click();
+        await expect(pop(page).locator(".page > header h2").filter({ visible: true })).toContainText(name);
         await expect(pop(page).getByRole("button", { name: PUT_BACK }).filter({ visible: true })).toBeVisible();
         // Below the finger another row may lie by now, so the plan is opened anew.
         await page.goto("about:blank");
