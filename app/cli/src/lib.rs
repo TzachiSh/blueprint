@@ -155,10 +155,41 @@ async fn in_text(
         }
         // Only a whole plan comes like this.
         _ if answer["result"]["plan"].is_object() => text::plan(&answer["result"]),
-        "list" if answer["result"].is_array() => text::list(&answer),
+        "list" if ask["project"].is_null() => list_in_text(client, answer).await?,
+        "list" => text::list(&answer),
         "todo" => todo_in_text(client, window, &ask["project"], answer).await?,
         _ => text::other(&answer),
     })
+}
+
+/// The list of all projects, with all of its pages. When other plans wait than at the first page, it begins again.
+async fn list_in_text(client: &Client, first: Value) -> anyhow::Result<String> {
+    let mut all = first;
+    for _ in 0..ROUNDS {
+        let mut is_same = true;
+        while is_same && all["next_page_token"].is_string() {
+            let args = json!({ "page_size": 500, "page_token": all["next_page_token"].take() });
+            let mut page = client.ask(json!({ "do": "list", "args": args })).await?;
+            if page["ok"] != true {
+                return Ok(text::other(&page));
+            }
+            is_same = page["start_again"] != true;
+            all["next_page_token"] = page["next_page_token"].take();
+            if let (Some(all), Some(more)) =
+                (all["result"].as_array_mut(), page["result"].as_array_mut())
+            {
+                all.append(more);
+            }
+        }
+        if is_same {
+            return Ok(text::list(&all));
+        }
+        all = client.ask(json!({ "do": "list" })).await?;
+        if all["ok"] != true {
+            return Ok(text::other(&all));
+        }
+    }
+    Ok(text::restless("list"))
 }
 
 /// `todo` with what its work takes, which `read` has, and with the plans of this window that are over, which `list`
@@ -208,7 +239,7 @@ async fn todo_in_text(
         }
         return Ok(text::todo(&answer, &screens, &over, is_work(&answer)));
     }
-    Ok(text::restless())
+    Ok(text::restless("todo"))
 }
 
 /// How often the text of `todo` begins again. Somebody who writes without a pause doesn't hold it for longer.

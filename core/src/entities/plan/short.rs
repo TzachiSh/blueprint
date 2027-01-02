@@ -1,10 +1,11 @@
-//! A plan in one line, for the list. It is made here only, and saved in the same statement as the plan.
+//! A plan in one line, as the list shows it. It is made here only, and saved in the same statement as the plan.
+//! So the list reads no whole plan.
 
 use super::Plan;
 use crate::ports::Line;
-use blueprint_contract::asks::{SaidBy, Stage};
-use serde::Serialize;
-use serde_json::json;
+use blueprint_contract::asks::{Agent, Capability, Listed, SaidBy, Stage, Waits, WaitsFor};
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
 /// All that decides what a line says. scripts/rules.sh looks that no file of this folder is missing.
@@ -21,13 +22,13 @@ const MADE_FROM: &[&str] = &[
     blueprint_contract::ASKS,
 ];
 
-/// So much of the first words that wait.
+/// So much of the first words that wait, and then "…".
 const START: usize = 200;
 
 /// The facts, and not what follows from them for one connection: what it may do, and which parts are on, can change
 /// without a save.
-#[derive(Serialize)]
-struct Short {
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Short {
     title: Option<String>,
     stage: Stage,
     has: String,
@@ -65,7 +66,7 @@ pub fn line(plan: Option<&Plan>, made_by: &str) -> Line {
 }
 
 impl Plan {
-    fn short(&self) -> Short {
+    pub(super) fn short(&self) -> Short {
         let asks = |by| self.lines.iter().filter(move |line| line.open_of(by));
         let words = asks(SaidBy::Agent).map(|line| &line.said.words).next();
         Short {
@@ -76,7 +77,10 @@ impl Plan {
             accepted: 0,
             bugs: 0,
             asks: asks(SaidBy::Agent).count() as u64,
-            words: words.map(|words| words.chars().take(START).collect()),
+            words: words.map(|words| match words.char_indices().nth(START) {
+                Some((end, _)) => format!("{}…", &words[..end]),
+                None => words.clone(),
+            }),
             is_agents_turn: asks(SaidBy::Owner).next().is_some(),
             handled: self.handled().len() as u64,
             unready: self.unready(true).len() as u64,
@@ -85,12 +89,74 @@ impl Plan {
 }
 
 impl Short {
+    /// Nothing when the plan can't be read.
+    pub fn read(short: &Value) -> Option<Self> {
+        serde_json::from_value(short.clone()).ok()?
+    }
+
     /// Whether it stands in the list without `done`: also when it is done, and something still waits on it.
     fn is_open(&self) -> bool {
         match self.stage {
             Stage::Dropped => false,
             Stage::Done => self.asks > 0 || self.is_agents_turn,
             _ => true,
+        }
+    }
+
+    pub fn has(&self) -> &str {
+        &self.has
+    }
+
+    /// What waits here for whoever decides, the first one first. `todo` gives the items of all of it, and the list only
+    /// the first. `waits`: whether the build waits for what only the owner can set up.
+    pub fn waits_for(&self, can: &[Capability], waits: bool) -> Vec<Waits> {
+        if can.contains(&Capability::Write) || self.stage == Stage::Dropped {
+            return Vec::new();
+        }
+        let one = |r#for, count| Waits {
+            for_: r#for,
+            count,
+            words: None,
+            handled: None,
+        };
+        if self.stage == Stage::WithTheOwner && self.asks == 0 {
+            let may = can.contains(&Capability::Approve) && !self.is_agents_turn;
+            let approve = may.then(|| Waits {
+                handled: Some(self.handled).filter(|n| *n > 0),
+                ..one(WaitsFor::Approve, 1)
+            });
+            return approve.into_iter().collect();
+        }
+        if !can.contains(&Capability::Answer) {
+            return Vec::new();
+        }
+        let answer = (self.asks > 0).then(|| Waits {
+            words: self.words.clone(),
+            ..one(WaitsFor::Answer, self.asks)
+        });
+        let sets_up = self.stage == Stage::Approved && waits && self.unready > 0;
+        let setup = sets_up.then(|| one(WaitsFor::Setup, self.unready));
+        answer.into_iter().chain(setup).collect()
+    }
+
+    pub fn listed(
+        self,
+        project: String,
+        plan: String,
+        agent: Agent,
+        waits: Option<Waits>,
+    ) -> Listed {
+        Listed {
+            project: Some(project),
+            plan,
+            title: self.title,
+            stage: self.stage,
+            has: self.has,
+            agent,
+            steps: self.steps,
+            accepted: self.accepted,
+            bugs: self.bugs,
+            waits,
         }
     }
 }

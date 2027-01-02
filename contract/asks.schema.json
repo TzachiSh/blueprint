@@ -112,7 +112,7 @@
   },
   "List": {
    "type": "object",
-   "description": "A line for each plan of the project, or without `project` the projects that this connection sees",
+   "description": "A line for each plan of the project. Without `project`, of all projects that this connection may read, in pages and without those that are done or dropped",
    "x-needs": "read",
    "x-gives": [
     "ListGives",
@@ -141,7 +141,23 @@
      "type": "object",
      "additionalProperties": false,
      "required": [],
-     "properties": {}
+     "properties": {
+      "done": {
+       "const": true,
+       "description": "Only without `project`: those that are done or dropped, in place of the others"
+      },
+      "page_size": {
+       "type": "integer",
+       "minimum": 1,
+       "maximum": 500,
+       "description": "Only without `project`: how many lines at most. 100 when it is missing"
+      },
+      "page_token": {
+       "type": "string",
+       "minLength": 1,
+       "description": "Only without `project`: `next_page_token` of the page before, with the same ask"
+      }
+     }
     }
    }
   },
@@ -1212,36 +1228,7 @@
      "type": "boolean"
     },
     "why": {
-     "type": "object",
-     "required": [
-      "code",
-      "field",
-      "says",
-      "instead"
-     ],
-     "properties": {
-      "code": {
-       "type": "string",
-       "description": "Its name in errors.json"
-      },
-      "field": {
-       "type": "string"
-      },
-      "says": {
-       "type": "string"
-      },
-      "instead": {
-       "type": "string"
-      },
-      "details": {
-       "type": "object",
-       "description": "The facts of this error, by their names. errors.json says for each code what they are"
-      },
-      "copy": {
-       "const": true,
-       "description": "Only for the owner, and only with an error that they can't mend alone: the page has a button that copies it for their agent"
-      }
-     }
+     "$ref": "#/$defs/Why"
     }
    },
    "additionalProperties": {}
@@ -1352,6 +1339,50 @@
     }
    }
   },
+  "Why": {
+   "type": "object",
+   "description": "Why it was refused",
+   "required": [
+    "code",
+    "field",
+    "says",
+    "instead"
+   ],
+   "properties": {
+    "code": {
+     "type": "string",
+     "description": "Its name in errors.json"
+    },
+    "field": {
+     "type": "string"
+    },
+    "says": {
+     "type": "string"
+    },
+    "instead": {
+     "type": "string"
+    },
+    "details": {
+     "type": "object",
+     "description": "The facts of this error, by their names. errors.json says for each code what they are"
+    },
+    "copy": {
+     "const": true,
+     "description": "Only for the owner, and only with an error that they can't mend alone: the page has a button that copies it for their agent"
+    }
+   }
+  },
+  "Line": {
+   "description": "A plan in the list",
+   "oneOf": [
+    {
+     "$ref": "#/$defs/Listed"
+    },
+    {
+     "$ref": "#/$defs/ListedUnreadable"
+    }
+   ]
+  },
   "Listed": {
    "type": "object",
    "description": "A plan in one line",
@@ -1367,6 +1398,10 @@
     "bugs"
    ],
    "properties": {
+    "project": {
+     "type": "string",
+     "description": "There when the ask named none"
+    },
     "plan": {
      "type": "string"
     },
@@ -1398,6 +1433,63 @@
      "type": "integer",
      "minimum": 0,
      "description": "How many are open"
+    },
+    "waits": {
+     "$ref": "#/$defs/Waits"
+    }
+   }
+  },
+  "ListedUnreadable": {
+   "type": "object",
+   "description": "A plan that is there and can't be read",
+   "additionalProperties": false,
+   "required": [
+    "project",
+    "plan",
+    "unreadable"
+   ],
+   "properties": {
+    "project": {
+     "type": "string",
+     "description": "Its project"
+    },
+    "plan": {
+     "type": "string"
+    },
+    "unreadable": {
+     "const": true
+    }
+   }
+  },
+  "Waits": {
+   "type": "object",
+   "description": "What waits on a plan for the owner, by what this connection may do",
+   "additionalProperties": false,
+   "required": [
+    "for",
+    "count"
+   ],
+   "properties": {
+    "for": {
+     "enum": [
+      "answer",
+      "approve",
+      "setup"
+     ]
+    },
+    "count": {
+     "type": "integer",
+     "minimum": 0,
+     "description": "How many lines wait for an answer, or things to be set up. 1 for an approval"
+    },
+    "words": {
+     "type": "string",
+     "description": "The first line that waits for an answer. Of a longer one the first 200 signs, and then \"…\""
+    },
+    "handled": {
+     "type": "integer",
+     "minimum": 0,
+     "description": "How many of the owner's lines the agent worked on since the last approval"
     }
    }
   },
@@ -1434,27 +1526,72 @@
   },
   "ProjectsGives": {
    "type": "object",
-   "description": "What `list` gives without a project: those that this connection sees, and what it may do in each. For the owner's own key that is `grant`",
+   "description": "What `list` gives without a project: the lines of all that this connection may read, and with the first page each project that it sees",
    "additionalProperties": false,
    "required": [
-    "projects"
+    "result",
+    "parts",
+    "waiting"
    ],
    "properties": {
+    "result": {
+     "type": "array",
+     "items": {
+      "$ref": "#/$defs/Line"
+     }
+    },
     "projects": {
      "type": "object",
+     "description": "With the first page only: what this connection may do in each project that it sees. For the owner's own key that is `grant`. In the place of one that couldn't be given, why",
      "additionalProperties": {
-      "type": "array",
-      "items": {
-       "oneOf": [
-        {
-         "$ref": "#/$defs/Capability"
-        },
-        {
-         "const": "grant"
+      "oneOf": [
+       {
+        "type": "array",
+        "items": {
+         "oneOf": [
+          {
+           "$ref": "#/$defs/Capability"
+          },
+          {
+           "const": "grant"
+          }
+         ]
         }
-       ]
-      }
+       },
+       {
+        "$ref": "#/$defs/ProjectNotRead"
+       }
+      ]
      }
+    },
+    "parts": {
+     "$ref": "#/$defs/Parts"
+    },
+    "waiting": {
+     "type": "integer",
+     "minimum": 0,
+     "description": "How many plans wait for the owner in all that was asked for, also on later pages"
+    },
+    "start_again": {
+     "const": true,
+     "description": "On a later page, when other plans wait than at the first one. It may have none of those that began to: ask for the first page again"
+    },
+    "next_page_token": {
+     "type": "string",
+     "description": "There when there are more: `page_token` for the next ones"
+    }
+   }
+  },
+  "ProjectNotRead": {
+   "type": "object",
+   "description": "This project isn't in the answer, and the others are",
+   "additionalProperties": false,
+   "required": [
+    "why"
+   ],
+   "properties": {
+    "why": {
+     "$ref": "#/$defs/Why"
     }
    }
   },

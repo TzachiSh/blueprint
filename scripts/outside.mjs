@@ -11,7 +11,7 @@ import { join } from "node:path";
 import { createServer } from "node:http";
 import { connect, createServer as createTcp } from "node:net";
 import { fileURLToPath } from "node:url";
-import { game, waiting } from "./text.mjs";
+import { everywhere, game, waiting } from "./text.mjs";
 
 const [bin, part, pid] = process.argv.slice(2);
 const home = process.env.BLUEPRINT_HOME;
@@ -730,6 +730,11 @@ const checks = {
     await waiting({ cli, ask, key, address, home }, "waiting");
   },
 
+  async "in a folder of no project, the list has each open plan of all projects"() {
+    for (const name of ["everywhere", "without-a-plan"]) await add(name, join(home, name));
+    await everywhere({ cli, ask, key, address, home }, "everywhere", "without-a-plan");
+  },
+
   async "each command has an example in its help"() {
     const all = (await cli(["--help"])).out;
     const names = ["guide", "list", "read", "todo", "things", "search", "write", "send", "take", "report"];
@@ -742,7 +747,10 @@ const checks = {
       assert.doesNotMatch(help, /<</);
     }
     // In the folder of a project it gives the plans, and the help says so.
-    assert.match((await cli(["list", "--help"])).out, /Examples:\n  # .*plan.*\n  blueprint list/);
+    const list = (await cli(["list", "--help"])).out;
+    assert.match(list, /Examples:\n  # .*plan.*\n  blueprint list/);
+    // What a project refuses isn't offered.
+    assert.doesNotMatch(list, /page_|done"/);
     // The examples are of one plan, with another write between these two. So it says where the `rev` is from.
     assert.match((await cli(["send", "--help"])).out, /Examples:\n  # .*`rev`.*`write`.*\n  blueprint send/);
     // What the core can't do yet is said there, and only there.
@@ -1032,8 +1040,10 @@ const checks = {
     try {
       // As the two values stand in what is sent. The text of a statement goes to Dolt only once for each connection.
       const plans = "\u0004plan\u0004held";
-      const [read, commit] = [randomUUID(), randomUUID()];
+      const [read, all, commit] = [randomUUID(), randomUUID(), randomUUID()];
       await once(read, plans, () => send({ ...list, id: read }), "reading", "queries/plans");
+      // For all projects their names go to Dolt as a list.
+      await once(all, '"held"', () => send({ do: "list", id: all }), "reading", "queries/lines_open");
       await once(commit, `ask "${commit}"`, () => save(commit, "one"), "committing", "queries/commit");
 
       // The connection breaks while the commit hangs. Dolt gave no answer, and the log says so.

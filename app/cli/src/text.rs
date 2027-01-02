@@ -444,9 +444,10 @@ pub fn plan(screen: &Value) -> String {
 }
 
 /// What `todo` says when something changed each time while it read the plans of this window.
-pub fn restless() -> String {
-    "Something changed each time while this read, so it can't say how your plans stand. Ask `blueprint todo` again.\n"
-        .into()
+pub fn restless(name: &str) -> String {
+    format!(
+        "Something changed each time while this read, so it can't say how your plans stand. Ask `blueprint {name}` again.\n"
+    )
 }
 
 fn is_empty(value: &Value) -> bool {
@@ -458,12 +459,22 @@ fn is_empty(value: &Value) -> bool {
     }
 }
 
-/// What `list` gives: a line for each plan.
+/// What `list` gives: a line for each plan. Without a project they are the open ones of all projects, each by its
+/// project and name, and under them all that it says of the projects.
 pub fn list(answer: &Value) -> String {
     let mut page = Page::default();
+    let is_one = answer["projects"].is_null();
     for one in answer["result"].as_array().into_iter().flatten() {
         let mut one = Fields::of(one);
-        let (id, title) = (one.word("plan"), one.word("title"));
+        let id = match one.text("project") {
+            Some(project) => format!("{project}/{}", one.word("plan")),
+            None => one.word("plan"),
+        };
+        if one.is("unreadable") {
+            page.line(0, &format!("- {id}: this plan can't be read"));
+            continue;
+        }
+        let title = one.word("title");
         let (stage, has) = (one.word("stage"), one.word("has"));
         let [steps, accepted, bugs] = ["steps", "accepted", "bugs"].map(|name| one.take(name));
         // Whether its agent is there is for the owner's page. An agent does nothing by it.
@@ -478,13 +489,27 @@ pub fn list(answer: &Value) -> String {
         one.rest(&mut page, 2);
     }
     if page.0.is_empty() && is_empty(&answer["unreadable"]) {
-        page.line(0, "There is no plan yet.");
+        page.line(
+            0,
+            if is_one {
+                "There is no plan yet."
+            } else {
+                "There is no open plan."
+            },
+        );
     }
     page.any(0, "These can't be read", &answer["unreadable"]);
+    if !is_one {
+        let mut left = Fields::of(answer);
+        for name in ["ok", "id", "result"] {
+            left.take(name);
+        }
+        left.rest(&mut page, 0);
+    }
     page.0
 }
 
-/// Any other answer, by the names of its fields. Also `list` where there is no project.
+/// Any other answer, by the names of its fields.
 pub fn other(answer: &Value) -> String {
     let mut page = Page::default();
     let mut left = Fields::of(answer);

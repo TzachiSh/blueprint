@@ -1149,6 +1149,10 @@ async fn the_later_counts<H: Harness>(h: &H, name: &str, step: i64) -> bool {
     let look = timeout(Duration::from_secs(10), look).await;
     let look = look.unwrap_or_else(|_| panic!("{which}, and a look waits too"));
     assert_eq!(look.expect("it ends")["ok"], true, "{which}");
+    let all = json!({ "v": VERSION, "id": "all plans", "do": "list" });
+    let all = timeout(Duration::from_secs(8), core.ask(PAGE, "", all)).await;
+    let all = all.unwrap_or_else(|_| panic!("{which}, and the list of all projects waits too"));
+    assert_eq!(all["ok"], true, "{which}: {all}");
     let other = match name {
         "grant" => say("other", json!({ "on": "plan", "words": "hi" })),
         _ => grant("other", "y", json!(["read"])),
