@@ -7,7 +7,7 @@ import { type Decision, Fold, type Line, link, many, NewsTag, OneLine, Pen, plan
 import { CHANGED, decisionsOf, TOOK } from "./decision.tsx";
 import { argsOf } from "./said.ts";
 import { Danger } from "./pop.tsx";
-import { hasStayed, standOf } from "./facts.ts";
+import { holdsOn, leftAs } from "./facts.ts";
 import { Left, Rule, Says, Stand } from "./rule.tsx";
 import { Press } from "./shell.tsx";
 import { t } from "./texts.ts";
@@ -117,9 +117,9 @@ function OneChange({ news }: { news: News }) {
   return (
     <li dir="auto" data-on={on}>
       {kind && <small>{kind}: </small>}
-      {now === undefined ? <>{!hasStayed(here, on) && <span className="tag hot">Taken out</span>} <Left on={on}>{head}</Left></>
+      {now === undefined ? <>{leftAs(here, on) === "gone" && <span className="tag hot">Taken out</span>} <Left on={on}>{head}</Left></>
         : on.startsWith("decisions/") ? <a href={link(project, plan, "decide", on.slice("decisions/".length))}>{head}</a>
-        : on.startsWith("contract/") ? <><Rule line={now as Line} />{standOf({ was: was as Line | undefined, now: now as Line }) === "stays" && <span className="quiet"> {t("stays")}</span>}</>
+        : on.startsWith("contract/") ? <><Rule line={now as Line} />{holdsOn(here.screen, { was: was as Line | undefined, now: now as Line }) && <span className="quiet"> {t("stays")}</span>}</>
         : head}
       {inside && <small> ({inside})</small>}
     </li>
@@ -239,7 +239,7 @@ function TakenOut({ gone }: { gone: Gone[] }) {
 }
 function OneGone({ on, was }: { on: string; was: string }) {
   const can = useCan();
-  const isGone = !hasStayed(useHere(), on);
+  const isGone = leftAs(useHere(), on) === "gone";
   return (
     <div className="gone">
       <p>{isGone && <span className="tag hot">Taken out</span>} <Left on={on}>{was}</Left></p>

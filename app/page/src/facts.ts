@@ -27,8 +27,15 @@ export function standOf({ was, now }: { was?: Line | undefined; now?: Line | und
 type Known = Pick<Here, "news" | "screen">;
 /** What stood there, when they saw or approved it. Blueprint itself keeps only one sentence of what is gone. */
 export const oldOf = ({ news, screen }: Known, on: string): unknown => news.find((one) => one.on === on)?.was ?? places(screen.approved?.plan ?? {})[on];
-/** Of a place that isn't in the plan any more: the plan would have ended it, so it holds on. */
-export const hasStayed = (here: Known, on: string) => on.startsWith("contract/") && standOf({ was: oldOf(here, on) as Line | undefined }) === "stays";
+/** They approved that it ends, and the plan doesn't end it any more. In a plan that they never approved nobody knows whether it was a rule at all. */
+export const holdsOn = (screen: Screen, line: Parameters<typeof standOf>[0]) => !!screen.approved && standOf(line) === "stays";
+/** In a plan that they never approved, a requirement that isn't there any more is only out of this plan. It may be a rule of the project that goes on. */
+const isOnlyOut = (screen: Screen, on: string) => on.startsWith("contract/") && !screen.approved;
+/** What became of a place that isn't in the plan any more: `gone`, only `out` of this plan, or it `stays` because the plan would have ended it. */
+export function leftAs(here: Known, on: string): "gone" | "stays" | "out" {
+  if (isOnlyOut(here.screen, on)) return "out";
+  return on.startsWith("contract/") && holdsOn(here.screen, { was: oldOf(here, on) as Line | undefined }) ? "stays" : "gone";
+}
 
 /** One text of a line, as they approved it and as it is now. Nothing: it wasn't there, or isn't any more. */
 export type Differs = { of?: string; was?: string | undefined; now?: string | undefined; /** Its `of` or `now` is the sentence of one that ends. */ isEnded?: boolean };
@@ -38,6 +45,8 @@ export type Change = {
   /** What they had approved, in two or three words of the agent. */
   name?: string | undefined;
   isGone: boolean;
+  /** It is gone from this plan, and nobody knows whether it holds in the project. */
+  isOut?: boolean;
   /** It wasn't there. Then there is no reason, and nothing to go back to. */
   isNew?: boolean;
   /** They saw it and never approved it, so the agent owes no reason. */
@@ -77,21 +86,22 @@ export function changesOf(screen: Screen): Change[] {
   if (!old) return [];
   const { contract = [] } = planOf(screen);
   const reasons = reasonsOf(screen);
-  return differ(old.contract ?? [], contract, (was) => {
+  return differ(screen, old.contract ?? [], contract, (was) => {
     const wrote = screen.wrote[was.key];
     const isTheirs = !!wrote && (wrote.at > (screen.approved?.at ?? 0) || (wrote.says === was.says && standOf({ now: was }) === "holds"));
     const reason = reasons.findLast((one) => placeOf(one) === `contract/${was.key}`);
     return { isTheirs, name: reason?.name, why: reason?.why };
   });
 }
-function differ(old: Line[], contract: Line[], more: (was: Line) => { isTheirs: boolean; name?: string | undefined; why?: string | undefined }): Change[] {
+function differ(screen: Screen, old: Line[], contract: Line[], more: (was: Line) => { isTheirs: boolean; name?: string | undefined; why?: string | undefined }): Change[] {
   return old.flatMap((was): Change[] => {
     const now = contract.find(({ key }) => key === was.key);
     const { isTheirs, ...reason } = more(was);
     const one = { key: was.key, on: `contract/${was.key}`, ...reason, ...(isTheirs && was.says !== now?.says && { isMine: true }) };
     const stands = standOf({ was, now });
-    if (stands === "stays") return [{ ...one, isGone: false, differs: [now && now.says !== was.says ? { was: was.says, now: now.says } : { of: was.says }, { was: t("removed"), now: t("stays") }] }];
-    if (!now) return [{ ...one, isGone: true, differs: [{ was: was.says }] }];
+    if (holdsOn(screen, { was, now })) return [{ ...one, isGone: false, differs: [now && now.says !== was.says ? { was: was.says, now: now.says } : { of: was.says }, { was: t("removed"), now: t("stays") }] }];
+    if (!now) return [{ ...one, isGone: true, ...(isOnlyOut(screen, one.on) && { isOut: true }), differs: [{ was: was.says }] }];
+    if (stands === "stays") return [{ ...one, isGone: false, differs: [{ was: t("removed"), now: now.says }] }];
     const isEnds = stands === "ends";
     if (isEnds && standOf({ now: was }) === "holds") return [{ ...one, isGone: true, isEnds: true, differs: [{ was: was.says }] }];
     const differs: Differs[] = [];
@@ -229,7 +239,7 @@ export function allChanges(screen: Screen, news: News[]): Change[] {
   const before = lines.flatMap(({ was }) => (was === undefined ? [] : [was as Line]));
   return [
     ...contract.filter(isEnding).map(ending),
-    ...differ(before.filter(({ key }) => !contract.some((one) => one.key === key && isEnding(one))), contract, () => ({ isTheirs: false })).map((one) => ({ ...one, isSeen: true })),
+    ...differ(screen, before.filter(({ key }) => !contract.some((one) => one.key === key && isEnding(one))), contract, () => ({ isTheirs: false })).map((one) => ({ ...one, isSeen: true })),
     ...lines.flatMap(({ was, now }) => (was === undefined && now !== undefined && !isEnding(now as Line) ? [isNew(now as Line)] : [])),
     ...stepsOf(screen, news),
   ];

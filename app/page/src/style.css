@@ -965,6 +965,9 @@ s {
 .mark.new {
   color: var(--done);
 }
+.mark.out {
+  font-weight: 400;
+}
 .mark:is(.replaced, .mine) {
   color: var(--act);
 }

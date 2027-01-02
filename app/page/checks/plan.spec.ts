@@ -198,8 +198,9 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1280, height: 800
       // The step and its other requirement are on the card of the first one, so they count with it. Each has its mark all the same.
       await expect(rowOf(page, step).getByText("Replaced", { exact: true })).toBeVisible();
       const undone = rowOf(page, "contract/delete-user/undo");
-      await expect(undone.getByText("Removed", { exact: true })).toBeVisible();
-      await expect(undone.locator("s")).toHaveText(first["contract/delete-user/undo"].says);
+      await expect(undone.getByText("Not in this plan any more", { exact: true })).toBeVisible();
+      await expect(undone.locator(".text")).toHaveText(first["contract/delete-user/undo"].says);
+      await expect(undone.locator("s")).toHaveCount(0);
       // It stays over a reload, and the decision that they had looked at says so itself.
       await page.reload();
       await expect.poll(() => placesOf(page)).toEqual(all);
