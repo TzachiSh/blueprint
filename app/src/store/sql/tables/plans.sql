@@ -2,6 +2,7 @@
 -- Names are bytes, so they count to the letter. The value is text: as JSON, Dolt would give `1.0` back as `1`.
 -- A row names the ask that wrote it. Dolt lets two transactions write the same row when both write the same into it,
 -- and so two asks never do.
+-- `line` is what the list shows of a plan, so that it never loads a `value`. `made_by` says which code made it.
 create table if not exists plans (
     kind varbinary(16) not null,
     project varbinary(400) not null,
@@ -10,5 +11,9 @@ create table if not exists plans (
     value longtext not null,
     who varbinary(1024) not null,
     id varbinary(800) not null,
-    primary key (kind, project, name)
+    is_open tinyint,
+    line longtext,
+    made_by varchar(16),
+    primary key (kind, project, name),
+    index plans_open (kind, is_open, project, name)
 )
