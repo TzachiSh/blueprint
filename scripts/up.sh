@@ -84,8 +84,12 @@ work() {
     while [ "$(confirmed)" -lt "$enough" ] && kill -0 "$saves" 2>/dev/null; do sleep 0.02; done
     docker compose kill dolt
     wait "$saves"
-    # As long as Docker takes it for running, Compose doesn't start it again, and then waits for one that ends.
-    docker wait "$(docker compose ps --all --quiet dolt)"
+    # Compose goes by Docker's list, and on a busy disk that still says "running" for a while. Then it starts nothing. So Dolt is
+    # started by its id: that goes by the container itself. The wait before it is for an end that takes over ten seconds, when
+    # the kill gives up and says nothing.
+    dolt=$(docker compose ps --all --quiet dolt)
+    docker wait "$dolt"
+    docker start "$dolt"
     docker compose up --detach --wait
     checks checks::every_save_is_whole
   done
