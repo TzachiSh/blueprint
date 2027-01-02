@@ -1,5 +1,5 @@
 // A requirement that the plan ends is told so in every list of requirements that the page has: crossed out, with "Removed" beside it.
-import { expect, type Page } from "@playwright/test";
+import { expect, type Locator, type Page } from "@playwright/test";
 import { test } from "./still.ts";
 import { type Agent, approve, Trial, undone, inShort } from "./trial.ts";
 
@@ -224,20 +224,29 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1440, height: 900
       });
     }
 
-    test("one that was to end in a plan that they never approved, and that is in it again, is told without a guess", async ({ page }) => {
-      const on = "contract/orders/admin";
-      const at = await agent.sends("again", plain({ [on]: line(ADMIN, { ends: true }), short: short("Nobody needs it") }));
-      await page.goto(`${at}/plan/whole`);
-      await tells(page);
-      const { rev } = await agent.run({ do: "write", plan: "again", args: { rev: (await agent.read("again")).rev, set: { [on]: line(ADMIN), short: short() } } });
-      await goes(page, `${at}/plan`);
-      await expect(page.locator(".changes li").filter({ hasText: ADMIN })).toHaveText(ADMIN);
-      await agent.run({ do: "send", plan: "again", args: { rev } });
-      await goes(page, `${at}/plan`);
-      const card = page.getByRole("region", { name: "Changes" }).getByRole("article").filter({ hasText: ADMIN });
-      for (const text of ["Before", "Removed", "After", ADMIN]) await expect(card.getByText(text, { exact: true })).toBeVisible();
-      await expect(page.getByText("Stays", { exact: true })).toHaveCount(0);
-      expect(await toldOf(page, ADMIN)).toEqual(["plain, no mark"]);
-    });
+    for (const [what, says] of [["", ADMIN], [" with other words", "Only two admins see the addresses"]] as const) {
+      test(`one that was to end in a plan that they never approved, and that is in it again${what}, is told without a guess`, async ({ page }) => {
+        const [on, plan] = ["contract/orders/admin", says === ADMIN ? "again" : "again-anew"];
+        const at = await agent.sends(plan, plain({ [on]: line(ADMIN, { ends: true }), short: short("Nobody needs it") }));
+        await page.goto(`${at}/plan/whole`);
+        await tells(page);
+        const { rev } = await agent.run({ do: "write", plan, args: { rev: (await agent.read(plan)).rev, set: { [on]: line(says), short: short() } } });
+        await goes(page, `${at}/plan`);
+        await expect(page.locator(".changes li").filter({ hasText: says })).toHaveText(says);
+        await agent.run({ do: "send", plan, args: { rev } });
+        // Each text beside the one that it took the place of: a sentence that changed too is told like any other.
+        const pairs = [...(says === ADMIN ? [] : [["Before", ADMIN, "After", says]]), ["Before", "Removed", "After", says]];
+        const isTold = async (where: Locator) => {
+          await expect(where.locator("dl").filter({ hasText: "Before" })).toHaveText(pairs.map((pair) => pair.join("")));
+          await expect(page.getByText("Stays", { exact: true })).toHaveCount(0);
+        };
+        await goes(page, `${at}/plan`);
+        const card = page.getByRole("region", { name: "Changes" }).getByRole("article").filter({ hasText: says });
+        await isTold(card);
+        expect(await toldOf(page, says)).toEqual(["plain, no mark"]);
+        await goes(page, `${at}/plan/whole/${encodeURIComponent(on)}`);
+        await isTold(page.getByRole("dialog"));
+      });
+    }
   });
 }

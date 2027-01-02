@@ -844,7 +844,7 @@ function OneLess({ of: one, label }: { of: Change; label?: string | false | unde
       <Marks of={one} />
       {label && <span className="quiet">{label}</span>}
       {one.differs.map(({ of, was, now, isEnded }, n) => (
-        <Fragment key={n}>{of && <span dir="auto">{isEnded ? <s>{of}</s> : of}</span>}{was !== undefined && (one.isOut ? <span dir="auto">{was}</span> : <s dir="auto">{was}</s>)}{now !== undefined && <span dir="auto">{isEnded ? <s>{now}</s> : now}</span>}</Fragment>
+        <Fragment key={n}>{of && <span dir="auto">{isEnded ? <s>{of}</s> : of}</span>}{was !== undefined && <s dir="auto">{was}</s>}{now !== undefined && <span dir="auto">{isEnded ? <s>{now}</s> : now}</span>}</Fragment>
       ))}
       <Reason of={one} />
     </>

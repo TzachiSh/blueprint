@@ -101,7 +101,7 @@ function differ(screen: Screen, old: Line[], contract: Line[], more: (was: Line)
     const stands = standOf({ was, now });
     if (holdsOn(screen, { was, now })) return [{ ...one, isGone: false, differs: [now && now.says !== was.says ? { was: was.says, now: now.says } : { of: was.says }, { was: t("removed"), now: t("stays") }] }];
     if (!now) return [{ ...one, isGone: true, ...(isOnlyOut(screen, one.on) && { isOut: true }), differs: [{ was: was.says }] }];
-    if (stands === "stays") return [{ ...one, isGone: false, differs: [{ was: t("removed"), now: now.says }] }];
+    if (stands === "stays") return [{ ...one, isGone: false, differs: [...(now.says === was.says ? [] : [{ was: was.says, now: now.says }]), { was: t("removed"), now: now.says }] }];
     const isEnds = stands === "ends";
     if (isEnds && standOf({ now: was }) === "holds") return [{ ...one, isGone: true, isEnds: true, differs: [{ was: was.says }] }];
     const differs: Differs[] = [];
