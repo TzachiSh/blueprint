@@ -593,6 +593,42 @@ for (const [name, viewport] of Object.entries({ wide: { width: 1440, height: 900
       await expect(approve(page)).toBeDisabled();
     });
 
+    test("the ways of a decision keep their order until its window is closed", async ({ page, context }) => {
+      // The address is new at once, and the page hears of that later. Here only when the check lets it.
+      await page.addInitScript(() => {
+        const mine = window as unknown as { isHeld?: boolean };
+        addEventListener("hashchange", (e) => mine.isHeld && e.stopImmediatePropagation(), true);
+      });
+      const at = await agent.sends("order", plain({ "decisions/d1": small(1), short: { gets: "A list", lost: [] } }));
+      await page.goto(`${at}/plan`);
+      await page.getByRole("button", { name: "Way 1" }).click();
+      const way = pop(page).locator(".way-of").filter({ hasText: "Other 1" });
+      await way.getByRole("button", { name: "Use this instead" }).click();
+      await undone(page);
+      await expect(way.getByRole("button", { name: "Requested" })).toHaveAttribute("aria-pressed", "true");
+      const ways = pop(page).locator(".way-of").filter({ visible: true }).locator("b");
+      await expect(ways).toHaveText(["Way 1", "Other 1"]);
+
+      const other = await context.newPage();
+      await trial.known(other);
+      await other.goto(trial.page);
+      await page.evaluate(() => Object.assign(window, { isHeld: true, drew: new Promise<void>((drew) => addEventListener("storage", () => requestAnimationFrame(() => requestAnimationFrame(() => drew())), { once: true })) }));
+      await pop(page).getByRole("button", { name: "Close" }).click();
+      await expect.poll(() => page.evaluate(() => location.hash.endsWith("/plan"))).toBe(true);
+      // Whatever another tab keeps draws the page anew.
+      await other.evaluate(() => localStorage.setItem("blueprint/other", "1"));
+      await page.evaluate(() => (window as unknown as { drew: Promise<void> }).drew);
+      await expect(ways).toHaveText(["Way 1", "Other 1"]);
+      await page.evaluate(() => {
+        (window as unknown as { isHeld: boolean }).isHeld = false;
+        dispatchEvent(new HashChangeEvent("hashchange"));
+      });
+      await expect(pop(page)).toHaveCount(0);
+      // When it opens again, their own way is the first.
+      await page.getByRole("button", { name: "Other 1" }).click();
+      await expect(ways).toHaveText(["Other 1", "Way 1"]);
+    });
+
     test("one press on Approve, and two quick ones, approve nothing", async ({ page }) => {
       const at = await agent.sends("one", example());
       for (const clickCount of [1, 2, 3]) {
