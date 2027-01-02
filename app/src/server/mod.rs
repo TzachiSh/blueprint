@@ -58,7 +58,7 @@ const ASKED: Duration = Duration::from_secs(5);
 /// So many bytes an ask can have: the limit of the core, so that nobody is told two.
 const MOST: usize = LARGEST_MB * 1_000_000;
 
-/// So long somebody may take to send all of it. Less than the 30 seconds that the page and the CLI wait for an answer
+/// So long somebody may take to send all of it. Less than the 30 seconds that the page and the CLI wait for what they save
 /// (`longest` in sdk/ts and `LONGEST` in sdk/rust): with as many they give up first, and never hear that nothing was saved.
 const SENDS: Duration = Duration::from_secs(20);
 
