@@ -1049,8 +1049,8 @@ pub async fn a_broken_plan_touches_no_other_project<H: Harness>(h: &H) {
     assert_eq!(todo["result"][0]["plan"], "fine", "{todo}");
 }
 
-/// The plans that were there before there were lines get theirs at a start, all or none. Then nothing is left to make, until the
-/// code that makes them is another one.
+/// Plans whose line is missing, or was made by other code, get theirs at a start, all or none. Then nothing is left to make,
+/// until the code that makes them is another one.
 pub async fn a_start_makes_all_lines_or_none<H: Harness>(h: &H) {
     const ALL: usize = 1200;
     let plan = Plan::sent(h).await;

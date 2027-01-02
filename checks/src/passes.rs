@@ -705,7 +705,7 @@ async fn lines<H: Harness>(h: &H) -> Says {
         (q, "a", 0, Some(its_line(false, "q"))),
         (q, "b", 0, Some(its_line(true, "q b"))),
         ("LINES", "a", 0, Some(its_line(true, "another project"))),
-        // From before there were lines.
+        // Without a line.
         (p, "old", 0, None),
         (q, "old", 0, None),
     ];
